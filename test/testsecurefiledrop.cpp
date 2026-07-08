@@ -5,6 +5,7 @@
 #include "clientsideencryption.h"
 #include "foldermetadata.h"
 #include "syncenginetestutils.h"
+
 #include <QtTest>
 #include <array>
 
