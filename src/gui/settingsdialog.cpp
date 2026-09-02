@@ -178,8 +178,9 @@ SettingsDialog::SettingsDialog(ownCloudGui *gui, QWidget *parent)
 
     //: Name of the General settings page.
     addSettingsPage(QLatin1String(":/client/theme/settings.svg"), tr("General"), new GeneralSettings(this));
+    _advancedSettings = new AdvancedSettings(this);
     //: Name of the Advanced settings feature.
-    addSettingsPage(QLatin1String(":/client/theme/advanced.svg"), AdvancedSettings::tr("Advanced"), new AdvancedSettings(this));
+    addSettingsPage(QLatin1String(":/client/theme/advanced.svg"), AdvancedSettings::tr("Advanced"), _advancedSettings);
     //: Name of the Info settings page.
     addSettingsPage(QLatin1String(":/client/theme/info.svg"), tr("Info"), new InfoSettings(this), true);
 
@@ -368,6 +369,13 @@ int SettingsDialog::userIndexForAccount(AccountState *account) const
     return userModel ? userModel->findUserIdForAccount(account) : -1;
 }
 
+void SettingsDialog::openGlobalIgnoreListEditor()
+{
+    if (_advancedSettings) {
+        _advancedSettings->slotIgnoreFilesEditor();
+    }
+}
+
 void SettingsDialog::accountAdded(AccountState *s)
 {
     auto height = _toolBar->sizeHint().height();
@@ -406,6 +414,8 @@ void SettingsDialog::accountAdded(AccountState *s)
     connect(accountSettings, &AccountSettings::showUserStatus, this, &SettingsDialog::showUserStatus);
     connect(accountSettings, &AccountSettings::showAssistant, this, &SettingsDialog::showAssistant);
     connect(accountSettings, &AccountSettings::showSearch, this, &SettingsDialog::showSearch);
+    connect(accountSettings, &AccountSettings::openGlobalIgnoreListEditorRequested, this, &SettingsDialog::openGlobalIgnoreListEditor);
+
     connect(s->account().data(), &Account::accountChangedAvatar, this, &SettingsDialog::slotAccountAvatarChanged);
     connect(s->account().data(), &Account::accountChangedDisplayName, this, &SettingsDialog::slotAccountDisplayNameChanged);
 
