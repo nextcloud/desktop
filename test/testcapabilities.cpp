@@ -495,6 +495,9 @@ private Q_SLOTS:
         const auto testEtag = QByteArrayLiteral("\"123456789\"");
         capabilities.setEtag(testEtag);
         QCOMPARE(capabilities.etag(), testEtag);
+
+        const auto capabilitiesWithEtag = OCC::Capabilities(QVariantMap{}, testEtag);
+        QCOMPARE(capabilitiesWithEtag.etag(), testEtag);
     }
 };
 
