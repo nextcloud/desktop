@@ -63,6 +63,7 @@ endif()
 
 nextcloud_add_test(Utility)
 nextcloud_add_test(Anonymizer)
+nextcloud_add_test(DebugArchiveAnonymizer)
 
 if (APPLE)
     add_subdirectory(macOS)
