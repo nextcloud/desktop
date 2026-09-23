@@ -12,6 +12,7 @@
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QSet>
 #include <QString>
 
 namespace OCC
@@ -36,8 +37,14 @@ public:
     /** Register a known server URL or host. */
     void seedServer(const QString &url);
 
+    /** Register the application name, including a white label brand that could identify the customer. */
+    void seedApplicationName(const QString &name);
+
     /** Register a known local or remote path (e.g. a sync root). */
     void seedPath(const QString &path);
+
+    /** Never anonymize this exact value (e.g. a version number that looks like an IP address). */
+    void protect(const QString &value);
 
     /**
      * Replace every seeded literal, plus any IP address, in a chunk of text.
@@ -55,6 +62,7 @@ private:
     enum class Category {
         User,
         Server,
+        Application,
         Ip,
         Directory,
         File,
@@ -66,8 +74,10 @@ private:
 
     QHash<QString, QString> _values; // real value -> pseudonym, one entry per distinct string
     QList<QPair<QString, QString>> _literals; // seeded real -> token, longest real first
+    QSet<QString> _protectedValues; // values the IP pass must leave untouched (e.g. versions)
     int _userCounter = 0;
     int _serverCounter = 0;
+    int _appCounter = 0;
     int _ipCounter = 0;
     int _dirCounter = 0;
     int _fileCounter = 0;

@@ -36,8 +36,74 @@ bool isCredentialKey(const QString &key)
     }
     return false;
 }
+
+// QSettings serialises binary values as @ByteArray(...) or @Variant(...). Their bytes can embed real
+// paths, volume names and identifiers that string based anonymization cannot reach, so they are dropped.
+bool isBinaryBlobValue(const QString &value)
+{
+    const auto trimmed = value.trimmed();
+    return trimmed.contains(QLatin1String("@ByteArray(")) || trimmed.contains(QLatin1String("@Variant("));
+}
 }
 
+// Writes anonymized text as UTF-8, gzip compressed when the path ends in .gz.
+// Large logs stay small on disk this way, instead of piling up as plain text next to each other.
+class LogOutput
+{
+public:
+    explicit LogOutput(const QString &path)
+        : _isGzip(path.endsWith(QStringLiteral(".gz")))
+    {
+        if (_isGzip) {
+            _gzipFile = gzopen(path.toUtf8().constData(), "wb");
+        } else {
+            _plainFile.setFileName(path);
+            _plainFileOpen = _plainFile.open(QIODevice::WriteOnly);
+        }
+    }
+
+    ~LogOutput()
+    {
+        if (_gzipFile) {
+            gzclose(_gzipFile);
+        }
+    }
+
+    LogOutput(const LogOutput &) = delete;
+    LogOutput &operator=(const LogOutput &) = delete;
+
+    [[nodiscard]] bool isOpen() const
+    {
+        return _isGzip ? _gzipFile != nullptr : _plainFileOpen;
+    }
+
+    void write(const QString &text)
+    {
+        const auto bytes = text.toUtf8();
+        if (_isGzip) {
+            _writeFailed = _writeFailed || gzwrite(_gzipFile, bytes.constData(), static_cast<unsigned>(bytes.size())) != bytes.size();
+        } else {
+            _writeFailed = _writeFailed || _plainFile.write(bytes) != bytes.size();
+        }
+    }
+
+    [[nodiscard]] bool finish()
+    {
+        if (_isGzip) {
+            const auto closeResult = gzclose(_gzipFile);
+            _gzipFile = nullptr;
+            return closeResult == Z_OK && !_writeFailed;
+        }
+        return !_writeFailed && _plainFile.commit();
+    }
+
+private:
+    bool _isGzip = false;
+    gzFile _gzipFile = nullptr;
+    QSaveFile _plainFile;
+    bool _plainFileOpen = false;
+    bool _writeFailed = false;
+};
 namespace OCC
 {
 
@@ -46,11 +112,10 @@ namespace DebugArchiveAnonymizer
 
 bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const QString &destinationPath)
 {
-    QSaveFile destinationFile(destinationPath);
-    if (!destinationFile.open(QIODevice::WriteOnly)) {
+    LogOutput output(destinationPath);
+    if (!output.isOpen()) {
         return false;
     }
-    QTextStream destinationStream(&destinationFile);
 
     if (sourcePath.endsWith(QStringLiteral(".gz"))) {
         const auto gzipFile = gzopen(sourcePath.toUtf8().constData(), "rb");
@@ -63,12 +128,12 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
         while (gzgets(gzipFile, buffer.data(), static_cast<int>(buffer.size()))) {
             pendingLine += buffer.data();
             if (pendingLine.endsWith('\n')) {
-                destinationStream << anonymizer.anonymizeText(QString::fromUtf8(pendingLine));
+                output.write(anonymizer.anonymizeText(QString::fromUtf8(pendingLine)));
                 pendingLine.clear();
             }
         }
         if (!pendingLine.isEmpty()) {
-            destinationStream << anonymizer.anonymizeText(QString::fromUtf8(pendingLine));
+            output.write(anonymizer.anonymizeText(QString::fromUtf8(pendingLine)));
         }
 
         // gzgets returns null at the end of the file and on an error, so ask which one it was.
@@ -86,12 +151,11 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
         QTextStream sourceStream(&sourceFile);
         while (!sourceStream.atEnd()) {
             const auto line = sourceStream.readLine();
-            destinationStream << anonymizer.anonymizeText(line) << '\n';
+            output.write(anonymizer.anonymizeText(line) + QLatin1Char('\n'));
         }
     }
 
-    destinationStream.flush();
-    return destinationFile.commit();
+    return output.finish();
 }
 
 bool anonymizeConfigFile(Anonymizer &anonymizer, const QString &sourcePath, const QString &destinationPath)
@@ -113,6 +177,9 @@ bool anonymizeConfigFile(Anonymizer &anonymizer, const QString &sourcePath, cons
         if (separatorIndex > 0 && isCredentialKey(line.left(separatorIndex))) {
             continue;
         }
+        if (isBinaryBlobValue(line.mid(separatorIndex + 1))) {
+            continue; // binary blobs (e.g. macOS bookmarks) embed real paths that text scrubbing cannot reach
+        }
         destinationStream << anonymizer.anonymizeText(line) << '\n';
     }
 
@@ -127,11 +194,14 @@ bool writeLookupTable(const Anonymizer &anonymizer, const QString &destinationPa
         return false;
     }
     QTextStream destinationStream(&destinationFile);
-    destinationStream << "# real\tanonymized\n";
-    destinationStream << "# Keep this file private. Do not share it with the archive.\n";
+    destinationStream << "##################################################################\n";
+    destinationStream << "# Keep this file private. Do not share it with the debug archive #\n";
+    destinationStream << "##################################################################\n";
+    destinationStream << "\n--- real value --> anonymized\n";
     const auto table = anonymizer.mapping();
+    auto lineNumber = 1;
     for (auto iterator = table.cbegin(); iterator != table.cend(); ++iterator) {
-        destinationStream << iterator.key() << '\t' << iterator.value() << '\n';
+        destinationStream << lineNumber++ << " - " << iterator.key() << " --> " << iterator.value() << "\n";
     }
     destinationStream.flush();
     return destinationFile.commit();
