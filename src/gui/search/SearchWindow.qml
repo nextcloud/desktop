@@ -90,7 +90,7 @@ WizardStyledWindow {
         }
         function onAccessibilityStatusChanged() {
             if (root.searchModel.accessibilityStatus.length > 0)
-                searchInput.Accessible.announce(root.searchModel.accessibilityStatus, Accessible.Polite)
+                Accessible.announce(root.searchModel.accessibilityStatus, Accessible.Polite)
         }
     }
 
