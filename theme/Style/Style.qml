@@ -124,6 +124,12 @@ QtObject {
     readonly property int wizardWindowMargin: 24
     readonly property int wizardWindowTopMargin: standardSpacing
     readonly property int wizardFooterButtonHeight: iconButtonWidth
+    readonly property int wizardButtonHorizontalPadding: 18
+    readonly property int wizardButtonContentSpacing: 6
+    readonly property int wizardButtonFontPixelSize: pixelSize + 3
+    readonly property int wizardInlineButtonMinimumWidth: 96
+    readonly property int wizardChipButtonHeight: variableSize(26)
+    readonly property int wizardMenuItemHorizontalPadding: wizardSectionSpacing
     readonly property int wizardFooterSpacing: trayAccountPopupActionVerticalPadding
     readonly property int wizardSectionSpacing: trayAccountPopupRowPadding
     readonly property int wizardDialogMaximumWidth: 420
@@ -139,8 +145,9 @@ QtObject {
     readonly property int wizardHeaderAccountServerFontPixelSize: subLinePixelSize
     readonly property int wizardStandaloneWindowMinimumWidth: 520
     readonly property int wizardStandaloneWindowMinimumHeight: 420
-    readonly property int accountWizardWindowWidth: 600
-    readonly property int accountWizardCompactHeight: 420
+    readonly property int dialogWidth: 600
+    readonly property int accountWizardWidth: 720
+    readonly property int compactDialogHeight: 420
     readonly property int accountWizardSyncOptionsHeight: 520
     readonly property int activitiesWindowWidth: 680
     readonly property int activitiesWindowHeight: 700
