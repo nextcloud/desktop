@@ -6,6 +6,7 @@
 import QtQuick
 import QtTest
 import com.nextcloud.desktopclient
+import Style
 
 import "../../../src/gui/wizard/qml"
 
@@ -28,6 +29,8 @@ Item {
     }
 
     TestCase {
+        id: testCase
+
         property var wizard: null
 
         name: "AccountWizardWindow"
@@ -41,7 +44,7 @@ Item {
             return wizard
         }
 
-        // Destroy the window before its temporary controller.
+        // The window must go before its temporary controller, which is destroyed right after cleanup().
         function cleanup() {
             if (wizard) {
                 wizard.destroy()
@@ -141,6 +144,91 @@ Item {
             tryCompare(button, "enabled", false)
             mouseClick(button)
             compare(wizard.controller.signupRequests, 0)
+	}
+
+        function buttonLabel(button) {
+            for (let i = 0; i < button.contentItem.children.length; ++i) {
+                const child = button.contentItem.children[i]
+                if (child.objectName === "wizardButtonText") {
+                    return child
+                }
+            }
+            return null
+        }
+
+        function relabel(wizard, text, newText) {
+            const button = findVisibleButton(wizard.contentItem, text)
+            verify(button, "no visible button labelled " + text)
+            button.text = newText
+            return button
+        }
+
+        function test_widthIsConstantAcrossSteps() {
+            const wizard = createWizard(AccountWizardController.ServerStep)
+            const steps = [
+                AccountWizardController.BrowserAuthStep,
+                AccountWizardController.BasicAuthStep,
+                AccountWizardController.SyncOptionsStep,
+                AccountWizardController.ServerStep
+            ]
+
+            compare(wizard.minimumWidth, Style.accountWizardWidth)
+            compare(wizard.width, Style.accountWizardWidth)
+            for (const step of steps) {
+                wizard.controller.currentStep = step
+                compare(wizard.width, Style.accountWizardWidth, "width changed at step " + step)
+                compare(wizard.minimumWidth, Style.accountWizardWidth)
+            }
+            compare(wizard.height, Style.compactDialogHeight)
+        }
+
+        function test_syncOptionsFooterFitsGermanLabels() {
+            if (Qt.platform.os !== "osx") {
+                skip("Style.accountWizardWidth was measured with the macOS system font")
+            }
+
+            const wizard = createWizard(AccountWizardController.SyncOptionsStep)
+            const buttons = [
+                relabel(wizard, "Cancel", "Abbrechen"),
+                relabel(wizard, "Set up later", "Später einrichten"),
+                relabel(wizard, "Advanced", "Fortgeschritten"),
+                relabel(wizard, "Done", "Erledigt")
+            ]
+
+            for (const button of buttons) {
+                const label = buttonLabel(button)
+                verify(label)
+                tryVerify(() => label.width > 0)
+                verify(!label.truncated, button.text + " is truncated")
+            }
+        }
+
+        function test_chooseButtonGrowsWithLabel() {
+            const wizard = createWizard(AccountWizardController.SyncOptionsStep)
+            const button = relabel(wizard, "Choose", "Auswählen")
+            const label = buttonLabel(button)
+
+            tryVerify(() => button.implicitWidth > Style.wizardInlineButtonMinimumWidth)
+            tryCompare(button, "width", button.implicitWidth)
+            verify(!label.truncated)
+        }
+
+        function test_chooseButtonKeepsMinimumWidthForShortLabel() {
+            const wizard = createWizard(AccountWizardController.SyncOptionsStep)
+            const button = relabel(wizard, "Choose", "OK")
+
+            tryVerify(() => button.implicitWidth < Style.wizardInlineButtonMinimumWidth)
+            tryCompare(button, "width", Style.wizardInlineButtonMinimumWidth)
+        }
+
+        function test_overlongFooterLabelElidesInsideWindow() {
+            const wizard = createWizard(AccountWizardController.SyncOptionsStep)
+            const button = relabel(wizard, "Set up later", "Später einrichten ".repeat(20))
+            const label = buttonLabel(button)
+
+            tryVerify(() => label.truncated)
+            const rightEdge = button.mapToItem(wizard.contentItem, button.width, 0).x
+            verify(rightEdge <= wizard.width - Style.wizardWindowMargin, "button overflows to " + rightEdge)
         }
     }
 }
