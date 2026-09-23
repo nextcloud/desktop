@@ -14,15 +14,41 @@
 
 #include <algorithm>
 
-namespace {
+namespace
+{
 bool isIpv6Address(const QString &candidate)
 {
     QHostAddress address;
     return address.setAddress(candidate) && address.protocol() == QAbstractSocket::IPv6Protocol;
 }
+
+// Generic operating system path segments carry no identity, so keep them readable for support.
+bool isStructuralPathSegment(const QString &segment)
+{
+    // Canonical casing on purpose: "/media" is a Linux mount point, but a user folder named "Media" is content.
+    static const QSet<QString> wellKnown = {
+        QStringLiteral("Users"),  QStringLiteral("home"),        QStringLiteral("Volumes"),     QStringLiteral("private"),
+        QStringLiteral("var"),    QStringLiteral("tmp"),         QStringLiteral("mnt"),         QStringLiteral("media"),
+        QStringLiteral("opt"),    QStringLiteral("srv"),         QStringLiteral("Library"),     QStringLiteral("Application Support"),
+        QStringLiteral("Caches"), QStringLiteral("Preferences"), QStringLiteral("ProgramData"), QStringLiteral("AppData"),
+        QStringLiteral("Local"),  QStringLiteral("LocalLow"),    QStringLiteral("Roaming"),
+    };
+
+    if (segment.size() == 2 && segment.at(1) == QLatin1Char(':') && segment.at(0).isLetter()) {
+        return true;
+    }
+    return wellKnown.contains(segment);
 }
 
-namespace OCC {
+// A segment is treated as a file when it has an extension or is a dotfile; everything else is a directory.
+bool isFilePathSegment(const QString &segment)
+{
+    return segment.startsWith(QLatin1Char('.')) || segment.lastIndexOf(QLatin1Char('.')) > 0;
+}
+}
+
+namespace OCC
+{
 void Anonymizer::seedUser(const QString &user)
 {
     if (user.isEmpty()) {
@@ -49,9 +75,26 @@ void Anonymizer::seedPath(const QString &path)
     addLiteral(path, anonymizePath(path));
 }
 
+void Anonymizer::seedApplicationName(const QString &name)
+{
+    if (name.isEmpty()) {
+        return;
+    }
+    addLiteral(name, tokenFor(name, Category::Application));
+}
+
+void Anonymizer::protect(const QString &value)
+{
+    if (value.isEmpty()) {
+        return;
+    }
+
+    _protectedValues.insert(value);
+}
+
 QString Anonymizer::anonymizeText(const QString &text)
 {
-    QString result = text;
+    auto result = text;
     for (const auto &entry : _literals) {
         result.replace(entry.first, entry.second);
     }
@@ -65,22 +108,14 @@ QString Anonymizer::anonymizePath(const QString &path)
     }
 
     const auto segments = path.split(QLatin1Char('/'));
-    auto lastIndex = -1;
-    for (auto i = segments.size() - 1; i >= 0; --i) {
-        if (!segments.at(i).isEmpty()) {
-            lastIndex = i;
-            break;
-        }
-    }
 
     QStringList out;
     out.reserve(segments.size());
-    for (auto i = 0; i < segments.size(); ++i) {
-        const auto &segment = segments.at(i);
-        if (segment.isEmpty()) {
+    for (const auto &segment : segments) {
+        if (segment.isEmpty() || isStructuralPathSegment(segment)) {
             out.append(segment);
         } else {
-            out.append(tokenFor(segment, i == lastIndex ? Category::File : Category::Directory));
+            out.append(tokenFor(segment, isFilePathSegment(segment) ? Category::File : Category::Directory));
         }
     }
     return out.join(QLatin1Char('/'));
@@ -108,6 +143,9 @@ QString Anonymizer::tokenFor(const QString &real, Category category)
         break;
     case Category::Server:
         token = QStringLiteral("server%1.example").arg(++_serverCounter);
+        break;
+    case Category::Application:
+        token = QStringLiteral("app%1").arg(++_appCounter);
         break;
     case Category::Ip:
         token = QStringLiteral("127.0.0.%1").arg(++_ipCounter);
@@ -140,7 +178,9 @@ QString Anonymizer::anonymizeIps(const QString &text)
 {
     static const QRegularExpression ipv4(QStringLiteral(R"((?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]))"));
     // Broad IPv6 candidate; validated below so log timestamps like 12:34:56 are left alone.
-    static const QRegularExpression ipv6(QStringLiteral(R"((?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4})"));
+    // Require non identifier boundaries so C++ scope operators like Foo::Bar are not matched.
+    static const QRegularExpression ipv6(
+        QStringLiteral(R"((?<![0-9A-Za-z_:])(?:[0-9A-Fa-f]{0,4}:){2,}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4})(?![0-9A-Za-z_]))"));
 
     const auto replaceAll = [this](const QString &input, const QRegularExpression &re, bool validate) {
         QString output;
@@ -157,9 +197,17 @@ QString Anonymizer::anonymizeIps(const QString &text)
                 output.append(candidate); // loopback or a token we already generated
                 continue;
             }
-            if (validate && !isIpv6Address(candidate)) {
-                output.append(candidate); // not a real IPv6 address (e.g. a timestamp)
+            if (_protectedValues.contains(candidate)) {
+                output.append(candidate); // protected value, e.g. a version number shaped like an IP
                 continue;
+            }
+            if (validate) {
+                // The candidate holds hex digits, colons and an optional dotted IPv4 tail, so any non colon counts.
+                const auto hasHexDigit = candidate.count(QLatin1Char(':')) != candidate.size();
+                if (!hasHexDigit || !isIpv6Address(candidate)) {
+                    output.append(candidate); // a timestamp, or the empty "::" address which carries nothing
+                    continue;
+                }
             }
             output.append(tokenFor(candidate, Category::Ip));
         }

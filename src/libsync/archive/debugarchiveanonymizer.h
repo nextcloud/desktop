@@ -26,9 +26,9 @@ namespace DebugArchiveAnonymizer
 {
 
 /**
- * Anonymize a log file into a plain text copy. Handles both plain logs and
- * gzip compressed rotated logs (.gz), streaming line by line for bounded memory.
- * Output is always plain text; the archive container recompresses it.
+ * Anonymize a log file. Handles both plain logs and gzip compressed rotated logs (.gz),
+ * streaming line by line for bounded memory. The copy is gzip compressed when the destination
+ * path ends in .gz, and plain text otherwise.
  */
 [[nodiscard]] OWNCLOUDSYNC_EXPORT bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const QString &destinationPath);
 
