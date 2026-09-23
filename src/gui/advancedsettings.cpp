@@ -6,24 +6,24 @@
 #include "advancedsettings.h"
 #include "ui_advancedsettings.h"
 
+#include "account.h"
 #include "accountmanager.h"
 #include "application.h"
 #include "capabilities.h"
 #include "common/utility.h"
 #include "common/vfs.h"
 #include "configfile.h"
-#include "folderman.h"
 #include "folder.h"
+#include "folderman.h"
 #include "ignorelisteditor.h"
 #include "logger.h"
 #include "owncloudgui.h"
 #include "settingspanelstyle.h"
 #include "theme.h"
-#include "common/syncjournaldb.h"
 
-#ifdef BUILD_FILE_PROVIDER_MODULE
-#include "macOS/fileproviderutils.h"
-#endif
+#include "archive/anonymizer.h"
+#include "archive/debugarchiveanonymizer.h"
+#include "version.h"
 
 #ifdef Q_OS_MACOS
 #include "macOS/macsandboxfilepicker.h"
@@ -32,12 +32,14 @@
 #include <KZip>
 
 #include <QAbstractButton>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QLabel>
 #include <QLoggingCategory>
 #include <QMessageBox>
@@ -45,173 +47,186 @@
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStandardPaths>
-#include <QStringList>
-#include <QStyle>
+#include <QTemporaryDir>
 #include <QVector>
+#include <QtConcurrent>
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 
 Q_LOGGING_CATEGORY(lcAdvancedSettings, "nextcloud.settings.advanced")
 
-using namespace Qt::StringLiterals;
-
-namespace {
+namespace
+{
 struct ZipEntry {
     QString localFilename;
     QString zipFilename;
 };
 
-ZipEntry fileInfoToZipEntry(const QFileInfo &info)
+void seedAnonymizer(OCC::Anonymizer &anonymizer)
 {
-    return {
-        info.absoluteFilePath(),
-        info.fileName()
-    };
-}
-
-void appendLogDirectory(QVector<ZipEntry> &list, const QString &path, const QString &archivePrefix, const QStringList &nameFilters = {})
-{
-    const auto files = QDir(path).entryInfoList(nameFilters, QDir::Files);
-    for (const auto &file : files) {
-        list.append({file.absoluteFilePath(), archivePrefix + file.fileName()});
-    }
-}
-
-QVector<ZipEntry> syncFolderToDatabaseZipEntry(OCC::Folder *f)
-{
-    QVector<ZipEntry> result;
-
-    const auto journalPath = f->journalDb()->databaseFilePath();
-    const auto journalInfo = QFileInfo(journalPath);
-    const auto walJournalInfo = QFileInfo(journalPath + "-wal");
-    const auto shmJournalInfo = QFileInfo(journalPath + "-shm");
-
-    result += fileInfoToZipEntry(journalInfo);
-    if (walJournalInfo.exists()) {
-        result += fileInfoToZipEntry(walJournalInfo);
-    }
-    if (shmJournalInfo.exists()) {
-        result += fileInfoToZipEntry(shmJournalInfo);
+    const auto theme = OCC::Theme::instance();
+    anonymizer.seedApplicationName(theme->appNameGUI());
+    if (theme->isBranded()) {
+        // The short name only leaks a brand; keep the generic "nextcloud" log category prefix readable.
+        anonymizer.seedApplicationName(theme->appName());
     }
 
-    return result;
-}
-
-QVector<ZipEntry> createDebugArchiveFileList()
-{
-    auto list = QVector<ZipEntry>();
-    OCC::ConfigFile cfg;
-
-    list.append(fileInfoToZipEntry(QFileInfo(cfg.configFile())));
-
-    const auto logger = OCC::Logger::instance();
-    const auto logDir = logger->logDir();
-
-    if (!logDir.isEmpty()) {
-        appendLogDirectory(list, logDir, u"logs/"_s);
-    } else if (!logger->logFile().isEmpty()) {
-        list.append(fileInfoToZipEntry(QFileInfo(logger->logFile())));
+    const auto accounts = OCC::AccountManager::instance()->accounts();
+    for (const auto &accountState : accounts) {
+        const auto account = accountState->account();
+        if (!account) {
+            continue;
+        }
+        anonymizer.seedServer(account->url().toString());
+        anonymizer.seedUser(account->davUser());
+        anonymizer.seedUser(account->davDisplayName());
+        anonymizer.seedUser(account->displayName());
+        // The server version is four numbers and would otherwise be scrubbed as an IPv4 address.
+        anonymizer.protect(account->serverVersion());
     }
 
-    const auto temporaryLogDir = logger->lastTemporaryLogDir();
-    if (!temporaryLogDir.isEmpty() && (logDir.isEmpty() || QDir(temporaryLogDir) != QDir(logDir))) {
-        appendLogDirectory(list, temporaryLogDir, u"temporary-logs/"_s, {u"*_nextcloud.log.*"_s, u"*_permanent_delete.log.*"_s});
-    }
+    anonymizer.seedUser(QFileInfo(QDir::homePath()).fileName());
 
     const auto folders = OCC::FolderMan::instance()->map().values();
-    std::for_each(std::cbegin(folders), std::cend(folders),
-                  [&list] (auto &folderIt) {
-                      const auto &newEntries = syncFolderToDatabaseZipEntry(folderIt);
-                      std::copy(std::cbegin(newEntries), std::cend(newEntries), std::back_inserter(list));
-                  });
+    for (const auto folder : folders) {
+        anonymizer.seedPath(folder->path());
+        anonymizer.seedPath(folder->remotePath());
+        // Logs also print the sync root relative to the home folder, e.g. "Documents/Nextcloud".
+        const QString homePrefix = QDir::homePath() + QLatin1Char('/');
+        if (folder->path().startsWith(homePrefix)) {
+            anonymizer.seedPath(folder->path().mid(homePrefix.size()));
+        }
+    }
+    anonymizer.seedPath(QDir::homePath());
 
-    return list;
+    // The client's own file name helps support and is not user content.
+    anonymizer.protect(QStringLiteral(".sync-exclude.lst"));
+    anonymizer.protect(QStringLiteral(MIRALL_VERSION_STRING));
+    anonymizer.protect(QString::fromLatin1(MIRALL_STRINGIFY(MIRALL_VERSION_FULL)));
+    anonymizer.protect(QString::fromLatin1(qVersion()));
 }
 
-bool createDebugArchive(const QString &filename)
+bool addAnonymizedText(OCC::Anonymizer &anonymizer, KZip &zip, const QString &content, const QString &zipName)
 {
-    auto entries = createDebugArchiveFileList();
-    // An archive which overwrites a file in the log folder would otherwise read itself while it is written.
-    const auto destination = QFileInfo(filename).canonicalFilePath();
-    entries.removeIf([&destination](const ZipEntry &entry) {
-        return !destination.isEmpty() && QFileInfo(entry.localFilename).canonicalFilePath() == destination;
-    });
+    const auto anonymized = anonymizer.anonymizeText(content).toUtf8();
+    zip.prepareWriting(zipName, {}, {}, anonymized.size());
+    zip.writeData(anonymized, anonymized.size());
+    return zip.finishWriting(anonymized.size());
+}
 
-    // Write into the chosen file itself: the macOS sandbox grants access to that path only, so neither a temporary
-    // file next to it (KZip with a file name) nor a copy across volumes (QFile::rename()) can be created.
-    QFile archiveFile(filename);
-    KZip zip(&archiveFile);
+struct DebugArchiveResult {
+    bool success = false;
+    QString errorMessage;
+    bool lookupFileWritten = false;
+    QStringList skippedFiles; // files left out because they could not be anonymized or added
+};
+
+DebugArchiveResult createDebugArchive(const QString &filename)
+{
+    OCC::Anonymizer anonymizer;
+    seedAnonymizer(anonymizer);
+
+    QTemporaryDir stagingDir;
+    if (!stagingDir.isValid()) {
+        return {false, QObject::tr("Could not create a temporary staging directory!")};
+    }
+
+    QVector<ZipEntry> entries;
+    QStringList skippedFiles;
+
+    OCC::ConfigFile cfg;
+    const auto configStaged = stagingDir.filePath(QStringLiteral("nextcloud.cfg"));
+    if (OCC::DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, cfg.configFile(), configStaged)) {
+        entries.append({configStaged, QStringLiteral("nextcloud.cfg")});
+    } else {
+        skippedFiles.append(QStringLiteral("nextcloud.cfg"));
+    }
+
+    const auto logger = OCC::Logger::instance();
+    QFileInfoList logFiles;
+    if (!logger->logDir().isEmpty()) {
+        logFiles = QDir(logger->logDir()).entryInfoList(QDir::Files);
+    } else if (!logger->logFile().isEmpty()) {
+        logFiles.append(QFileInfo(logger->logFile()));
+    }
+
+        // Every log is staged and stored as gzip, so many large logs do not fill the temporary folder as plain text.
+    for (const auto &logInfo : logFiles) {
+        QString zipName = QStringLiteral("logs/") + logInfo.fileName();
+        if (!zipName.endsWith(QStringLiteral(".gz"))) {
+            zipName.append(QStringLiteral(".gz"));
+        }
+        const auto staged = stagingDir.filePath(zipName);
+        if (QDir().mkpath(QFileInfo(staged).absolutePath()) && OCC::DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, logInfo.absoluteFilePath(), staged)) {
+            entries.append({staged, zipName});
+        } else {
+            skippedFiles.append(logInfo.fileName());
+        }
+    }
+
+    // The staging directory is private to this user, unlike a fixed name in the shared temp folder.
+    const auto tempFilePath = stagingDir.filePath(QStringLiteral("debug-archive.zip"));
+    KZip zip(tempFilePath);
 
     if (!zip.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to open debug archive for writing:" << filename << "because of error:" << zip.errorString();
-
-        QMessageBox::critical(
-            nullptr,
-            QObject::tr("Failed to create debug archive"),
-            QObject::tr("Could not create debug archive in selected location!"),
-            QMessageBox::Ok
-        );
-
-        return false;
+        qWarning() << "Failed to open debug archive for writing:" << tempFilePath << "because of error:" << zip.errorString();
+        return {false, QObject::tr("Could not create debug archive in selected location!")};
     }
 
     for (const auto &entry : entries) {
-        zip.addLocalFile(entry.localFilename, entry.zipFilename);
-    }
-
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    qDebug() << "Trying to add file provider domain database and log files...";
-    const auto fileProviderDomainsSupportDirectory = OCC::Mac::FileProviderUtils::fileProviderDomainsSupportDirectory();
-
-    if (fileProviderDomainsSupportDirectory.exists()) {
-        QDirIterator it(fileProviderDomainsSupportDirectory.path(),
-                        QStringList() << "*.jsonl" << "*.sqlite" << "*.sqlite-wal" << "*.realm" << "*.realm.import-failed",
-                        QDir::Files | QDir::NoDotAndDotDot,
-                        QDirIterator::Subdirectories);
-
-        while (it.hasNext()) {
-            const auto filePath = it.next();
-            const auto relativePath = fileProviderDomainsSupportDirectory.relativeFilePath(filePath);
-            const auto zipPath = QStringLiteral("File Provider Domains/%1").arg(relativePath);
-
-            zip.addLocalFile(filePath, zipPath);
-            qDebug() << "Added file from" << filePath;
-        }
-    } else {
-        qWarning() << "file provider domain container log directory not found at" << fileProviderDomainsSupportDirectory.path();
-    }
-#endif
-
-    if (const auto *application = qobject_cast<OCC::Application *>(qApp)) {
-        const auto parameters = application->diagnosticCommandLineOptions().join(u' ').toUtf8();
-        if (!zip.writeFile(u"_client_parameters.txt"_s, parameters)) {
-            qCWarning(lcAdvancedSettings) << "Failed to write command-line options to debug archive.";
+        // A gzip file does not shrink further, so store it as it is.
+        zip.setCompression(entry.zipFilename.endsWith(QStringLiteral(".gz")) ? KZip::NoCompression : KZip::DeflateCompression);
+        if (!zip.addLocalFile(entry.localFilename, entry.zipFilename)) {
+            skippedFiles.append(entry.zipFilename);
         }
     }
+    zip.setCompression(KZip::DeflateCompression);
 
-    const auto buildInfo = QString(OCC::Theme::instance()->aboutInfo() + "\n\n" + OCC::Theme::instance()->aboutDetails()).toUtf8();
-    zip.prepareWriting("_client_buildinfo.txt", {}, {}, buildInfo.size());
-    zip.writeData(buildInfo, buildInfo.size());
-    zip.finishWriting(buildInfo.size());
-
-    // KArchive ignores errors from closing a device it does not own, which flushes the last part of the archive.
-    if (!zip.close() || archiveFile.error() != QFileDevice::NoError) {
-        qWarning() << "Failed to write debug archive:" << filename << "because of error:" << zip.errorString() << archiveFile.errorString();
-        archiveFile.remove();
-        QMessageBox::critical(nullptr,
-                              QObject::tr("Failed to create debug archive"),
-                              QObject::tr("Could not create debug archive in selected location!"),
-                              QMessageBox::Ok);
-        return false;
+    if (!addAnonymizedText(anonymizer, zip, QCoreApplication::arguments().join(' '), QStringLiteral("_client_parameters.txt"))) {
+        skippedFiles.append(QStringLiteral("_client_parameters.txt"));
+    }
+    if (!addAnonymizedText(anonymizer,
+                           zip,
+                           OCC::Theme::instance()->aboutInfo() + "\n\n" + OCC::Theme::instance()->aboutDetails(),
+                           QStringLiteral("_client_buildinfo.txt"))) {
+        skippedFiles.append(QStringLiteral("_client_buildinfo.txt"));
     }
 
-    return true;
+    zip.close();
+
+    QFile tempFile(tempFilePath);
+    if (!tempFile.exists()) {
+        qWarning() << "Temporary debug archive file does not exist:" << tempFilePath;
+        return {false, QObject::tr("Could not create debug archive in temporary location!")};
+    }
+
+    if (QFile::exists(filename) && !QFile::remove(filename)) {
+        qWarning() << "Failed to remove existing file at destination:" << filename;
+        tempFile.remove();
+        return {false, QObject::tr("Could not remove existing file at destination!")};
+    }
+
+    if (!tempFile.rename(filename)) {
+        qWarning() << "Failed to move debug archive from" << tempFilePath << "to" << filename;
+        tempFile.remove();
+        return {false, QObject::tr("Could not move debug archive to selected location!")};
+    }
+
+    const auto lookupFile = QStringLiteral("%1-lookup.txt").arg(filename);
+    const auto lookupFileWritten = OCC::DebugArchiveAnonymizer::writeLookupTable(anonymizer, lookupFile);
+    if (!lookupFileWritten) {
+        qWarning() << "Failed to write anonymization lookup table to" << lookupFile;
+    }
+
+    return {true, {}, lookupFileWritten, std::move(skippedFiles)};
 }
 
 } // namespace
 
-namespace OCC {
+namespace OCC
+{
 
 AdvancedSettings::AdvancedSettings(QWidget *parent)
     : QWidget(parent)
@@ -252,7 +267,10 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
-    connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
+    connect(_ui->remotePollIntervalSpinBox,
+            static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+            this,
+            &AdvancedSettings::slotRemotePollIntervalChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
     connect(_ui->debugArchiveButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotCreateDebugArchive);
 
@@ -294,10 +312,7 @@ AdvancedSettings::~AdvancedSettings()
 
 QSize AdvancedSettings::sizeHint() const
 {
-    return {
-        ownCloudGui::settingsDialogSize().width(),
-        QWidget::sizeHint().height()
-    };
+    return {ownCloudGui::settingsDialogSize().width(), QWidget::sizeHint().height()};
 }
 
 void AdvancedSettings::loadMiscSettings()
@@ -425,30 +440,59 @@ void AdvancedSettings::slotIgnoreFilesEditor()
 
 void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString &)> completion)
 {
-    const auto caption = tr("Create Debug Archive");
-    const auto directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const auto destination = QFileDialog::getSaveFileUrl(this,
+                                                         tr("Create Debug Archive"),
+                                                         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                                                         tr("Zip Archives") + " (*.zip)");
 
+    if (!destination.isLocalFile() || destination.toLocalFile().isEmpty()) {
+        return;
+    }
+
+    std::shared_ptr<void> accessKeepAlive;
 #ifdef Q_OS_MACOS
-    // QFileDialog gives up the sandbox access to the chosen file before returning, so only the
-    // native panel can keep it while the archive is written.
-    Mac::SandboxFilePicker::selectFileToSave(window()->windowHandle(), caption, directory, u"zip"_s, std::move(completion));
-#else
-    completion(QFileDialog::getSaveFileName(this, caption, directory, tr("Zip Archives") + u" (*.zip)"_s));
+    auto scopedAccess = Utility::MacSandboxSecurityScopedAccess::create(destination);
+
+    if (!scopedAccess->isValid()) {
+        QMessageBox::critical(this,
+                              tr("Failed to Access File"),
+                              tr("Could not access the selected location. Please try again or choose a different location."));
+        return;
+    }
+    // Keep the security scoped access alive until the background archiving finishes.
+    accessKeepAlive = std::shared_ptr<void>(std::move(scopedAccess));
 #endif
 }
 
-void AdvancedSettings::slotCreateDebugArchive()
-{
-    const QPointer<AdvancedSettings> settings(this);
-    _debugArchiveLocationPicker([settings](const QString &destination) {
-        if (!settings || destination.isEmpty() || !createDebugArchive(destination)) {
+    const auto archiveLocalFile = destination.toLocalFile();
+
+    // Archiving reads and compresses every log, so run it off the GUI thread to avoid freezing.
+    _ui->debugArchiveButton->setEnabled(false);
+
+    auto watcher = new QFutureWatcher<DebugArchiveResult>(this);
+    connect(watcher, &QFutureWatcher<DebugArchiveResult>::finished, this, [this, watcher, archiveLocalFile]() {
+        _ui->debugArchiveButton->setEnabled(true);
+
+        const auto result = watcher->result();
+        watcher->deleteLater();
+
+        if (!result.success) {
+            QMessageBox::critical(this, tr("Failed to create debug archive"), result.errorMessage);
             return;
         }
 
-        QMessageBox::information(settings,
+        const auto archiveInfo = QFileInfo(archiveLocalFile);
+        const auto lookupInfo = QFileInfo(QStringLiteral("%1-lookup.txt").arg(archiveLocalFile));
+        QMessageBox::information(this,
                                  tr("Debug Archive Created"),
-                                 tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
+                                 tr("The anonymized debug archive %1 was created with its lookup file at %2.\n"
+                                    "Keep %3 private and never share it with the archive.")
+                                     .arg(archiveInfo.fileName(), archiveInfo.absoluteDir().path(), lookupInfo.fileName()));
     });
+
+    watcher->setFuture(QtConcurrent::run([archiveLocalFile, accessKeepAlive]() {
+        return createDebugArchive(archiveLocalFile);
+    }));
 }
 
 void AdvancedSettings::slotRemotePollIntervalChanged(int seconds)
