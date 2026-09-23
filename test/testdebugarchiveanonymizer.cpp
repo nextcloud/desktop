@@ -14,6 +14,7 @@
 
 #include "archive/anonymizer.h"
 #include "archive/debugarchiveanonymizer.h"
+#include <array>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -48,6 +49,22 @@ bool writeGzip(const QString &path, const QString &content)
     const auto bytesWritten = gzwrite(gzipFile, utf8Bytes.constData(), static_cast<unsigned>(utf8Bytes.size()));
     gzclose(gzipFile);
     return bytesWritten == static_cast<int>(utf8Bytes.size());
+}
+
+QByteArray readGzip(const QString &path)
+{
+    const auto gzipFile = gzopen(path.toUtf8().constData(), "rb");
+    if (!gzipFile) {
+        return {};
+    }
+    QByteArray content;
+    std::array<char, 4096> buffer{};
+    for (auto bytesRead = gzread(gzipFile, buffer.data(), static_cast<unsigned>(buffer.size())); bytesRead > 0;
+         bytesRead = gzread(gzipFile, buffer.data(), static_cast<unsigned>(buffer.size()))) {
+        content.append(buffer.data(), bytesRead);
+    }
+    gzclose(gzipFile);
+    return content;
 }
 }
 
@@ -178,6 +195,32 @@ private Q_SLOTS:
         QVERIFY(!outputText.contains(QLatin1String("ProxySecret456")));
     }
 
+    void testConfigDropsBinaryBlobValues()
+    {
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        const auto sourcePath = temporaryDir.filePath(QStringLiteral("nextcloud.cfg"));
+        const auto destinationPath = temporaryDir.filePath(QStringLiteral("out.cfg"));
+        // The bookmark embeds the real home path in bytes, so it must be dropped rather than scrubbed.
+        const auto content = QStringLiteral(
+            "[Accounts]\n"
+            "0\\dav_user=username\n"
+            "0\\Folders\\1\\securityScopedBookmarkData=\"@ByteArray(book\\0\\0Users\\0\\0secretuser\\0\\0)\"\n"
+            "0\\account_uuid=@Variant(\\0\\0\\0\\x7fQUuid)\n");
+        QVERIFY(writeText(sourcePath, content));
+
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("username"));
+
+        QVERIFY(DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, sourcePath, destinationPath));
+        const auto outputText = readText(destinationPath);
+        QVERIFY(outputText.contains(QLatin1String("user1")));
+        QVERIFY(!outputText.contains(QLatin1String("securityScopedBookmarkData")));
+        QVERIFY(!outputText.contains(QLatin1String("secretuser")));
+        QVERIFY(!outputText.contains(QLatin1String("@ByteArray")));
+        QVERIFY(!outputText.contains(QLatin1String("@Variant")));
+    }
+
     void testWriteLookupTable()
     {
         QTemporaryDir temporaryDir;
@@ -202,6 +245,50 @@ private Q_SLOTS:
         QVERIFY(!DebugArchiveAnonymizer::anonymizeLogFile(anonymizer,
                                                           temporaryDir.filePath(QStringLiteral("does-not-exist.log")),
                                                           temporaryDir.filePath(QStringLiteral("out.log"))));
+    }
+
+    void testAnonymizeLogToGzipDestination_data()
+    {
+        QTest::addColumn<bool>("gzipSource");
+        QTest::newRow("plain source") << false;
+        QTest::newRow("gzip source") << true;
+    }
+
+    void testAnonymizeLogToGzipDestination()
+    {
+        QFETCH(bool, gzipSource);
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        const auto sourcePath = temporaryDir.filePath(gzipSource ? u"nextcloud.log.gz"_s : u"nextcloud.log"_s);
+        const auto destinationPath = temporaryDir.filePath(u"out.log.gz"_s);
+        const auto logContent = u"sync for username at https://cloud.example.com\nsecond line from 192.168.1.5 caf\u00e9\n"_s;
+        QVERIFY(gzipSource ? writeGzip(sourcePath, logContent) : writeText(sourcePath, logContent));
+
+        Anonymizer anonymizer;
+        anonymizer.seedUser(u"username"_s);
+        anonymizer.seedServer(u"https://cloud.example.com"_s);
+
+        QVERIFY(DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, sourcePath, destinationPath));
+        // The file is gzip, not plain text: the magic bytes identify it.
+        QFile destinationFile(destinationPath);
+        QVERIFY(destinationFile.open(QIODevice::ReadOnly));
+        QCOMPARE(destinationFile.read(2), QByteArray("\x1f\x8b"));
+
+        const auto outputText = QString::fromUtf8(readGzip(destinationPath));
+        QVERIFY(!outputText.contains(u"username"_s));
+        QVERIFY(!outputText.contains(u"cloud.example.com"_s));
+        QVERIFY(!outputText.contains(u"192.168.1.5"_s));
+        QVERIFY(outputText.contains(u"user1"_s));
+        QVERIFY(outputText.endsWith(u"caf\u00e9\n"_s));
+        QCOMPARE(outputText.count(u'\n'), 2);
+    }
+
+    void testAnonymizeLogToGzipDestinationFailsForMissingSource()
+    {
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        Anonymizer anonymizer;
+        QVERIFY(!DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, temporaryDir.filePath(u"does-not-exist.log"_s), temporaryDir.filePath(u"out.log.gz"_s)));
     }
 };
 
