@@ -94,10 +94,8 @@ extension NKError {
             account: dbManager.account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
+            remoteInterface: remoteInterface,
             log: log
-        ) else {
-            return NSFileProviderError(.filenameCollision)
-        }
-        return NSError.fileProviderErrorForCollision(with: collidingItem)
+        )
     }
 }
