@@ -67,7 +67,7 @@ func upload(
     etag: String?,
     date: Date?,
     size: Int64?,
-    remoteError: NKError
+    failure: UploadFailure?
 ) {
     let uploadLogger = FileProviderLogger(category: "upload", log: log)
 
@@ -88,7 +88,8 @@ func upload(
             if propfindError == .success, let availableBytes = files.first?.quotaAvailableBytes, availableBytes >= 0, fileSize > availableBytes {
                 uploadLogger.info("Refusing upload: file size \(fileSize) bytes exceeds available server quota of \(availableBytes) bytes.", [.url: remotePath])
 
-                return (nil, nil, nil, nil, NKError(statusCode: 507, fallbackDescription: "Insufficient quota on the server."))
+                let error = NKError(statusCode: 507, fallbackDescription: "Insufficient quota on the server.")
+                return (nil, nil, nil, nil, .other(error))
             } else if propfindError != .success {
                 uploadLogger.info("Could not check available quota. Proceeding with upload anyway.", [.error: propfindError, .url: parentRemotePath])
             }
@@ -148,7 +149,15 @@ func upload(
             progressHandler: progressHandler
         )
 
-        return (ocId, etag, date as? Date, size, remoteError)
+        let failure: UploadFailure? = if remoteError == .success {
+            nil
+        } else if creatingNewFile, remoteError.isPreconditionFailedError {
+            .destinationCollision(remoteError)
+        } else {
+            .other(remoteError)
+        }
+
+        return (ocId, etag, date as? Date, size, failure)
     }
 
     let chunkUploadId = chunkUploadIdentifier(
@@ -203,7 +212,7 @@ func upload(
         .where { $0.remoteChunkStoreFolderName == chunkUploadId }
         .toUnmanagedResults()
 
-    let (_, file, chunksDirectory, nkError) = await remoteInterface.chunkedUpload(
+    let (_, file, chunksDirectory, failure) = await remoteInterface.chunkedUpload(
         localPath: localFilePath,
         remotePath: remotePath,
         remoteChunkStoreFolderName: chunkUploadId,
@@ -275,5 +284,5 @@ func upload(
         uploadLogger.info("File successfully uploaded in chunks.", [.url: remotePath])
     }
 
-    return (file?.ocId, file?.etag, file?.date, file?.size, nkError)
+    return (file?.ocId, file?.etag, file?.date, file?.size, failure)
 }

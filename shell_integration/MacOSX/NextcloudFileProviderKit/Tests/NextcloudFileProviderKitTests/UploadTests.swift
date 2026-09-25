@@ -37,7 +37,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             log: FileProviderLogMock()
         )
 
-        XCTAssertEqual(result.remoteError, .success)
+        XCTAssertNil(result.failure)
         XCTAssertEqual(result.size, Int64(data.count))
         XCTAssertNotNil(result.ocId)
         XCTAssertNotNil(result.etag)
@@ -80,7 +80,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         )
         let expectedChunkCount = Int(ceil(Double(data.count) / Double(chunkSize)))
 
-        XCTAssertEqual(result.remoteError, .success)
+        XCTAssertNil(result.failure)
         XCTAssertEqual(result.size, Int64(data.count))
         XCTAssertNotNil(result.ocId)
         XCTAssertNotNil(result.etag)
@@ -138,7 +138,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             log: FileProviderLogMock()
         )
 
-        XCTAssertEqual(result.remoteError.errorCode, 500)
+        XCTAssertEqual(result.failure?.underlyingError.errorCode, 500)
         XCTAssertTrue(FileManager.default.fileExists(atPath: chunkDirectory.path))
         let storedChunks = try FileManager.default.contentsOfDirectory(atPath: chunkDirectory.path)
         XCTAssertEqual(storedChunks.count, Int(ceil(Double(data.count) / Double(chunkSize))))
@@ -183,7 +183,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             log: FileProviderLogMock()
         )
 
-        XCTAssertEqual(result.remoteError.errorCode, 500)
+        XCTAssertEqual(result.failure?.underlyingError.errorCode, 500)
         XCTAssertFalse(FileManager.default.fileExists(atPath: chunkDirectory.path))
         XCTAssertEqual(
             Self.dbManager.ncDatabase().objects(RemoteFileChunk.self)
@@ -256,7 +256,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             chunkUploadCompleteHandler: { uploadedChunks.append($0) }
         )
 
-        XCTAssertEqual(result.remoteError, .success)
+        XCTAssertNil(result.failure)
         XCTAssertEqual(result.size, Int64(data.count))
         XCTAssertNotNil(result.ocId)
         XCTAssertNotNil(result.etag)
@@ -352,7 +352,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             chunkUploadCompleteHandler: { uploadedChunks.append($0) }
         )
 
-        XCTAssertEqual(result.remoteError, .success)
+        XCTAssertNil(result.failure)
         XCTAssertEqual(result.size, Int64(data.count))
         XCTAssertNotNil(result.ocId)
         XCTAssertNotNil(result.etag)
@@ -430,7 +430,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             chunkUploadCompleteHandler: { uploadedChunks.append($0) }
         )
 
-        XCTAssertEqual(result.remoteError, .success)
+        XCTAssertNil(result.failure)
         XCTAssertEqual(result.size, Int64(data.count))
         XCTAssertNotNil(result.ocId)
         XCTAssertNotNil(result.etag)
@@ -504,7 +504,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             chunkUploadCompleteHandler: { uploadedChunks.append($0) }
         )
 
-        XCTAssertEqual(result.remoteError, .success)
+        XCTAssertNil(result.failure)
 
         // The old metadata pointer is consumed before it is replaced with the new attempt.
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: itemIdentifier)?.chunkUploadId)
