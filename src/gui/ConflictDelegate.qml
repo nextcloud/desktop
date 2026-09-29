@@ -24,8 +24,7 @@ Item {
     required property url existingPreviewUrl
     required property url conflictPreviewUrl
     required property var model
-    required property string existingFilePath
-    required property string conflictFilePath
+    required property int index
 
     readonly property int minimumRowHeight: 100
 
@@ -86,6 +85,37 @@ Item {
 
             onSelectedChanged: function() {
                 model.existingSelected = itemSelected
+            }
+        }
+
+        EnforcedPlainTextLabel {
+            id: openFolderLabel
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            elide: Text.ElideRight
+            text: root.ListView.view.model.model.fileManagerText()
+            Layout.leftMargin: Style.resolveConflictsLabelMargin
+            color: Style.ncBlue
+            font.underline: true
+
+            MouseArea {
+                id: linkMouseArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+
+                onClicked: {
+                    let success = root.ListView.view.model.model.openConflictFolder(index);
+
+                    if (!success) {
+                        parent.text = qsTr("Folder not found");
+                        parent.color = Style.wizardErrorText;
+
+                        openFolderLabel.font.underline = false;
+                        linkMouseArea.cursorShape = Qt.ArrowCursor;
+                        linkMouseArea.enabled = false;
+                    }
+                }
             }
         }
     }
