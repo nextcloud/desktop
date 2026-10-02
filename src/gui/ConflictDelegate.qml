@@ -24,6 +24,8 @@ Item {
     required property url existingPreviewUrl
     required property url conflictPreviewUrl
     required property var model
+    required property string existingFilePath
+    required property string conflictFilePath
 
     readonly property int minimumRowHeight: 100
 
@@ -44,7 +46,7 @@ Item {
         font.pixelSize: Style.fontPixelSizeResolveConflictsDialog
     }
 
-    RowLayout {
+        RowLayout {
         id: versionDetails
 
         anchors.top: existingFileNameLabel.bottom
@@ -53,9 +55,12 @@ Item {
         anchors.right: parent.right
         anchors.bottomMargin: 8
 
+        spacing: Style.standardSpacing
+
         ConflictItemFileInfo {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.preferredWidth: 1
 
             itemSelected: root.conflictSelected
             itemPreviewUrl: root.conflictPreviewUrl
@@ -71,6 +76,7 @@ Item {
         ConflictItemFileInfo {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.preferredWidth: 1
 
             itemSelected: root.existingSelected
             itemPreviewUrl: root.existingPreviewUrl
