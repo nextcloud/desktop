@@ -24,8 +24,17 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
     private let displayFileActions: Bool
     private let remoteSupportsTrash: Bool
 
+    /// The stored lock can outlive the real one, because the server drops a lapsed lock only when it next reads or cleans up the lock. A lock without a known timeout counts as held.
+    private var lockHasExpired: Bool {
+        guard let lockTimeOut = metadata.lockTimeOut else {
+            return false
+        }
+
+        return lockTimeOut <= Date()
+    }
+
     private var lockStateAllowsModifications: Bool {
-        metadata.lock == false || (
+        metadata.lock == false || lockHasExpired || (
             metadata.lockOwnerType == NKLockType.token.rawValue &&
                 account.id == metadata.lockOwner &&
                 metadata.lockToken != nil
@@ -283,10 +292,10 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             ]
         }
 
+        // `lockStateAllowsModifications` already treats a lapsed lock as released.
         if metadata.lock,
            !lockStateAllowsModifications,
-           metadata.lockOwnerType != NKLockType.user.rawValue || metadata.lockOwner != account.username,
-           metadata.lockTimeOut ?? Date() > Date()
+           metadata.lockOwnerType != NKLockType.user.rawValue || metadata.lockOwner != account.username
         {
             return [
                 .userReadable
