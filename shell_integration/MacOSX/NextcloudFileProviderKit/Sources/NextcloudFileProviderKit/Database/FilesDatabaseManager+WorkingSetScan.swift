@@ -109,6 +109,30 @@ extension FilesDatabaseManager {
         } ?? false
     }
 
+    ///
+    /// Undo the tombstones a pass wrote for the given items, so a pass which stopped early does not report as deleted what may have moved into a part it did not reach.
+    ///
+    /// A row the system had right before its tombstone keeps its mark across the revive, so the derivation does not report it again.
+    ///
+    func reviveTombstones(ocIds: [String]) {
+        guard !ocIds.isEmpty else {
+            return
+        }
+
+        write("Could not revive the tombstones of a pass which stopped early.", durability: .relaxed) { db in
+            for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
+                try ItemMetadataRecord
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.Columns.deleted == true)
+                    .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: false))
+
+                // The tombstone and the revive are the only revisions since the row was reported.
+                try ItemMetadataRecord
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn - 2)
+                    .updateAll(db, ItemMetadataRecord.reportedRevisionColumn.set(to: ItemMetadataRecord.revisionColumn))
+            }
+        }
+    }
+
     /// Whether a live materialized item is stored anywhere below the directory at `remotePath`, or `nil` when the read fails.
     func hasMaterialisedItem(below remotePath: String) -> Bool? {
         read("Could not look for materialized items below a directory.", [.url: remotePath]) { db in
