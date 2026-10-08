@@ -99,6 +99,47 @@ extension DatabaseTestSuites {
             #expect(manager.hasMaterialisedItem(below: root + "/a/bb") == false, "A sibling with a common prefix is not below.")
         }
 
+        @Test func materialisedItemsOfTheAccountAreFoundUnderAnyFilesRoot() throws {
+            let account = DatabaseTestSuites.account
+            var trashed = DatabaseTestSuites.makeFile(ocId: "trashed", fileName: "trashed.txt", serverUrl: account.trashUrl)
+            trashed.downloaded = true
+            try manager.insertForTesting(trashed)
+            var gone = DatabaseTestSuites.makeFile(ocId: "gone", fileName: "gone.txt", serverUrl: account.davFilesUrl)
+            gone.downloaded = true
+            gone.deleted = true
+            try manager.insertForTesting(gone)
+            let previousAccount = Account(user: account.username, id: account.id, serverUrl: "https://previous.example.com", password: account.password)
+            var stale = DatabaseTestSuites.makeFile(ocId: "stale", fileName: "stale.txt", serverUrl: previousAccount.davFilesUrl, account: previousAccount)
+            stale.downloaded = true
+            try manager.insertForTesting(stale)
+
+            #expect(manager.hasMaterialisedItem(of: account) == false, "Neither a trashed, a deleted nor another account's row counts.")
+
+            var normalized = DatabaseTestSuites.makeFile(ocId: "normalized", fileName: "kept.txt", serverUrl: account.serverUrl + "/other-root")
+            normalized.downloaded = true
+            try manager.insertForTesting(normalized)
+
+            #expect(manager.hasMaterialisedItem(of: account) == true)
+        }
+
+        @Test func externalStoragesBelowADirectoryAreFound() throws {
+            let root = DatabaseTestSuites.account.davFilesUrl
+            try manager.insertForTesting(makeDirectory(ocId: "a", fileName: "a"))
+            var mount = makeDirectory(ocId: "mount", fileName: "mount", serverUrl: root + "/a")
+            mount.mountType = "external-session"
+            try manager.insertForTesting(mount)
+            var gone = makeDirectory(ocId: "gone", fileName: "gone", serverUrl: root + "/b")
+            gone.mountType = "external"
+            gone.deleted = true
+            try manager.insertForTesting(gone)
+            try manager.insertForTesting(makeDirectory(ocId: "b", fileName: "b"))
+
+            #expect(manager.hasExternalStorage(below: root + "/a") == true)
+            #expect(manager.hasExternalStorage(below: root) == true)
+            #expect(manager.hasExternalStorage(below: root + "/b") == false, "A deleted row does not count.")
+            #expect(manager.hasExternalStorage(below: root + "/a/mount") == false, "The mount's own row is not below itself.")
+        }
+
         @Test func aLiveOccupantOfAnAddressIsFound() throws {
             let root = DatabaseTestSuites.account.davFilesUrl
             var old = makeDirectory(ocId: "d-old", fileName: "d")
@@ -123,6 +164,8 @@ extension DatabaseTestSuites {
 
             #expect(manager.scannedRemoteStates() == nil)
             #expect(manager.hasMaterialisedItem(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)
+            #expect(manager.hasMaterialisedItem(of: DatabaseTestSuites.account) == nil)
+            #expect(manager.hasExternalStorage(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)
             #expect(manager.liveDirectoryOccupies(serverUrl: DatabaseTestSuites.account.davFilesUrl, fileName: "a", otherThan: "x") == nil)
             manager.recordScannedRemoteStates(["a": "b"], forgetting: ["a"])
             manager.recordScannedRemoteStates([:], forgetting: [])
