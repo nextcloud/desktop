@@ -1276,28 +1276,15 @@ public final class FilesDatabaseManager: Sendable {
                 }
             }
 
-            // Look for deleted children recursively
-            for serverUrl in deletedItems.filter(\.directory).map({ $0.remotePath() }) {
-                let children = try ItemMetadataRecord
-                    .filter(
-                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
-                            && ItemMetadataRecord.syncedAfter(date)
-                    )
-                    .fetchRecords(db, logger: logger)
-
+            for directory in deletedItems.filter(\.directory) {
+                let children = try deletableDescendants(of: directory, in: db).filter(\.deleted)
                 for child in children {
-                    guard child.isLockFileOfLocalOrigin == false else {
-                        logger.info("Excluding item from deletion because it is a lock file from local origin.", [.item: child.ocId, .name: child.fileName])
+                    guard deletedItemIdentifiers.insert(child.ocId).inserted else {
                         continue
                     }
 
-                    guard !deletedItemIdentifiers.contains(child.ocId) else {
-                        continue
-                    }
-
-                    deletedItemIdentifiers.insert(child.ocId)
                     deletedItems.append(child.metadata)
-                    logger.debug("Appended deleted item to working set changes.", [.item: child.ocId, .url: serverUrl])
+                    logger.debug("Appended deleted item to working set changes.", [.item: child.ocId, .url: directory.remotePath()])
                 }
             }
 
