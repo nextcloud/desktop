@@ -316,7 +316,7 @@ struct EnumeratorPersistenceTests {
         try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity))
 
         #expect(remote.readOperationCount == 1)
-        #expect(observer.deletedItemIdentifiers == [.init(folder.identifier)])
+        #expect(Set(observer.deletedItemIdentifiers) == [.init(folder.identifier), .init(file.identifier)])
     }
 
     private func storeFolderAndFile(at previousAccount: Account) throws {
