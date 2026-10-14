@@ -264,6 +264,37 @@ extension FilesDatabaseManager {
             .fetchRecord(db, logger: logger)
     }
 
+    func deletableDescendants(of directory: SendableItemMetadata, in db: Database) throws -> [ItemMetadataRecord] {
+        guard directory.uploaded,
+              directory.status < Status.inUpload.rawValue,
+              !directory.isLockFileOfLocalOrigin,
+              !directory.isTrashed
+        else { return [] }
+
+        typealias Columns = ItemMetadataRecord.Columns
+        let hasReplacement = try !ItemMetadataRecord
+            .filter(
+                Columns.account == directory.account
+                    && Columns.directory == true
+                    && Columns.deleted == false
+                    && Columns.ocId != directory.ocId
+                    && ItemMetadataRecord.hasLocation(serverUrl: directory.serverUrl, fileName: directory.fileName)
+            )
+            .isEmpty(db)
+        guard !hasReplacement else { return [] }
+
+        return try ItemMetadataRecord
+            .filter(
+                Columns.account == directory.account
+                    && Columns.uploaded == true
+                    && Columns.status < Status.inUpload.rawValue
+                    && Columns.isLockFileOfLocalOrigin == false
+                    && ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true)
+            )
+            .fetchRecords(db, logger: logger)
+            .filter { !$0.isTrashed }
+    }
+
     ///
     /// Put `incoming`, a directory about to be written, at its location without mixing up the contents of folders.
     ///
