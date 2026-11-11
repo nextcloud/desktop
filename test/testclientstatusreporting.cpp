@@ -70,9 +70,9 @@ private Q_SLOTS:
         };
         account->setCapabilities(capabilities);
 
-        fakeQnam->setOverride([this, fakeQnam](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
+        fakeQnam->setOverride([this, fakeQnam](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) -> QNetworkReply * {
             if (req.url().path() != u"/ocs/v2.php/apps/security_guard/diagnostics"_s) {
-                return static_cast<QNetworkReply *>(nullptr);
+                return new FakeErrorReply{op, req, fakeQnam, 404};
             }
             QNetworkReply *reply = nullptr;
             const auto reqBody = device->peek(device->bytesAvailable());
