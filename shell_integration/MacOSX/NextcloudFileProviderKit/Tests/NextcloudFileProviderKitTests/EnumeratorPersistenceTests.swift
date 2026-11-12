@@ -79,6 +79,79 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
     }
 
+    @Test func refusesDAVReadsBeforeReplacingTheAccountSession() async throws {
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator(.rootContainer))
+        manager.invalidateForDAVAccountChange()
+
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
+            try await observer.enumerateItems()
+        }
+        #expect(remote.readOperationCount == 0)
+        #expect(observer.items.isEmpty)
+    }
+
+    @Test func accountChangeCancelsActiveEnumerationWithoutWaitingForItsResponse() async throws {
+        file.versionIdentifier = "file-v2"
+        let (requestStarted, reportRequestStarted) = AsyncStream<Void>.makeStream()
+        let (resumeRead, releaseRead) = AsyncStream<Void>.makeStream()
+        defer { releaseRead.finish() }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let url = try #require(URL(string: folder.remotePath))
+        let (networkTask, networkCompletion) = observedNetworkTask(in: session, url: url)
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, taskHandler in taskHandler(networkTask) }
+        remote.enumerateHandler = {
+            reportRequestStarted.yield(())
+            reportRequestStarted.finish()
+            // Simulate a response already queued for delivery when cancellation arrives.
+            await Task.detached {
+                var iterator = resumeRead.makeAsyncIterator()
+                _ = await iterator.next()
+            }.value
+            #expect(Task.isCancelled)
+        }
+
+        let enumerator = try makeEnumerator(.init(folder.identifier))
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let observer = MockChangeObserver(enumerator: enumerator)
+        let enumeration = Task {
+            do {
+                try await observer.enumerateChanges(from: anchor)
+                return nil as NSFileProviderError.Code?
+            } catch {
+                return (error as? NSFileProviderError)?.code
+            }
+        }
+        defer { enumeration.cancel() }
+        try #require(try await nextTestValue(from: requestStarted) != nil)
+
+        let operations = manager.syncOperations
+        operations.stopAcceptingWork()
+        let rejected = MockChangeObserver(enumerator: enumerator)
+        await #expect(throws: NSFileProviderError(.serverUnreachable)) {
+            try await rejected.enumerateChanges(from: anchor)
+        }
+        #expect(remote.readOperationCount == 1)
+
+        #expect(await operations.waitForWrites(timeout: asyncTestTimeout))
+        #expect(try await nextTestValue(from: networkCompletion) == NSURLErrorCancelled)
+        let incomingAccount = Account(
+            user: account.username,
+            id: account.id,
+            serverUrl: "https://replacement.example.invalid",
+            password: account.password
+        )
+        let replacement = try manager.replacingDAVAccount(with: incomingAccount)
+        manager.invalidateForDAVAccountChange()
+        releaseRead.finish()
+
+        #expect(try await testTaskValue(of: enumeration) == .syncAnchorExpired)
+        #expect(observer.finishes.isEmpty)
+        #expect(observer.changedItems.isEmpty)
+        #expect(observer.deletedItemIdentifiers.isEmpty)
+        #expect(replacement.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
+    }
+
     @Test func workingSetKeepsItsAnchorAndReportsTheChangeAfterRetry() async throws {
         folder.versionIdentifier = "folder-v2"
         file.versionIdentifier = "file-v2"
@@ -172,7 +245,6 @@ struct EnumeratorPersistenceTests {
 
         let newFolder = await Enumerator.readServerUrl(
             account.davFilesUrl,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             depth: .targetAndDirectChildren,
@@ -235,7 +307,6 @@ struct EnumeratorPersistenceTests {
 
         let result = await Enumerator.readCompleteDirectory(
             requestedDirectoryURL,
-            account: account,
             remoteInterface: nextcloudKitForDAVRead(account: account),
             dbManager: manager,
             expectedDirectoryOcId: directoryOcId,
@@ -310,7 +381,6 @@ struct EnumeratorPersistenceTests {
         let manager = DatabaseTestSuites.makeManager(account: account)
         let result = await Enumerator.readServerUrl(
             parsedURL.absoluteString,
-            account: account,
             sourceMetadata: metadata,
             remoteInterface: remote,
             dbManager: manager,
@@ -367,7 +437,6 @@ struct EnumeratorPersistenceTests {
         let manager = DatabaseTestSuites.makeManager(account: account)
         let result = await Enumerator.readServerUrl(
             directoryURL,
-            account: account,
             remoteInterface: nextcloudKitForDAVRead(account: account),
             dbManager: manager,
             depth: .targetAndDirectChildren,
@@ -644,7 +713,6 @@ struct EnumeratorPersistenceTests {
 
         let result = await Enumerator.readCompleteDirectory(
             folder.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             log: FileProviderLogMock()
@@ -733,7 +801,6 @@ struct EnumeratorPersistenceTests {
         }
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             pageSize: pageSize,
@@ -762,7 +829,6 @@ struct EnumeratorPersistenceTests {
         // Change enumeration must still discover the lock before the failed item listing is retried.
         let workingSet = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             log: FileProviderLogMock()
@@ -837,7 +903,6 @@ struct EnumeratorPersistenceTests {
 
         let result = await Enumerator.readServerUrl(
             file.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             depth: .target,
@@ -860,7 +925,6 @@ struct EnumeratorPersistenceTests {
 
         let result = await Enumerator.readServerUrl(
             file.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             depth: .target,
@@ -980,7 +1044,6 @@ struct EnumeratorPersistenceTests {
             case .folderItems:
                 await Enumerator.readCompleteDirectory(
                     folder.remotePath,
-                    account: account,
                     remoteInterface: remote,
                     dbManager: manager,
                     log: FileProviderLogMock()
@@ -1054,7 +1117,6 @@ struct EnumeratorPersistenceTests {
 
         let result = await Enumerator.readServerUrl(
             folder.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             log: FileProviderLogMock()
@@ -1217,7 +1279,6 @@ struct EnumeratorPersistenceTests {
                 // The normal listing must publish the remote edit while the local retry stays guarded.
                 let listing = await Enumerator.readServerUrl(
                     folder.remotePath,
-                    account: account,
                     remoteInterface: remote,
                     dbManager: reopened,
                     depth: .targetAndDirectChildren,
@@ -1285,7 +1346,6 @@ struct EnumeratorPersistenceTests {
                 #expect(moveError == .success)
                 let read = await Enumerator.readServerUrl(
                     newPath,
-                    account: account,
                     remoteInterface: remote,
                     dbManager: manager,
                     depth: .target,
@@ -1348,10 +1408,9 @@ struct EnumeratorPersistenceTests {
                 break
             }
         }
-        let olderRead = Task { [account, manager] in
+        let olderRead = Task { [manager] in
             await Enumerator.readServerUrl(
                 remoteFolderPath,
-                account: account,
                 remoteInterface: delayedRemote,
                 dbManager: manager,
                 depth: .targetAndDirectChildren,
@@ -1441,7 +1500,6 @@ struct EnumeratorPersistenceTests {
 
         let downloadListing = await Enumerator.readServerUrl(
             folder.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             expectedDirectoryOcId: folder.identifier,
@@ -1815,7 +1873,6 @@ struct EnumeratorPersistenceTests {
                 }
                 let read = await Enumerator.readServerUrl(
                     account.davFilesUrl,
-                    account: account,
                     remoteInterface: remote,
                     dbManager: manager,
                     log: FileProviderLogMock()
@@ -1890,7 +1947,6 @@ struct EnumeratorPersistenceTests {
                 #expect(remote.item(remotePath: newFilePath, account: account.ncKitAccount)?.identifier == original.ocId)
                 let read = await Enumerator.readServerUrl(
                     account.davFilesUrl,
-                    account: account,
                     remoteInterface: remote,
                     dbManager: manager,
                     log: FileProviderLogMock()
@@ -2091,7 +2147,6 @@ struct EnumeratorPersistenceTests {
             #expect(moveError == .success)
             let read = await Enumerator.readServerUrl(
                 account.davFilesUrl,
-                account: account,
                 remoteInterface: remote,
                 dbManager: manager,
                 log: FileProviderLogMock()
@@ -2169,7 +2224,6 @@ struct EnumeratorPersistenceTests {
     private func readFile(database: FilesDatabaseManager? = nil) async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             file.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: database ?? manager,
             depth: .target,
@@ -2424,7 +2478,6 @@ struct EnumeratorPersistenceTests {
     private func readFolder() async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             folder.remotePath,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             depth: .targetAndDirectChildren,
@@ -2435,7 +2488,6 @@ struct EnumeratorPersistenceTests {
     private func makeEnumerator(_ identifier: NSFileProviderItemIdentifier) throws -> Enumerator {
         try Enumerator(
             enumeratedItemIdentifier: identifier,
-            account: account,
             remoteInterface: remote,
             dbManager: manager,
             log: FileProviderLogMock()

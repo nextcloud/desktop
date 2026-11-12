@@ -82,12 +82,17 @@ extension Enumerator {
 
         let id = UUID()
         containerItemSnapshot.withLock { $0 = (id, []) }
-        Task {
+        runEnumerationTask { [self, serverUrl] in
+            if let error = enumerationErrorIfStopped(staleAccountError: .cannotSynchronize) {
+                observer.finishEnumeratingWithError(error)
+                return
+            }
+
             let signposter = EnumerationSignposter.signposter
             let pageWorkState = signposter.beginInterval(
                 "EnumeratePageWork",
                 id: signposter.makeSignpostID(),
-                "serverUrl=\(self.serverUrl, privacy: .public)"
+                "serverUrl=\(serverUrl, privacy: .public)"
             )
             defer { signposter.endInterval("EnumeratePageWork", pageWorkState) }
             let start = ContinuousClock().now
@@ -95,7 +100,6 @@ extension Enumerator {
             let result: RemoteReadResult = if enumeratedItemMetadata?.directory == false {
                 await Self.readServerUrl(
                     serverUrl,
-                    account: account,
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
                     dbManager: dbManager,
@@ -104,7 +108,6 @@ extension Enumerator {
             } else {
                 await Self.readCompleteDirectory(
                     serverUrl,
-                    account: account,
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
                     dbManager: dbManager,
@@ -113,6 +116,10 @@ extension Enumerator {
                 )
             }
 
+            if let error = enumerationErrorIfStopped(staleAccountError: .cannotSynchronize) {
+                observer.finishEnumeratingWithError(error)
+                return
+            }
             guard result.error == nil, let items = result.metadatas else {
                 if result.error == .staleRemoteRead,
                    let directory = enumeratedItemMetadata,

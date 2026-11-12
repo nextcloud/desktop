@@ -303,7 +303,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         @Sendable func assertListingReportsPendingUpload() async {
             let listing = await Enumerator.readCompleteDirectory(
                 Self.account.davFilesUrl,
-                account: Self.account,
                 remoteInterface: listingInterface,
                 dbManager: dbManager,
                 log: log
@@ -557,7 +556,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         remoteItem.remotePath = account.davFilesUrl + "/" + rediscoveredFilename
         let read = await Enumerator.readServerUrl(
             remoteItem.remotePath,
-            account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             depth: .target,
@@ -823,7 +821,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             for serverPath in [remoteFolder.remotePath, account.davFilesUrl] {
                 let read = await Enumerator.readServerUrl(
                     serverPath,
-                    account: account,
                     remoteInterface: remoteInterface,
                     dbManager: dbManager,
                     isWorkingSetScan: true,
@@ -844,7 +841,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         for _ in 0 ..< readCount {
             let read = await Enumerator.readServerUrl(
                 baseVersionFromFolderListing ? account.davFilesUrl : relocatedPath,
-                account: account,
                 remoteInterface: remoteInterface,
                 dbManager: dbManager,
                 depth: baseVersionFromFolderListing ? .targetAndDirectChildren : .target,
@@ -867,7 +863,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         if baseVersionFromFolderListing {
             let downloadRead = await Enumerator.readServerUrl(
                 account.davFilesUrl,
-                account: account,
                 remoteInterface: remoteInterface,
                 dbManager: dbManager,
                 expectedDirectoryOcId: rootItem.identifier,
@@ -1477,7 +1472,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let read = await Enumerator.readServerUrl(
             Self.account.davFilesUrl,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             depth: .targetAndDirectChildren,

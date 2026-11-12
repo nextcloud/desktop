@@ -152,6 +152,10 @@ func upload(
     remoteError: NKError
 ) {
     await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
+        let operation = SyncOperations.Operation.current
+        operation?.setUploadCancellation { cancellation.cancel(forAccountChange: true) }
+        defer { operation?.setUploadCancellation(nil) }
+
         var result = await performUpload(
             fileLocatedAt: localFilePath,
             toRemotePath: remotePath,
@@ -166,7 +170,7 @@ func upload(
             options: options,
             log: log,
             requestHandler: { request in
-                cancellation.register(request: request)
+                cancellation.register(request: request, canPause: { dbManager.syncOperations.isAcceptingWork })
                 requestHandler(request)
             },
             taskHandler: { task in
@@ -176,6 +180,9 @@ func upload(
             progressHandler: progressHandler,
             chunkUploadCompleteHandler: chunkUploadCompleteHandler
         )
+        if cancellation.wasCancelledForAccountChange, result.remoteError.isCancelledError {
+            result.remoteError = NKError(error: URLError(.timedOut))
+        }
         // A completed guarded edit needs a version the next write can use.
         if options.customHeader?["If-Match"] != nil || options.customHeader?["If"] != nil {
             result.etag = etagForConditionalWrite(result.etag)
@@ -284,6 +291,9 @@ private func performUpload(
     }
 
     guard fileSize > chunkSize else {
+        guard SyncOperations.beginServerWrite() else {
+            return (nil, nil, nil, nil, NKError(error: URLError(.cancelled)))
+        }
         let (_, ocId, etag, date, size, _, remoteError) = await remoteInterface.upload(
             remotePath: remotePath,
             localPath: localFilePath,
@@ -336,6 +346,10 @@ private func performUpload(
                 logger: uploadLogger
             )
         }
+    }
+
+    guard SyncOperations.beginServerWrite() else {
+        return (nil, nil, nil, nil, NKError(error: URLError(.cancelled)))
     }
 
     // A prior interrupted upload of different content has a different identifier. Remove its local

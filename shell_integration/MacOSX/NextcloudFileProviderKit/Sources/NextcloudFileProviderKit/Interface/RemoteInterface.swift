@@ -156,12 +156,6 @@ public protocol RemoteInterface: Sendable {
         responseData: AFDataResponse<Data>?,
         error: NKError
     )
-
-    func tryAuthenticationAttempt(
-        account: Account,
-        options: NKRequestOptions,
-        taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
-    ) async -> AuthenticationAttemptResultState
 }
 
 public extension RemoteInterface {

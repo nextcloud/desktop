@@ -93,7 +93,7 @@ public extension Item {
         }
         var sourceETag = etagForConditionalWrite(verifiedSourceETag)
         if sourceETag == nil, metadata.awaitsUploadVerification || metadata.uploadRecovery?.conflictNeedsRefresh != nil {
-            sourceETag = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+            sourceETag = await withCancellableUploadRead(progress: progress) { [self] cancellation in
                 let source = await readUploadFile(at: oldRemotePath, cancellation: cancellation, taskHandler: registerTask)
                 guard source.error == .success,
                       let file = source.file,
@@ -112,6 +112,9 @@ public extension Item {
            sourceETag != etagForConditionalWrite(metadata.etag)
         {
             return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: Self.usesNativeConflictHandling(contentOptions)))
+        }
+        guard SyncOperations.beginServerWrite() else {
+            return (nil, NSFileProviderError(.serverUnreachable))
         }
         let (_, _, moveError) = await remoteInterface.move(
             remotePathSource: oldRemotePath,
@@ -215,11 +218,25 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
+    private func withCancellableUploadRead<Result: Sendable>(
+        progress: Progress,
+        _ read: @escaping @Sendable (NetworkOperationCancellation) async -> Result
+    ) async -> Result {
+        await NetworkOperationCancellation(log: logger.log).run(progress: progress) { cancellation in
+            let operation = SyncOperations.Operation.current
+            operation?.cancelReadOnStop { cancellation.cancel(forAccountChange: true) }
+            operation?.setUploadCancellation { cancellation.cancel(forAccountChange: true) }
+            defer { operation?.setUploadCancellation(nil) }
+            return await read(cancellation)
+        }
+    }
+
     private func readUploadFile(
         at path: String,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (file: NKFile?, error: NKError) {
+        guard !cancellation.isCancelled else { return (nil, .cancelled) }
         let (_, files, _, error) = await remoteInterface.enumerate(
             remotePath: path,
             depth: .target,
@@ -375,8 +392,7 @@ public extension Item {
         progress: Progress,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> UploadVerification {
-        await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
-            guard !cancellation.isCancelled else { return .unavailable }
+        await withCancellableUploadRead(progress: progress) { [self] cancellation in
             let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: taskHandler)
             if source.error.isNotFoundError {
                 return .relocated
@@ -617,13 +633,18 @@ public extension Item {
             headers["If-Match"] = "\"\(ifMatch)\""
         }
         if verifiedVersion == nil, headers.isEmpty {
-            dbManager.recordUploadFailure(
-                metadata,
-                errorDescription: verificationError.localizedDescription,
-                staleLockToken: nil,
-                awaitingReconciliation: true,
-                recovery: metadata.uploadRecovery
-            )
+            SyncOperations.Operation.$current.withValue(nil) {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: verificationError.localizedDescription,
+                    staleLockToken: nil,
+                    awaitingReconciliation: true,
+                    recovery: metadata.uploadRecovery
+                )
+            }
+            if SyncOperations.Operation.current?.isStopped == true {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
             return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain, progress: progress))
         }
         let uploadOptions = NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
@@ -645,6 +666,13 @@ public extension Item {
         )
 
         if let error = response?.remoteError, error != .success {
+            guard dbManager.isForCurrentDAVAccount() else {
+                if error.isCancelledError {
+                    return (nil, CocoaError(.userCancelled))
+                }
+                return (nil, CocoaError(.fileWriteUnknown, userInfo: [NSUnderlyingErrorKey: error]))
+            }
+
             logger.error(
                 """
                 Could not upload item \(ocId)
@@ -663,7 +691,7 @@ public extension Item {
             if needsVersionCheck, let ifMatch {
                 let expectedOcId = metadata.ocId
                 // A stale lock or a relocated file can also fail the write condition.
-                let versionChanged = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation -> Bool? in
+                let versionChanged = await withCancellableUploadRead(progress: progress) { [self] cancellation -> Bool? in
                     let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: registerTask)
                     guard let file = source.file,
                           file.ocId == expectedOcId,
@@ -682,15 +710,21 @@ public extension Item {
             } else {
                 metadata.uploadRecovery
             }
-            let recordedFailure = dbManager.recordUploadFailure(
-                metadata,
-                errorDescription: error.errorDescription,
-                staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
-                serverVersionConflict: serverVersionConflict,
-                verifiedRemotePath: verifiedRemotePath,
-                awaitingReconciliation: awaitsListing,
-                recovery: recovery
-            ) != nil
+            // A stopped quota or capabilities check may have already staged this attempt.
+            let recordedFailure = SyncOperations.Operation.$current.withValue(nil) {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: error.errorDescription,
+                    staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
+                    serverVersionConflict: serverVersionConflict,
+                    verifiedRemotePath: verifiedRemotePath,
+                    awaitingReconciliation: awaitsListing,
+                    recovery: recovery
+                ) != nil
+            }
+            if SyncOperations.Operation.current?.isStopped == true {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
             if verifiedRemotePath != nil, !recordedFailure {
                 signalUploadReconciliation(for: domain)
                 return (nil, Self.uploadVerificationRetryError(progress: progress))
@@ -1098,6 +1132,12 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
+            let hasRemoteCounterpart = modifiedItem.isUploaded || !modifiedItem.metadata.etag.isEmpty
+            let deleteFromServer = hasRemoteCounterpart && !modifiedItem.metadata.isTrashed
+            if deleteFromServer, !SyncOperations.beginServerWrite() {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+
             // The provider will call deleteItem after receiving .excludedFromSync. Persist this
             // intent before deleting remotely so a successful remote delete cannot be followed by
             // an unrecognised local deletion if the database write fails.
@@ -1106,8 +1146,7 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
-            let hasRemoteCounterpart = modifiedItem.isUploaded || !modifiedItem.metadata.etag.isEmpty
-            if hasRemoteCounterpart, !modifiedItem.metadata.isTrashed {
+            if deleteFromServer {
                 switch await modifiedItem.deleteRemoteItem(domain: domain, dbManager: dbManager) {
                     case .success:
                         if let domain, let destinationRelativePath {

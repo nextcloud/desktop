@@ -92,8 +92,22 @@ struct LegacyDAVAccountTests {
 
         var listed = DatabaseTestSuites.makeFile(ocId: pending.ocId, fileName: pending.fileName, account: current)
         listed.uploaded = true
+        var root = SendableItemMetadata(
+            ocId: NSFileProviderItemIdentifier.rootContainer.rawValue,
+            fileName: SendableItemMetadata.filesRootPlaceholderName,
+            account: current
+        )
+        root.directory = true
+        root.uploaded = true
         #expect(throws: NKError.invalidData) {
-            try manager.persistItemMetadataFromPagedListing(listed)
+            try manager.saveDepth1Listing(
+                account: current.ncKitAccount,
+                serverUrl: current.davFilesUrl,
+                updatedMetadatas: [root, listed],
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                readStartedAt: Date()
+            )
         }
         manager.addItemMetadata(listed)
 
@@ -122,6 +136,45 @@ struct LegacyDAVAccountTests {
         #expect(saved.lockToken == (change == .unchanged ? file.lockToken : nil))
     }
 
+    @Test
+    func replacingPasswordResetsInterruptedTransfersWithoutChangingStoreIdentity() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let previous = Self.previousAccount
+        let newCredentials = Account(
+            user: previous.username,
+            id: previous.id,
+            serverUrl: previous.serverUrl,
+            password: "new-password"
+        )
+        let manager = try openDatabase(account: previous)
+        let transfers: [(before: Status, after: Status, hasAttempt: Bool)] = [
+            (.inDownload, .normal, false),
+            (.downloading, .normal, false),
+            (.uploading, .uploadError, true),
+            (.inUpload, .inUpload, false),
+            (.uploadConflictCopy, .uploadConflictCopy, true)
+        ]
+        for (before, _, hasAttempt) in transfers {
+            var item = DatabaseTestSuites.makeFile(
+                ocId: "item-\(before.rawValue)",
+                fileName: "File \(before.rawValue).txt",
+                account: previous
+            )
+            item.status = before.rawValue
+            item.session = hasAttempt ? "upload-attempt" : nil
+            manager.addItemMetadata(item)
+        }
+
+        let replacement = try manager.replacingDAVAccount(with: newCredentials)
+
+        #expect(replacement.storeIdentity == manager.storeIdentity)
+        for (before, after, hasAttempt) in transfers {
+            let item = try #require(replacement.itemMetadata(ocId: "item-\(before.rawValue)"))
+            #expect(item.status == after.rawValue)
+            #expect(item.session == (hasAttempt ? "" : nil))
+        }
+    }
+
     @Test(arguments: [AccountChange.serverURL, .backendUserID])
     func previousManagerCannotSaveADAVResponseAfterDAVAccountChange(change: AccountChange) async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -143,9 +196,9 @@ struct LegacyDAVAccountTests {
         delayedResponse.downloaded = false
         delayedResponse.keepDownloaded = false
         await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
-            _ = try await previousManager.addItemMetadataFromRemoteRead(
+            _ = try await previousManager.reconcileItemMetadataFromRemoteRead(
                 delayedResponse,
-                requestedURL: delayedResponse.remotePath(),
+                readStartedAt: Date(),
                 isCancelled: { false }
             )
         }
@@ -165,7 +218,6 @@ struct LegacyDAVAccountTests {
         let (folder, remote) = cacheVisitedFolder(in: previousManager, account: previous)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: previous,
             remoteInterface: remote,
             dbManager: previousManager,
             log: FileProviderLogMock()
@@ -192,7 +244,6 @@ struct LegacyDAVAccountTests {
         let paused = PausedDAVResponse(remote: remote)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(folder.ocId),
-            account: previous,
             remoteInterface: remote,
             dbManager: previousManager,
             log: FileProviderLogMock()
@@ -234,7 +285,6 @@ struct LegacyDAVAccountTests {
         let read = Task {
             await Enumerator.readServerUrl(
                 folder.remotePath(),
-                account: previous,
                 remoteInterface: remote,
                 dbManager: previousManager,
                 depth: .target,
