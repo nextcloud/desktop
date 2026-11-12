@@ -79,6 +79,80 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
     }
 
+    @Test(arguments: [false, true])
+    func singleItemReadReportsMergedUpdate(saveFails: Bool) async throws {
+        var cached = file.toItemMetadata(account: account)
+        cached.downloaded = true
+        cached.keepDownloaded = true
+        manager.addItemMetadata(cached)
+        file.versionIdentifier = "file-v2"
+        try manager.setItemMetadataWriteFailureForTesting(saveFails)
+
+        let result = await Enumerator.readServerUrl(
+            file.remotePath,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == nil)
+        let reported = try #require(result.metadatas?.first)
+        let changes = try #require(result.changes)
+        #expect(changes.created.isEmpty)
+        #expect(changes.updated == [reported])
+        #expect(reported.downloaded)
+        #expect(reported.keepDownloaded)
+        #expect(reported.etag == "file-v2")
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == (saveFails ? "file-v1" : "file-v2"))
+    }
+
+    @Test(arguments: [false, true])
+    func singleItemReadReportsCreatedItemWithInheritedPin(saveFails: Bool) async throws {
+        manager.removeItemMetadata(ocId: file.identifier)
+        _ = try manager.set(keepDownloaded: true, for: folder.toItemMetadata(account: account))
+        try manager.setItemMetadataWriteFailureForTesting(saveFails)
+
+        let result = await Enumerator.readServerUrl(
+            file.remotePath,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == nil)
+        let reported = try #require(result.metadatas?.first)
+        let changes = try #require(result.changes)
+        #expect(changes.created == [reported])
+        #expect(changes.updated.isEmpty)
+        #expect(reported.keepDownloaded)
+        let saved = manager.itemMetadata(ocId: file.identifier)
+        if saveFails {
+            #expect(saved == nil)
+        } else {
+            #expect(saved?.keepDownloaded == true)
+        }
+    }
+
+    @Test func folderListingReportsNewTargetWithInheritedPin() async throws {
+        var root = try #require(folder.parent).toItemMetadata(account: account)
+        root.keepDownloaded = true
+        manager.addItemMetadata(root)
+        manager.removeItemMetadata(ocId: folder.identifier)
+
+        let result = await readFolder()
+
+        #expect(result.error == nil)
+        let reported = try #require(result.metadatas?.first)
+        let saved = try #require(manager.itemMetadata(ocId: folder.identifier))
+        #expect(reported.ocId == folder.identifier)
+        #expect(reported.keepDownloaded)
+        #expect(reported.visitedDirectory)
+        #expect(saved.keepDownloaded)
+        #expect(saved.visitedDirectory)
+    }
+
     @Test func refusesDAVReadsBeforeReplacingTheAccountSession() async throws {
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator(.rootContainer))
         manager.invalidateForDAVAccountChange()
