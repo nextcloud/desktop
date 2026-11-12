@@ -178,3 +178,22 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
     #expect(account.filesRootRelativePath(for: filesRoot + "/100% #1?") == "100% #1?")
     #expect(account.filesRootRelativePath(for: trashRoot + "/folder") == nil)
 }
+
+@Test func sameDAVPathAcceptsEquivalentWebrootsWithinTheAccount() {
+    let account = Account(
+        user: "login",
+        id: "backend-id",
+        serverUrl: "https://example.com:8443/N%C3%A9xt",
+        password: "password"
+    )
+    let request = account.davFilesUrl + "/Docs"
+    let response = "https://example.com:8443/Ne\u{0301}xt/remote.php/dav/files/backend-id/Docs"
+
+    #expect(account.hasSameDAVPath(request, response))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: "https:", with: "http:")))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: "example.com", with: "other.example.com")))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: ":8443", with: ":8444")))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: "backend-id", with: "backend-id2")))
+    #expect(!account.hasSameDAVPath(request, response + "/Sub"))
+    #expect(!account.hasSameDAVPath(request, account.trashUrl + "/Docs"))
+}
