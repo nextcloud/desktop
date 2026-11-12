@@ -75,7 +75,12 @@ public final class FilesDatabaseManager: Sendable {
     typealias ActiveDownload = (operation: DownloadOperation, etag: String, remotePath: String, wasDeleted: Bool)
 
     let logger: FileProviderLogger
-    let account: Account
+    private let accountSnapshot: OSAllocatedUnfairLock<Account>
+    var account: Account {
+        accountSnapshot.withLock { $0 }
+    }
+
+    let syncOperations = SyncOperations()
     /// Share ownership and the starting ETag and path across managers accessing the same database.
     static let downloadOperations = OSAllocatedUnfairLock(initialState: [String: [String: ActiveDownload]]())
 
@@ -89,8 +94,17 @@ public final class FilesDatabaseManager: Sendable {
     /// Location of the database file, `nil` when the database lives in memory.
     let databaseURL: URL?
 
-    /// Downloads of this domain which the system has not yet reported as materialized, kept here because one process can host several domains and each has its own manager.
-    let pendingMaterializations = PendingMaterializationRegistry()
+    /// Downloads the system has not yet reported as materialized. Managers opened by the extension share its registry across account setup.
+    let pendingMaterializations: PendingMaterializationRegistry
+
+    init(account: Account, continuingFrom previousManager: FilesDatabaseManager, storeIdentity: String) {
+        accountSnapshot = OSAllocatedUnfairLock(initialState: account)
+        self.storeIdentity = storeIdentity
+        writer = previousManager.writer
+        databaseURL = previousManager.databaseURL
+        pendingMaterializations = previousManager.pendingMaterializations
+        logger = FileProviderLogger(category: "FilesDatabaseManager", log: previousManager.logger.log)
+    }
 
     ///
     /// Open the domain's database, creating, importing or migrating it as needed.
@@ -106,8 +120,33 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// - Throws: ``OpenError`` when no usable database can be opened. The caller must not set the domain up with a substitute, because nothing written to one would survive, and the next attempt may well succeed.
     ///
-    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard) throws {
-        self.account = account
+    public convenience init(
+        account: Account,
+        databaseDirectory: URL? = nil,
+        fileProviderDomainIdentifier: NSFileProviderDomainIdentifier,
+        log: any FileProviderLogging,
+        defaults: UserDefaults = .standard
+    ) throws {
+        try self.init(
+            account: account,
+            databaseDirectory: databaseDirectory,
+            fileProviderDomainIdentifier: fileProviderDomainIdentifier,
+            log: log,
+            pendingMaterializations: PendingMaterializationRegistry(),
+            defaults: defaults
+        )
+    }
+
+    init(
+        account: Account,
+        databaseDirectory customDatabaseDirectory: URL?,
+        fileProviderDomainIdentifier: NSFileProviderDomainIdentifier,
+        log: any FileProviderLogging,
+        pendingMaterializations: PendingMaterializationRegistry,
+        defaults: UserDefaults = .standard
+    ) throws {
+        accountSnapshot = OSAllocatedUnfairLock(initialState: account)
+        self.pendingMaterializations = pendingMaterializations
         logger = FileProviderLogger(category: "FilesDatabaseManager", log: log)
 
         let defaultDatabaseDirectory = FileManager.default.fileProviderDomainSupportDirectory(for: fileProviderDomainIdentifier)
@@ -261,12 +300,20 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Check that this manager can still use the DAV account it opened the database with.
-    /// Another manager can switch the database to a different account and change its identifier.
-    func isForCurrentDAVAccount() -> Bool {
-        read("Could not check whether this database manager still uses the current DAV account.") { db in
-            try StoreIdentityRecord.fetchOne(db)?.identity == storeIdentity
-        } ?? false
+    var wasInvalidatedByDAVAccountChange: Bool {
+        syncOperations.isInvalidated
+    }
+
+    func refreshCredentialsIfSameDAVAccount(_ incoming: Account) -> Bool {
+        accountSnapshot.withLock { current in
+            guard current.davAccountIdentity.matchesByteForByte(incoming.davAccountIdentity) else { return false }
+            current = incoming
+            return true
+        }
+    }
+
+    func invalidateForDAVAccountChange() {
+        syncOperations.invalidate()
     }
 
     /// Run a write in one transaction with the given durability; a failure is logged with `failure` and yields `nil`.
@@ -286,22 +333,45 @@ public final class FilesDatabaseManager: Sendable {
     /// The synchronization level is a property of the connection and cannot change inside a transaction, so it is set on the writer right before the transaction opens.
     ///
     func write<T>(durability: WriteDurability, _ body: (Database) throws -> T) throws -> T {
-        try writer.writeWithoutTransaction { db in
-            try writeTransaction(in: db, durability: durability, body)
+        let operation = SyncOperations.Operation.current
+        return try writer.writeWithoutTransaction { db in
+            try writeTransaction(in: db, durability: durability, operation: operation, body)
         }
     }
 
-    private func writeTransaction<T>(in db: Database, durability: WriteDurability, _ body: (Database) throws -> T) throws -> T {
+    /// Run a write in one transaction. Cancellation can interrupt the wait for the writer.
+    func write<T: Sendable>(
+        durability: WriteDurability,
+        _ body: @Sendable (Database) throws -> T
+    ) async throws -> T {
+        let operation = SyncOperations.Operation.current
+        return try await writer.writeWithoutTransaction { db in
+            try self.writeTransaction(in: db, durability: durability, operation: operation, body)
+        }
+    }
+
+    private func writeTransaction<T>(
+        in db: Database,
+        durability: WriteDurability,
+        operation: SyncOperations.Operation?,
+        _ body: (Database) throws -> T
+    ) throws -> T {
         try db.execute(sql: durability.pragma)
 
         var result: T?
         try db.inTransaction {
             // An account change updates the database identifier and the cached items together.
             // A DAV response queued by the previous manager must not overwrite those rows.
-            guard try StoreIdentityRecord.fetchOne(db)?.identity == storeIdentity else {
+            guard !wasInvalidatedByDAVAccountChange,
+                  operation?.isStopped != true,
+                  try StoreIdentityRecord.fetchOne(db)?.identity == storeIdentity
+            else {
                 throw NSFileProviderError(.cannotSynchronize)
             }
             result = try body(db)
+            guard !wasInvalidatedByDAVAccountChange, operation?.isStopped != true else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
             return .commit
         }
 
@@ -347,8 +417,12 @@ public final class FilesDatabaseManager: Sendable {
     public func perform<T: Sendable>(
         _ work: @escaping @Sendable (FilesDatabaseManager) -> T
     ) async -> T {
-        await withCheckedContinuation { continuation in
-            blockingCallQueue.async { continuation.resume(returning: work(self)) }
+        let operation = SyncOperations.Operation.current
+        return await withCheckedContinuation { continuation in
+            blockingCallQueue.async {
+                let result = SyncOperations.Operation.$current.withValue(operation) { work(self) }
+                continuation.resume(returning: result)
+            }
         }
     }
 
@@ -1563,7 +1637,7 @@ public final class FilesDatabaseManager: Sendable {
             ])
 
             return record.metadata
-        } ?? nil
+        }
     }
 
     enum UploadReconciliationError: Error {
@@ -1671,61 +1745,58 @@ public final class FilesDatabaseManager: Sendable {
         readStartedAt: Date,
         isCancelled: @Sendable @escaping () -> Bool
     ) async throws -> (metadata: SendableItemMetadata, changes: ChangeSet) {
-        // GRDB's async writer handles Swift task cancellation while waiting for the writer.
-        try await writer.writeWithoutTransaction { db in
-            var prepared: (metadata: SendableItemMetadata, changes: ChangeSet)?
-            do {
-                return try self.writeTransaction(in: db, durability: .full) { db in
-                    guard !isCancelled() else { throw CancellationError() }
+        let prepared = OSAllocatedUnfairLock<(metadata: SendableItemMetadata, changes: ChangeSet)?>(initialState: nil)
+        do {
+            return try await write(durability: .full) { db in
+                guard !isCancelled() else { throw CancellationError() }
 
-                    if try self.pendingUploadOccupyingLocation(of: received, in: db) != nil {
+                if try self.pendingUploadOccupyingLocation(of: received, in: db) != nil {
+                    throw NKError.staleRemoteRead
+                }
+
+                let metadata: SendableItemMetadata
+                let changes: ChangeSet
+                if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
+                    let relocated = self.relocatedFailedUpload(existing, to: received)
+                    if existing.hasPendingUpload, relocated == nil {
+                        return (existing.metadata, ChangeSet())
+                    }
+                    // An upload or lock change can finish while PROPFIND is in flight.
+                    guard existing.syncTime <= readStartedAt else {
                         throw NKError.staleRemoteRead
                     }
-
-                    let metadata: SendableItemMetadata
-                    let changes: ChangeSet
-                    if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
-                        let relocated = self.relocatedFailedUpload(existing, to: received)
-                        if existing.hasPendingUpload, relocated == nil {
-                            return (existing.metadata, ChangeSet())
-                        }
-                        // An upload or lock change can finish while PROPFIND is in flight.
-                        guard existing.syncTime <= readStartedAt else {
-                            throw NKError.staleRemoteRead
-                        }
-                        metadata = relocated ?? existing.mergingRemoteMetadata(
-                            received,
-                            preserveVisitedDirectory: true,
-                            preserveDownloadState: true,
-                            lock: .preserveLocal
-                        )
-                        changes = ChangeSet(updated: [metadata])
-                    } else {
-                        var newMetadata = received
-                        newMetadata.keepDownloaded = try self.inheritedKeepDownloaded(for: received, in: db)
-                        metadata = newMetadata
-                        changes = ChangeSet(created: [metadata])
-                    }
-
-                    // File Provider can retry a failed upload at the reported address once it is persisted.
-                    if !metadata.hasPendingUpload {
-                        prepared = (metadata, changes)
-                    }
-                    _ = try self.placeDirectory(metadata, in: db)
-                    try self.insertItemMetadata(metadata, in: db)
-                    // Progress can be cancelled before its handler cancels the Swift task.
-                    guard !isCancelled() else { throw CancellationError() }
-                    return (metadata, changes)
+                    metadata = relocated ?? existing.mergingRemoteMetadata(
+                        received,
+                        preserveVisitedDirectory: true,
+                        preserveDownloadState: true,
+                        lock: .preserveLocal
+                    )
+                    changes = ChangeSet(updated: [metadata])
+                } else {
+                    var newMetadata = received
+                    newMetadata.keepDownloaded = try self.inheritedKeepDownloaded(for: received, in: db)
+                    metadata = newMetadata
+                    changes = ChangeSet(created: [metadata])
                 }
-            } catch {
-                if error is CancellationError || isCancelled() {
-                    throw CancellationError()
+
+                // File Provider can retry a failed upload at the reported address once it is persisted.
+                if !metadata.hasPendingUpload {
+                    prepared.withLock { $0 = (metadata, changes) }
                 }
-                guard let prepared else { throw error }
-                // A single-item lookup can still return the reconciled result if caching fails.
-                self.logger.error("Could not persist remote item metadata.", [.item: received.ocId, .error: error])
-                return prepared
+                _ = try self.placeDirectory(metadata, in: db)
+                try self.insertItemMetadata(metadata, in: db)
+                // Progress can be cancelled before its handler cancels the Swift task.
+                guard !isCancelled() else { throw CancellationError() }
+                return (metadata, changes)
             }
+        } catch {
+            if error is CancellationError || isCancelled() {
+                throw CancellationError()
+            }
+            guard let prepared = prepared.withLock({ $0 }) else { throw error }
+            // A single-item lookup can still return the reconciled result if caching fails.
+            self.logger.error("Could not persist remote item metadata.", [.item: received.ocId, .error: error])
+            return prepared
         }
     }
 
@@ -1911,7 +1982,6 @@ public final class FilesDatabaseManager: Sendable {
     public func parentItemIdentifierWithRemoteFallback(
         fromMetadata metadata: SendableItemMetadata,
         remoteInterface: RemoteInterface,
-        account: Account,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
     ) async -> NSFileProviderItemIdentifier? {
@@ -1922,7 +1992,6 @@ public final class FilesDatabaseManager: Sendable {
 
         let readResult = await Enumerator.readServerUrl(
             metadata.serverUrl,
-            account: account,
             sourceMetadata: metadata,
             remoteInterface: remoteInterface,
             dbManager: self,

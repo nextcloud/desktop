@@ -880,15 +880,4 @@ final class MockRemoteInterfaceTests: XCTestCase {
         XCTAssertEqual(account, Self.account.ncKitAccount)
         XCTAssertNotNil(profile)
     }
-
-    func testTryAuthenticationAttempt() async {
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        debugPrint(remoteInterface)
-        let state = await remoteInterface.tryAuthenticationAttempt(account: Self.account)
-        XCTAssertEqual(state, .success)
-        let failState = await remoteInterface.tryAuthenticationAttempt(
-            account: Account(user: "", id: "", serverUrl: "", password: "")
-        )
-        XCTAssertEqual(failState, .authenticationError)
-    }
 }

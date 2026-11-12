@@ -144,7 +144,11 @@ public extension ItemMetadata {
     }
 
     internal var hasPendingUpload: Bool {
-        !deleted && (isUpload || (!uploaded && hasUploadError))
+        !deleted && hasUnfinishedUpload
+    }
+
+    internal var hasUnfinishedUpload: Bool {
+        isUpload || (!uploaded && hasUploadError)
     }
 
     internal var hasUploadError: Bool {

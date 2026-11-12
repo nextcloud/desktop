@@ -491,7 +491,6 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
 
         let listing = await Enumerator.readCompleteDirectory(
             folderMock.remotePath,
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account, rootItem: parent),
             dbManager: Self.dbManager,
             expectedDirectoryOcId: folderMock.identifier,

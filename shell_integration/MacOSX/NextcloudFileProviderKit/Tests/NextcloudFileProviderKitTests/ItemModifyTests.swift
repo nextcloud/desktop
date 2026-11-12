@@ -303,7 +303,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         @Sendable func assertListingReportsPendingUpload() async {
             let listing = await Enumerator.readCompleteDirectory(
                 Self.account.davFilesUrl,
-                account: Self.account,
                 remoteInterface: listingInterface,
                 dbManager: dbManager,
                 log: log
@@ -958,7 +957,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let read = await Enumerator.readServerUrl(
             Self.account.davFilesUrl,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             depth: .targetAndDirectChildren,

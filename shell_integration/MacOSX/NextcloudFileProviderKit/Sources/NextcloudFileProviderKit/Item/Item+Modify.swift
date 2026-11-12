@@ -88,6 +88,9 @@ public extension Item {
                 )
             }
         }
+        guard SyncOperations.beginServerWrite() else {
+            return (nil, NSFileProviderError(.serverUnreachable))
+        }
         let (_, _, moveError) = await remoteInterface.move(
             remotePathSource: oldRemotePath,
             remotePathDestination: newRemotePath,
@@ -336,12 +339,17 @@ public extension Item {
         }
         guard let uploadOptions else {
             let error = NSFileProviderError(.cannotSynchronize)
-            dbManager.recordUploadFailure(
-                metadata,
-                errorDescription: error.localizedDescription,
-                staleLockToken: nil,
-                awaitingReconciliation: true
-            )
+            SyncOperations.Operation.$current.withValue(nil) {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: error.localizedDescription,
+                    staleLockToken: nil,
+                    awaitingReconciliation: true
+                )
+            }
+            if SyncOperations.Operation.current?.isStopped == true {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
             return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain))
         }
 
@@ -371,6 +379,13 @@ public extension Item {
         )
 
         guard error == .success else {
+            guard dbManager.isForCurrentDAVAccount() else {
+                if error.isCancelledError {
+                    return (nil, CocoaError(.userCancelled))
+                }
+                return (nil, CocoaError(.fileWriteUnknown, userInfo: [NSUnderlyingErrorKey: error]))
+            }
+
             logger.error(
                 """
                 Could not upload item \(ocId)
@@ -382,12 +397,19 @@ public extension Item {
 
             let shouldClearLockToken = error.isPreconditionFailedError || error.isLockedError || error.isNotFoundError
             let awaitingReconciliation = error.isPreconditionFailedError || error == .errorChunkCreateFolder
-            dbManager.recordUploadFailure(
-                metadata,
-                errorDescription: error.errorDescription,
-                staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
-                awaitingReconciliation: awaitingReconciliation
-            )
+            // A stopped quota or capabilities check may have already staged this attempt.
+            // The cleanup still checks the database and upload attempt IDs.
+            SyncOperations.Operation.$current.withValue(nil) {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: error.errorDescription,
+                    staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
+                    awaitingReconciliation: awaitingReconciliation
+                )
+            }
+            if SyncOperations.Operation.current?.isStopped == true {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
 
             if awaitingReconciliation {
                 return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain))
@@ -692,6 +714,12 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
+            let hasRemoteCounterpart = modifiedItem.isUploaded || !modifiedItem.metadata.etag.isEmpty
+            let deleteFromServer = hasRemoteCounterpart && !modifiedItem.metadata.isTrashed
+            if deleteFromServer, !SyncOperations.beginServerWrite() {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+
             // The provider will call deleteItem after receiving .excludedFromSync. Persist this
             // intent before deleting remotely so a successful remote delete cannot be followed by
             // an unrecognised local deletion if the database write fails.
@@ -700,8 +728,7 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
-            let hasRemoteCounterpart = modifiedItem.isUploaded || !modifiedItem.metadata.etag.isEmpty
-            if hasRemoteCounterpart, !modifiedItem.metadata.isTrashed {
+            if deleteFromServer {
                 switch await modifiedItem.deleteRemoteItem(domain: domain, dbManager: dbManager) {
                     case .success:
                         if let domain, let destinationRelativePath {

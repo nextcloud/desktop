@@ -63,7 +63,8 @@ extension ItemMetadataRecord {
     static var hasPendingUpload: SQLExpression {
         Columns.deleted == false
             && (Columns.status == Status.inUpload.rawValue
-                || Columns.status == Status.uploading.rawValue
+                || isUploading
+                || isUploadingConflictCopy
                 || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
     }
 
@@ -72,6 +73,11 @@ extension ItemMetadataRecord {
         Status.uploadAwaitingReconciliation.rawValue,
         Status.uploadConflictCopy.rawValue
     ]
+
+    /// The transfers an account change can interrupt.
+    static var hasActiveTransfer: SQLExpression {
+        isDownloading || isUploading || isUploadingConflictCopy
+    }
 
     /// Allow listings to refresh interrupted downloads and keep interrupted uploads pending.
     /// Clear the upload attempt ID so a result from the old attempt cannot complete it.
@@ -83,7 +89,7 @@ extension ItemMetadataRecord {
             ELSE \(Columns.status)
         END
         """).sqlExpression
-        let session = SQL("CASE WHEN \(isUploading) THEN '' ELSE \(Columns.session) END").sqlExpression
+        let session = SQL("CASE WHEN \(isUploading || isUploadingConflictCopy) THEN '' ELSE \(Columns.session) END").sqlExpression
         return [
             Columns.status.set(to: status),
             Columns.session.set(to: session)
@@ -96,6 +102,10 @@ extension ItemMetadataRecord {
 
     private static var isUploading: SQLExpression {
         Columns.status == Status.uploading.rawValue
+    }
+
+    private static var isUploadingConflictCopy: SQLExpression {
+        Columns.status == Status.uploadConflictCopy.rawValue && Columns.session != ""
     }
 
     /// Files whose download may be removed: downloaded, live and not pinned.

@@ -177,12 +177,6 @@ public struct TestableRemoteInterface: RemoteInterface, @unchecked Sendable {
         ("", nil, nil, .invalidResponseError)
     }
 
-    public func tryAuthenticationAttempt(
-        account _: Account, options _: NKRequestOptions, taskHandler _: @Sendable @escaping (URLSessionTask) -> Void
-    ) async -> AuthenticationAttemptResultState {
-        .connectionError
-    }
-
     public typealias FetchResult = (account: String, capabilities: Capabilities?, data: Data?, error: NKError)
 
     public func fetchCapabilities(

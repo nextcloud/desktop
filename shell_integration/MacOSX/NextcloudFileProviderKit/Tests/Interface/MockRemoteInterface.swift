@@ -1546,12 +1546,4 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         return (account.ncKitAccount, profile, nil, .success)
     }
-
-    public func tryAuthenticationAttempt(
-        account: Account,
-        options _: NKRequestOptions = .init(),
-        taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
-    ) async -> AuthenticationAttemptResultState {
-        account.password.isEmpty ? .authenticationError : .success
-    }
 }

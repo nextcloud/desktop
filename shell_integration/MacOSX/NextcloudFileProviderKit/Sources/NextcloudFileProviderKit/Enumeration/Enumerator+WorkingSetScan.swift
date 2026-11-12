@@ -31,7 +31,7 @@ extension Enumerator {
 
         let anchorKey = String(data: anchor.rawValue, encoding: .utf8) ?? ""
 
-        Task {
+        runEnumerationTask { [self] in
             // The scan saves the changes once. Use the buffer to report any remaining batches.
             let isPrimed = readDeliveryState(reportingTo: observer) {
                 try changeBuffer.isPrimed(forKey: anchorKey)
@@ -48,8 +48,8 @@ extension Enumerator {
                 logger.debug("Working-set change buffer not primed for anchor \(anchorKey); deriving changes.", [.account: account])
 
                 let serverChanges = await scanMaterialisedItemsForRemoteChanges()
-                guard dbManager.isForCurrentDAVAccount() else {
-                    observer.finishEnumeratingWithError(NSFileProviderError(.syncAnchorExpired))
+                if let error = enumerationErrorIfStopped(staleAccountError: .syncAnchorExpired) {
+                    observer.finishEnumeratingWithError(error)
                     return
                 }
                 // A failed local read is treated like a failed server scan: the incoming anchor is kept so the changes are retried on the next signal.
@@ -316,7 +316,6 @@ extension Enumerator {
                 group.addTask {
                     let result = await Enumerator.readServerUrl(
                         read.path,
-                        account: self.account,
                         sourceMetadata: read.sourceMetadata,
                         remoteInterface: self.remoteInterface,
                         dbManager: self.dbManager,

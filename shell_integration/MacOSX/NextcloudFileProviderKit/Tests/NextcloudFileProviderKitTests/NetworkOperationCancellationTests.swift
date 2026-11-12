@@ -105,6 +105,90 @@ struct NetworkOperationCancellationTests {
     }
 
     @Test
+    func accountChangeResumesAnUploadAndPreventsAnotherPause() async throws {
+        let (suspended, notifySuspended) = AsyncStream<Void>.makeStream()
+        let (resumed, notifyResumed) = AsyncStream<Void>.makeStream()
+        let monitor = ClosureEventMonitor()
+        monitor.requestDidSuspend = { _ in notifySuspended.yield(()) }
+        monitor.requestDidResume = { _ in notifyResumed.yield(()) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let host = UUID().uuidString.lowercased() + ".example.invalid"
+        MockHTTPURLProtocol.setHandlers(forHost: host, start: { _ in }, stop: { _ in })
+        defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
+        let session = Session(
+            configuration: configuration,
+            startRequestsImmediately: false,
+            eventMonitors: [monitor]
+        )
+        let request = session.upload(Data(), to: "https://" + host + "/file")
+        defer { request.cancel() }
+        let progress = Progress()
+        let operations = SyncOperations()
+        let pendingOperation = operations.begin(resumeWrite: { progress.resume() })
+        let operation = try #require(pendingOperation)
+        try #require(operation.beginServerWrite())
+        defer { operation.finish() }
+
+        let resumedDuringChange = await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { cancellation in
+            cancellation.register(request: request, canPause: { operations.isAcceptingWork })
+            progress.pause()
+            guard await (try? nextTestValue(from: suspended)) != nil else { return false }
+
+            operations.stopAcceptingWork()
+            let drain = Task { await operations.waitForWrites(timeout: asyncTestTimeout) }
+            let resumedRequest: Void? = try? await nextTestValue(from: resumed)
+            progress.pausingHandler?()
+            let didResume = resumedRequest != nil && request.isResumed
+            operation.finish()
+            let didDrain = await drain.value
+            return didResume && didDrain
+        }
+        #expect(resumedDuringChange)
+    }
+
+    @Test
+    func expiredDrainCancelsSendingAndLateUploads() async throws {
+        let operations = SyncOperations()
+        let sending = try #require(operations.begin())
+        let acknowledged = try #require(operations.begin())
+        let startingLate = try #require(operations.begin())
+        let sendingUpload = NetworkOperationCancellation(log: FileProviderLogMock())
+        let acknowledgedUpload = NetworkOperationCancellation(log: FileProviderLogMock())
+        let lateUpload = NetworkOperationCancellation(log: FileProviderLogMock())
+        try #require(sending.beginServerWrite())
+        try #require(acknowledged.beginServerWrite())
+        try #require(startingLate.beginServerWrite())
+        sending.setUploadCancellation { sendingUpload.cancel(forAccountChange: true) }
+        acknowledged.setUploadCancellation { acknowledgedUpload.cancel(forAccountChange: true) }
+        acknowledged.setUploadCancellation(nil)
+        try #require(acknowledged.beginDelivery())
+
+        operations.stopAcceptingWork()
+        #expect(!sendingUpload.isCancelled)
+        operations.cancelUploads()
+        startingLate.setUploadCancellation { lateUpload.cancel(forAccountChange: true) }
+
+        #expect(sendingUpload.wasCancelledForAccountChange)
+        #expect(lateUpload.wasCancelledForAccountChange)
+        #expect(!acknowledgedUpload.isCancelled)
+        #expect(sending.beginDelivery())
+        #expect(startingLate.beginDelivery())
+        #expect(operations.begin() == nil)
+
+        sending.finish()
+        acknowledged.finish()
+        startingLate.finish()
+        #expect(await operations.waitForWrites())
+        try #require(operations.resumeAcceptingWork())
+        let next = try #require(operations.begin())
+        let nextUpload = NetworkOperationCancellation(log: FileProviderLogMock())
+        try #require(next.beginServerWrite())
+        next.setUploadCancellation { nextUpload.cancel(forAccountChange: true) }
+        #expect(!nextUpload.isCancelled)
+    }
+
+    @Test
     func requestRegisteredAfterCancellationIsCancelled() async throws {
         let (cancelledRequests, continuation) = AsyncStream<ObjectIdentifier>.makeStream()
         defer { continuation.finish() }
@@ -123,6 +207,24 @@ struct NetworkOperationCancellationTests {
             try #require(request.isCancelled)
             #expect(try await nextTestValue(from: cancelledRequests) == ObjectIdentifier(request))
         }
+    }
+
+    @Test
+    func stoppedReadCannotSendAWriteWhenAccountSetupResumes() async throws {
+        let operations = SyncOperations()
+        let operation = try #require(operations.begin())
+        defer { operation.finish() }
+
+        operations.stopAcceptingWork()
+        #expect(await operations.waitForWrites(timeout: asyncTestTimeout))
+        #expect(operations.resumeAcceptingWork())
+
+        #expect(operation.isStopped)
+        #expect(!operation.beginServerWrite())
+        #expect(!operation.beginDelivery())
+        let newOperation = try #require(operations.begin())
+        defer { newOperation.finish() }
+        #expect(newOperation.beginServerWrite())
     }
 
     @Test

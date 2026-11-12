@@ -132,7 +132,6 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         let manager = manager ?? Self.dbManager
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: manager,
             log: FileProviderLogMock()
@@ -191,7 +190,6 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(destination.identifier),
-            account: Self.account,
             remoteInterface: remote,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -401,7 +399,6 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         let inputAnchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: Self.dbManager.storeIdentity)
         let firstEnumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -425,7 +422,6 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
 
         let secondEnumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -801,7 +797,10 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         // The user saves f in an editor while the scan reads a later item.
         remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             guard remotePath.hasSuffix("/zzLaterFolder") else { return }
-            _ = Self.dbManager.setStatusForItemMetadata(seededFile, status: .uploading)
+            var uploadingFile = seededFile
+            uploadingFile.status = Status.uploading.rawValue
+            uploadingFile.uploaded = false
+            Self.dbManager.addItemMetadata(uploadingFile)
         }
 
         let observer = try await runWorkingSetChanges(remoteInterface)
@@ -908,7 +907,6 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         let inputAnchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: Self.dbManager.storeIdentity)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1228,8 +1226,8 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock()).scanMaterialisedItemsForRemoteChanges()
         XCTAssertFalse(scan.hadFailure)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: file.identifier)?.deleted, true, "Nothing in the scan lists the file at its new path.")
-        _ = await Enumerator.readServerUrl(archive.remotePath, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())
-        let inFolder = await Enumerator.readServerUrl(ontwerp.remotePath, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())
+        _ = await Enumerator.readServerUrl(archive.remotePath, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())
+        let inFolder = await Enumerator.readServerUrl(ontwerp.remotePath, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())
 
         XCTAssertTrue(inFolder.changes?.updated.contains { $0.ocId == file.identifier } == true, "The file must be reported where it is listed.")
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: file.identifier)?.deleted, false)
