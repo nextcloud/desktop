@@ -133,6 +133,23 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         accountBaseURL: String,
         backendUserID: String
     ) -> Bool {
+        isFilesRootAddress(
+            parentURL: parentURL,
+            fileName: fileName,
+            accountBaseURL: accountBaseURL,
+            backendUserID: backendUserID,
+            acceptEquivalentResponseWebroot: true
+        )
+    }
+
+    /// Check the root URL against the account and the requested webroot matching mode.
+    static func isFilesRootAddress(
+        parentURL: String,
+        fileName: String,
+        accountBaseURL: String,
+        backendUserID: String,
+        acceptEquivalentResponseWebroot: Bool = false
+    ) -> Bool {
         let rootURL: String
         switch fileName {
             case SendableItemMetadata.filesRootPlaceholderName, NextcloudKit.shared.nkCommonInstance.rootFileName:
@@ -145,9 +162,34 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
             forURL: rootURL,
             accountBaseURL: accountBaseURL,
             backendUserID: backendUserID,
-            acceptEquivalentResponseWebroot: true
+            acceptEquivalentResponseWebroot: acceptEquivalentResponseWebroot
         )
         return isStoredFilesRootLocation(relativePath ?? rootURL)
+    }
+
+    /// Normalize a recorded DAV parent for SQLite, including either Files root response format.
+    static func normalizedDAVParent(
+        parentURL: String,
+        fileName: String,
+        accountBaseURL: String,
+        backendUserID: String
+    ) -> (path: String, isFilesRoot: Bool)? {
+        if isFilesRootResponse(
+            parentURL: parentURL,
+            fileName: fileName,
+            accountBaseURL: accountBaseURL,
+            backendUserID: backendUserID
+        ) {
+            return (storedFilesRootLocation, true)
+        }
+
+        guard let path = davRelativePath(
+            forURL: parentURL,
+            accountBaseURL: accountBaseURL,
+            backendUserID: backendUserID,
+            acceptEquivalentResponseWebroot: true
+        ) else { return nil }
+        return (path, false)
     }
 
     static func isStoredTrashLocation(_ location: String) -> Bool {

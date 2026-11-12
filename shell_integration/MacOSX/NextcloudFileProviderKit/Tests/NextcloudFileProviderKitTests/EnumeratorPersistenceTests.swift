@@ -146,20 +146,21 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test func directoryListingPreservesChildrenStoredUnderTheDAVResponseURL() async throws {
+        let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
         let account = Account(
             user: "login",
             id: "backend-id",
-            serverUrl: "https://example.com/instance//nextcloud",
+            serverUrl: origin + "/instance//nextcloud",
             password: "test"
         )
-        let responseFilesRoot = "https://example.com/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id
-        let responseDirectoryURL = responseFilesRoot + "/Docs"
+        let responseDirectoryPath = "/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id + "/Docs"
         let requestedDirectoryURL = account.davFilesUrl + "/Docs"
+        let requestURL = try #require(URL(string: requestedDirectoryURL))
         let manager = DatabaseTestSuites.makeManager(account: account)
         var cached = DatabaseTestSuites.makeFile(
             ocId: "report-id",
             fileName: "Report.txt",
-            serverUrl: responseDirectoryURL,
+            serverUrl: origin + responseDirectoryPath,
             account: account
         )
         cached.uploaded = true
@@ -168,36 +169,42 @@ struct EnumeratorPersistenceTests {
         cached.etag = "old-etag"
         try manager.insertForTesting(cached)
 
-        var directory = NKFile()
-        directory.ocId = "docs-id"
-        directory.directory = true
-        directory.fileName = "Docs"
-        directory.serverUrl = responseFilesRoot
-        directory.account = account.ncKitAccount
-        directory.urlBase = account.serverUrl
-        directory.user = account.username
-        directory.userId = account.id
+        let directoryOcId = "docs-id"
+        let etag = "new-etag"
+        let body = Data("""
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+          <d:response>
+            <d:href>\(responseDirectoryPath)/</d:href>
+            <d:propstat>
+              <d:prop><oc:id>\(directoryOcId)</oc:id><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+          <d:response>
+            <d:href>\(responseDirectoryPath)/\(cached.fileName)</d:href>
+            <d:propstat>
+              <d:prop><oc:id>\(cached.ocId)</oc:id><d:getetag>"\(etag)"</d:getetag></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+        </d:multistatus>
+        """.utf8)
+        MockHTTPURLProtocol.setResponse(for: requestURL, statusCode: 207, body: body)
+        defer { MockHTTPURLProtocol.removeResponse(for: requestURL) }
 
-        var report = directory
-        report.ocId = cached.ocId
-        report.directory = false
-        report.fileName = cached.fileName
-        report.serverUrl = responseDirectoryURL
-        report.etag = "new-etag"
-
-        let result = await Enumerator.handleDepth1ReadFileOrFolder(
-            serverUrl: requestedDirectoryURL,
+        let result = await Enumerator.readCompleteDirectory(
+            requestedDirectoryURL,
             account: account,
+            remoteInterface: nextcloudKitForDAVRead(account: account),
             dbManager: manager,
-            files: [directory, report],
-            pageIndex: nil,
-            preserveDeletedTarget: false,
+            expectedDirectoryOcId: directoryOcId,
             log: FileProviderLogMock()
         )
 
-        #expect(result.readError == nil)
+        #expect(result.error == nil)
+        #expect(MockHTTPURLProtocol.requests(for: requestURL).map { $0.value(forHTTPHeaderField: "Depth") } == ["1"])
         let stored = try #require(manager.itemMetadata(ocId: cached.ocId))
-        #expect(stored.etag == report.etag)
+        #expect(stored.etag == etag)
         #expect(stored.downloaded)
         #expect(stored.keepDownloaded)
     }
@@ -393,7 +400,7 @@ struct EnumeratorPersistenceTests {
     private func expectWorkingSetToSkip404(at previousAccount: Account) async throws {
         try storeFolderAndFile(at: previousAccount)
         let stalePath = previousAccount.davFilesUrl + "/" + folder.name
-        let storedFolder = try #require(manager.itemMetadata(ocId: folder.identifier))
+        let storedFolder = try #require(manager.itemMetadatas(account: account.ncKitAccount).first { $0.ocId == folder.identifier })
         try #require(storedFolder.urlBase == previousAccount.serverUrl)
         try #require(storedFolder.remotePath() == stalePath)
         remote.enumerateErrorBySuffix[stalePath] = NKError(statusCode: 404, fallbackDescription: "File not found")
@@ -402,15 +409,19 @@ struct EnumeratorPersistenceTests {
 
         try await observer.enumerateChanges(from: anchor)
 
-        #expect(remote.readOperationCount == 0)
         #expect(observer.changedItems.isEmpty)
         #expect(observer.deletedItemIdentifiers.isEmpty)
-        #expect(observer.finishes.last?.anchor.rawValue == anchor.rawValue)
-        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == false)
-        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+        let finalAnchor = try #require(observer.finishes.last?.anchor)
+        #expect(finalAnchor.rawValue != anchor.rawValue)
+
+        let snapshot = try MockEnumerationObserver(enumerator: makeEnumerator(.workingSet))
+        try await snapshot.enumerateItems()
+        #expect(snapshot.items.isEmpty)
+        #expect(remote.readOperationCount == 0)
+        expectStaleRowsRetained()
     }
 
-    @Test func containerSkipsAStaleURLThatWouldReturnAnEmpty207() async throws {
+    @Test func containerSkipsAnItemOutsideTheCurrentDAVRoot() throws {
         let previousAccount = Account(
             user: account.username,
             id: account.id + "-previous",
@@ -418,24 +429,13 @@ struct EnumeratorPersistenceTests {
             password: account.password
         )
         try storeFolderAndFile(at: previousAccount)
-        // The mock serves the old collection without its cached child.
-        remote.injectMock(previousAccount)
-        remote.rootItem?.remotePath = previousAccount.davFilesUrl
-        folder.remotePath = previousAccount.davFilesUrl + "/" + folder.name
-        folder.userId = previousAccount.id
-        folder.children = []
-        remote.enumerateResponseStatusCode = 207
-        let observer = try MockChangeObserver(enumerator: makeEnumerator(.init(folder.identifier)))
 
-        await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
-            try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity))
+        #expect(throws: NSFileProviderError(.noSuchItem)) {
+            _ = try makeEnumerator(.init(folder.identifier))
         }
 
         #expect(remote.readOperationCount == 0)
-        #expect(observer.changedItems.isEmpty)
-        #expect(observer.deletedItemIdentifiers.isEmpty)
-        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == false)
-        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+        expectStaleRowsRetained()
     }
 
     @Test(arguments: [NSFileProviderItemIdentifier.rootContainer.rawValue, "server-root-id"])
@@ -481,6 +481,18 @@ struct EnumeratorPersistenceTests {
     @Test func workingSetReportsA404UnderTheCurrentDAVBaseAsADeletion() async throws {
         remote.enumerateErrorBySuffix = ["/folder": NKError(statusCode: 404, fallbackDescription: "File not found")]
         let observer = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        observer.beforeFinishEnumeratingChanges = {
+            // Finishing the batch acknowledges the deletion and removes the row.
+            let afterScan = Date()
+            let changes = manager.pendingWorkingSetChanges(since: anchorDate)
+            guard let deletion = changes?.deleted.first(where: { $0.ocId == folder.identifier }) else {
+                Issue.record("The working-set scan did not save a deletion after the incoming anchor.")
+                return
+            }
+            #expect(deletion.syncTime > anchorDate)
+            #expect(deletion.syncTime <= afterScan)
+            #expect(manager.pendingWorkingSetChanges(since: afterScan)?.deleted.isEmpty == true)
+        }
 
         try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity))
 
@@ -739,6 +751,14 @@ struct EnumeratorPersistenceTests {
         #expect(!reportedFile.capabilities.contains(.allowsWriting))
         #expect(recovered.page == nil)
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
+    }
+
+    private func expectStaleRowsRetained() {
+        let retained = manager.itemMetadatas(account: account.ncKitAccount)
+        for identifier in [folder.identifier, file.identifier] {
+            #expect(manager.itemMetadata(ocId: identifier) == nil)
+            #expect(retained.first { $0.ocId == identifier }?.deleted == false)
+        }
     }
 
     @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
