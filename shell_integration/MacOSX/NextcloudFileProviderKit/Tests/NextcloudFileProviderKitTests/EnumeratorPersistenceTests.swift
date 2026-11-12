@@ -186,6 +186,70 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier) == reported)
     }
 
+    @Test func directoryListingPreservesChildrenStoredUnderTheDAVResponseURL() async throws {
+        let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(
+            user: "login",
+            id: "backend-id",
+            serverUrl: origin + "/instance//nextcloud",
+            password: "test"
+        )
+        let responseDirectoryPath = "/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id + "/Docs"
+        let requestedDirectoryURL = account.davFilesUrl + "/Docs"
+        let requestURL = try #require(URL(string: requestedDirectoryURL))
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        var cached = DatabaseTestSuites.makeFile(
+            ocId: "report-id",
+            fileName: "Report.txt",
+            serverUrl: origin + responseDirectoryPath,
+            account: account
+        )
+        cached.uploaded = true
+        cached.downloaded = true
+        cached.keepDownloaded = true
+        cached.etag = "old-etag"
+        try manager.insertForTesting(cached)
+
+        let directoryOcId = "docs-id"
+        let etag = "new-etag"
+        let body = Data("""
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+          <d:response>
+            <d:href>\(responseDirectoryPath)/</d:href>
+            <d:propstat>
+              <d:prop><oc:id>\(directoryOcId)</oc:id><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+          <d:response>
+            <d:href>\(responseDirectoryPath)/\(cached.fileName)</d:href>
+            <d:propstat>
+              <d:prop><oc:id>\(cached.ocId)</oc:id><d:getetag>"\(etag)"</d:getetag></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+        </d:multistatus>
+        """.utf8)
+        MockHTTPURLProtocol.setResponse(for: requestURL, statusCode: 207, body: body)
+        defer { MockHTTPURLProtocol.removeResponse(for: requestURL) }
+
+        let result = await Enumerator.readCompleteDirectory(
+            requestedDirectoryURL,
+            account: account,
+            remoteInterface: nextcloudKitForDAVRead(account: account),
+            dbManager: manager,
+            expectedDirectoryOcId: directoryOcId,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == nil)
+        #expect(MockHTTPURLProtocol.requests(for: requestURL).map { $0.value(forHTTPHeaderField: "Depth") } == ["1"])
+        let stored = try #require(manager.itemMetadata(ocId: cached.ocId))
+        #expect(stored.etag == etag)
+        #expect(stored.downloaded)
+        #expect(stored.keepDownloaded)
+    }
+
     @Test func serverErrorIsPreserved() async {
         let error = NKError(statusCode: 503, fallbackDescription: "Unavailable")
         remote.enumerateErrorBySuffix = ["/folder": error]
@@ -235,6 +299,31 @@ struct EnumeratorPersistenceTests {
             MockHTTPURLProtocol.removeResponse(for: parsedURL)
         }
 
+        let remote = nextcloudKitForDAVRead(account: account)
+        let initialRead = await remote.enumerate(remotePath: configuredURL.absoluteString, depth: .target, account: account)
+        try #require(initialRead.error == .success)
+        let file = try #require(initialRead.files.first)
+        try #require(file.matchesResponseItemURL(parsedURL.absoluteString))
+        let metadata = file.toItemMetadata()
+        try #require(metadata.urlBase == account.serverUrl)
+
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let result = await Enumerator.readServerUrl(
+            parsedURL.absoluteString,
+            account: account,
+            sourceMetadata: metadata,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        #expect(MockHTTPURLProtocol.requests(for: parsedURL).map(\.httpMethod) == ["PROPFIND"])
+        #expect(result.error == nil)
+        #expect(result.metadatas?.map(\.ocId) == [ocId])
+    }
+
+    private func nextcloudKitForDAVRead(account: Account) -> NextcloudKit {
         let remote = NextcloudKit()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockHTTPURLProtocol.self]
@@ -253,26 +342,7 @@ struct EnumeratorPersistenceTests {
             sessionDataOverride: Alamofire.Session(configuration: configuration)
         )
         remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
-        let initialRead = await remote.enumerate(remotePath: configuredURL.absoluteString, depth: .target, account: account)
-        try #require(initialRead.error == .success)
-        let metadata = try #require(initialRead.files.first).toItemMetadata()
-        try #require(metadata.urlBase == account.serverUrl)
-        try #require(metadata.remotePath() == parsedURL.absoluteString)
-
-        let manager = DatabaseTestSuites.makeManager(account: account)
-        let result = await Enumerator.readServerUrl(
-            metadata.remotePath(),
-            account: account,
-            sourceMetadata: metadata,
-            remoteInterface: remote,
-            dbManager: manager,
-            depth: .target,
-            log: FileProviderLogMock()
-        )
-
-        #expect(MockHTTPURLProtocol.requests(for: parsedURL).map(\.httpMethod) == ["PROPFIND"])
-        #expect(result.error == nil)
-        #expect(result.metadatas?.map(\.ocId) == [ocId])
+        return remote
     }
 
     @Test func workingSetSkipsAStaleURLThatWouldReturn404() async throws {

@@ -9,7 +9,7 @@ extension Enumerator {
         serverUrl: String,
         account: Account,
         dbManager: FilesDatabaseManager,
-        files: [NKFile],
+        files filesFromResponse: [NKFile],
         preserveDeletedTarget: Bool,
         isWorkingSetScan: Bool,
         persistDirectoryDeletions: Bool,
@@ -25,9 +25,9 @@ extension Enumerator {
         let convDirState = signposter.beginInterval(
             "ConvertDirectoryMetadata",
             id: signposter.makeSignpostID(),
-            "serverUrl=\(serverUrl, privacy: .public) files=\(files.count)"
+            "serverUrl=\(serverUrl, privacy: .public) files=\(filesFromResponse.count)"
         )
-        let convertedDirectory = await files.toSendableDirectoryMetadata(account: account, directoryToRead: serverUrl)
+        let convertedDirectory = await filesFromResponse.toSendableDirectoryMetadata(account: account, requestedDirectoryURL: serverUrl)
         signposter.endInterval("ConvertDirectoryMetadata", convDirState)
 
         guard var (directory, _, files) = convertedDirectory else {
@@ -54,6 +54,13 @@ extension Enumerator {
 
         directory.visitedDirectory = true
 
+        // Look up cached children by the URL the parser returned as well as the URL we requested.
+        let responseDirectoryURL = filesFromResponse.first { $0.matchesRequestedDirectoryURL(serverUrl) }.map {
+            directory.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
+                ? $0.serverUrl
+                : $0.serverUrl + "/" + $0.fileName
+        }
+
         files.insert(directory, at: 0)
 
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -74,6 +81,7 @@ extension Enumerator {
                     preserveDeletedTarget: preserveDeletedTarget,
                     persistDeletions: persistDirectoryDeletions,
                     readStartedAt: readStartedAt,
+                    responseDirectoryURL: responseDirectoryURL,
                     isCancelled: isCancelled
                 )
             }
@@ -209,7 +217,7 @@ extension Enumerator {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
         if let expectedDirectoryOcId {
             // A path may now refer to a different item from the one this download owns.
-            let target = files.first { files.isDirectoryToRead($0, directoryToRead: serverUrl) }?.toItemMetadata()
+            let target = files.first { $0.matchesRequestedDirectoryURL(serverUrl) }?.toItemMetadata()
             guard let target, target.directory, target.ocId == expectedDirectoryOcId, target.account == account.ncKitAccount else {
                 logger.error("The server returned a different directory.", [.item: expectedDirectoryOcId, .url: serverUrl])
                 return RemoteReadResult(error: .invalidData)
@@ -241,7 +249,7 @@ extension Enumerator {
 
         guard receivedFile.directory
             || serverUrl == dbManager.account.davFilesUrl
-            || receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.")
+            || receivedFile.matchesResponseItemURL(dbManager.account.davFilesUrl + "/.")
             || (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
         else {
             if isWorkingSetScan {
