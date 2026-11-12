@@ -401,7 +401,7 @@ public final class FilesDatabaseManager: Sendable {
             try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.Columns.account == account
-                        && ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
+                        && matchesParentDirectoryURL(serverUrl, includingDescendants: true)
                 )
                 .fetchRecords(db, logger: logger)
                 .map(\.metadata)
@@ -409,6 +409,14 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     // MARK: - Lookup workers
+
+    func matchesParentURLAndFileName(parentURL: String, fileName: String) -> SQLExpression {
+        ItemMetadataRecord.matchesStoredParentLocationAndFileName(parentLocation: parentURL, fileName: fileName)
+    }
+
+    func matchesParentDirectoryURL(_ directoryURL: String, includingDescendants: Bool) -> SQLExpression {
+        ItemMetadataRecord.matchesStoredParentLocation(directoryURL, includingDescendants: includingDescendants)
+    }
 
     func itemMetadata(ocId: String, in db: Database) throws -> ItemMetadataRecord? {
         try ItemMetadataRecord.filter(key: ocId).fetchRecord(db, logger: logger)
@@ -471,7 +479,7 @@ public final class FilesDatabaseManager: Sendable {
         let rawParentURL = baseURL.absoluteString + parentPath
 
         let request = ItemMetadataRecord
-            .filter(ItemMetadataRecord.hasLocation(serverUrl: rawParentURL, fileName: fileName))
+            .filter(matchesParentURLAndFileName(parentURL: rawParentURL, fileName: fileName))
             .order(ItemMetadataRecord.Columns.deleted, ItemMetadataRecord.Columns.ocId)
         let matchingRequest = predicate.map { request.filter($0) } ?? request
         return try matchingRequest.fetchRecord(db, logger: logger)
@@ -604,7 +612,7 @@ public final class FilesDatabaseManager: Sendable {
         let columns = ItemMetadataRecord.Columns.self
         return try ItemMetadataRecord
             .filter(
-                ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                matchesParentURLAndFileName(parentURL: metadata.serverUrl, fileName: metadata.fileName)
                     && columns.account == metadata.account
                     && columns.ocId != metadata.ocId
                     && ItemMetadataRecord.hasPendingUpload
@@ -745,7 +753,7 @@ public final class FilesDatabaseManager: Sendable {
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             let hasPlannedMove = movingOcIds.contains(updatedMetadata.ocId)
             if let stored, stored.hasPendingUpload {
-                if hasPlannedMove || stored.hasSameLocation(as: updatedMetadata) {
+                if hasPlannedMove || hasSameListingLocation(stored, updatedMetadata) {
                     let refreshed = reconcileRejectedUpload(
                         stored,
                         to: updatedMetadata,
@@ -760,9 +768,9 @@ public final class FilesDatabaseManager: Sendable {
             }
 
             if let existingMetadata = stored,
-               listedHere != nil || !existingMetadata.hasSameLocation(as: updatedMetadata)
+               listedHere != nil || !hasSameListingLocation(existingMetadata, updatedMetadata)
             {
-                let pathChanged = !existingMetadata.hasSameLocation(as: updatedMetadata)
+                let pathChanged = !hasSameListingLocation(existingMetadata, updatedMetadata)
                 // Placing a folder can park its children after the listing plan was built.
                 let returnsFromHoldingPath = listedHere == nil && pathChanged && existingMetadata.isAtHoldingPath
                 let remoteStateChanged = !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)
@@ -843,7 +851,7 @@ public final class FilesDatabaseManager: Sendable {
               !prior.hasPendingUpload,
               !movingOcIds.contains(prior.ocId),
               prior.directory == incoming.directory,
-              prior.hasSameLocation(as: incoming)
+              hasSameListingLocation(prior, incoming)
         else { return nil }
 
         return prior
@@ -859,7 +867,8 @@ public final class FilesDatabaseManager: Sendable {
         updatedMetadatas: [SendableItemMetadata],
         keepExistingDownloadState: Bool,
         preserveDeletedTarget: Bool = false,
-        readStartedAt: Date? = nil
+        readStartedAt: Date? = nil,
+        responseDirectoryURL: String? = nil
     ) -> ChangeSet? {
         do {
             return try saveDepth1Listing(
@@ -868,7 +877,8 @@ public final class FilesDatabaseManager: Sendable {
                 updatedMetadatas: updatedMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
                 preserveDeletedTarget: preserveDeletedTarget,
-                readStartedAt: readStartedAt
+                readStartedAt: readStartedAt,
+                responseDirectoryURL: responseDirectoryURL
             ).changes
         } catch {
             logger.error("Could not update any item metadatas.", [.account: account, .url: serverUrl, .error: error])
@@ -884,6 +894,7 @@ public final class FilesDatabaseManager: Sendable {
         preserveDeletedTarget: Bool,
         persistDeletions: Bool = true,
         readStartedAt: Date?,
+        responseDirectoryURL: String? = nil,
         isCancelled: @Sendable @escaping () -> Bool = { false },
         batch: (db: Database, plan: ListingMergePlan)? = nil
     ) throws -> (metadatas: [SendableItemMetadata], changes: ChangeSet) {
@@ -909,7 +920,7 @@ public final class FilesDatabaseManager: Sendable {
                 guard try itemMetadata(ocId: target.ocId, in: db) == nil else { return nil }
                 let candidates = try ItemMetadataRecord
                     .filter(
-                        ItemMetadataRecord.hasLocation(serverUrl: target.serverUrl, fileName: target.fileName)
+                        matchesParentURLAndFileName(parentURL: target.serverUrl, fileName: target.fileName)
                             && ItemMetadataRecord.Columns.account == target.account
                             && ItemMetadataRecord.Columns.deleted == false
                             && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
@@ -932,7 +943,12 @@ public final class FilesDatabaseManager: Sendable {
                 )
             }
 
-            let existingMetadatas = try existingListingChildren(account: account, serverUrl: serverUrl, in: db)
+            let existingMetadatas = try existingListingChildren(
+                account: account,
+                serverUrl: serverUrl,
+                responseDirectoryURL: responseDirectoryURL,
+                in: db
+            )
             let missingMetadata = processItemMetadatasToDelete(
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedMetadatas
@@ -965,7 +981,7 @@ public final class FilesDatabaseManager: Sendable {
                 in: db
             )
 
-            let conflictCopies = plan.conflictCopies[Self.trimListingUrl(serverUrl)] ?? []
+            let conflictCopies = plan.conflictCopies[listingKey(serverUrl)] ?? []
             var metadatasToUpdate = metadatasToChange.updatedMetadatas + conflictCopies
             var metadatasToCreate = metadatasToChange.newMetadatas
             let directoriesNeedingRename = metadatasToChange.directoriesNeedingRename
@@ -1096,7 +1112,7 @@ public final class FilesDatabaseManager: Sendable {
             let listedMetadatas = updatedMetadatas.map { listed in
                 guard let saved = savedItems[listed.ocId],
                       !saved.deleted,
-                      saved.hasSameLocation(as: listed)
+                      hasSameListingLocation(saved, listed)
                 else { return listed }
                 return saved.metadata
             }
@@ -1106,7 +1122,7 @@ public final class FilesDatabaseManager: Sendable {
                 let localCopies = try ItemMetadataRecord
                     .filter(
                         ItemMetadataRecord.Columns.account == account
-                            && ItemMetadataRecord.hasServerUrl(equalTo: Self.trimListingUrl(serverUrl), includingDescendants: false)
+                            && listingParentPredicate(serverUrl, responseDirectoryURL: responseDirectoryURL)
                             && ItemMetadataRecord.Columns.status == Status.uploadConflictCopy.rawValue
                             && ItemMetadataRecord.Columns.deleted == false
                     )
@@ -1188,7 +1204,7 @@ public final class FilesDatabaseManager: Sendable {
             .fetchRecords(db, logger: logger)
         let pendingUploads = protectedOwners.filter(\.hasPendingUpload)
         var ownersByPath = Dictionary(
-            protectedOwners.map { ($0.remotePath(), $0) },
+            protectedOwners.map { (listingKey($0.remotePath()), $0) },
             uniquingKeysWith: { first, _ in first }
         )
         var listingsByPath: [String: Int] = [:]
@@ -1199,18 +1215,18 @@ public final class FilesDatabaseManager: Sendable {
 
         for (index, listing) in listings.enumerated() {
             if listing.metadatas.first?.directory == true {
-                listingsByPath[Self.trimListingUrl(listing.serverUrl)] = index
+                listingsByPath[listingKey(listing.serverUrl)] = index
             }
             for metadata in listing.metadatas {
-                if let previous = observations[metadata.ocId], !previous.metadata.hasSameLocation(as: metadata) {
+                if let previous = observations[metadata.ocId], !hasSameListingLocation(previous.metadata, metadata) {
                     blocked.formUnion(previous.indexes)
                     blocked.insert(index)
                 }
-                if let other = observationsByPath[metadata.remotePath()], other != metadata.ocId {
+                if let other = observationsByPath[listingKey(metadata.remotePath())], other != metadata.ocId {
                     blocked.formUnion(observations[other]?.indexes ?? [])
                     blocked.insert(index)
                 }
-                observationsByPath[metadata.remotePath()] = metadata.ocId
+                observationsByPath[listingKey(metadata.remotePath())] = metadata.ocId
                 observations[metadata.ocId, default: (metadata, [])].indexes.insert(index)
             }
         }
@@ -1230,15 +1246,15 @@ public final class FilesDatabaseManager: Sendable {
                   let existing = try itemMetadata(ocId: ocId, in: db),
                   existing.account == account,
                   !existing.deleted,
-                  !existing.hasSameLocation(as: incoming)
+                  !hasSameListingLocation(existing, incoming)
             else { continue }
             var participants = observation.indexes
-            let source = listingsByPath[Self.trimListingUrl(existing.serverUrl)]
+            let source = listingsByPath[listingKey(existing.serverUrl)]
             if let source {
                 participants.insert(source)
             }
             link(participants)
-            ownersByPath[existing.remotePath()] = existing
+            ownersByPath[listingKey(existing.remotePath())] = existing
             let readStartedAt = observation.indexes.compactMap { listings[$0].readStartedAt }.min()
             if existing.hasPendingUpload {
                 let relocation = reconcileRejectedUpload(
@@ -1278,12 +1294,12 @@ public final class FilesDatabaseManager: Sendable {
             // Keep the File Provider identifier on the pending edit while freeing the occupied name.
             var reservedNamesByPath: [String: Set<String>] = [:]
             for upload in pendingUploads {
-                let parent = Self.trimListingUrl(upload.serverUrl)
+                let parent = listingKey(upload.serverUrl)
                 guard !upload.directory,
                       !upload.isUpload,
                       !upload.isTrashed,
                       observations[upload.ocId] == nil,
-                      let replacement = observationsByPath[upload.remotePath()],
+                      let replacement = observationsByPath[listingKey(upload.remotePath())],
                       let source = listingsByPath[parent],
                       observations[replacement]?.indexes.contains(source) == true,
                       let readStartedAt = listings[source].readStartedAt,
@@ -1294,7 +1310,7 @@ public final class FilesDatabaseManager: Sendable {
                     let siblings = try ItemMetadataRecord
                         .filter(
                             columns.account == account
-                                && ItemMetadataRecord.hasServerUrl(equalTo: parent, includingDescendants: false)
+                                && listingParentPredicate(listings[source].serverUrl, responseDirectoryURL: upload.serverUrl)
                                 && columns.deleted == false
                         )
                         .select(columns.fileName, as: String.self)
@@ -1319,7 +1335,7 @@ public final class FilesDatabaseManager: Sendable {
 
         var predecessors: [String: Set<String>] = [:]
         for (ocId, observation) in observations {
-            guard let owner = ownersByPath[observation.metadata.remotePath()], owner.ocId != ocId else { continue }
+            guard let owner = ownersByPath[listingKey(observation.metadata.remotePath())], owner.ocId != ocId else { continue }
             guard let ownerListings = moves[owner.ocId] else {
                 // A directory can be parked together with all of its children.
                 if !owner.directory || !observation.metadata.directory {
@@ -1333,7 +1349,7 @@ public final class FilesDatabaseManager: Sendable {
 
         // A failed pending source could have contained another file that moved there.
         if requiresPendingSources, pendingUploads.contains(where: {
-            listingsByPath[Self.trimListingUrl($0.serverUrl)] == nil
+            listingsByPath[listingKey($0.serverUrl)] == nil
         }) {
             func isUnconfirmedDisappearance(_ previous: ItemMetadataRecord) -> Bool {
                 if previous.directory,
@@ -1371,7 +1387,7 @@ public final class FilesDatabaseManager: Sendable {
         let movingOcIds = Set(moves.compactMap { $0.value.isDisjoint(with: blocked) ? $0.key : nil })
         let conflictCopies = Dictionary(
             grouping: conflictCopiesById.values.filter { movingOcIds.contains($0.ocId) },
-            by: { Self.trimListingUrl($0.serverUrl) }
+            by: { listingKey($0.serverUrl) }
         )
         return (blocked, Set(observations.keys), movingOcIds, predecessors, !pendingUploads.isEmpty, conflictCopies)
     }
@@ -1407,11 +1423,34 @@ public final class FilesDatabaseManager: Sendable {
         url.last == "/" ? String(url.dropLast()) : url
     }
 
-    private func existingListingChildren(account: String, serverUrl: String, in db: Database) throws -> [ItemMetadataRecord] {
+    private func listingKey(_ url: String) -> String {
+        let trimmedURL = Self.trimListingUrl(url)
+        return Account.davRelativePath(forURL: trimmedURL, accountBaseURL: account.serverUrl, backendUserID: account.id) ?? trimmedURL
+    }
+
+    private func hasSameListingLocation(_ first: any ItemMetadata, _ second: any ItemMetadata) -> Bool {
+        first.account == second.account && listingKey(first.remotePath()) == listingKey(second.remotePath())
+    }
+
+    private func listingParentPredicate(_ serverUrl: String, responseDirectoryURL: String?) -> SQLExpression {
+        let requestedPath = Self.trimListingUrl(serverUrl)
+        let requested = matchesParentDirectoryURL(requestedPath, includingDescendants: false)
+        guard let responseDirectoryURL, Self.trimListingUrl(responseDirectoryURL) != requestedPath else { return requested }
+
+        // Older rows can still store the URL spelling returned by the DAV parser.
+        return requested || matchesParentDirectoryURL(Self.trimListingUrl(responseDirectoryURL), includingDescendants: false)
+    }
+
+    private func existingListingChildren(
+        account: String,
+        serverUrl: String,
+        responseDirectoryURL: String? = nil,
+        in db: Database
+    ) throws -> [ItemMetadataRecord] {
         try ItemMetadataRecord
             .filter(
                 ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                    && ItemMetadataRecord.hasServerUrl(equalTo: Self.trimListingUrl(serverUrl), includingDescendants: false)
+                    && listingParentPredicate(serverUrl, responseDirectoryURL: responseDirectoryURL)
                     && ItemMetadataRecord.Columns.account == account
                     && ItemMetadataRecord.Columns.uploaded == true
             )
@@ -1777,12 +1816,11 @@ public final class FilesDatabaseManager: Sendable {
     public func parentItemIdentifierFromMetadata(
         _ metadata: SendableItemMetadata
     ) -> NSFileProviderItemIdentifier? {
-        let homeServerFilesUrl = metadata.urlBase + Account.webDavFilesUrlSuffix + metadata.userId
-        let trashServerFilesUrl = metadata.urlBase + Account.webDavTrashUrlSuffix + metadata.userId + "/trash"
+        let parentDAVPath = Account.davRelativePath(forURL: metadata.serverUrl, accountBaseURL: metadata.urlBase, backendUserID: metadata.userId)
 
-        if metadata.serverUrl == homeServerFilesUrl {
+        if parentDAVPath.map(Account.isStoredFilesRootLocation) == true {
             return .rootContainer
-        } else if metadata.serverUrl == trashServerFilesUrl {
+        } else if parentDAVPath == "trash:" {
             return .trashContainer
         }
 
@@ -1930,7 +1968,7 @@ public final class FilesDatabaseManager: Sendable {
             for serverUrl in updatedItems.filter(\.directory).map({ $0.remotePath() }) {
                 let children = try ItemMetadataRecord
                     .filter(
-                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
+                        matchesParentDirectoryURL(serverUrl, includingDescendants: false)
                             && ItemMetadataRecord.syncedAfter(date)
                     )
                     .fetchRecords(db, logger: logger)
@@ -1962,7 +2000,7 @@ public final class FilesDatabaseManager: Sendable {
             for serverUrl in deletedItems.filter(\.directory).map({ $0.remotePath() }) {
                 let children = try ItemMetadataRecord
                     .filter(
-                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
+                        matchesParentDirectoryURL(serverUrl, includingDescendants: true)
                             && ItemMetadataRecord.syncedAfter(date)
                     )
                     .fetchRecords(db, logger: logger)
