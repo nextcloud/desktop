@@ -1,7 +1,6 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
-import Foundation
 import GRDB
 
 ///
@@ -51,7 +50,6 @@ enum DatabaseSchema {
                     "note",
                     "ownerDisplayName",
                     "ownerId",
-                    "path",
                     "permissions",
                     "resourceType",
                     "serverUrl",
@@ -193,6 +191,8 @@ enum DatabaseSchema {
             try db.create(table: StoreIdentityRecord.databaseTableName) { table in
                 table.primaryKey("id", .integer).check(sql: "id = 1")
                 table.column("identity", .text).notNull()
+                // The DAV login, server URL, and backend user ID last saved for this database.
+                table.column("accountBinding", .blob)
             }
         }
 
