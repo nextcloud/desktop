@@ -67,7 +67,6 @@ extension Enumerator {
             )
             let listing = Result {
                 try dbManager.saveDepth1Listing(
-                    account: accountKey,
                     serverUrl: serverUrl,
                     updatedMetadatas: files,
                     keepExistingDownloadState: true,

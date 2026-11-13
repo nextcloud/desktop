@@ -34,7 +34,13 @@ struct DAVAccountIdentity: Equatable, Sendable {
         )
     }
 
-    /// Compare the exact bytes that SQLite uses to match account fields.
+    /// Match the server URL and backend user recorded in item metadata.
+    func matchesDAVLocation(of metadata: SendableItemMetadata) -> Bool {
+        serverBaseURL.utf8.elementsEqual(metadata.urlBase.utf8)
+            && backendUserID.utf8.elementsEqual(metadata.userId.utf8)
+    }
+
+    /// Compare the configured login and DAV location byte for byte.
     func matchesByteForByte(_ other: Self) -> Bool {
         username.utf8.elementsEqual(other.username.utf8)
             && serverBaseURL.utf8.elementsEqual(other.serverBaseURL.utf8)

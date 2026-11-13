@@ -14,15 +14,10 @@ extension FilesDatabaseManager {
                 // A credentials-only change keeps the same DAV paths. Cancelled transfers
                 // still need their status cleared before synchronization resumes.
                 try ItemMetadataRecord
-                    .filter(matchesDomainDAVAccountIncludingLegacyURLs)
                     .filter(ItemMetadataRecord.hasActiveTransfer)
                     .updateAll(db, ItemMetadataRecord.interruptedTransferAssignments)
             }
-            return try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(
-                account,
-                previouslyConfiguredAccount: self.account.davAccountIdentity,
-                in: db
-            )
+            return try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(account, in: db)
         }
         if storeIdentity == self.storeIdentity, refreshCredentialsIfSameDAVAccount(account) {
             return self

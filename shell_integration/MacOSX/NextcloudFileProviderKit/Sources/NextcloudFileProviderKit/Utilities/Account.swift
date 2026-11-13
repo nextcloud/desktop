@@ -105,8 +105,7 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
 
         // A parser-normalized URL can also match an older account's configured root.
         guard let sourceMetadata,
-              sourceMetadata.urlBase.utf8.elementsEqual(serverUrl.utf8),
-              sourceMetadata.userId.utf8.elementsEqual(id.utf8),
+              davAccountIdentity.matchesDAVLocation(of: sourceMetadata),
               let davPath = davRelativePath(forURL: url)
         else {
             return false
@@ -133,23 +132,6 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         accountBaseURL: String,
         backendUserID: String
     ) -> Bool {
-        isFilesRootAddress(
-            parentURL: parentURL,
-            fileName: fileName,
-            accountBaseURL: accountBaseURL,
-            backendUserID: backendUserID,
-            acceptEquivalentResponseWebroot: true
-        )
-    }
-
-    /// Check the root URL against the account and the requested webroot matching mode.
-    static func isFilesRootAddress(
-        parentURL: String,
-        fileName: String,
-        accountBaseURL: String,
-        backendUserID: String,
-        acceptEquivalentResponseWebroot: Bool = false
-    ) -> Bool {
         let rootURL: String
         switch fileName {
             case SendableItemMetadata.filesRootPlaceholderName, NextcloudKit.shared.nkCommonInstance.rootFileName:
@@ -162,7 +144,7 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
             forURL: rootURL,
             accountBaseURL: accountBaseURL,
             backendUserID: backendUserID,
-            acceptEquivalentResponseWebroot: acceptEquivalentResponseWebroot
+            acceptEquivalentResponseWebroot: true
         )
         return isStoredFilesRootLocation(relativePath ?? rootURL)
     }
