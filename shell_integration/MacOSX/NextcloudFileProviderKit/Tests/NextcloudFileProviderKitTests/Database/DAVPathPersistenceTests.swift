@@ -89,11 +89,14 @@ struct DAVPathPersistenceTests {
         let parentUrl = Self.currentAccount.davFilesUrl + "/" + Self.folderName
         let storedFolder = try #require(try manager.storedParentLocationKeysForTesting(ocId: Self.folderId))
         let storedFile = try #require(try manager.storedParentLocationKeysForTesting(ocId: Self.fileId))
+        let parentPath = "/" + Self.folderName
 
         #expect(manager.storeIdentity != identity)
-        #expect(storedFolder.parentLocation == "files:")
-        #expect(storedFile.parentLocation == "files:/" + Self.folderName)
-        #expect(storedFile.normalizedParentLocation.utf8.elementsEqual(("files:/" + Self.folderName).precomposedStringWithCanonicalMapping.utf8))
+        #expect(storedFolder.davRoot == .files)
+        #expect(storedFolder.parentPath.isEmpty)
+        #expect(storedFile.davRoot == .files)
+        #expect(storedFile.parentPath.utf8.elementsEqual(parentPath.utf8))
+        #expect(storedFile.normalizedParentPath.utf8.elementsEqual(parentPath.precomposedStringWithCanonicalMapping.utf8))
         #expect(folder.serverUrl == Self.currentAccount.davFilesUrl)
         #expect(folder.visitedDirectory)
         #expect(file.serverUrl == parentUrl)
@@ -112,7 +115,7 @@ struct DAVPathPersistenceTests {
 
         #expect(reopened.storeIdentity == manager.storeIdentity)
         #expect(reopened.itemMetadata(ocId: Self.fileId)?.remotePath() == file.remotePath())
-        #expect(try reopened.storedParentLocationKeysForTesting(ocId: Self.fileId)?.parentLocation == storedFile.parentLocation)
+        #expect(try reopened.storedParentLocationKeysForTesting(ocId: Self.fileId)?.parentPath == storedFile.parentPath)
     }
 
     @Test func listingKeepsPendingUploadAfterStartupUpdatesDAVRoot() async throws {
@@ -163,6 +166,42 @@ struct DAVPathPersistenceTests {
         #expect(pending.chunkUploadId == "pending-edit-upload")
         #expect(pending.etag == Self.storedETag)
         #expect(listing.metadatas?.first { $0.ocId == Self.fileId } == pending)
+    }
+
+    @Test func movingAFolderToTrashPreservesTheSpellingAndContentsOfDescendantPaths() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account = Self.currentAccount
+        let manager = try openManager()
+        let filesRoot = account.davFilesUrl
+        var folder = DatabaseTestSuites.makeFile(
+            ocId: Self.folderId,
+            fileName: "Caf\u{00E9}",
+            account: account
+        )
+        folder.directory = true
+        let suffix = "/" + filesRoot + "/Cafe\u{0301}/Subfolder"
+        let file = DatabaseTestSuites.makeFile(
+            ocId: Self.fileId,
+            fileName: Self.fileName,
+            serverUrl: filesRoot + "/Cafe\u{0301}" + suffix,
+            account: account
+        )
+        manager.addItemMetadata(folder)
+        manager.addItemMetadata(file)
+
+        let trashName = "Café.d1234"
+        let movedChildren = try #require(manager.renameDirectoryAndPropagateToChildren(
+            ocId: folder.ocId,
+            newServerUrl: account.trashUrl,
+            newFileName: trashName
+        ))
+
+        let parentPath = "/" + trashName + suffix
+        #expect(movedChildren.map(\.ocId) == [file.ocId])
+        let keys = try #require(try manager.storedParentLocationKeysForTesting(ocId: file.ocId))
+        #expect(keys.davRoot == .trash)
+        #expect(keys.parentPath.utf8.elementsEqual(parentPath.utf8))
+        #expect(manager.itemMetadata(ocId: file.ocId)?.serverUrl == account.trashUrl + parentPath)
     }
 
     @Test func singleItemReadPreservesFolderFlagsChangedDuringTheRequest() async throws {
@@ -225,7 +264,8 @@ struct DAVPathPersistenceTests {
         ))
 
         let stored = try #require(try original.storedParentLocationKeysForTesting(ocId: Self.fileId))
-        #expect(stored.parentLocation == "files:/" + Self.folderName)
+        #expect(stored.davRoot == .files)
+        #expect(stored.parentPath == "/" + Self.folderName)
 
         let currentAccount = change.accountAfterChange
         let reopened = try openManager(account: currentAccount)
@@ -274,7 +314,8 @@ struct DAVPathPersistenceTests {
         let change = try #require(manager.changeDeliveryItems(sessionId: sessionId, fromSequence: 0, limit: 1)?.first)
         let snapshot = try #require(JSONSerialization.jsonObject(with: change.metadataData) as? [String: Any])
         #expect(snapshot["serverUrl"] == nil)
-        #expect(snapshot["parentDAVPath"] as? String == "files:/Docs")
+        #expect(snapshot["davRoot"] as? String == "files")
+        #expect(snapshot["parentDAVPath"] as? String == "/Docs")
         try expectQueuedUpdateReplays(from: manager, file: file, sessionId: sessionId)
     }
 
@@ -317,8 +358,10 @@ struct DAVPathPersistenceTests {
         let storedFileParent = try manager.storedParentLocationKeysForTesting(ocId: file.ocId)
         let storedRootParent = try manager.storedParentLocationKeysForTesting(ocId: root.ocId)
 
-        #expect(storedFileParent?.parentLocation == (shouldConvert ? "files:/Docs" : nil))
-        #expect(storedRootParent?.parentLocation == (shouldConvert ? "files:" : nil))
+        #expect(storedFileParent?.davRoot == (shouldConvert ? .files : nil))
+        #expect(storedFileParent?.parentPath == (shouldConvert ? "/Docs" : nil))
+        #expect(storedRootParent?.davRoot == (shouldConvert ? .files : nil))
+        #expect(storedRootParent?.parentPath == (shouldConvert ? "" : nil))
 
         let byURL = manager.itemMetadata(locatedAtRemoteUrl: account.davFilesUrl + "/Docs/" + file.fileName)
         #expect(byURL?.ocId == (shouldConvert ? file.ocId : nil))
@@ -395,7 +438,8 @@ struct DAVPathPersistenceTests {
         let migrated = try #require(manager.rootItemMetadata())
         let stored = try #require(try manager.storedParentLocationKeysForTesting(ocId: root.ocId))
 
-        #expect(stored.parentLocation == "files:")
+        #expect(stored.davRoot == .files)
+        #expect(stored.parentPath.isEmpty)
         #expect(migrated.account == account.ncKitAccount)
         #expect(migrated.ocId == root.ocId)
         #expect(migrated.directory)

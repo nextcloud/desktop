@@ -22,20 +22,30 @@ extension DatabaseTestSuites {
             try manager.prepareChangeDeliveryBatch(sessionId: sessionId, maxItems: maxItems) { "a\($0)" }
         }
 
-        @Test func queuedSnapshotsUseTheStoreVersionFormat() throws {
+        @Test(arguments: DAVRoot.allCases)
+        func queuedSnapshotsStoreTheDAVRootAndParentPathSeparately(root: DAVRoot) throws {
             let account = DatabaseTestSuites.account
             let folder = "Docs #?%20"
-            let file = DatabaseTestSuites.makeFile(ocId: "report", fileName: "Report.txt")
+            let rootURL = root == .files ? account.davFilesUrl : account.trashUrl
+            let file = DatabaseTestSuites.makeFile(
+                ocId: "report",
+                fileName: "Report.txt",
+                serverUrl: rootURL
+            )
             manager.addItemMetadata(file)
-            #expect(try manager.storedParentLocationKeysForTesting(ocId: file.ocId)?.parentLocation == "files:")
+            let original = try #require(try manager.storedParentLocationKeysForTesting(ocId: file.ocId))
+            #expect(original.davRoot == root)
+            #expect(original.parentPath.isEmpty)
             manager.renameItemMetadata(
                 ocId: file.ocId,
-                newServerUrl: account.davFilesUrl + "/" + folder,
+                newServerUrl: rootURL + "/" + folder,
                 newFileName: file.fileName
             )
             let movedFile = try #require(manager.itemMetadata(ocId: file.ocId))
-            let movedParentPath = "files:/" + folder
-            #expect(try manager.storedParentLocationKeysForTesting(ocId: file.ocId)?.parentLocation == movedParentPath)
+            let movedParentPath = "/" + folder
+            let stored = try #require(try manager.storedParentLocationKeysForTesting(ocId: file.ocId))
+            #expect(stored.davRoot == root)
+            #expect(stored.parentPath == movedParentPath)
             try #require(manager.createChangeDeliverySession(
                 sessionId: "s",
                 containerKey: "c",
@@ -50,9 +60,18 @@ extension DatabaseTestSuites {
             let item = try #require(manager.changeDeliveryItems(sessionId: "s", fromSequence: 0, limit: 1)?.first)
             let fields = try #require(JSONSerialization.jsonObject(with: item.metadataData) as? [String: Any])
             #expect(fields["ocId"] as? String == file.ocId)
-            #expect(fields["serverUrl"] == nil)
+            for key in ["serverUrl", "urlBase", "account", "user", "userId"] {
+                #expect(fields[key] == nil)
+            }
             #expect(fields["path"] == nil)
+            #expect(fields["davRoot"] as? String == root.rawValue)
             #expect(fields["parentDAVPath"] as? String == movedParentPath)
+            let replayed = try ChangeDeliveryItemRecord.decodeMetadata(item.metadataData, domainAccount: account)
+            #expect(replayed.serverUrl == movedFile.serverUrl)
+            #expect(replayed.urlBase == account.serverUrl)
+            #expect(replayed.account == account.ncKitAccount)
+            #expect(replayed.user == account.username)
+            #expect(replayed.userId == account.id)
         }
 
         @Test func itemsAreReturnedInSequenceOrderUpToTheLimit() throws {
@@ -67,7 +86,11 @@ extension DatabaseTestSuites {
             let tail = try #require(manager.changeDeliveryItems(sessionId: "s", fromSequence: 4, limit: 10))
             #expect(tail.map(\.sequence) == [4])
             #expect(tail.first?.deleted == true)
-            #expect(try ChangeDeliveryItemRecord.decodeMetadata(#require(tail.first?.metadataData)).ocId == "gone")
+            let deletion = try ChangeDeliveryItemRecord.decodeMetadata(
+                #require(tail.first?.metadataData),
+                domainAccount: manager.account
+            )
+            #expect(deletion.ocId == "gone")
 
             let session = try #require(try manager.changeDeliverySession(forContinuationKey: "a0", containerKey: "c"))
             #expect(session.sessionId == "s")

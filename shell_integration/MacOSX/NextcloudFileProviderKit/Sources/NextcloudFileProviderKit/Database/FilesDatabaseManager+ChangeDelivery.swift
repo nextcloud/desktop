@@ -190,7 +190,11 @@ extension FilesDatabaseManager {
                 in: db
             ).compactMap { item -> String? in
                 guard item.deleted,
-                      let metadata = try? ChangeDeliveryItemRecord.decodeMetadata(item.metadataData, using: decoder),
+                      let metadata = try? ChangeDeliveryItemRecord.decodeMetadata(
+                          item.metadataData,
+                          domainAccount: account,
+                          using: decoder
+                      ),
                       !metadata.isFilesRoot
                 else { return nil }
                 return metadata.ocId

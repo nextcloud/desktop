@@ -18,7 +18,7 @@ Rows leave the database as ``SendableItemMetadata`` and the other value types; t
 ## Storage choices
 
 - Dates are stored as `REAL` seconds since the reference date, the same number a `Date` holds, so they round-trip exactly. Predicates bind that number, never a `Date`, because GRDB would bind a `Date` as text.
-- SQLite's `serverUrl` column holds a DAV parent path such as `files:/Docs` or `trash:`. The database manager uses the domain's current account to turn the path into a WebDAV URL. Item rows do not store account details. See <doc:UnicodePathNormalization> for the lookup keys.
+- SQLite stores the DAV root (`files` or `trash`) in `davRoot` and the path below it (such as `/Docs`) in `parentPath`. The database manager uses the domain's current account to build the WebDAV URL. Item parents must be under one of those roots. See <doc:UnicodePathNormalization> for the lookup keys.
 - Items below a directory are matched with a byte-wise range over the location index rather than a pattern, so names with pattern characters or different case never match by accident.
 - Array fields are stored as JSON text. Booleans are integers.
 - Recorded upload chunks are keyed by upload identifier and chunk number and returned in chunk order.
@@ -53,8 +53,6 @@ On open, the higher of the two recorded versions is compared with the running bu
 
 The store version and the store identity are part of every sync anchor, so after such a reset the framework re-enumerates every container and the database is repopulated from the server.
 
-The first SQLite schema creates the final tables directly.
-
 ## Store identity
 
 Every database file carries a random identity in its `storeIdentity` table, minted the first time the file is opened and read once per `FilesDatabaseManager`. Together with the store version it is part of every sync anchor the enumerators hand to the framework. An anchor from another file, whether that file was set aside as corrupt, removed after a downgrade or deleted by hand, is answered with `syncAnchorExpired`, so the framework re-enumerates the container instead of taking an empty store for a store without changes. Nothing is reimported, because the item identifiers are the server's `ocId` values and survive the replacement.
@@ -65,11 +63,11 @@ When the extension is already running, it checks the incoming credentials in a s
 
 ## Updating cached DAV paths during account setup
 
-Older extensions could save a new server URL or backend user ID in the domain settings while cached rows still pointed to earlier DAV roots. The extension assumes a change to the DAV root preserves the same sync location and history. During account setup, before the domain starts syncing, the Realm import uses the details on each row to strip its old Files or Trash root. It saves matching items with a relative parent path such as `files:/Team`. Normal enumeration then reconciles server moves, replacements, and deletions by item ID.
+Older extensions could save a new server URL or backend user ID in the domain settings while cached rows still pointed to earlier DAV roots. The extension assumes a change to the DAV root preserves the same sync location and history. During account setup, before the domain starts syncing, the Realm import uses the details on each row to strip its old Files or Trash root. It saves the root and parent path separately, for example `files` and `/Team`. Normal enumeration then reconciles server moves, replacements, and deletions by item ID.
 
 ## Import from Realm
 
-Builds before the switch kept the metadata in a Realm database, `<domain identifier>.realm`. The importer opens it with the last Realm schema so Realm applies its own upgrades. It creates a staging SQLite file with the final schema, then imports item paths and queued changes in one transaction. Queued changes from a previous DAV account are discarded. It then moves the finished SQLite file into place and removes the Realm files. A Realm file which cannot be read is renamed with the suffix `.import-failed` and the database starts empty.
+Builds before the switch kept the metadata in a Realm database, `<domain identifier>.realm`. The importer opens it with the last Realm schema so Realm applies its own upgrades. It imports durable metadata into a staging SQLite file in one transaction. The new store identity expires legacy sync anchors so Finder re-enumerates instead of resuming old change-delivery batches. The importer moves the finished SQLite file into place and removes the Realm files. A Realm file which cannot be read is renamed with the suffix `.import-failed` and the database starts empty.
 
 A Realm file next to an existing SQLite database means an older, Realm-based build ran last, so its content replaces the SQLite database. Only a Realm file which cannot be read at all is set aside; a file Realm cannot open for a passing reason, such as a permission or lock problem, is left in place and the open fails until the import succeeds.
 

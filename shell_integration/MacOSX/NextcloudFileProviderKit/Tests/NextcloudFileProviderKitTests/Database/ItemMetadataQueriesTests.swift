@@ -160,6 +160,20 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(locatedAtRemoteUrl: root + "/same.txt")?.ocId == "zzz-live")
         }
 
+        @Test(arguments: DAVRoot.allCases)
+        func locationLookupPreservesInternalSlashesAndIgnoresSlashesAroundTheFilename(davRoot: DAVRoot) throws {
+            let rootURL = davRoot == .files ? root : DatabaseTestSuites.account.trashUrl
+            let parentURL = rootURL + "/Team//Nested"
+            let nested = DatabaseTestSuites.makeFile(ocId: "nested", fileName: "nested.txt", serverUrl: parentURL)
+            let topLevel = DatabaseTestSuites.makeFile(ocId: "top", fileName: "top.txt", serverUrl: rootURL)
+            try manager.insertForTesting(nested)
+            try manager.insertForTesting(topLevel)
+
+            #expect(manager.itemMetadata(locatedAtRemoteUrl: parentURL + "///nested.txt//")?.ocId == nested.ocId)
+            #expect(manager.itemMetadata(locatedAtRemoteUrl: rootURL + "//top.txt///")?.ocId == topLevel.ocId)
+            #expect(manager.itemMetadata(locatedAtRemoteUrl: rootURL + "/Team/Nested/nested.txt") == nil)
+        }
+
         @Test func suffixLookupIsCaseSensitiveAndTakesPatternCharactersLiterally() throws {
             try manager.insertForTesting(DatabaseTestSuites.makeFile(ocId: "lower", fileName: "report.pdf"))
             try manager.insertForTesting(DatabaseTestSuites.makeFile(ocId: "upper", fileName: "REPORT.PDF"))

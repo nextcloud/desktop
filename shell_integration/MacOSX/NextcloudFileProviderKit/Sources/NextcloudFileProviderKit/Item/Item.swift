@@ -643,9 +643,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         ) else { throw retryError }
         guard metadata.directory, !metadata.deleted else { throw NSFileProviderError(.cannotSynchronize) }
 
-        let remoteURL = metadata.remotePath()
-        guard let pathFromFilesRoot = account.filesRootRelativePath(for: remoteURL),
-              account.ownsDAVReadURL(remoteURL, sourceMetadata: metadata)
+        guard let pathFromFilesRoot = account.filesRootRelativePath(for: metadata.remotePath()),
+              !pathFromFilesRoot.split(separator: "/").contains("..")
         else { throw retryError }
 
         return (metadata, pathFromFilesRoot)

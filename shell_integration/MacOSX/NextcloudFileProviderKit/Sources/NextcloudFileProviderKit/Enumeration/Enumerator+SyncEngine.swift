@@ -142,7 +142,7 @@ extension Enumerator {
         let logger = FileProviderLogger(category: "Enumerator", log: log)
 
         let account = dbManager.account
-        guard account.ownsDAVReadURL(serverUrl, sourceMetadata: sourceMetadata) else {
+        guard account.davReadPath(for: serverUrl, sourceMetadata: sourceMetadata) != nil else {
             logger.error("Skipping DAV read outside the current account roots.", [.url: serverUrl])
             return RemoteReadResult(error: .invalidData)
         }
@@ -207,8 +207,7 @@ extension Enumerator {
             logger.error("Read of URL did fail.", [.error: error, .url: serverUrl])
             // A 404 at the account's Files root means the domain could not be read. Let Finder retry.
             if error.isNotFoundError,
-               let davPath = account.davRelativePath(forURL: serverUrl),
-               Account.isStoredFilesRootLocation(davPath) {
+               account.davPath(forURL: serverUrl)?.isFilesRoot == true {
                 return RemoteReadResult(error: .invalidData)
             }
             return RemoteReadResult(error: error)

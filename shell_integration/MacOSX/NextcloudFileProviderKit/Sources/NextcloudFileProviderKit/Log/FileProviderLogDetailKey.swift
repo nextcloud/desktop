@@ -79,6 +79,9 @@ public enum FileProviderLogDetailKey: String, Sendable {
     /// Any relevant URL, in example in context of a network request.
     ///
     case url
+
+    /// The URL of the item before its location changed.
+    case previousUrl
 }
 
 extension FileProviderLogDetailKey: Comparable {
