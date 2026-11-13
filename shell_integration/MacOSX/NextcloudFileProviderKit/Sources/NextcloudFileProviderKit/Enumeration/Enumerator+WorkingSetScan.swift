@@ -5,7 +5,7 @@
 import Foundation
 
 /// How many reads of one kind run at a time, so a sweep over many directories does not open one connection per directory.
-let workingSetScanConcurrency = 6
+public let workingSetScanConcurrency = 6
 
 ///
 /// Working-set change derivation. Because a change notification only ever signals `.workingSet`,
@@ -182,12 +182,15 @@ extension Enumerator {
         (state.pass, state.coveredBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
+        let readLimiter = ScanReadLimiter(limit: scanLimits.concurrentListings)
         _ = await listDirectory(
             at: account.davFilesUrl,
             ocId: NSFileProviderItemIdentifier.rootContainer.rawValue,
             metadata: rootMetadata,
             remoteStateAsListed: nil,
             ancestorOcIds: [],
+            startsChainBelowParent: true,
+            readLimiter: readLimiter,
             state: &state
         )
 
@@ -309,13 +312,25 @@ extension Enumerator {
         metadata: SendableItemMetadata?,
         remoteStateAsListed: String?,
         ancestorOcIds: [String],
+        startsChainBelowParent: Bool,
+        readLimiter: ScanReadLimiter,
         state: inout WorkingSetScanState
     ) async -> Bool {
+        // Past the deadline the first directory below each listing is still read, so every pass completes a
+        // chain; its siblings wait for the next pass. The chain up to here keeps no reconciled state, so the
+        // next pass descends to this point again and skips what this one completed.
+        guard startsChainBelowParent || ContinuousClock.now < state.deadline else {
+            logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: remotePath])
+            state.stoppedAtDeadline = true
+            return false
+        }
+
         logger.debug("Listing a directory for working-set changes.", [.url: remotePath])
         state.listedCount += 1
 
         let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
 
+        await readLimiter.acquire()
         // Another directory can take the path between the parent's listing and this one; its listing says nothing about this directory.
         let readResult = await Enumerator.readServerUrl(
             remotePath,
@@ -328,6 +343,7 @@ extension Enumerator {
             recordVisit: false,
             log: logger.log
         )
+        await readLimiter.release()
 
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
@@ -378,8 +394,7 @@ extension Enumerator {
         state.survivingOcIds.formUnion(listedRows.map(\.ocId))
 
         var allDescentsSucceeded = true
-        var descendedBelowThisDirectory = false
-        var coveredSince = state.pass
+        var toDescend: [SendableItemMetadata] = []
         // Least recently covered first, so listings which outlast the budget on every pass do not keep their siblings waiting; ties keep the listing order.
         let children = listedRows.dropFirst().enumerated().sorted {
             (state.coveredBefore[$0.element.ocId] ?? 0, $0.offset) < (state.coveredBefore[$1.element.ocId] ?? 0, $1.offset)
@@ -413,36 +428,92 @@ extension Enumerator {
                     state.skippedCount += 1
                     continue
                 case .descend:
-                    break
+                    toDescend.append(child)
             }
-
-            // Past the deadline the first descent below each directory just listed is still taken, so every pass completes a chain; further siblings wait. The chain up to here keeps no reconciled state, so the next pass descends to this point again and skips what this one completed.
-            guard !descendedBelowThisDirectory || ContinuousClock.now < state.deadline else {
-                logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: childPath])
-                state.stoppedAtDeadline = true
-                allDescentsSucceeded = false
-                // The children left are covered no more recently than this one.
-                coveredSince = min(coveredSince, state.coveredBefore[child.ocId] ?? 0)
-                break
-            }
-
-            descendedBelowThisDirectory = true
-            let descended = await listDirectory(
-                at: childPath,
-                ocId: child.ocId,
-                metadata: child,
-                remoteStateAsListed: remoteState,
-                ancestorOcIds: ancestorOcIds + [ocId],
-                state: &state
-            )
-            allDescentsSucceeded = allDescentsSucceeded && descended
-            coveredSince = min(coveredSince, state.coverage[child.ocId] ?? 0)
         }
 
-        state.coverage[ocId] = coveredSince
+        if !toDescend.isEmpty {
+            let descents = await descend(
+                into: toDescend, below: ocId, ancestorOcIds: ancestorOcIds, readLimiter: readLimiter, state: &state
+            )
+            allDescentsSucceeded = allDescentsSucceeded && descents
+        }
+
+        // A descended child not covered in this pass leaves its parent covered no more recently than that child.
+        state.coverage[ocId] = toDescend.reduce(state.pass) { min($0, state.coverage[$1.ocId] ?? 0) }
 
         if allDescentsSucceeded, let remoteStateAsListed {
             state.reconciled[ocId] = remoteStateAsListed
+        }
+
+        return allDescentsSucceeded
+    }
+
+    ///
+    /// Walk the subtrees below the children of one listing, several at a time.
+    ///
+    /// The children of one listing are subtrees of their own: nothing one of them finds decides what another
+    /// descends into, so their listings go out together. Each walks a state of its own, and what they
+    /// accumulated is taken over in the order the children were listed, so the pass reports the same thing
+    /// however the subtrees interleave. `readLimiter` keeps the listings of the whole pass within the
+    /// connection limit, however deep it has recursed, and the window below keeps the number of subtrees
+    /// being walked at once from growing with the tree.
+    ///
+    /// The listing budget is decided by the listing itself, not here: a task whose turn comes after the
+    /// deadline reads nothing and reports its subtree as unfinished, so adding the tasks ahead of time
+    /// does not spend budget the pass no longer has.
+    ///
+    /// - Returns: Whether every subtree was walked to its end.
+    ///
+    private func descend(
+        into children: [SendableItemMetadata],
+        below ocId: String,
+        ancestorOcIds: [String],
+        readLimiter: ScanReadLimiter,
+        state: inout WorkingSetScanState
+    ) async -> Bool {
+        let seed = state.forSubtree()
+        let ancestors = ancestorOcIds + [ocId]
+        var started = 0
+        var results: [Int: (succeeded: Bool, state: WorkingSetScanState)] = [:]
+
+        await withTaskGroup(of: (offset: Int, succeeded: Bool, state: WorkingSetScanState).self) { group in
+            for (offset, child) in children.enumerated() {
+                if started >= scanLimits.concurrentListings, let finished = await group.next() {
+                    results[finished.offset] = (finished.succeeded, finished.state)
+                }
+
+                started += 1
+                group.addTask { [self] in
+                    var subtree = seed
+                    let succeeded = await listDirectory(
+                        at: child.remotePath(),
+                        ocId: child.ocId,
+                        metadata: child,
+                        remoteStateAsListed: FilesDatabaseManager.scanRemoteState(of: child),
+                        ancestorOcIds: ancestors,
+                        startsChainBelowParent: offset == 0,
+                        readLimiter: readLimiter,
+                        state: &subtree
+                    )
+                    return (offset, succeeded, subtree)
+                }
+            }
+
+            for await finished in group {
+                results[finished.offset] = (finished.succeeded, finished.state)
+            }
+        }
+
+        var allDescentsSucceeded = true
+
+        for offset in results.keys.sorted() {
+            guard let result = results[offset] else {
+                continue
+            }
+
+            state.merge(result.state)
+            allDescentsSucceeded = allDescentsSucceeded && result.succeeded
         }
 
         return allDescentsSucceeded
