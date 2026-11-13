@@ -1029,6 +1029,18 @@ public final class FilesDatabaseManager: Sendable {
                 // Writing other non-normal rows resets their state.
                 if existing.visitedDirectory == toWrite.visitedDirectory {
                     logger.debug("Skipping item metadata write; database already holds this remote state.", [.item: toWrite.ocId, .name: toWrite.fileName])
+
+                    // The row is not rewritten, but it was listed: a listing concludes about the
+                    // children it did not return by the stamp of the ones it did, so the stamp moves
+                    // on its own, and the reported mark moves with it.
+                    let unchangedRevision = try revision(ocId: toWrite.ocId, in: db)
+                    try ItemMetadataRecord
+                        .filter(key: toWrite.ocId)
+                        .updateAll(db, ItemMetadataRecord.Columns.syncTime.set(to: max(toWrite.syncTime, existing.syncTime).timeIntervalSinceReferenceDate))
+                    toWrite.syncTime = max(toWrite.syncTime, existing.syncTime)
+                    if let unchangedRevision {
+                        try carryReportedMark(ocId: toWrite.ocId, unchangedSince: unchangedRevision, in: db)
+                    }
                     return toWrite
                 }
 

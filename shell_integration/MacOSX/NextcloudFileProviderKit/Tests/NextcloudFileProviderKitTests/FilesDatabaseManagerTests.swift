@@ -2524,10 +2524,16 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(page.count, 1)
         let returned = try XCTUnwrap(page.first)
 
+        let current = Self.dbManager.itemMetadata(ocId: ocId)
         XCTAssertEqual(
-            Self.dbManager.itemMetadata(ocId: ocId)?.syncTime, firstSeen,
+            current?.isInSameDatabaseStoreableRemoteState(rescanned), true,
             "An unchanged row must not be rewritten."
         )
+        XCTAssertEqual(
+            current?.syncTime, rescanned.syncTime,
+            "Only the stamp moves, so a listing can tell the children it returned from the ones it did not."
+        )
+        XCTAssertGreaterThan(rescanned.syncTime, firstSeen, "Precondition: the listing is newer than the stored row.")
         XCTAssertEqual(returned.ocId, ocId, "The merged metadata must still be returned to the caller.")
         XCTAssertEqual(returned.etag, "v1")
         XCTAssertEqual(returned.syncTime, rescanned.syncTime)
