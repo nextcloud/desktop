@@ -91,7 +91,8 @@ extension Enumerator {
             let pageWorkStart = pageWorkClock.now
 
             let cursor = paginationCursor(from: page)
-            let listingStart = cursor.index == 0 ? Date() : cursor.startedAt
+            // Rows a page writes carry a fresh `syncTime`, so the last page can tell the children no page returned by this moment. A continuation from a build which did not record it reconciles nothing.
+            let listingStart: Date? = cursor.index == 0 ? Date() : cursor.startedAt
 
             // Check server version to determine if pagination should be enabled.
             // Pagination was fixed in Nextcloud 31 (server bug: https://github.com/nextcloud/server/issues/53674)
@@ -160,12 +161,16 @@ extension Enumerator {
             let serverItemTotal = nextPage?.total ?? cursor.total
             // Cached follow-up pages omit X-NC-Paginate-Total; keep it so the stop check below still fires.
             nextPage?.total = serverItemTotal
-            nextPage?.startedAt = listingStart
             if let pendingPage = nextPage, let serverItemTotal, pendingPage.index * pageItemCount >= serverItemTotal {
                 // Server will sometimes provide a valid next page data even though there are no
                 // items to enumerate anymore
                 logger.debug("No more items to enumerate, stopping paged enumeration.")
                 nextPage = nil
+            }
+            nextPage?.startedAt = listingStart
+
+            if pageSettings != nil, nextPage == nil, let listingStart {
+                dropChildrenNotListed(since: listingStart)
             }
 
             logger.info(
@@ -240,6 +245,21 @@ extension Enumerator {
             case 31: (capabilities.minor, capabilities.patch) >= (0, 11)
             case 32: (capabilities.minor, capabilities.patch) >= (0, 2)
             default: capabilities.major > 32
+        }
+    }
+
+    ///
+    /// Tombstone the stored children a complete paginated listing did not return.
+    ///
+    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
+    ///
+    private func dropChildrenNotListed(since listingStart: Date) {
+        guard let dropped = dbManager.deleteChildrenNotListed(of: serverUrl, account: account.ncKitAccount, since: listingStart) else {
+            return
+        }
+
+        if !dropped.isEmpty {
+            logger.info("Tombstoned the children a paginated listing no longer returned.", [.url: serverUrl, .name: "\(dropped.count)"])
         }
     }
 
