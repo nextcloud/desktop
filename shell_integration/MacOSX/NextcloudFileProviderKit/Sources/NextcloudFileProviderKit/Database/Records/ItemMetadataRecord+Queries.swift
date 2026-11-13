@@ -38,6 +38,10 @@ extension ItemMetadataRecord {
         Columns.syncTime > date.timeIntervalSinceReferenceDate
     }
 
+    static func syncedBefore(_ date: Date) -> SQLExpression {
+        Columns.syncTime < date.timeIntervalSinceReferenceDate
+    }
+
     /// The revision of the row's current state, raised by a trigger on every write of a record column. Not part of the record.
     static let revisionColumn = Column("revision")
 
