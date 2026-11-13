@@ -294,7 +294,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         func saveListing() throws {
             _ = try manager.saveDepth1Listing(
-                account: Self.account.ncKitAccount,
                 serverUrl: folder.remotePath(),
                 updatedMetadatas: [folder, child],
                 keepExistingDownloadState: true,
@@ -319,7 +318,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         for value in permissions {
             root.permissions = value
             _ = try manager.saveDepth1Listing(
-                account: Self.account.ncKitAccount,
                 serverUrl: Self.account.davFilesUrl,
                 updatedMetadatas: [root],
                 keepExistingDownloadState: true,

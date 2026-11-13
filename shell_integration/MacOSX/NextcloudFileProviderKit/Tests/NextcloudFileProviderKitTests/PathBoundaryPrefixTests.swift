@@ -164,35 +164,4 @@ final class PathBoundaryPrefixTests: NextcloudFileProviderKitTestCase {
             "Sibling with shared prefix should not have its serverUrl changed"
         )
     }
-
-    func testItemMetadatasUnderServerUrlExcludesSiblingPrefix() throws {
-        var directChild = SendableItemMetadata.rawRow(ocId: "under-1")
-        directChild.account = Self.account.ncKitAccount
-        directChild.serverUrl = "https://cloud.example.com/files/project"
-        directChild.fileName = "readme.md"
-
-        var nestedChild = SendableItemMetadata.rawRow(ocId: "under-2")
-        nestedChild.account = Self.account.ncKitAccount
-        nestedChild.serverUrl = "https://cloud.example.com/files/project/src"
-        nestedChild.fileName = "main.swift"
-
-        var siblingMetadata = SendableItemMetadata.rawRow(ocId: "under-3")
-        siblingMetadata.account = Self.account.ncKitAccount
-        siblingMetadata.serverUrl = "https://cloud.example.com/files/project-v2"
-        siblingMetadata.fileName = "readme.md"
-
-        try Self.dbManager.insertForTesting(directChild)
-        try Self.dbManager.insertForTesting(nestedChild)
-        try Self.dbManager.insertForTesting(siblingMetadata)
-
-        let results = Self.dbManager.itemMetadatas(
-            account: Self.account.ncKitAccount,
-            underServerUrl: "https://cloud.example.com/files/project"
-        )
-        let resultOcIds = Set(results.map(\.ocId))
-        XCTAssertTrue(resultOcIds.contains("under-1"), "Direct child should be included")
-        XCTAssertTrue(resultOcIds.contains("under-2"), "Nested child should be included")
-        XCTAssertFalse(resultOcIds.contains("under-3"), "Sibling with shared prefix must not match")
-        XCTAssertEqual(results.count, 2)
-    }
 }

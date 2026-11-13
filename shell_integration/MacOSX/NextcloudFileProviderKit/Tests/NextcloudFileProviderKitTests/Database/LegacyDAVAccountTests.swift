@@ -3,6 +3,7 @@
 
 @preconcurrency import FileProvider
 import Foundation
+import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
@@ -65,64 +66,6 @@ struct LegacyDAVAccountTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    @Test(arguments: [AccountChange.serverURL, .backendUserID])
-    func currentAccountCannotReplacePendingUploadWithMismatchingLegacyDetails(change: AccountChange) throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let previous = Self.previousAccount
-        let current = change.applying(to: previous)
-        var pending = DatabaseTestSuites.makeFile(
-            ocId: "pending-file",
-            fileName: "Report.txt",
-            account: previous
-        )
-        pending.account = current.ncKitAccount
-        pending.downloaded = true
-        pending.uploaded = false
-        pending.status = Status.uploadError.rawValue
-        pending.chunkUploadId = "pending-edit-upload"
-        // Leave one account field missing so the imported row retains its absolute parent URL.
-        if change == .serverURL {
-            pending.userId = ""
-        } else {
-            pending.urlBase = ""
-        }
-        _ = try FilesDatabaseManager.writeDatabaseWithoutSavedDAVAccountForTesting(
-            at: directory.appendingPathComponent(domain.rawValue).appendingPathExtension(DatabaseSchema.fileExtension),
-            metadata: [pending]
-        )
-
-        let manager = try openDatabase(account: current)
-        #expect(manager.itemMetadata(ocId: pending.ocId) == nil)
-        #expect(manager.itemMetadata(locatedAtRemoteUrl: pending.remotePath()) == nil)
-        #expect(manager.materialisedItemMetadatas()?.isEmpty == true)
-
-        var listed = DatabaseTestSuites.makeFile(ocId: pending.ocId, fileName: pending.fileName, account: current)
-        listed.uploaded = true
-        var root = SendableItemMetadata(
-            ocId: NSFileProviderItemIdentifier.rootContainer.rawValue,
-            fileName: SendableItemMetadata.filesRootPlaceholderName,
-            account: current
-        )
-        root.directory = true
-        root.uploaded = true
-        #expect(throws: NKError.invalidData) {
-            try manager.saveDepth1Listing(
-                account: current.ncKitAccount,
-                serverUrl: current.davFilesUrl,
-                updatedMetadatas: [root, listed],
-                keepExistingDownloadState: true,
-                preserveDeletedTarget: false,
-                readStartedAt: Date()
-            )
-        }
-        manager.addItemMetadata(listed)
-
-        let saved = try #require(manager.itemMetadatas(account: current.ncKitAccount).first { $0.ocId == pending.ocId })
-        #expect(saved.remotePath() == pending.remotePath())
-        #expect(saved.status == Status.uploadError.rawValue)
-        #expect(saved.chunkUploadId == pending.chunkUploadId)
-    }
-
     @Test(arguments: AccountChange.allCases)
     func reopeningClearsLockTokenWhenTheDAVAccountChanges(change: AccountChange) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -140,6 +83,23 @@ struct LegacyDAVAccountTests {
         let saved = try #require(reopened.itemMetadata(ocId: file.ocId))
         #expect(saved.remotePath() == current.davFilesUrl + "/" + file.fileName)
         #expect(saved.lockToken == (change == .unchanged ? file.lockToken : nil))
+    }
+
+    @Test
+    func reopeningWithDifferentJSONFormattingKeepsStoreIdentity() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account = Self.previousAccount
+        let manager = try openDatabase(account: account)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        let binding = try encoder.encode(account.davAccountIdentity.serializedFields)
+        try manager.writer.write { db in
+            try db.execute(sql: "UPDATE storeIdentity SET accountBinding = ?", arguments: [binding])
+        }
+
+        let reopened = try openDatabase(account: account)
+
+        #expect(reopened.storeIdentity == manager.storeIdentity)
     }
 
     @Test

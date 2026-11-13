@@ -100,8 +100,8 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
             let clock = ContinuousClock()
             startMeasuring()
             let start = clock.now
-            let coldChangeSet = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: cold, keepExistingDownloadState: true)
-            let warmChangeSet = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: warm, keepExistingDownloadState: true)
+            let coldChangeSet = manager.depth1ReadUpdateItemMetadatas(serverUrl: folderUrl, updatedMetadatas: cold, keepExistingDownloadState: true)
+            let warmChangeSet = manager.depth1ReadUpdateItemMetadatas(serverUrl: folderUrl, updatedMetadatas: warm, keepExistingDownloadState: true)
             durations.append(clock.now - start)
             stopMeasuring()
 
@@ -127,7 +127,6 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
         let folder = makeDirectory(ocId: "bench-folder", fileName: "Bench", parentUrl: rootURL, etag: "v1")
         let children = (0 ..< Self.workingSetRowCount).map { makeFile(index: $0, parentUrl: folderURL, etag: "v1") }
         let changes = manager.depth1ReadUpdateItemMetadatas(
-            account: Self.account.ncKitAccount,
             serverUrl: folderURL,
             updatedMetadatas: [folder] + children,
             keepExistingDownloadState: true
