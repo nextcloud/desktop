@@ -28,7 +28,7 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
 
     private func insertRaw(_ metadata: SendableItemMetadata) throws {
         try dbManager.writer.write { db in
-            try ItemMetadataRecord(metadata).upsertRow(db)
+            try ItemMetadataRecord(metadata, domainAccount: dbManager.account).upsertRow(db)
         }
     }
 

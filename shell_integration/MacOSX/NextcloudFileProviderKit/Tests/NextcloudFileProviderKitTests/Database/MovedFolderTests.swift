@@ -124,6 +124,36 @@ extension DatabaseTestSuites {
             expectDescendantsMoved(to: filesUrl + "/dst/Ontwerp")
         }
 
+        @Test func aFolderNameEndingInUnicodePrependMovesWithItsDescendants() throws {
+            let folderName = "Docs\u{0600}"
+            let subfolderName = "Ne\u{0301}sted"
+            let oldPath = filesUrl + "/src/" + folderName
+            let destination = metadata("dst", "dst", at: filesUrl, directory: true)
+            let file = DatabaseTestSuites.makeFile(ocId: "file", fileName: "direct.txt", serverUrl: oldPath)
+            var subfolder = DatabaseTestSuites.makeFile(ocId: "subfolder", fileName: subfolderName, serverUrl: oldPath)
+            subfolder.directory = true
+            let nestedFile = DatabaseTestSuites.makeFile(ocId: "nested", fileName: "nested.txt", serverUrl: oldPath + "/" + subfolderName)
+            store(
+                metadata("src", "src", at: filesUrl, directory: true),
+                destination,
+                metadata("folder", folderName, at: filesUrl + "/src", directory: true),
+                file,
+                subfolder,
+                nestedFile
+            )
+
+            let moved = metadata("folder", "Archive", at: filesUrl + "/dst", directory: true)
+            let changes = try #require(write([destination, moved]))
+
+            let newPath = filesUrl + "/dst/Archive"
+            #expect(manager.itemMetadata(ocId: "folder")?.remotePath() == newPath)
+            #expect(manager.itemMetadata(ocId: "file")?.serverUrl == newPath)
+            #expect(manager.itemMetadata(ocId: "subfolder")?.serverUrl == newPath)
+            let nested = try #require(manager.itemMetadata(ocId: "nested"))
+            #expect(nested.serverUrl.utf8.elementsEqual((newPath + "/" + subfolderName).utf8))
+            #expect(Set(changes.updated.map(\.ocId)).isSuperset(of: ["file", "subfolder", "nested"]))
+        }
+
         @Test func aSingleItemReadOfTheMovedFolderMovesItsDescendants() async {
             seedFolderBelowSource()
             let root = MockRemoteItem.rootItem(account: account)

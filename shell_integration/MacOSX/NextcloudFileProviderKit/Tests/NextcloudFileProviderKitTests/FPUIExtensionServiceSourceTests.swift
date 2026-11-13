@@ -10,7 +10,9 @@ import Testing
 struct FPUIExtensionServiceSourceTests {
     enum ItemLocation: CaseIterable {
         case files
+        case fileWithLeadingCombiningMark
         case filesRoot
+        case filesRootWithStoredPath
         case trash
     }
 
@@ -31,7 +33,8 @@ struct FPUIExtensionServiceSourceTests {
         defer { provider.invalidate() }
         try #require(provider.publishDatabaseManager(manager, generation: provider.setupGeneration))
 
-        let identifier: NSFileProviderItemIdentifier = location == .filesRoot ? .rootContainer : .init("report")
+        let isFilesRoot = location == .filesRoot || location == .filesRootWithStoredPath
+        let identifier: NSFileProviderItemIdentifier = isFilesRoot ? .rootContainer : .init("report")
         let parentURL: String
         let fileName: String
         let expectedPath: String?
@@ -40,10 +43,18 @@ struct FPUIExtensionServiceSourceTests {
                 parentURL = account.davFilesUrl + "/Team"
                 fileName = "Report #1?.txt"
                 expectedPath = "/Team/Report #1?.txt"
+            case .fileWithLeadingCombiningMark:
+                parentURL = account.davFilesUrl
+                fileName = "\u{0301}Report.txt"
+                expectedPath = "/" + fileName
             case .filesRoot:
                 parentURL = account.davFilesUrl
                 fileName = "/"
                 expectedPath = "/"
+            case .filesRootWithStoredPath:
+                parentURL = account.davFilesUrl + "/Team"
+                fileName = "/"
+                expectedPath = "/Team/"
             case .trash:
                 parentURL = account.trashUrl
                 fileName = "Report.txt.d123"
@@ -56,7 +67,7 @@ struct FPUIExtensionServiceSourceTests {
             serverUrl: parentURL,
             account: account
         )
-        item.directory = location == .filesRoot
+        item.directory = isFilesRoot
         manager.addItemMetadata(item)
         try #require(manager.itemMetadata(identifier) != nil)
 

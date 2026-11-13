@@ -1912,6 +1912,40 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testTargetReadRejectsAResponseWithAParentOutsideTheAccountDAVRoots() async throws {
+        let oldMetadata = remoteItemA.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(oldMetadata)
+        let unexpectedParent = MockRemoteItem(
+            identifier: "unexpected-parent",
+            name: "elsewhere",
+            remotePath: Self.account.serverUrl + "/elsewhere",
+            directory: true,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        // The mock uses remotePath to find the requested item and parent to build the response URL.
+        remoteItemA.parent = unexpectedParent
+        remoteItemA.versionIdentifier = "unexpected-version"
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+
+        let result = await Enumerator.readServerUrl(
+            oldMetadata.remotePath(),
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertEqual(remote.readOperationCount, 1)
+        XCTAssertEqual(result.error, .invalidData)
+        XCTAssertNil(result.metadatas)
+        let saved = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: oldMetadata.ocId))
+        XCTAssertEqual(saved.remotePath(), oldMetadata.remotePath())
+        XCTAssertEqual(saved.etag, oldMetadata.etag)
+    }
+
     func testNewFileInheritsItsParentsPinDuringTargetDepthRead() async {
         let remoteFolder = MockRemoteItem(
             identifier: "pinnedFolder",

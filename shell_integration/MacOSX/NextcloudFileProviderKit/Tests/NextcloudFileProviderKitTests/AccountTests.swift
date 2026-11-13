@@ -117,14 +117,14 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         var trashedFile = file
         trashedFile.serverUrl = trashRoot
 
-        XCTAssertTrue(account.ownsDAVReadURL(account.davFilesUrl))
-        XCTAssertTrue(account.ownsDAVReadURL(account.trashUrl + "/Folder"))
-        XCTAssertTrue(account.ownsDAVReadURL(file.remotePath(), sourceMetadata: file))
-        XCTAssertTrue(account.ownsDAVReadURL(trashedFile.remotePath(), sourceMetadata: trashedFile))
-        XCTAssertFalse(account.ownsDAVReadURL(file.remotePath()))
-        XCTAssertFalse(account.ownsDAVReadURL(trashedFile.remotePath()))
-        XCTAssertFalse(account.ownsDAVReadURL(filesRoot + "-old/Folder", sourceMetadata: file))
-        XCTAssertFalse(account.ownsDAVReadURL(trashRoot + "-old/Folder", sourceMetadata: trashedFile))
+        XCTAssertEqual(account.davReadPath(for: account.davFilesUrl), DAVPath(root: .files, path: ""))
+        XCTAssertEqual(account.davReadPath(for: account.trashUrl + "/Folder"), DAVPath(root: .trash, path: "/Folder"))
+        XCTAssertEqual(account.davReadPath(for: file.remotePath(), sourceMetadata: file), DAVPath(root: .files, path: "/File"))
+        XCTAssertEqual(account.davReadPath(for: trashedFile.remotePath(), sourceMetadata: trashedFile), DAVPath(root: .trash, path: "/File"))
+        XCTAssertNil(account.davReadPath(for: file.remotePath()))
+        XCTAssertNil(account.davReadPath(for: trashedFile.remotePath()))
+        XCTAssertNil(account.davReadPath(for: filesRoot + "-old/Folder", sourceMetadata: file))
+        XCTAssertNil(account.davReadPath(for: trashRoot + "-old/Folder", sourceMetadata: trashedFile))
     }
 
     func testDAVResponseRootRequiresByteExactBaseAndUserProvenance() {
@@ -133,17 +133,17 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         file.serverUrl = "https://example.com/caf\u{00E9}" + Account.webDavFilesUrlSuffix + account.id
         let url = file.remotePath()
 
-        XCTAssertTrue(account.ownsDAVReadURL(url, sourceMetadata: file))
+        XCTAssertEqual(account.davReadPath(for: url, sourceMetadata: file), DAVPath(root: .files, path: "/File"))
 
         var differentBase = file
         differentBase.urlBase = "https://example.com/cafe\u{0301}/"
         XCTAssertEqual(differentBase.urlBase, account.serverUrl)
-        XCTAssertFalse(account.ownsDAVReadURL(url, sourceMetadata: differentBase))
+        XCTAssertNil(account.davReadPath(for: url, sourceMetadata: differentBase))
 
         var differentUser = file
         differentUser.userId = "use\u{0301}r"
         XCTAssertEqual(differentUser.userId, account.id)
-        XCTAssertFalse(account.ownsDAVReadURL(url, sourceMetadata: differentUser))
+        XCTAssertNil(account.davReadPath(for: url, sourceMetadata: differentUser))
     }
 }
 
@@ -167,14 +167,14 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
 
     let metadata = SendableItemMetadata(ocId: "item", fileName: "File", account: account)
 
-    #expect(account.ownsDAVReadURL(filesRoot, sourceMetadata: metadata))
-    #expect(account.ownsDAVReadURL(trashRoot + "/folder", sourceMetadata: metadata))
-    #expect(!account.ownsDAVReadURL(filesRoot))
-    #expect(!account.ownsDAVReadURL(filesRoot + "-old/folder", sourceMetadata: metadata))
-    #expect(!account.ownsDAVReadURL(filesRoot + "/../old/folder", sourceMetadata: metadata))
-    #expect(!account.ownsDAVReadURL(account.davFilesUrl + "/../old/folder"))
-    #expect(!account.ownsDAVReadURL(filesRoot.replacingOccurrences(of: ":8443", with: ""), sourceMetadata: metadata))
-    #expect(!account.ownsDAVReadURL("files:/folder", sourceMetadata: metadata))
+    #expect(account.davReadPath(for: filesRoot, sourceMetadata: metadata) == DAVPath(root: .files, path: ""))
+    #expect(account.davReadPath(for: trashRoot + "/folder", sourceMetadata: metadata) == DAVPath(root: .trash, path: "/folder"))
+    #expect(account.davReadPath(for: filesRoot) == nil)
+    #expect(account.davReadPath(for: filesRoot + "-old/folder", sourceMetadata: metadata) == nil)
+    #expect(account.davReadPath(for: filesRoot + "/../old/folder", sourceMetadata: metadata) == nil)
+    #expect(account.davReadPath(for: account.davFilesUrl + "/../old/folder") == nil)
+    #expect(account.davReadPath(for: filesRoot.replacingOccurrences(of: ":8443", with: ""), sourceMetadata: metadata) == nil)
+    #expect(account.davReadPath(for: "files:/folder", sourceMetadata: metadata) == nil)
     #expect(account.filesRootRelativePath(for: filesRoot + "/100% #1?") == "100% #1?")
     #expect(account.filesRootRelativePath(for: trashRoot + "/folder") == nil)
 }
