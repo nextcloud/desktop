@@ -1134,6 +1134,8 @@ public final class FilesDatabaseManager: Sendable {
         itemMetadata.updateLocation(serverUrl: newServerUrl, fileName: newFileName)
         itemMetadata.fileNameView = newFileName
         itemMetadata.lockToken = nil
+        // Stamped, so a listing of the new parent started before the move does not take the row for one it never returned.
+        itemMetadata.syncTime = Date()
 
         try itemMetadata.upsertRow(db)
 
@@ -1164,6 +1166,8 @@ public final class FilesDatabaseManager: Sendable {
                 metadata.fileName = newFileName
                 metadata.fileNameView = newFileName
                 metadata.lockToken = nil
+                // Stamped, so a listing of the new parent started before the move does not take the row for one it never returned.
+                metadata.syncTime = Date()
                 _ = try self.placeDirectory(metadata, in: db)
                 try self.insertItemMetadata(metadata, in: db)
                 guard !isCancelled() else { throw CancellationError() }
