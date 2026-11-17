@@ -577,8 +577,13 @@ public final class FilesDatabaseManager: Sendable {
     /// Follow a server rename so a failed upload can retry at the new address.
     private func relocatedFailedUpload(
         _ existing: ItemMetadataRecord,
-        to incoming: SendableItemMetadata
+        to incoming: SendableItemMetadata,
+        readStartedAt: Date? = nil
     ) -> SendableItemMetadata? {
+        if let readStartedAt, existing.syncTime > readStartedAt {
+            return nil
+        }
+
         guard existing.status == Status.uploadError.rawValue,
               existing.hasPendingUpload,
               existing.account == incoming.account,
@@ -596,7 +601,13 @@ public final class FilesDatabaseManager: Sendable {
         return relocated.metadata
     }
 
-    private func processItemMetadatasToUpdate(existingMetadatas: [ItemMetadataRecord], updatedMetadatas: [SendableItemMetadata], keepExistingDownloadState: Bool, in db: Database) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
+    private func processItemMetadatasToUpdate(
+        existingMetadatas: [ItemMetadataRecord],
+        updatedMetadatas: [SendableItemMetadata],
+        keepExistingDownloadState: Bool,
+        readStartedAt: Date?,
+        in db: Database
+    ) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
         var returningNewMetadatas: [SendableItemMetadata] = []
         var returningUpdatedMetadatas: [SendableItemMetadata] = []
         var directoriesNeedingRename: [SendableItemMetadata] = []
@@ -620,7 +631,7 @@ public final class FilesDatabaseManager: Sendable {
             let listedHere = existingByOcId[updatedMetadata.ocId]
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             if let stored, stored.hasPendingUpload {
-                if let relocated = relocatedFailedUpload(stored, to: updatedMetadata) {
+                if let relocated = relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt) {
                     returningUpdatedMetadatas.append(relocated)
                 }
                 continue
@@ -690,7 +701,8 @@ public final class FilesDatabaseManager: Sendable {
         serverUrl: String,
         updatedMetadatas: [SendableItemMetadata],
         keepExistingDownloadState: Bool,
-        preserveDeletedTarget: Bool = false
+        preserveDeletedTarget: Bool = false,
+        readStartedAt: Date? = nil
     ) -> ChangeSet? {
         write("Could not update any item metadatas.", [.account: account, .url: serverUrl], durability: .relaxed) { db in
             // Find the metadatas that we previously knew to be on the server for this account
@@ -747,6 +759,7 @@ public final class FilesDatabaseManager: Sendable {
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
+                readStartedAt: readStartedAt,
                 in: db
             )
 
@@ -1059,7 +1072,11 @@ public final class FilesDatabaseManager: Sendable {
 
     /// Stores a page and its optional target in one transaction, preserving local metadata.
     /// Returns the metadata for the children after commit, or `nil` if the transaction fails.
-    func persistPaginatedMetadata(target: SendableItemMetadata?, children: [SendableItemMetadata]) -> [SendableItemMetadata]? {
+    func persistPaginatedMetadata(
+        target: SendableItemMetadata?,
+        children: [SendableItemMetadata],
+        readStartedAt: Date? = nil
+    ) -> [SendableItemMetadata]? {
         var currentItem: SendableItemMetadata?
         do {
             return try write(durability: .relaxed) { db in
@@ -1068,13 +1085,14 @@ public final class FilesDatabaseManager: Sendable {
                     _ = try addItemMetadataPreservingLocalState(
                         target,
                         isTargetDirectory: target.directory,
+                        readStartedAt: readStartedAt,
                         in: db
                     )
                 }
 
                 let savedChildren = try children.map { child in
                     currentItem = child
-                    return try addItemMetadataPreservingLocalState(child, in: db)
+                    return try addItemMetadataPreservingLocalState(child, readStartedAt: readStartedAt, in: db)
                 }
                 currentItem = nil
                 return savedChildren
@@ -1094,13 +1112,14 @@ public final class FilesDatabaseManager: Sendable {
     private func addItemMetadataPreservingLocalState(
         _ metadata: SendableItemMetadata,
         isTargetDirectory: Bool = false,
+        readStartedAt: Date?,
         in db: Database
     ) throws -> SendableItemMetadata {
         var toWrite = metadata
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
             // A listing describes the server copy while the local edit is still pending.
             if existing.hasPendingUpload {
-                guard let relocated = relocatedFailedUpload(existing, to: metadata) else {
+                guard let relocated = relocatedFailedUpload(existing, to: metadata, readStartedAt: readStartedAt) else {
                     return existing.metadata
                 }
                 try insertItemMetadata(relocated, in: db)
