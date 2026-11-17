@@ -28,6 +28,7 @@ TextField {
         + (root.isSearchInProgress ? Style.unifiedSearchInputHorizontalPadding + iconSize : 0)
     verticalAlignment: Qt.AlignVCenter
     placeholderText: qsTr("Search files, messages, events …")
+    Accessible.name: placeholderText
 
     background: Rectangle {
         radius: Style.mediumRoundedButtonRadius
