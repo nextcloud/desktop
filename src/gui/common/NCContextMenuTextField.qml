@@ -11,7 +11,44 @@ TextField {
 
     selectByMouse: true
 
+    property bool contextMenuOpenedByKeyboard: false
+
+    function openContextMenu() {
+        contextMenuOpenedByKeyboard = true
+        contextMenu.popup(root, root.cursorRectangle.x, root.cursorRectangle.y + root.cursorRectangle.height)
+    }
+
+    // Without a registered shortcut, Qt passes Shift+F10 on to Windows, which then enters the
+    // window menu mode instead of opening this menu. Right clicks open it through ContextMenu.
+    Shortcut {
+        sequences: ["Shift+F10", "Menu"]
+        enabled: root.activeFocus
+        onActivated: root.openContextMenu()
+    }
+
     ContextMenu.menu: Menu {
+        id: contextMenu
+
+        objectName: "textFieldContextMenu"
+
+        // Keyboard users land on the first available entry instead of the unnamed menu.
+        onOpened: {
+            for (let index = 0; index < count; ++index) {
+                const item = itemAt(index)
+                if (item instanceof MenuItem && item.enabled) {
+                    currentIndex = index
+                    return
+                }
+            }
+            // Keyboard navigation skips disabled entries, so a menu without usable entries
+            // sounds empty to screen reader users. Mouse users still see the disabled entries.
+            if (root.contextMenuOpenedByKeyboard) {
+                close()
+                root.Accessible.announce(qsTr("No actions available"))
+            }
+        }
+        onClosed: root.contextMenuOpenedByKeyboard = false
+
         // Match AutoSizingMenu: render the menu in its own window so that its
         // items receive mouse events correctly inside frameless windows.
         popupType: Popup.Window
