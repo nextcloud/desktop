@@ -243,6 +243,11 @@ add_test(NAME ActivityFileMenuQmlTest
     COMMAND Qt6::qmltestrunner
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activityfilemenu/testactivityfilemenu.qml"
 )
+add_test(NAME ContextMenuTextFieldQmlTest
+    COMMAND Qt6::qmltestrunner
+        -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/common/tst_nccontextmenutextfield.qml"
+)
+set_tests_properties(ContextMenuTextFieldQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME AccountWizardWindowQmlTest
     COMMAND Qt6::qmltestrunner
         -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
