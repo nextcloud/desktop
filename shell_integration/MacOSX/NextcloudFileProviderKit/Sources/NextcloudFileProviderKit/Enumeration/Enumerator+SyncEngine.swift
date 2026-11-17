@@ -286,34 +286,18 @@ extension Enumerator {
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
-            // Read and merge off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
-            let (metadata, changes) = await dbManager.perform {
-                dbManager -> (SendableItemMetadata, ChangeSet) in
-                if let existing = dbManager.itemMetadata(ocId: received.ocId) {
-                    let metadata = existing.mergingRemoteMetadata(
-                        received,
-                        preserveVisitedDirectory: true,
-                        preserveDownloadState: true,
-                        lock: .preserveLocal
-                    )
-                    return (metadata, ChangeSet(updated: [metadata]))
-                }
-
-                // Inherit the parent's pin so the overlay and content policy match its siblings.
-                var metadata = received
-                metadata.keepDownloaded = dbManager.inheritedKeepDownloaded(for: metadata)
-                return (metadata, ChangeSet(created: [metadata]))
-            }
-
             do {
-                try await dbManager.addItemMetadataFromRemoteRead(metadata, isCancelled: isCancelled)
+                let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
+                    received,
+                    isCancelled: isCancelled
+                )
+                return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
             } catch is CancellationError {
                 return RemoteReadResult(error: .cancelled)
             } catch {
-                // A single-item lookup can still return the server result if caching fails.
-                logger.error("Could not persist remote item metadata.", [.item: metadata.ocId, .error: error])
+                logger.error("Could not reconcile remote item metadata.", [.item: received.ocId, .error: error])
+                return RemoteReadResult(error: .metadataDatabaseWriteFailed)
             }
-            return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
         }
 
         // Generally speaking a PROPFIND will provide the target of the PROPFIND as the first result
