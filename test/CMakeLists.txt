@@ -370,6 +370,7 @@ endif()
 
 nextcloud_add_test(NetworkInformation)
 nextcloud_add_test(NetworkSettings)
+nextcloud_add_test(EnterKeyButtonActivation)
 nextcloud_add_test(UpdateChannel)
 nextcloud_add_test(FileActionsModel)
 nextcloud_add_test(UriSchemeHandler)
