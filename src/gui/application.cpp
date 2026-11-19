@@ -49,8 +49,6 @@
 #include "macOS/findersyncxpc.h"
 #include "macOS/lowpowergpu_mac.h"
 #include "macOS/quitrequest_mac.h"
-#elif defined(Q_OS_LINUX)
-#include "linuxsingleapplication.h"
 #endif
 
 #include <QLocale>
@@ -251,7 +249,7 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(KDBusService::StartupOption::Unique) : nullptr)
 #elif defined(Q_OS_LINUX)
-    , _singleInstanceService(startupMode == StartupMode::Desktop ? Utility::makeLinuxSingleApplication(QLatin1String(APPLICATION_EXECUTABLE)) : nullptr)
+    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(QLatin1String(APPLICATION_EXECUTABLE), QFileInfo(QCoreApplication::applicationFilePath()).fileName()) : nullptr)
 #else
     , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>() : nullptr)
 #endif
