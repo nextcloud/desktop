@@ -75,7 +75,6 @@ public:
 
     [[nodiscard]] bool isRunning() const;
 
-    [[nodiscard]] QStringList argumentsForPrimaryInstance() const;
     bool sendMessage(const QString &message);
 
     void showMainDialog();
@@ -111,7 +110,10 @@ public Q_SLOTS:
     void tryTrayAgain();
 
 protected:
-    enum class OptionSource { Startup, Forwarded };
+    enum class OptionSource {
+        Startup,
+        Forwarded,
+    };
     void parseOptions(const QStringList &options, OptionSource source);
     void setupTranslations();
     void setupLogging();
