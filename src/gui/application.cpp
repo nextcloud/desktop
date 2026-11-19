@@ -49,6 +49,8 @@
 #include "macOS/findersyncxpc.h"
 #include "macOS/lowpowergpu_mac.h"
 #include "macOS/quitrequest_mac.h"
+#elif defined(Q_OS_LINUX)
+#include "linuxsingleapplication.h"
 #endif
 
 #include <QLocale>
@@ -248,9 +250,7 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
     , _gui(nullptr)
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(KDBusService::StartupOption::Unique) : nullptr)
-#elif defined(Q_OS_LINUX)
-    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(QLatin1String(APPLICATION_EXECUTABLE), QFileInfo(QCoreApplication::applicationFilePath()).fileName()) : nullptr)
-#else
+#elif !defined(Q_OS_LINUX)
     , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>() : nullptr)
 #endif
     , _theme(Theme::instance())
@@ -292,12 +292,20 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
     setApplicationName(_theme->appName());
     setWindowIcon(_theme->applicationIcon());
 
-    parseOptions(arguments());
+    parseOptions(arguments(), OptionSource::Startup);
     _startupCommandLineOptions = summarizeCommandLineOptions();
     //no need to waste time;
     if (_helpOnly || _versionOnly || startupMode == StartupMode::OptionsOnly) {
         return;
     }
+
+#if defined(Q_OS_LINUX) && !KF6DBusAddons_FOUND
+    const auto configDirectory = ConfigFile().configPath();
+    // ConfigFile uses the GUI name to resolve the default directory.
+    setApplicationName(_theme->appName());
+    const auto instanceName = Utility::linuxSingleApplicationName(QLatin1String(APPLICATION_EXECUTABLE), configDirectory);
+    _singleInstanceService = std::make_unique<SingleInstanceService>(instanceName, KDSingleApplication::Option::IncludeUsernameInSocketName);
+#endif
 
     if (_quitInstance) {
         QTimer::singleShot(0, qApp, &QApplication::quit);
@@ -309,7 +317,7 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
         return;
     }
 #else
-    if (!_singleInstanceService->isPrimaryInstance()) {
+    if (isRunning()) {
         return;
     }
 #endif
@@ -767,7 +775,7 @@ void Application::parseOptionsRemoteCommand(const QStringList &options)
 {
     _showLogWindow = false;
     _requestedSyncPaused.reset();
-    parseOptions(options);
+    parseOptions(options, OptionSource::Forwarded);
     setupLogging();
     if (_showLogWindow) {
         _gui->slotToggleLogBrowser(); // _showLogWindow is set in parseOptions.
@@ -1071,7 +1079,7 @@ void Application::slotActivateRequestedMessage(const QStringList &arguments, con
     }
 }
 
-void Application::parseOptions(const QStringList &options)
+void Application::parseOptions(const QStringList &options, OptionSource source)
 {
     // Accept both "--option value" and "--option=value" for every option below.
     const auto expandedOptions = Utility::expandCommandLineOptionValues(options);
@@ -1119,13 +1127,14 @@ void Application::parseOptions(const QStringList &options)
         } else if (option == QLatin1String("--logdebug")) {
             _logDebug = true;
         } else if (option == QLatin1String("--confdir")) {
-            if (it.hasNext() && !it.peekNext().startsWith(QLatin1String("--"))) {
-                QString confDir = it.next();
-                if (!ConfigFile::setConfDir(confDir)) {
-                    showHint("Invalid path passed to --confdir");
-                }
-            } else {
+            const auto confDir = it.hasNext() && !it.peekNext().startsWith(QLatin1String("--")) ? it.next() : QString{};
+            if (source == OptionSource::Forwarded) {
+                continue;
+            }
+            if (confDir.isNull()) {
                 showHint("Path for confdir not specified");
+            } else if (!ConfigFile::setConfDir(confDir)) {
+                showHint("Invalid path passed to --confdir");
             }
         } else if (option == QLatin1String("--debug")) {
             _logDebug = true;
@@ -1277,6 +1286,21 @@ bool Application::isRunning() const
 #else
     return _singleInstanceService && !_singleInstanceService->isPrimaryInstance();
 #endif
+}
+
+QStringList Application::argumentsForPrimaryInstance() const
+{
+    // The profile has already selected the recipient. Keep its path out of the pipe-delimited message.
+    auto options = Utility::expandCommandLineOptionValues(arguments());
+    for (qsizetype index = 1; index < options.size();) {
+        if (options.at(index) != QLatin1String("--confdir")) {
+            ++index;
+            continue;
+        }
+        const auto hasValue = index + 1 < options.size() && !options.at(index + 1).startsWith(QLatin1String("--"));
+        options.remove(index, hasValue ? 2 : 1);
+    }
+    return options;
 }
 
 bool Application::sendMessage(const QString &message)

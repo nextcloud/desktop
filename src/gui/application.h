@@ -14,8 +14,6 @@
 
 #ifdef Q_OS_MACOS
 #include "macOS/singleinstancemanager_mac.h"
-#elif defined(Q_OS_LINUX)
-#include "linuxsingleapplication.h"
 #else
 #include <KDSingleApplication>
 #endif
@@ -77,6 +75,7 @@ public:
 
     [[nodiscard]] bool isRunning() const;
 
+    [[nodiscard]] QStringList argumentsForPrimaryInstance() const;
     bool sendMessage(const QString &message);
 
     void showMainDialog();
@@ -112,7 +111,8 @@ public Q_SLOTS:
     void tryTrayAgain();
 
 protected:
-    void parseOptions(const QStringList &);
+    enum class OptionSource { Startup, Forwarded };
+    void parseOptions(const QStringList &options, OptionSource source);
     void setupTranslations();
     void setupLogging();
 
@@ -168,8 +168,6 @@ private:
     using SingleInstanceService = OCC::SingleInstanceManager;
 #elif defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     using SingleInstanceService = KDBusService;
-#elif defined(Q_OS_LINUX)
-    using SingleInstanceService = Utility::LinuxSingleApplication;
 #else
     using SingleInstanceService = KDSingleApplication;
 #endif
