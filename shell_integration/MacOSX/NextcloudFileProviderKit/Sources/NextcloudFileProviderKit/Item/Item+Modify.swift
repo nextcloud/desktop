@@ -192,6 +192,7 @@ public extension Item {
             newMetadata = storedMetadata
         }
 
+        signalUploadReconciliation(for: domain)
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: newMetadata.contentType)
 
         let modifiedItem = await Item(
@@ -700,6 +701,10 @@ public extension Item {
                 return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
 
+            if error.matchesCollisionError {
+                signalUploadReconciliation(for: domain)
+            }
+
             // Enumeration can now publish the conflicting server version.
             if serverVersionConflict {
                 logger.error("Upload rejected: server version changed since last sync (If-Match precondition failed).", [.item: itemIdentifier, .name: filename])
@@ -737,9 +742,7 @@ public extension Item {
                 await InsufficientQuotaReporter.reportSummary(domainIdentifier: domain?.identifier, appProxy: appProxy, log: logger.log)
             }
 
-            // Moving should be done before uploading and should catch collisions already, but,
-            // it is painless to check here too just in case
-            return await (nil, error.fileProviderError(handlingCollisionAgainstItemInRemotePath: remotePath, dbManager: dbManager, remoteInterface: remoteInterface, log: logger.log))
+            return (nil, error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier))
         }
 
         func persistAcceptedUpload() -> SendableItemMetadata? {

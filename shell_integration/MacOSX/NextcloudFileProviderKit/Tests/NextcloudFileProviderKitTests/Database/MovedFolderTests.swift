@@ -14,12 +14,6 @@ extension DatabaseTestSuites {
     /// A folder the server moved must take its stored descendants along, whichever read reports the move.
     @Suite("Moved folder")
     struct MovedFolderTests {
-        /// The reads that write what the server reports.
-        enum Read: CaseIterable {
-            case depthOne
-            case paged
-        }
-
         let manager = DatabaseTestSuites.makeManager()
         let account = DatabaseTestSuites.account
         let log = FileProviderLogMock()
@@ -53,24 +47,14 @@ extension DatabaseTestSuites {
             }
         }
 
-        /// Write `listing`, a folder followed by its children, through the given read.
         @discardableResult
-        private func write(_ listing: [SendableItemMetadata], through read: Read) -> ChangeSet? {
-            switch read {
-                case .depthOne:
-                    return manager.depth1ReadUpdateItemMetadatas(account: account.ncKitAccount, serverUrl: listing[0].serverUrl + "/" + listing[0].fileName, updatedMetadatas: listing, keepExistingDownloadState: true)
-                case .paged:
-                    let files = listing.map { metadata in
-                        let item = remoteItem(metadata.ocId, metadata.fileName, at: metadata.serverUrl, directory: metadata.directory)
-                        // `toNKFile` takes the parent path from the parent item.
-                        let slash = metadata.serverUrl.lastIndex(of: "/")!
-                        item.parent = remoteItem("parent", String(metadata.serverUrl[metadata.serverUrl.index(after: slash)...]), at: String(metadata.serverUrl[..<slash]), directory: true)
-                        return item.toNKFile()
-                    }
-                    let (_, error) = Enumerator.handlePagedReadResults(files: files, pageIndex: 0, dbManager: manager, log: log)
-                    #expect(error == nil)
-                    return nil
-            }
+        private func write(_ listing: [SendableItemMetadata]) -> ChangeSet? {
+            manager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: listing[0].remotePath(),
+                updatedMetadatas: listing,
+                keepExistingDownloadState: true
+            )
         }
 
         private func liveRows(at serverUrl: String, named fileName: String) -> [SendableItemMetadata] {
@@ -141,15 +125,6 @@ extension DatabaseTestSuites {
             expectDescendantsMoved(to: filesUrl + "/dst/Ontwerp")
         }
 
-        @Test func aPagedListingOfTheNewParentMovesTheFolderWithItsDescendants() {
-            seedFolderBelowSource()
-
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "oud", at: filesUrl + "/dst", directory: true)], through: .paged)
-
-            #expect(manager.itemMetadata(ocId: "folder")?.fileName == "oud")
-            expectDescendantsMoved(to: filesUrl + "/dst/oud")
-        }
-
         @Test func aSingleItemReadOfTheMovedFolderMovesItsDescendants() async {
             seedFolderBelowSource()
             let root = MockRemoteItem.rootItem(account: account)
@@ -204,8 +179,7 @@ extension DatabaseTestSuites {
         }
 
         /// A user hit by the original bug has the folder row at its new path and the descendants still at the old one.
-        @Test(arguments: Read.allCases)
-        func aListingOfTheMovedFolderHealsDescendantsLeftAtTheOldPath(read: Read) {
+        @Test func aListingOfTheMovedFolderHealsDescendantsLeftAtTheOldPath() {
             seedFolderBelowSource()
             manager.renameItemMetadata(ocId: "folder", newServerUrl: filesUrl + "/dst", newFileName: "oud")
 
@@ -213,12 +187,10 @@ extension DatabaseTestSuites {
                 metadata("folder", "oud", at: filesUrl + "/dst", directory: true),
                 metadata("file", "a.indd", at: filesUrl + "/dst/oud"),
                 metadata("subfolder", "sub", at: filesUrl + "/dst/oud", directory: true)
-            ], through: read)
+            ])
 
             expectDescendantsMoved(to: filesUrl + "/dst/oud")
-            if read == .depthOne {
-                #expect(changes?.created.isEmpty == true, "Items moved in are not new.")
-            }
+            #expect(changes?.created.isEmpty == true, "Items moved in are not new.")
         }
 
         // MARK: - Order and collisions
@@ -242,8 +214,8 @@ extension DatabaseTestSuites {
         }
 
         /// On the server `/B/Docs` became `/B/Docs-old` and `/A/Docs` moved to `/B/Docs`, so the contents of the two folders must not mix.
-        @Test(arguments: Read.allCases, [false, true])
-        func aFolderMovedOntoANameAnotherFolderJustLeftKeepsItsOwnChildren(read: Read, movedFolderListedFirst: Bool) {
+        @Test(arguments: [false, true])
+        func aFolderMovedOntoANameAnotherFolderJustLeftKeepsItsOwnChildren(movedFolderListedFirst: Bool) {
             store(
                 metadata("A", "A", at: filesUrl, directory: true),
                 metadata("B", "B", at: filesUrl, directory: true),
@@ -258,7 +230,7 @@ extension DatabaseTestSuites {
             let renamed = metadata("docs-b", "Docs-old", at: filesUrl + "/B", directory: true)
             let children = movedFolderListedFirst ? [movedIn, renamed] : [renamed, movedIn]
 
-            write([metadata("B", "B", at: filesUrl, directory: true)] + children, through: read)
+            write([metadata("B", "B", at: filesUrl, directory: true)] + children)
 
             #expect(manager.itemMetadata(ocId: "b1")?.serverUrl == filesUrl + "/B/Docs-old")
             #expect(manager.itemMetadata(ocId: "a1")?.serverUrl != filesUrl + "/B/Docs-old", "A child of the moved folder must not follow the renamed one.")
@@ -269,8 +241,8 @@ extension DatabaseTestSuites {
         }
 
         /// On the server the folders `/B/One` and `/B/Two` swapped names, so each must keep its own child.
-        @Test(arguments: Read.allCases, [false, true])
-        func foldersThatSwappedNamesKeepTheirOwnChildren(read: Read, oneListedFirst: Bool) {
+        @Test(arguments: [false, true])
+        func foldersThatSwappedNamesKeepTheirOwnChildren(oneListedFirst: Bool) {
             store(
                 metadata("B", "B", at: filesUrl, directory: true),
                 metadata("one", "One", at: filesUrl + "/B", directory: true),
@@ -281,7 +253,7 @@ extension DatabaseTestSuites {
             let one = metadata("one", "Two", at: filesUrl + "/B", directory: true)
             let two = metadata("two", "One", at: filesUrl + "/B", directory: true)
 
-            write([metadata("B", "B", at: filesUrl, directory: true)] + (oneListedFirst ? [one, two] : [two, one]), through: read)
+            write([metadata("B", "B", at: filesUrl, directory: true)] + (oneListedFirst ? [one, two] : [two, one]))
 
             #expect(manager.itemMetadata(ocId: "one-child")?.serverUrl == filesUrl + "/B/Two")
             #expect(manager.itemMetadata(ocId: "two-child")?.serverUrl == filesUrl + "/B/One")
@@ -289,15 +261,14 @@ extension DatabaseTestSuites {
         }
 
         /// On the server `/dst/Docs` was replaced by a new folder of the same name, so its children must not appear in the new one.
-        @Test(arguments: Read.allCases)
-        func aNewFolderAtTheLocationOfAnotherDoesNotTakeItsChildren(read: Read) {
+        @Test func aNewFolderAtTheLocationOfAnotherDoesNotTakeItsChildren() {
             store(
                 metadata("dst", "dst", at: filesUrl, directory: true),
                 metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true),
                 metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
             )
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: read)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
 
             #expect(liveRows(at: filesUrl + "/dst/Docs", named: "old.txt").isEmpty)
             #expect(liveRows(at: filesUrl + "/dst", named: "Docs").map(\.ocId) == ["new-docs"])
@@ -329,7 +300,7 @@ extension DatabaseTestSuites {
                 metadata("archive", "Archive", at: filesUrl + "/dst", directory: true),
                 metadata("drafts", "Drafts", at: filesUrl + "/dst", directory: true),
                 metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)
-            ], through: .depthOne)
+            ])
             if deletionsWrittenBack {
                 // The working set scan writes every reported deletion back like this.
                 changes?.deleted.forEach { manager.addItemMetadata($0) }
@@ -337,7 +308,7 @@ extension DatabaseTestSuites {
             write([
                 metadata("archive", "Archive", at: filesUrl + "/dst", directory: true),
                 metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true)
-            ], through: .depthOne)
+            ])
 
             #expect(manager.itemMetadata(ocId: "new-file")?.serverUrl == filesUrl + "/dst/Docs")
             #expect(manager.itemMetadata(ocId: "old-file")?.serverUrl == filesUrl + "/dst/Archive/Docs-2023")
@@ -358,13 +329,13 @@ extension DatabaseTestSuites {
                 store(metadata("new-docs", "Docs", at: filesUrl + "/dst/Drafts", directory: true))
             }
 
-            let read = write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true), metadata("new-file", "new.txt", at: filesUrl + "/dst/Docs")], through: .depthOne)
+            let read = write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true), metadata("new-file", "new.txt", at: filesUrl + "/dst/Docs")])
             let reported = newFolderStoredBefore ? read?.updated : read?.created
             #expect(reported?.first { $0.ocId == "new-docs" }?.serverUrl == filesUrl + "/dst", "The folder read is reported where it is now.")
             write([
                 metadata("archive", "Archive", at: filesUrl + "/dst", directory: true),
                 metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true)
-            ], through: .depthOne)
+            ])
 
             #expect(manager.itemMetadata(ocId: "new-file")?.serverUrl == filesUrl + "/dst/Docs")
             #expect(manager.itemMetadata(ocId: "new-file")?.deleted == false)
@@ -393,8 +364,7 @@ extension DatabaseTestSuites {
         }
 
         /// A listing of `/dst` already marked `/dst/Project` deleted where it is stored, with its file still live below it, before `/src/Project` moved there.
-        @Test(arguments: Read.allCases)
-        func aFolderMovedOntoAFolderDeletedEarlierDoesNotTakeItsChildren(read: Read) {
+        @Test func aFolderMovedOntoAFolderDeletedEarlierDoesNotTakeItsChildren() {
             store(
                 metadata("src", "src", at: filesUrl, directory: true),
                 metadata("dst", "dst", at: filesUrl, directory: true),
@@ -403,10 +373,10 @@ extension DatabaseTestSuites {
                 metadata("new-project", "Project", at: filesUrl + "/src", directory: true),
                 metadata("new-report", "Report.docx", at: filesUrl + "/src/Project")
             )
-            write([metadata("dst", "dst", at: filesUrl, directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true)])
             #expect(manager.itemMetadata(ocId: "old-project")?.deleted == true)
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-project", "Project", at: filesUrl + "/dst", directory: true)], through: read)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-project", "Project", at: filesUrl + "/dst", directory: true)])
 
             #expect(liveRows(at: filesUrl + "/dst/Project", named: "Report.docx").map(\.ocId) == ["new-report"])
         }
@@ -423,7 +393,7 @@ extension DatabaseTestSuites {
                 metadata("new-docs", "Docs", at: filesUrl + "/src", directory: true)
             )
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
 
             #expect(manager.itemMetadata(ocId: "old-docs")?.fileName == "Docs\u{1}old-docs")
             #expect(manager.itemMetadata(ocId: "old-file")?.serverUrl == filesUrl + "/dst/Docs\u{1}old-docs")
@@ -432,8 +402,7 @@ extension DatabaseTestSuites {
         }
 
         /// The user deleted `/P/Final` and renamed `Draft` to `Final` before the deletion was acknowledged, so both folder rows share one path.
-        @Test(arguments: Read.allCases)
-        func aFolderStoredAtTheLocationOfADeletedFolderKeepsItsChildrenInPlace(read: Read) {
+        @Test func aFolderStoredAtTheLocationOfADeletedFolderKeepsItsChildrenInPlace() {
             store(
                 metadata("p", "P", at: filesUrl, directory: true),
                 metadata("old-final", "Final", at: filesUrl + "/P", directory: true),
@@ -451,7 +420,7 @@ extension DatabaseTestSuites {
             lockFile.classFile = "lock"
             store(locked, lockFile)
 
-            write([metadata("draft", "Final", at: filesUrl + "/P", directory: true), metadata("report", "Report.docx", at: filesUrl + "/P/Final")], through: read)
+            write([metadata("draft", "Final", at: filesUrl + "/P", directory: true), metadata("report", "Report.docx", at: filesUrl + "/P/Final")])
 
             #expect(manager.itemMetadata(ocId: "old-final")?.fileName == "Final")
             #expect(manager.itemMetadata(ocId: "report")?.serverUrl == filesUrl + "/P/Final")
@@ -468,10 +437,10 @@ extension DatabaseTestSuites {
                 metadata("other", "other.txt", at: filesUrl + "/dst/Docs")
             )
 
-            let read = write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true), metadata("report", "report.pdf", at: filesUrl + "/dst/Docs")], through: .depthOne)
+            let read = write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true), metadata("report", "report.pdf", at: filesUrl + "/dst/Docs")])
             #expect(read?.updated.contains { $0.ocId == "report" } == true, "The file now has another parent folder.")
             #expect(read?.deleted.contains { $0.ocId == "other" } == false, "The file stays in the renamed folder.")
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
 
             #expect(manager.itemMetadata(ocId: "report")?.serverUrl == filesUrl + "/dst/Docs")
             #expect(manager.itemMetadata(ocId: "other")?.serverUrl == filesUrl + "/dst/Docs-2023")
@@ -486,7 +455,7 @@ extension DatabaseTestSuites {
                 metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true),
                 metadata("other", "other.txt", at: filesUrl + "/dst/Docs")
             )
-            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
             remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
             let parked = try #require(await Item.storedItem(identifier: NSFileProviderItemIdentifier(identifier), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
@@ -497,7 +466,7 @@ extension DatabaseTestSuites {
             #expect(remoteInterface.lastDeleteRemotePath == nil)
             #expect(manager.itemMetadata(ocId: "other")?.deleted == false)
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let placed = try #require(await Item.storedItem(identifier: NSFileProviderItemIdentifier(identifier), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             #expect(await placed.delete(dbManager: manager) == nil)
@@ -511,7 +480,7 @@ extension DatabaseTestSuites {
             lockFile.uploaded = false
             lockFile.classFile = "lock"
             store(metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), metadata("report", "Report.docx", at: filesUrl + "/dst/Docs"), lockFile)
-            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
             let item = try #require(await Item.storedItem(identifier: NSFileProviderItemIdentifier("lock-file"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
@@ -526,7 +495,7 @@ extension DatabaseTestSuites {
             var child = metadata("child", "C", at: filesUrl + "/dst/Docs", directory: true)
             child.visitedDirectory = true
             store(metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), child)
-            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
             let recorder = EnumeratePathRecorder()
             remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
@@ -548,7 +517,7 @@ extension DatabaseTestSuites {
             var other = metadata("other", "other.txt", at: filesUrl + "/dst/Docs")
             other.downloaded = true
             store(metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), other)
-            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
 
             let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
@@ -565,7 +534,7 @@ extension DatabaseTestSuites {
             var dst = metadata("dst", "dst", at: filesUrl, directory: true)
             dst.visitedDirectory = true
             store(dst, metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), child)
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             manager.removeItemMetadata(ocId: "old-docs")
             #expect(manager.itemMetadata(ocId: "child")?.isAtHoldingPath == true)
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
@@ -583,7 +552,7 @@ extension DatabaseTestSuites {
             var other = metadata("other", "other.txt", at: filesUrl + "/dst/Docs")
             other.downloaded = true
             store(metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), other)
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             manager.removeItemMetadata(ocId: "old-docs")
             #expect(manager.itemMetadata(ocId: "other")?.isAtHoldingPath == true)
             let root = MockRemoteItem.rootItem(account: account)
@@ -614,7 +583,7 @@ extension DatabaseTestSuites {
                 metadata("ignored", ".DS_Store", at: filesUrl + "/dst/Docs"),
                 lockFile
             )
-            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let ignoredFiles = IgnoredFilesMatcher(ignoreList: [".DS_Store"], log: log)
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
             let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -646,7 +615,7 @@ extension DatabaseTestSuites {
                 metadata("other", "other.txt", at: filesUrl + "/dst/Docs"),
                 metadata("outside", "outside.txt", at: filesUrl + "/dst")
             )
-            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let holdingPath = filesUrl + "/dst/Docs\u{1}old-docs"
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
             let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -686,9 +655,9 @@ extension DatabaseTestSuites {
             excluded.deleted = true
             store(metadata("p", "P", at: filesUrl, directory: true), metadata("a", "A", at: filesUrl + "/P", directory: true), excluded, metadata("b", "B", at: filesUrl + "/P", directory: true))
 
-            write([metadata("p", "P", at: filesUrl, directory: true), metadata("b", "A", at: filesUrl + "/P", directory: true), metadata("a", "B", at: filesUrl + "/P", directory: true)], through: .depthOne)
+            write([metadata("p", "P", at: filesUrl, directory: true), metadata("b", "A", at: filesUrl + "/P", directory: true), metadata("a", "B", at: filesUrl + "/P", directory: true)])
             #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/P/B")
-            let changes = write([metadata("a", "B", at: filesUrl + "/P", directory: true), metadata("x", "x.txt", at: filesUrl + "/P/B")], through: .depthOne)
+            let changes = write([metadata("a", "B", at: filesUrl + "/P", directory: true), metadata("x", "x.txt", at: filesUrl + "/P/B")])
 
             #expect(manager.itemMetadata(ocId: "x")?.deleted == true)
             #expect(changes?.updated.contains { $0.ocId == "x" } == false)
@@ -703,10 +672,10 @@ extension DatabaseTestSuites {
                 metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
             )
             _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "old-docs")
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("archive", "Archive", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("archive", "Archive", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
 
-            write([metadata("archive", "Archive", at: filesUrl + "/dst", directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true)], through: .depthOne)
-            let inFolder = write([metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true), metadata("old-file", "old.txt", at: filesUrl + "/dst/Archive/Docs-2023")], through: .depthOne)
+            write([metadata("archive", "Archive", at: filesUrl + "/dst", directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true)])
+            let inFolder = write([metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true), metadata("old-file", "old.txt", at: filesUrl + "/dst/Archive/Docs-2023")])
 
             #expect(manager.itemMetadata(ocId: "old-file")?.serverUrl == filesUrl + "/dst/Archive/Docs-2023")
             #expect(manager.itemMetadata(ocId: "old-file")?.deleted == false)
@@ -714,8 +683,7 @@ extension DatabaseTestSuites {
         }
 
         /// A deleted subfolder of a deleted folder stays behind with everything below it, so no moved row is left without its parent.
-        @Test(arguments: Read.allCases)
-        func aLiveFileBelowADeletedSubfolderStaysWithIt(read: Read) {
+        @Test func aLiveFileBelowADeletedSubfolderStaysWithIt() {
             var folder = metadata("folder", "Ontwerp", at: filesUrl + "/Projects", directory: true)
             folder.deleted = true
             var subfolder = metadata("subfolder", "sub", at: filesUrl + "/Projects/Ontwerp", directory: true)
@@ -729,14 +697,12 @@ extension DatabaseTestSuites {
                 metadata("nested", "b.indd", at: filesUrl + "/Projects/Ontwerp/sub")
             )
 
-            let changes = write([metadata("archive", "Archive", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/Archive", directory: true)], through: read)
+            let changes = write([metadata("archive", "Archive", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/Archive", directory: true)])
 
             #expect(manager.itemMetadata(ocId: "file")?.serverUrl == filesUrl + "/Archive/Ontwerp")
             #expect(manager.itemMetadata(ocId: "nested")?.serverUrl == filesUrl + "/Projects/Ontwerp/sub")
             #expect(manager.itemMetadata(ocId: "nested").flatMap { manager.parentItemIdentifierFromMetadata($0) } == NSFileProviderItemIdentifier("subfolder"))
-            if read == .depthOne {
-                #expect(changes?.updated.contains { $0.ocId == "nested" } == false)
-            }
+            #expect(changes?.updated.contains { $0.ocId == "nested" } == false)
         }
 
         /// On the server `/b/T` came from `/a/T`, and its subfolder `D` was replaced by another folder of the same name.
@@ -749,7 +715,7 @@ extension DatabaseTestSuites {
                 metadata("old-file", "d.txt", at: filesUrl + "/a/T/D")
             )
 
-            let changes = write([metadata("folder", "T", at: filesUrl + "/b", directory: true), metadata("new-sub", "D", at: filesUrl + "/b/T", directory: true)], through: .depthOne)
+            let changes = write([metadata("folder", "T", at: filesUrl + "/b", directory: true), metadata("new-sub", "D", at: filesUrl + "/b/T", directory: true)])
 
             #expect(liveRows(at: filesUrl + "/b/T", named: "D").map(\.ocId) == ["new-sub"])
             #expect(liveRows(at: filesUrl + "/b/T/D", named: "d.txt").isEmpty)
@@ -757,33 +723,29 @@ extension DatabaseTestSuites {
         }
 
         /// A folder whose read returned 404 is tombstoned with its children, and when the server lists it elsewhere each child is written again where it is listed.
-        @Test(arguments: Read.allCases)
-        func aFolderTombstonedBeforeTheMoveGetsItsChildrenBackWhereTheyAreListed(read: Read) {
+        @Test func aFolderTombstonedBeforeTheMoveGetsItsChildrenBackWhereTheyAreListed() {
             seedFolderBelowSource()
             _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "folder")
 
-            let move = write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "oud", at: filesUrl + "/dst", directory: true)], through: read)
+            let move = write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "oud", at: filesUrl + "/dst", directory: true)])
             #expect(move?.updated.contains { $0.deleted } != true, "A deleted descendant must not be reported as an existing item.")
             let inFolder = write([
                 metadata("folder", "oud", at: filesUrl + "/dst", directory: true),
                 metadata("file", "a.indd", at: filesUrl + "/dst/oud"),
                 metadata("subfolder", "sub", at: filesUrl + "/dst/oud", directory: true)
-            ], through: read)
-            let inSubfolder = write([metadata("subfolder", "sub", at: filesUrl + "/dst/oud", directory: true), metadata("nested", "b.indd", at: filesUrl + "/dst/oud/sub")], through: read)
+            ])
+            let inSubfolder = write([metadata("subfolder", "sub", at: filesUrl + "/dst/oud", directory: true), metadata("nested", "b.indd", at: filesUrl + "/dst/oud/sub")])
 
             #expect(["folder", "file", "subfolder", "nested"].allSatisfy { manager.itemMetadata(ocId: $0)?.deleted == false })
             #expect(manager.itemMetadata(ocId: "file")?.serverUrl == filesUrl + "/dst/oud")
             #expect(manager.itemMetadata(ocId: "nested")?.serverUrl == filesUrl + "/dst/oud/sub")
-            if read == .depthOne {
-                let updatedInFolder = Set(inFolder?.updated.map(\.ocId) ?? [])
-                #expect(updatedInFolder.isSuperset(of: ["file", "subfolder"]))
-                #expect(inSubfolder?.updated.contains { $0.ocId == "nested" } == true)
-            }
+            let updatedInFolder = Set(inFolder?.updated.map(\.ocId) ?? [])
+            #expect(updatedInFolder.isSuperset(of: ["file", "subfolder"]))
+            #expect(inSubfolder?.updated.contains { $0.ocId == "nested" } == true)
         }
 
         /// A folder tombstoned after a 404 shares its path with a new folder the user created there, so when it is listed elsewhere it leaves the new folder's rows in place.
-        @Test(arguments: Read.allCases)
-        func aTombstonedFolderListedElsewhereLeavesTheRowsOfANewFolderAtItsPath(read: Read) {
+        @Test func aTombstonedFolderListedElsewhereLeavesTheRowsOfANewFolderAtItsPath() {
             seedFolderBelowSource()
             _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "folder")
             var report = metadata("new-report", "Report.docx", at: filesUrl + "/src/Ontwerp")
@@ -794,7 +756,7 @@ extension DatabaseTestSuites {
             lockFile.classFile = "lock"
             store(metadata("new-folder", "Ontwerp", at: filesUrl + "/src", directory: true), report, lockFile)
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)], through: read)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)])
 
             #expect(manager.itemMetadata(ocId: "folder")?.serverUrl == filesUrl + "/dst")
             #expect(manager.itemMetadata(ocId: "new-folder")?.serverUrl == filesUrl + "/src")
@@ -803,8 +765,8 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "new-report")?.lockToken == "token")
             #expect(manager.itemMetadata(ocId: "lock-file")?.serverUrl == filesUrl + "/src/Ontwerp")
 
-            write([metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true), metadata("file", "a.indd", at: filesUrl + "/dst/Ontwerp"), metadata("subfolder", "sub", at: filesUrl + "/dst/Ontwerp", directory: true)], through: read)
-            write([metadata("new-folder", "Ontwerp", at: filesUrl + "/src", directory: true), metadata("new-report", "Report.docx", at: filesUrl + "/src/Ontwerp")], through: read)
+            write([metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true), metadata("file", "a.indd", at: filesUrl + "/dst/Ontwerp"), metadata("subfolder", "sub", at: filesUrl + "/dst/Ontwerp", directory: true)])
+            write([metadata("new-folder", "Ontwerp", at: filesUrl + "/src", directory: true), metadata("new-report", "Report.docx", at: filesUrl + "/src/Ontwerp")])
 
             #expect(manager.itemMetadata(ocId: "file")?.serverUrl == filesUrl + "/dst/Ontwerp")
             #expect(manager.itemMetadata(ocId: "subfolder")?.serverUrl == filesUrl + "/dst/Ontwerp")
@@ -815,8 +777,7 @@ extension DatabaseTestSuites {
         }
 
         /// A folder tombstoned after a 404 whose old path holds only another tombstone takes its own live rows along when it is listed elsewhere, so they keep a parent.
-        @Test(arguments: Read.allCases)
-        func aTombstonedFolderListedElsewhereKeepsItsLiveRowsWhenOnlyATombstoneHoldsItsPath(read: Read) {
+        @Test func aTombstonedFolderListedElsewhereKeepsItsLiveRowsWhenOnlyATombstoneHoldsItsPath() {
             seedFolderBelowSource()
             var lockFile = metadata("lock-file", "~$a.indd", at: filesUrl + "/src/Ontwerp")
             lockFile.isLockFileOfLocalOrigin = true
@@ -827,7 +788,7 @@ extension DatabaseTestSuites {
             store(lockFile, older)
             _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "folder")
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)], through: read)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)])
 
             #expect(manager.itemMetadata(ocId: "folder")?.serverUrl == filesUrl + "/dst")
             #expect(manager.itemMetadata(ocId: "lock-file")?.serverUrl == filesUrl + "/dst/Ontwerp")
@@ -875,7 +836,7 @@ extension DatabaseTestSuites {
             remoteInterface.enumerateErrorBySuffix = ["/dst/Ontwerp/sub": NKError(statusCode: 404, fallbackDescription: "Not Found")]
             let staleEnumerator = try Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)])
             let recorder = EnumeratePathRecorder()
             remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
                 recorder.add(remotePath)
@@ -898,7 +859,7 @@ extension DatabaseTestSuites {
             let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateChanges()
-            _ = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            _ = await readDestination(remoteInterface: remoteInterface)
             _ = await Enumerator.readServerUrl(filesUrl + "/dst/Ontwerp", account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
 
             #expect(observer.deletedItemIdentifiers.isEmpty)
@@ -913,7 +874,7 @@ extension DatabaseTestSuites {
             let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("folder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateChanges()
-            _ = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            _ = await readDestination(remoteInterface: remoteInterface)
             let inFolder = await Enumerator.readServerUrl(filesUrl + "/dst/Ontwerp", account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
             let inSubfolder = await Enumerator.readServerUrl(filesUrl + "/dst/Ontwerp/sub", account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
 
@@ -935,7 +896,7 @@ extension DatabaseTestSuites {
             root.children = [parent]
             let remoteInterface = MockRemoteInterface(account: account, rootItem: root)
             let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("old-docs"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
-            write([metadata("new-docs", "Docs", at: filesUrl + "/P", directory: true)], through: .depthOne)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/P", directory: true)])
             let recorder = EnumeratePathRecorder()
             remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
                 recorder.add(remotePath)
@@ -968,7 +929,7 @@ extension DatabaseTestSuites {
         // MARK: - A folder reachable at two paths (#10106)
 
         /// The server tree with the seeded folder below `dst`, and also still below `src` when `secondMount` is set.
-        private func remoteInterface(secondMount: Bool, pagination: Bool = false) -> MockRemoteInterface {
+        private func remoteInterface(secondMount: Bool) -> MockRemoteInterface {
             let root = MockRemoteItem.rootItem(account: account)
             let source = remoteItem("src", "src", at: filesUrl, directory: true)
             let destination = remoteItem("dst", "dst", at: filesUrl, directory: true)
@@ -985,7 +946,7 @@ extension DatabaseTestSuites {
                 atSource.parent = source
             }
 
-            return MockRemoteInterface(account: account, rootItem: root, pagination: pagination)
+            return MockRemoteInterface(account: account, rootItem: root)
         }
 
         /// Give the remote `Ontwerp` below the given parent the seeded contents: `a.indd`, and `sub` holding `b.indd`.
@@ -1004,10 +965,9 @@ extension DatabaseTestSuites {
             sub.children = [nested]
         }
 
-        private func readDestination(through read: Read, remoteInterface: MockRemoteInterface) async -> RemoteReadResult {
+        private func readDestination(remoteInterface: MockRemoteInterface) async -> RemoteReadResult {
             await Enumerator.readServerUrl(
                 filesUrl + "/dst",
-                pageSettings: read == .paged ? (page: nil, index: 0, size: 100) : nil,
                 account: account,
                 remoteInterface: remoteInterface,
                 dbManager: manager,
@@ -1015,18 +975,15 @@ extension DatabaseTestSuites {
             )
         }
 
-        @Test(arguments: Read.allCases)
-        func aFolderListedUnderASecondParentStaysWhereItIsStored(read: Read) async {
+        @Test func aFolderListedUnderASecondParentStaysWhereItIsStored() async {
             seedFolderBelowSource()
 
-            let result = await readDestination(through: read, remoteInterface: remoteInterface(secondMount: true, pagination: read == .paged))
+            let result = await readDestination(remoteInterface: remoteInterface(secondMount: true))
 
             #expect(result.error == nil)
             expectDescendantsStayBelowSource()
             #expect(result.metadatas?.contains { $0.ocId == "folder" } == false, "The second mount must not be reported.")
-            if read == .depthOne {
-                #expect(result.changes?.updated.contains { $0.ocId == "folder" } == false)
-            }
+            #expect(result.changes?.updated.contains { $0.ocId == "folder" } == false)
         }
 
         /// A share mounted at the root has no parent row, and is still checked as a second mount.
@@ -1041,7 +998,7 @@ extension DatabaseTestSuites {
             atRoot.parent = remoteInterface.rootItem
             remoteInterface.rootItem?.children.append(atRoot)
 
-            let result = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            let result = await readDestination(remoteInterface: remoteInterface)
 
             #expect(result.error == nil)
             #expect(manager.itemMetadata(ocId: "folder")?.serverUrl == filesUrl)
@@ -1060,11 +1017,10 @@ extension DatabaseTestSuites {
             #expect(result.changes?.created.isEmpty == true)
         }
 
-        @Test(arguments: Read.allCases)
-        func aFolderGoneFromItsStoredPathIsMoved(read: Read) async {
+        @Test func aFolderGoneFromItsStoredPathIsMoved() async {
             seedFolderBelowSource()
 
-            let result = await readDestination(through: read, remoteInterface: remoteInterface(secondMount: false, pagination: read == .paged))
+            let result = await readDestination(remoteInterface: remoteInterface(secondMount: false))
 
             #expect(result.error == nil)
             expectDescendantsMoved(to: filesUrl + "/dst/Ontwerp")
@@ -1078,16 +1034,15 @@ extension DatabaseTestSuites {
             replacement.parent = source
             source?.children = [replacement]
 
-            _ = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            _ = await readDestination(remoteInterface: remoteInterface)
 
             expectDescendantsMoved(to: filesUrl + "/dst/Ontwerp")
         }
 
         /// A single second mount is read at its stored path, so the listing does not download its stored parent.
-        @Test(arguments: Read.allCases)
-        func aSecondMountIsCheckedAtItsStoredPathWithoutListingItsParent(read: Read) async {
+        @Test func aSecondMountIsCheckedAtItsStoredPathWithoutListingItsParent() async {
             seedFolderBelowSource()
-            let remoteInterface = remoteInterface(secondMount: true, pagination: read == .paged)
+            let remoteInterface = remoteInterface(secondMount: true)
             let recorder = EnumeratePathRecorder()
             let depths = EnumeratePathRecorder()
             remoteInterface.enumerateCallHandler = { remotePath, depth, _, _, _, _, _, _ in
@@ -1097,7 +1052,7 @@ extension DatabaseTestSuites {
                 }
             }
 
-            let result = await readDestination(through: read, remoteInterface: remoteInterface)
+            let result = await readDestination(remoteInterface: remoteInterface)
 
             #expect(result.error == nil)
             expectDescendantsStayBelowSource()
@@ -1121,7 +1076,7 @@ extension DatabaseTestSuites {
                 recorder.add(remotePath)
             }
 
-            let result = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            let result = await readDestination(remoteInterface: remoteInterface)
 
             #expect(result.error == nil)
             #expect(recorder.paths.filter { $0 != filesUrl + "/dst" } == [filesUrl + "/src"], "Only the stored parent is read besides the listing.")
@@ -1149,7 +1104,7 @@ extension DatabaseTestSuites {
             addSeededContents(to: remoteInterface, below: "dst")
             let enumerator = try Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("folder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
             remoteInterface.enumerateErrorBySuffix = ["/src/Ontwerp": NKError(statusCode: 500, fallbackDescription: "Internal server error")]
-            _ = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            _ = await readDestination(remoteInterface: remoteInterface)
             remoteInterface.enumerateErrorBySuffix = [:]
 
             try await MockChangeObserver(enumerator: enumerator).enumerateChanges()
@@ -1163,7 +1118,7 @@ extension DatabaseTestSuites {
             let remoteInterface = remoteInterface(secondMount: true)
             remoteInterface.enumerateErrorBySuffix = ["/src/Ontwerp": NKError(statusCode: 500, fallbackDescription: "Internal server error")]
 
-            let result = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            let result = await readDestination(remoteInterface: remoteInterface)
 
             #expect(result.error == nil)
             expectDescendantsMoved(to: filesUrl + "/dst/Ontwerp")
@@ -1202,7 +1157,7 @@ extension DatabaseTestSuites {
                 metadata("child", "C", at: filesUrl + "/dst/Docs", directory: true),
                 metadata("grandchild", "D", at: filesUrl + "/dst/Docs/C", directory: true)
             )
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let root = MockRemoteItem.rootItem(account: account)
             let destination = remoteItem("dst", "dst", at: filesUrl, directory: true)
             let newDocs = remoteItem("new-docs", "Docs", at: filesUrl + "/dst", directory: true)
@@ -1252,7 +1207,7 @@ extension DatabaseTestSuites {
                 }
             }
 
-            let result = await readDestination(through: .depthOne, remoteInterface: remoteInterface)
+            let result = await readDestination(remoteInterface: remoteInterface)
 
             #expect(result.error == nil)
             #expect(recorder.paths.count == parentCount + 1)
@@ -1301,25 +1256,6 @@ extension DatabaseTestSuites {
             #expect(result.error == nil)
             #expect(manager.itemMetadata(ocId: "subfolder")?.serverUrl == filesUrl + "/dst/Ontwerp")
             #expect(manager.itemMetadata(ocId: "nested")?.serverUrl == filesUrl + "/dst/Ontwerp/sub")
-        }
-
-        /// The first entry of a later page is a listed item, not the read target, so it is checked as well.
-        @Test func aSecondMountFirstOnALaterPageStaysWhereItIsStored() async throws {
-            seedFolderBelowSource()
-            let remoteInterface = remoteInterface(secondMount: true, pagination: true)
-            let destination = remoteInterface.rootItem?.children.first { $0.identifier == "dst" }
-            let file = remoteItem("dst-file", "notes.txt", at: filesUrl + "/dst")
-            file.parent = destination
-            destination?.children.insert(file, at: 0)
-
-            let firstPage = await Enumerator.readServerUrl(filesUrl + "/dst", pageSettings: (page: nil, index: 0, size: 2), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
-            let token = try #require(firstPage.nextPage?.token?.data(using: .utf8))
-            let secondPage = await Enumerator.readServerUrl(filesUrl + "/dst", pageSettings: (page: NSFileProviderPage(token), index: 1, size: 2), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
-
-            #expect(firstPage.error == nil)
-            #expect(secondPage.error == nil)
-            #expect(secondPage.metadatas?.contains { $0.ocId == "folder" } == false)
-            expectDescendantsStayBelowSource()
         }
     }
 }

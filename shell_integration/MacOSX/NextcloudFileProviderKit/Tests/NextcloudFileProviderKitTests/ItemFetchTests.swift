@@ -2031,7 +2031,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testFetchRejectsOlderBytesAfterPaginatedEnumerationUpdatesVersion() async throws {
+    func testFetchRejectsOlderBytesAfterCompleteListingUpdatesVersion() async throws {
         let (item, remoteInterface, remoteItem) = makeFetchItem()
         let dbManager = Self.dbManager
         let oldContents = try XCTUnwrap(remoteItem.data)
@@ -2069,10 +2069,8 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
 
         remoteItem.data = newContents
         remoteItem.versionIdentifier = newVersion
-        remoteInterface.pagination = true
-        let listing = await Enumerator.readServerUrl(
+        let listing = await Enumerator.readCompleteDirectory(
             Self.account.davFilesUrl,
-            pageSettings: (page: nil, index: 0, size: 5),
             account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,

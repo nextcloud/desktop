@@ -372,17 +372,12 @@ struct EnumeratorPersistenceTests {
         manager.addItemMetadata(storedFile)
     }
 
-    @Test func pagedTargetWriteFailureStopsBeforePersistingChildren() throws {
+    @Test func folderTargetWriteFailureStopsBeforePersistingChildren() async throws {
         folder.versionIdentifier = "folder-v2"
         file.versionIdentifier = "file-v2"
         try manager.setItemMetadataWriteFailureForTesting(true, ocId: folder.identifier)
 
-        let result = Enumerator.handlePagedReadResults(
-            files: [folder.toNKFile(), file.toNKFile()],
-            pageIndex: 0,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
+        let result = await readFolder()
 
         #expect(result.error == .metadataDatabaseWriteFailed)
         #expect(result.metadatas == nil)
@@ -390,10 +385,9 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
     }
 
-    @Test(arguments: [0, 1])
-    func pagedChildWriteFailureRollsBackTheWholePageAndAllowsRetry(pageIndex: Int) throws {
+    @Test func childWriteFailureRollsBackTheCompleteListingAndAllowsRetry() throws {
         var storedFolder = folder.toNKFile().toItemMetadata()
-        storedFolder.visitedDirectory = pageIndex > 0
+        storedFolder.visitedDirectory = false
         storedFolder.keepDownloaded = true
         manager.addItemMetadata(storedFolder)
         var stored = file.toNKFile().toItemMetadata()
@@ -416,18 +410,23 @@ struct EnumeratorPersistenceTests {
         failingFile.ocId = "failing-file"
         failingFile.fileId = "failing-file"
         failingFile.fileName = "failing-file.txt"
-        let files = (pageIndex == 0 ? [folder.toNKFile()] : []) + [file.toNKFile(), newFile, failingFile]
+        var target = folder.toNKFile().toItemMetadata()
+        target.visitedDirectory = true
+        let listed = [target, file.toNKFile().toItemMetadata(), newFile.toItemMetadata(), failingFile.toItemMetadata()]
         try manager.setItemMetadataWriteFailureForTesting(true, ocId: failingFile.ocId)
 
-        let failed = Enumerator.handlePagedReadResults(
-            files: files,
-            pageIndex: pageIndex,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
+        func saveListing() throws -> [SendableItemMetadata] {
+            try manager.saveDepth1Listing(
+                account: account.ncKitAccount,
+                serverUrl: folder.remotePath,
+                updatedMetadatas: listed,
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                readStartedAt: Date()
+            ).metadatas
+        }
 
-        #expect(failed.error == .metadataDatabaseWriteFailed)
-        #expect(failed.metadatas == nil)
+        #expect(throws: (any Error).self) { try saveListing() }
         #expect(manager.itemMetadata(ocId: newFile.ocId) == nil)
         #expect(manager.itemMetadata(ocId: oldFile.ocId)?.deleted == false)
         #expect(manager.itemMetadata(ocId: failingFile.ocId) == nil)
@@ -438,16 +437,9 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: folder.identifier)?.visitedDirectory == storedFolder.visitedDirectory)
 
         try manager.setItemMetadataWriteFailureForTesting(false)
-        let recovered = Enumerator.handlePagedReadResults(
-            files: files,
-            pageIndex: pageIndex,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
-
-        #expect(recovered.error == nil)
-        #expect(recovered.metadatas?.map(\.ocId) == [file.identifier, newFile.ocId, failingFile.ocId])
-        let reported = try #require(recovered.metadatas?.first { $0.ocId == file.identifier })
+        let recovered = try saveListing()
+        #expect(recovered.map(\.ocId) == [folder.identifier, file.identifier, newFile.ocId, failingFile.ocId])
+        let reported = try #require(recovered.first { $0.ocId == file.identifier })
         #expect(reported.etag == "file-v2")
         #expect(reported.keepDownloaded)
         #expect(reported.downloaded)
@@ -458,21 +450,19 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: newFile.ocId)?.downloaded == true)
         #expect(manager.itemMetadata(ocId: oldFile.ocId)?.deleted == true)
         #expect(manager.itemMetadata(ocId: failingFile.ocId)?.keepDownloaded == true)
-        #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == (pageIndex == 0 ? "folder-v2" : "folder-v1"))
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == "folder-v2")
         #expect(manager.itemMetadata(ocId: folder.identifier)?.visitedDirectory == true)
     }
 
-    @Test func pagedRemoteReadPropagatesPersistenceFailure() async throws {
+    @Test func folderItemReadPropagatesPersistenceFailure() async throws {
         file.versionIdentifier = "file-v2"
         try manager.setItemMetadataWriteFailureForTesting(true, ocId: file.identifier)
 
-        let result = await Enumerator.readServerUrl(
+        let result = await Enumerator.readCompleteDirectory(
             folder.remotePath,
-            pageSettings: (page: nil, index: 0, size: 100),
             account: account,
             remoteInterface: remote,
             dbManager: manager,
-            depth: .targetAndDirectChildren,
             log: FileProviderLogMock()
         )
 
@@ -484,7 +474,7 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
     }
 
-    @Test func failedPageDoesNotHideLockChangesFromTheWorkingSet() async throws {
+    @Test func failedFolderListingDoesNotHideLockChangesFromTheWorkingSet() async throws {
         let account = Account(user: UUID().uuidString, id: "user", serverUrl: "https://mock.nc.com", password: "password")
         let manager = DatabaseTestSuites.makeManager(account: account)
         let root = MockRemoteItem.rootItem(account: account)
@@ -555,10 +545,7 @@ struct EnumeratorPersistenceTests {
         remote.enumerateCallHandler = { path, depth, _, _, _, _, options, _ in
             #expect(path == folder.remotePath)
             #expect(depth == .targetAndDirectChildren)
-            #expect(options.paginate)
-            #expect(options.paginateOffset == 0)
-            #expect(options.paginateCount == pageSize)
-            #expect(options.paginateToken == nil)
+            #expect(!options.paginate)
         }
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(folder.identifier),
@@ -588,7 +575,7 @@ struct EnumeratorPersistenceTests {
 
         try manager.setItemMetadataWriteFailureForTesting(false)
         remote.enumerateCallHandler = nil
-        // Change enumeration must still discover the lock before the failed item page is retried.
+        // Change enumeration must still discover the lock before the failed item listing is retried.
         let workingSet = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
             account: account,
@@ -614,7 +601,8 @@ struct EnumeratorPersistenceTests {
         try await recovered.enumerateItemsPage(page: page)
 
         #expect(recovered.error == nil)
-        #expect(Set(recovered.items.map(\.itemIdentifier)) == Set([file, laterFile].map { NSFileProviderItemIdentifier($0.identifier) }))
+        let expected = [folder, file, laterFile].map { NSFileProviderItemIdentifier($0.identifier) }
+        #expect(Set(recovered.items.map(\.itemIdentifier)) == Set(expected))
         let reportedFile = try #require(recovered.items.first { $0.itemIdentifier.rawValue == file.identifier } as? Item)
         #expect(reportedFile.metadata.lock)
         #expect(!reportedFile.capabilities.contains(.allowsWriting))
@@ -623,7 +611,7 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
-    func workingSetFileReadKeepsPendingUpload(status: Int) async throws {
+    func workingSetFolderReadKeepsPendingUpload(status: Int) async throws {
         manager.setMaterializationStates([(ocId: folder.identifier, downloaded: nil, visitedDirectory: false)])
         var pending = try #require(manager.itemMetadata(ocId: file.identifier))
         pending.status = status
@@ -633,6 +621,10 @@ struct EnumeratorPersistenceTests {
         pending.sessionError = status == Status.uploadError.rawValue ? "upload failed" : nil
         manager.addItemMetadata(pending)
 
+        remote.enumerateCallHandler = { [folderPath = folder.remotePath] path, depth, _, _, _, _, _, _ in
+            #expect(path == folderPath)
+            #expect(depth == .targetAndDirectChildren)
+        }
         let observer = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
         let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
         try await observer.enumerateChanges(from: anchor)
@@ -738,29 +730,31 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-v3")
     }
 
-    @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
+    @Test(arguments: ["server-after-conflict", "W/\"server-after-conflict\""])
+    func folderReadRefreshesServerCopyAfterUploadConflict(serverVersion: String) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempted = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
         manager.recordUploadFailure(
-            pending,
+            attempted,
             errorDescription: "Precondition Failed",
             staleLockToken: nil,
             serverVersionConflict: true
         )
-        file.versionIdentifier = "server-after-conflict"
+        file.versionIdentifier = serverVersion
 
         let result = await readFolder()
 
         #expect(result.error == nil)
         #expect(result.changes?.created.isEmpty == true)
-        #expect(result.changes?.updated.first?.etag == "server-after-conflict")
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-after-conflict")
+        #expect(result.changes?.updated.first?.etag == serverVersion)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == serverVersion)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.hasPendingUpload == false)
     }
 
     enum RenameDiscovery: CaseIterable {
         case singleItem
         case folderChanges
-        case folderPage
+        case folderItems
     }
 
     @Test(arguments: RenameDiscovery.allCases)
@@ -773,11 +767,12 @@ struct EnumeratorPersistenceTests {
             remoteInterface: remote,
             dbManager: manager
         )
-        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempted = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        var pending = attempted
         pending.chunkUploadId = "pending-chunks"
         manager.addItemMetadata(pending)
         manager.recordUploadFailure(
-            pending,
+            attempted,
             errorDescription: "Not Found",
             staleLockToken: nil,
             serverVersionConflict: false
@@ -791,10 +786,9 @@ struct EnumeratorPersistenceTests {
                 await readFile()
             case .folderChanges:
                 await readFolder()
-            case .folderPage:
-                await Enumerator.readServerUrl(
+            case .folderItems:
+                await Enumerator.readCompleteDirectory(
                     folder.remotePath,
-                    pageSettings: (page: nil, index: 0, size: 10),
                     account: account,
                     remoteInterface: remote,
                     dbManager: manager,
@@ -810,7 +804,7 @@ struct EnumeratorPersistenceTests {
         #expect(stored.chunkUploadId == pending.chunkUploadId)
         #expect(stored.etag == original.etag)
         #expect(!stored.uploaded)
-        if discovery == .folderPage {
+        if discovery == .folderItems {
             #expect(result.metadatas?.first { $0.ocId == file.identifier } == stored)
         } else {
             #expect(result.changes?.created.isEmpty == true)
@@ -842,12 +836,11 @@ struct EnumeratorPersistenceTests {
         #expect(folder.children.count == 1)
     }
 
-    @Test(arguments: [false, true])
-    func olderFolderListingKeepsRediscoveredUploadPath(paged: Bool) async throws {
+    @Test func olderFolderListingKeepsRediscoveredUploadPath() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempted = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
         manager.recordUploadFailure(
-            pending,
+            attempted,
             errorDescription: "Not Found",
             staleLockToken: nil,
             serverVersionConflict: false
@@ -871,22 +864,18 @@ struct EnumeratorPersistenceTests {
 
         let result = await Enumerator.readServerUrl(
             folder.remotePath,
-            pageSettings: paged ? (page: nil, index: 0, size: 10) : nil,
             account: account,
             remoteInterface: remote,
             dbManager: manager,
             log: FileProviderLogMock()
         )
 
-        #expect(result.error == nil)
+        #expect(result.error == .staleRemoteRead)
+        #expect(result.metadatas == nil)
+        #expect(result.changes == nil)
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
         #expect(stored.remotePath() == newerMetadata.remotePath())
         #expect(stored.status == Status.uploadError.rawValue)
-        if paged {
-            #expect(result.metadatas?.first { $0.ocId == original.ocId } == stored)
-        } else {
-            #expect(result.changes?.isEmpty == true)
-        }
     }
 
     @Test func completedUploadUpdatesTheExistingRow() async throws {
@@ -1138,7 +1127,6 @@ struct EnumeratorPersistenceTests {
 
     enum DelayedGuardedListing: CaseIterable {
         case fullFolder
-        case page
         case missingChild
         case formerParent
     }
@@ -1160,9 +1148,7 @@ struct EnumeratorPersistenceTests {
             delayedSnapshot.folder.children.removeAll()
         }
         let delayedRemote = delayedSnapshot.remote
-        delayedRemote.pagination = listing == .page
         let remoteFolderPath = folder.remotePath
-        let pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = listing == .page ? (nil, 0, 10) : nil
         let (readStarted, reportReadStarted) = AsyncStream<Date>.makeStream()
         let (resumeRead, allowRead) = AsyncStream<Void>.makeStream()
         defer { allowRead.finish() }
@@ -1175,7 +1161,6 @@ struct EnumeratorPersistenceTests {
         let olderRead = Task { [account, manager] in
             await Enumerator.readServerUrl(
                 remoteFolderPath,
-                pageSettings: pageSettings,
                 account: account,
                 remoteInterface: delayedRemote,
                 dbManager: manager,
@@ -1796,6 +1781,53 @@ struct EnumeratorPersistenceTests {
         #expect(file.data == serverContents)
     }
 
+    @Test func rejectedUploadReportsCollisionWithoutReadback() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Pending local edit".utf8)
+        let originalContents = file.data
+        let folderID = folder.identifier
+        remote.uploadError = NKError(statusCode: 405, fallbackDescription: "Method Not Allowed")
+        remote.uploadHandler = { [manager] in
+            manager.removeItemMetadata(ocId: folderID)
+        }
+        remote.enumerateCallHandler = { [manager] _, _, _, _, _, _, _, _ in
+            #expect(manager.itemMetadata(ocId: folderID) != nil)
+        }
+
+        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+
+        #expect(reported == nil)
+        #expect((error as? NSFileProviderError)?.code == .filenameCollision)
+        let collision = try #require(error) as NSError
+        #expect(collision.userInfo[NSFileProviderErrorItemKey] == nil)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.data == originalContents)
+        let stored = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(stored.hasPendingUpload)
+        #expect(stored.etag == original.etag)
+    }
+
+    @Test(arguments: [false, true])
+    func collisionErrorUsesOnlyCachedParentMetadata(parentIsCached: Bool) async throws {
+        if !parentIsCached {
+            manager.removeItemMetadata(ocId: folder.identifier)
+        }
+        let error = NKError(statusCode: 405, fallbackDescription: "Method Not Allowed")
+
+        let mappedError = await error.fileProviderError(
+            handlingCollisionAgainstItemInRemotePath: file.remotePath,
+            dbManager: manager,
+            remoteInterface: remote,
+            log: FileProviderLogMock()
+        )
+
+        #expect((mappedError as? NSFileProviderError)?.code == .filenameCollision)
+        let collision = try #require(mappedError) as NSError
+        let item = collision.userInfo[NSFileProviderErrorItemKey] as? Item
+        #expect(item?.parentItemIdentifier.rawValue == (parentIsCached ? folder.identifier : nil))
+        #expect(remote.readOperationCount == 0)
+    }
+
     @Test(arguments: [true, false])
     func uploadCompletesAfterParentRenameOnlyWithMatchingIdentity(matchesIdentity: Bool) async throws {
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
@@ -1905,6 +1937,94 @@ struct EnumeratorPersistenceTests {
             depth: .target,
             log: FileProviderLogMock()
         )
+    }
+
+    @Test func targetReadRejectsDifferentItemAtPendingUploadPath() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        file.identifier = "replacement-file"
+
+        let blocked = await readFile()
+
+        #expect(blocked.error == .staleRemoteRead)
+        #expect(blocked.metadatas == nil)
+        #expect(blocked.changes == nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(manager.itemMetadata(ocId: file.identifier) == nil)
+
+        manager.removeItemMetadata(ocId: pending.ocId)
+        let retried = await readFile()
+
+        #expect(retried.error == nil)
+        #expect(retried.metadatas?.map(\.ocId) == [file.identifier])
+        #expect(manager.itemMetadata(ocId: file.identifier)?.remotePath() == file.remotePath)
+    }
+
+    @Test(arguments: [false, true])
+    func listingFailsAsAWholeWhenAnUploadBlocksAName(downloaded: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let attempted = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        var pending = attempted
+        pending.downloaded = downloaded
+        pending.chunkUploadId = "pending-chunks"
+        manager.addItemMetadata(pending)
+
+        let moved = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: folder.remotePath + "/renamed.txt",
+            account: account
+        )
+        try #require(moved.error == .success)
+        file.versionIdentifier = "server-after-rename"
+
+        let replacement = MockRemoteItem(
+            identifier: "replacement",
+            name: pending.fileName,
+            remotePath: pending.remotePath(),
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        replacement.parent = folder
+        folder.children.insert(replacement, at: 0)
+
+        let result = await readFolder()
+
+        #expect(result.error == .staleRemoteRead)
+        #expect(result.metadatas == nil)
+        #expect(result.changes == nil)
+        #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+
+        manager.setMaterializationStates([(ocId: folder.identifier, downloaded: nil, visitedDirectory: false)])
+        manager.recordUploadFailure(
+            attempted,
+            errorDescription: "Not Found",
+            staleLockToken: nil,
+            serverVersionConflict: false
+        )
+
+        let readCount = remote.readOperationCount
+        remote.enumerateCallHandler = { [folderPath = folder.remotePath] path, depth, _, _, _, _, _, _ in
+            #expect(path == folderPath)
+            #expect(depth == .targetAndDirectChildren)
+        }
+        let observer = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        observer.suggestedBatchSize = 1
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+
+        try await observer.enumerateChanges(from: anchor)
+
+        #expect(remote.readOperationCount == readCount + 1)
+        #expect(observer.changedItems.map(\.itemIdentifier.rawValue) == [pending.ocId, replacement.identifier])
+        #expect(observer.deletedItemIdentifiers.isEmpty)
+        let relocated = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(relocated.remotePath() == file.remotePath)
+        #expect(relocated.hasPendingUpload)
+        #expect(relocated.chunkUploadId == pending.chunkUploadId)
+        #expect(relocated.etag == pending.etag)
+        #expect(manager.itemMetadata(ocId: replacement.identifier)?.remotePath() == pending.remotePath())
     }
 
     private func readFolder() async -> RemoteReadResult {

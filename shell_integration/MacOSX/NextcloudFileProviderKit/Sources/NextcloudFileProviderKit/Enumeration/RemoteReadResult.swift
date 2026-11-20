@@ -5,7 +5,7 @@ import Foundation
 import NextcloudKit
 
 ///
-/// The outcome of reading a remote path via ``Enumerator/readServerUrl(_:pageSettings:account:remoteInterface:dbManager:domain:enumeratedItemIdentifier:depth:log:)``.
+/// The outcome of reading a remote path via ``Enumerator/readServerUrl``.
 ///
 /// Replaces the positional six-element tuple that callers used to destructure as
 /// `(_, _, _, _, _, error)`. Field access (`result.metadatas`, `result.error`, …) documents at
@@ -21,16 +21,12 @@ struct RemoteReadResult {
     ///
     /// What changed relative to the local database.
     ///
-    /// `nil` for paginated reads — which only report the items discovered on the page and do not
-    /// diff against the database — and `nil` when the database write that derives the change set
-    /// failed. A failed depth-1 database update also sets ``error`` so callers can retain their sync point.
+    /// Working-set folder reads defer change detection until all listings are available.
     ///
     var changes: ChangeSet?
 
-    ///
-    /// The pagination continuation, present only when the server returned a page token.
-    ///
-    var nextPage: EnumeratorPageResponse?
+    /// When a working-set folder read began.
+    var readStartedAt: Date?
 
     ///
     /// The error that ended the read, or `nil` on success.
@@ -40,12 +36,12 @@ struct RemoteReadResult {
     init(
         metadatas: [SendableItemMetadata]? = nil,
         changes: ChangeSet? = nil,
-        nextPage: EnumeratorPageResponse? = nil,
+        readStartedAt: Date? = nil,
         error: NKError? = nil
     ) {
         self.metadatas = metadatas
         self.changes = changes
-        self.nextPage = nextPage
+        self.readStartedAt = readStartedAt
         self.error = error
     }
 }

@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+import FileProvider
 import Foundation
 import GRDB
 @testable import NextcloudFileProviderKit
@@ -99,16 +100,26 @@ extension DatabaseTestSuites {
         }
 
         @Test func writesSetTheRequestedDurabilityOnTheWriter() throws {
-            let row = DatabaseTestSuites.makeFile(ocId: "pinned", fileName: "pinned.txt")
-
+            var row = DatabaseTestSuites.makeFile(ocId: "pinned", fileName: "pinned.txt")
+            row.uploaded = true
             manager.addItemMetadata(row)
             #expect(try manager.synchronousLevelForTesting() == 2, "Local writes commit with FULL.")
 
             var changed = row
             changed.etag = "updated-etag"
-            let page = try #require(manager.persistPaginatedMetadata(target: nil, children: [changed]))
-            #expect(page.count == 1)
-            let saved = try #require(page.first)
+            let account = DatabaseTestSuites.account
+            var root = DatabaseTestSuites.makeFile(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue, fileName: "/")
+            root.directory = true
+            root.uploaded = true
+            let listing = try manager.saveDepth1Listing(
+                account: account.ncKitAccount,
+                serverUrl: account.davFilesUrl,
+                updatedMetadatas: [root, changed],
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                readStartedAt: Date()
+            )
+            let saved = try #require(listing.changes.updated.first)
             #expect(saved.etag == changed.etag)
             #expect(manager.itemMetadata(ocId: row.ocId)?.etag == changed.etag)
             #expect(try manager.synchronousLevelForTesting() == 1, "Server-derived bulk writes commit with NORMAL.")

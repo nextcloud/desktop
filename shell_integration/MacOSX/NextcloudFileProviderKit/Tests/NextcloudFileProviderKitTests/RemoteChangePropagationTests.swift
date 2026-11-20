@@ -125,17 +125,20 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
     }
 
     private func runWorkingSetChanges(
-        _ remoteInterface: MockRemoteInterface
+        _ remoteInterface: MockRemoteInterface,
+        from anchor: NSFileProviderSyncAnchor? = nil,
+        manager: FilesDatabaseManager? = nil
     ) async throws -> MockChangeObserver {
+        let manager = manager ?? Self.dbManager
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
             account: Self.account,
             remoteInterface: remoteInterface,
-            dbManager: Self.dbManager,
+            dbManager: manager,
             log: FileProviderLogMock()
         )
         let observer = MockChangeObserver(enumerator: enumerator)
-        try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: Self.dbManager.storeIdentity))
+        try await observer.enumerateChanges(from: anchor ?? Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity))
         return observer
     }
 
@@ -145,9 +148,164 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
 
     // MARK: - Tests
 
-    /// Baseline (sanity): a downloaded (materialized) file that changed on the server is reported.
-    /// Materialized files are PROPFIND'd at `.target` depth and re-stamped every scan, so this is
-    /// expected to PASS — it confirms the harness and the happy path.
+    private func crossFolderUploadMove() -> (
+        source: MockRemoteItem,
+        destination: MockRemoteItem,
+        original: MockRemoteItem,
+        replacement: MockRemoteItem
+    ) {
+        let outer = makeFolder(name: "outer", parent: rootItem, etag: "outer-v1")
+        let source = makeFolder(name: "source", parent: outer, etag: "source-v1")
+        let middle = makeFolder(name: "middle", parent: outer, etag: "middle-v1")
+        let destination = makeFolder(name: "destination", parent: middle, etag: "destination-v1")
+        let original = makeFile(name: "report.txt", parent: source, etag: "original-v1")
+        let tracked = makeFile(name: "tracked.txt", parent: destination, etag: "tracked-v1")
+        for folder in [outer, source, middle, destination] {
+            seed(folder, visitedDirectory: true)
+        }
+        seed(tracked, downloaded: true)
+        var pending = seed(original, downloaded: true)
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        Self.dbManager.addItemMetadata(pending)
+
+        let originalPath = original.remotePath
+        source.children.removeAll()
+        original.parent = destination
+        original.remotePath = destination.remotePath + "/" + original.name
+        destination.children.append(original)
+
+        let replacement = makeFile(name: "replacement.txt", parent: source, etag: "replacement-v1")
+        replacement.name = original.name
+        replacement.remotePath = originalPath
+        return (source, destination, original, replacement)
+    }
+
+    func testOpeningAnUnvisitedDestinationIncludesItInTheNextScan() async throws {
+        let (source, destination, original, replacement) = crossFolderUploadMove()
+        let trackedFile = try XCTUnwrap(destination.children.first { $0.identifier != original.identifier })
+        Self.dbManager.setMaterializationStates([
+            (ocId: destination.identifier, downloaded: nil, visitedDirectory: false),
+            (ocId: trackedFile.identifier, downloaded: false, visitedDirectory: nil)
+        ])
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(destination.identifier),
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let items = MockEnumerationObserver(enumerator: enumerator)
+
+        do {
+            try await items.enumerateItems()
+            XCTFail("The folder cannot be published until the upload's old parent has been read.")
+        } catch {
+            XCTAssertEqual((error as NSError).code, NSFileProviderError.cannotSynchronize.rawValue)
+        }
+        XCTAssertTrue(items.items.isEmpty)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.identifier)?.serverUrl, source.remotePath)
+
+        let changes = try await runWorkingSetChanges(remote)
+
+        XCTAssertTrue(reportedIds(changes).contains(original.identifier))
+        XCTAssertTrue(reportedIds(changes).contains(replacement.identifier))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.identifier)?.serverUrl, destination.remotePath)
+        XCTAssertTrue(changes.deletedItemIdentifiers.isEmpty)
+    }
+
+    func testWorkingSetKeepsBothMovedFilesWhenTheirOldNamesAreReused() async throws {
+        let (source, destination, original, replacement) = crossFolderUploadMove()
+        let otherFolder = makeFolder(name: "other", parent: rootItem, etag: "other-v1")
+        let thirdFile = makeFile(name: "vacated.txt", parent: otherFolder, etag: "third-v1")
+        seed(otherFolder, visitedDirectory: false)
+
+        var oldReplacement = replacement.toItemMetadata(account: Self.account)
+        oldReplacement.serverUrl = otherFolder.remotePath
+        oldReplacement.apply(fileName: thirdFile.name)
+        oldReplacement.downloaded = true
+        oldReplacement.keepDownloaded = true
+        Self.dbManager.addItemMetadata(oldReplacement)
+
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let pending = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: original.identifier))
+        let attempted = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(pending, status: .uploading))
+
+        let blocked = try await runWorkingSetChanges(remote)
+        await MainActor.run {}
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: replacement.identifier), oldReplacement)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: thirdFile.identifier))
+        XCTAssertTrue(blocked.deletedItemIdentifiers.isEmpty)
+
+        Self.dbManager.recordUploadFailure(
+            attempted,
+            errorDescription: "Precondition Failed",
+            staleLockToken: nil,
+            serverVersionConflict: false
+        )
+        let reads = EnumeratePathRecorder()
+        remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            XCTAssertEqual(depth, .targetAndDirectChildren)
+            reads.add(path)
+        }
+
+        let observer = try await runWorkingSetChanges(remote, from: blocked.finishes.last?.anchor)
+
+        for folder in [source, destination, otherFolder] {
+            XCTAssertEqual(reads.paths.filter { $0 == folder.remotePath }.count, 1)
+        }
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.identifier)?.serverUrl, destination.remotePath)
+        let movedReplacement = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: replacement.identifier))
+        XCTAssertEqual(movedReplacement.serverUrl, source.remotePath)
+        XCTAssertTrue(movedReplacement.keepDownloaded)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: thirdFile.identifier)?.serverUrl, otherFolder.remotePath)
+        let ids = observer.changedItems.map(\.itemIdentifier.rawValue)
+        let originalIndex = try XCTUnwrap(ids.firstIndex(of: original.identifier))
+        let replacementIndex = try XCTUnwrap(ids.firstIndex(of: replacement.identifier))
+        let thirdIndex = try XCTUnwrap(ids.firstIndex(of: thirdFile.identifier))
+        XCTAssertLessThan(originalIndex, replacementIndex)
+        XCTAssertLessThan(replacementIndex, thirdIndex)
+        XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
+    }
+
+    func testWorkingSetRetriesFailedSourceListingAfterReopeningDatabase() async throws {
+        let (source, destination, original, replacement) = crossFolderUploadMove()
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let reads = EnumeratePathRecorder()
+        remote.enumerateErrorBySuffix = [source.remotePath: NKError(statusCode: 503, fallbackDescription: "Unavailable")]
+        remote.enumerateCallHandler = { path, _, _, _, _, _, _, _ in
+            guard path == source.remotePath else { return }
+            reads.add(path)
+        }
+
+        let first = try await runWorkingSetChanges(remote)
+        await MainActor.run {} // The final delivery acknowledgement follows the observer callback on the main actor.
+        XCTAssertEqual(reads.paths.count, 1)
+        XCTAssertEqual(first.finishes.last?.anchor, Enumerator.syncAnchor(at: anchorDate, storeIdentity: Self.dbManager.storeIdentity))
+        XCTAssertFalse(reportedIds(first).contains(original.identifier))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.identifier)?.serverUrl, source.remotePath)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: replacement.identifier))
+
+        let database = try XCTUnwrap(Self.dbManager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: Self.account,
+            databaseDirectory: database.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(database.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock()
+        )
+        remote.enumerateErrorBySuffix = [:]
+        let second = try await runWorkingSetChanges(remote, from: first.finishes.last?.anchor, manager: reopened)
+        await MainActor.run {}
+
+        XCTAssertEqual(reads.paths.count, 2)
+        XCTAssertTrue(reportedIds(second).contains(original.identifier))
+        XCTAssertTrue(reportedIds(second).contains(replacement.identifier))
+        XCTAssertEqual(reopened.itemMetadata(ocId: original.identifier)?.serverUrl, destination.remotePath)
+        XCTAssertEqual(reopened.itemMetadata(ocId: replacement.identifier)?.serverUrl, source.remotePath)
+        XCTAssertTrue(second.deletedItemIdentifiers.isEmpty)
+    }
+
     func testMaterializedFileChangeIsReported() async throws {
         let folder = makeFolder(name: "folder", parent: rootItem, etag: "folder-v1")
         let file = makeFile(name: "itemA", parent: folder, etag: "itemA-v1")
@@ -770,15 +928,9 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
             reportedIds(observer).contains(fileInHealthy.identifier),
             "A read failure on one folder must not prevent a later folder's change from being reported."
         )
-        let enumeratedPaths = recorder.paths
-        XCTAssertTrue(
-            enumeratedPaths.contains { $0.hasSuffix("/a/itemA") },
-            "The scan must go on to the next depth after a failed read, so the failed folder's downloaded file is read on its own. Got: \(enumeratedPaths)"
-        )
-        XCTAssertFalse(
-            enumeratedPaths.contains { $0.hasSuffix("/zzzzzzzzzz/itemZ") },
-            "The healthy folder's result must still be merged, and its read covers its file. Got: \(enumeratedPaths)"
-        )
+        XCTAssertEqual(Set(recorder.paths), Set([failingFolder.remotePath, healthyFolder.remotePath]))
+        XCTAssertFalse(reportedIds(observer).contains(fileInFailing.identifier))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: fileInFailing.identifier)?.etag, "itemA-v1")
         // The incomplete scan must keep the incoming sync anchor rather than advancing to a fresh "now",
         // so the framework does not treat the domain as fully synced past the folder it could not read.
         let finalAnchor = try XCTUnwrap(observer.finishes.last?.anchor)

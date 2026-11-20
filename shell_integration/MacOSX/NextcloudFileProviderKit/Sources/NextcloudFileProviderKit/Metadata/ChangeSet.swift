@@ -79,4 +79,13 @@ public struct ChangeSet: Sendable {
     public var createdAndUpdated: [SendableItemMetadata] {
         created + updated
     }
+
+    /// Report parents before children and moved pending uploads before replacements at the same depth.
+    var updatesInDeliveryOrder: [SendableItemMetadata] {
+        createdAndUpdated.map { metadata in
+            let path = metadata.remotePath()
+            let depth = path.count(where: { $0 == "/" })
+            return (metadata: metadata, order: (depth, metadata.hasPendingUpload ? 0 : 1, path.count, path))
+        }.sorted { $0.order < $1.order }.map(\.metadata)
+    }
 }

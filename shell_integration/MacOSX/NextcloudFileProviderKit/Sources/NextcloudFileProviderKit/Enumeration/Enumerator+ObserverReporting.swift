@@ -266,13 +266,12 @@ extension Enumerator {
 
         logger.info("Recovering from invalid parent identifier at \(urlToEnumerate)")
 
-        let readResult = await Enumerator.readServerUrl(
+        let readResult = await Enumerator.readCompleteDirectory(
             urlToEnumerate,
             account: account,
             sourceMetadata: child,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
-            depth: .target,
             log: logger.log
         )
         guard readResult.error == nil || readResult.error == .success,
