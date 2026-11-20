@@ -614,6 +614,23 @@ public final class FilesDatabaseManager: Sendable {
             || !stored.hasSameLocation(as: incoming)
     }
 
+    /// A different server item cannot take a name still held by a pending local upload.
+    private func pendingUploadOccupyingLocation(
+        of metadata: SendableItemMetadata,
+        in db: Database
+    ) throws -> ItemMetadataRecord? {
+        let columns = ItemMetadataRecord.Columns.self
+        return try ItemMetadataRecord
+            .filter(
+                ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                    && columns.account == metadata.account
+                    && columns.ocId != metadata.ocId
+                    && !columns.deleted
+            )
+            .fetchRecords(db, logger: logger)
+            .first(where: \.hasPendingUpload)
+    }
+
     /// Rows of the listed directory which the listing no longer contains. A row already marked deleted is returned again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row.
     private func processItemMetadatasToDelete(
         existingMetadatas: [ItemMetadataRecord],
@@ -825,6 +842,9 @@ public final class FilesDatabaseManager: Sendable {
         readStartedAt: Date?
     ) throws -> ChangeSet {
         try write(durability: .relaxed) { db in
+            if try updatedMetadatas.contains(where: { try pendingUploadOccupyingLocation(of: $0, in: db) != nil }) {
+                throw NKError.staleRemoteRead
+            }
             if let storedAtListingStart {
                 let listedByOcId = Dictionary(
                     updatedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
@@ -1133,6 +1153,9 @@ public final class FilesDatabaseManager: Sendable {
             do {
                 return try self.writeTransaction(in: db, durability: .full) { db in
                     guard !isCancelled() else { throw CancellationError() }
+                    guard try self.pendingUploadOccupyingLocation(of: received, in: db) == nil else {
+                        throw NKError.staleRemoteRead
+                    }
 
                     let metadata: SendableItemMetadata
                     let changes: ChangeSet
@@ -1265,6 +1288,9 @@ public final class FilesDatabaseManager: Sendable {
         do {
             return try write(durability: .relaxed) { db in
                 if let target {
+                    guard try pendingUploadOccupyingLocation(of: target, in: db) == nil else {
+                        throw NKError.staleRemoteRead
+                    }
                     currentItem = target
                     _ = try addItemMetadataPreservingLocalState(
                         target,
@@ -1276,6 +1302,9 @@ public final class FilesDatabaseManager: Sendable {
 
                 let savedChildren = try children.compactMap { child -> SendableItemMetadata? in
                     currentItem = child
+                    if let owner = try pendingUploadOccupyingLocation(of: child, in: db) {
+                        return owner.metadata
+                    }
                     return try addItemMetadataPreservingLocalState(
                         child,
                         cachedSince: cachedSince,

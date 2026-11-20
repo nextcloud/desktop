@@ -6,7 +6,7 @@ import Alamofire
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
-import TestInterface
+@testable import TestInterface
 import UniformTypeIdentifiers
 import XCTest
 
@@ -86,6 +86,23 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager
         )
         return (item, remoteInterface, remoteItem)
+    }
+
+    func testFetchPreservesThePendingEditWhenItsPathIsReused() async throws {
+        let (item, remote, original) = makeFetchItem()
+        var pending = item.metadata
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        Self.dbManager.addItemMetadata(pending)
+        original.identifier = "replacement"
+
+        let (url, fetched, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(url)
+        XCTAssertNil(fetched)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertEqual(remote.downloadOperationCount, 0)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: pending.ocId), pending)
     }
 
     private func makePackageFetchItem(contentType: UTType = .bundle) -> (Item, MockRemoteInterface, MockRemoteItem) {

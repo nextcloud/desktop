@@ -2559,6 +2559,47 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(stored?.syncTime, later)
     }
 
+    func testCompleteListingDefersAReplacementAtAPendingUploadName() throws {
+        let db = Self.dbManager
+        var pending = SendableItemMetadata(ocId: "pending", fileName: "report.txt", account: Self.account)
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        db.addItemMetadata(pending)
+        var replacement = SendableItemMetadata(ocId: "replacement", fileName: pending.fileName, account: Self.account)
+        replacement.uploaded = true
+
+        XCTAssertNil(readRoot(listing: replacement))
+        XCTAssertNil(db.itemMetadata(ocId: replacement.ocId))
+        XCTAssertEqual(db.itemMetadata(ocId: pending.ocId)?.deleted, false)
+
+        db.removeItemMetadata(ocId: pending.ocId)
+        let createdIds = try XCTUnwrap(readRoot(listing: replacement)?.created.map(\.ocId))
+        XCTAssertTrue(createdIds.contains(replacement.ocId))
+        XCTAssertEqual(db.itemMetadata(ocId: replacement.ocId)?.deleted, false)
+    }
+
+    func testPaginatedListingKeepsThePendingOwnerAtAReusedName() throws {
+        let db = Self.dbManager
+        var pending = SendableItemMetadata(ocId: "pending", fileName: "report.txt", account: Self.account)
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        pending.etag = "local-edit-base"
+        db.addItemMetadata(pending)
+        var replacement = SendableItemMetadata(ocId: "replacement", fileName: pending.fileName, account: Self.account)
+        replacement.etag = "new-server-file"
+        replacement.uploaded = true
+
+        let listed = try XCTUnwrap(db.persistPaginatedMetadata(target: nil, children: [replacement]))
+        XCTAssertEqual(listed.map(\.ocId), [pending.ocId])
+        XCTAssertEqual(listed.first?.etag, pending.etag)
+        XCTAssertNil(db.itemMetadata(ocId: replacement.ocId))
+        XCTAssertEqual(db.itemMetadata(ocId: pending.ocId)?.deleted, false)
+
+        db.removeItemMetadata(ocId: pending.ocId)
+        XCTAssertEqual(db.persistPaginatedMetadata(target: nil, children: [replacement])?.map(\.ocId), [replacement.ocId])
+        XCTAssertEqual(db.itemMetadata(ocId: replacement.ocId)?.etag, replacement.etag)
+    }
+
     func testListingKeepsFailedUploadMetadata() throws {
         let ocId = "upload-error-\(name)"
         var failedUpload = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 1_000_000))

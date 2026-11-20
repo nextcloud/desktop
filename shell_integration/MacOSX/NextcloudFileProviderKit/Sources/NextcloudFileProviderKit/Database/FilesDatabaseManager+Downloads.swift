@@ -94,7 +94,7 @@ extension FilesDatabaseManager {
         let (metadata, supersededOperation): (SendableItemMetadata?, DownloadOperation?) = Self.downloadOperations.withLock { operations in
             guard !hasActiveItemModification(ocId: ocId) else { return (nil, nil) }
             let metadata = write("Could not start download in database.", [.item: ocId]) { db -> SendableItemMetadata? in
-                guard var item = try itemMetadata(ocId: ocId, in: db) else { return nil }
+                guard var item = try itemMetadata(ocId: ocId, in: db), !item.hasPendingUpload else { return nil }
                 if item.deleted {
                     guard allowsDeletedPackageMember,
                           listedMetadata != nil,
@@ -145,7 +145,8 @@ extension FilesDatabaseManager {
             }
             try writer.read { db in
                 guard let item = try itemMetadata(ocId: operation.ocId, in: db),
-                      item.deleted == started.wasDeleted
+                      item.deleted == started.wasDeleted,
+                      !item.hasPendingUpload
                 else {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
@@ -184,6 +185,7 @@ extension FilesDatabaseManager {
                         }
                         guard let listed = metadatas[download.ocId],
                               listed.account == item.account,
+                              !item.hasPendingUpload,
                               !started.wasDeleted || canDownloadDeletedPackageMember(item)
                         else {
                             throw NSFileProviderError(.cannotSynchronize)
@@ -298,6 +300,7 @@ extension FilesDatabaseManager {
                         guard !downloaded else { throw NSFileProviderError(.cannotSynchronize) }
                         return item.metadata
                     }
+                    guard !item.hasPendingUpload else { throw NSFileProviderError(.cannotSynchronize) }
                     // A listing can report a newer version while we download, leaving the bytes stale.
                     // A move can leave the fetch with the old parent identifier even if the ETag matches.
                     if downloaded,
