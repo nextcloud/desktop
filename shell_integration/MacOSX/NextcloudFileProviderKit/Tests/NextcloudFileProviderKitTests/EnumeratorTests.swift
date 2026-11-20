@@ -274,388 +274,64 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(observer.items.isEmpty, "Result should be empty when no items materialised.")
     }
 
-    func testReadServerUrlFollowUpPagination() async throws {
-        // 1. Arrange: Setup a folder with enough children to require multiple pages.
-        remoteFolder.children = []
-        for i in 0 ..< 10 {
-            let childItem = MockRemoteItem(
-                identifier: "folderChild\(i)",
-                name: "folderChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "/folder/folderChild\(i).txt",
+    func testFolderListingKeepsThePermissionsReportedByItsParent() throws {
+        let manager = Self.dbManager
+        var storedFolder = remoteFolder.toItemMetadata(account: Self.account)
+        storedFolder.permissions = "RMGCK"
+        storedFolder.visitedDirectory = true
+        manager.addItemMetadata(storedFolder)
+        var folder = storedFolder
+        folder.permissions = "RMGDNVCK"
+
+        var child = DatabaseTestSuites.makeFile(
+            ocId: "permission-child",
+            fileName: "subfolder",
+            serverUrl: folder.remotePath(),
+            account: Self.account
+        )
+        child.directory = true
+        child.permissions = "RMGDNVCK"
+        child.uploaded = true
+        manager.addItemMetadata(child)
+        child.permissions = "RMGCK"
+
+        func saveListing() throws {
+            _ = try manager.saveDepth1Listing(
                 account: Self.account.ncKitAccount,
-                username: Self.account.username,
-                userId: Self.account.id,
-                serverUrl: Self.account.serverUrl
-            )
-            childItem.parent = remoteFolder
-            remoteFolder.children.append(childItem)
-        }
-
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
-
-        // Pre-populate the folder's metadata with an old etag to verify it gets updated
-        // on the initial call.
-        let oldEtag = "OLD_ETAG"
-        var folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
-        folderMetadata.etag = oldEtag
-        Self.dbManager.addItemMetadata(folderMetadata)
-
-        // --- Scenario A: Initial Paginated Request (isFollowUpPaginatedRequest == false) ---
-
-        // 2. Act: Call readServerUrl for the first page.
-        let initialReadResult = await Enumerator.readServerUrl(
-            remoteFolder.remotePath,
-            pageSettings: (page: nil, index: 0, size: 5), // index is 0
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: Self.dbManager,
-            log: FileProviderLogMock()
-        )
-        let initialMetadatas = initialReadResult.metadatas
-        let initialNextPage = initialReadResult.nextPage
-        let initialError = initialReadResult.error
-
-        // 3. Assert: Verify the initial request's behavior.
-        XCTAssertNil(initialError)
-        XCTAssertNotNil(initialNextPage, "Should receive a next page token for the initial request")
-
-        // The first request for a folder returns the folder itself plus the first page of children.
-        XCTAssertEqual(
-            initialMetadatas?.count,
-            4,
-            """
-            Should get target + first page of children,
-            but the target should not be included in the first page,
-            so count is (4).
-            """
-        )
-
-        XCTAssertFalse(initialMetadatas?.contains(where: { $0.ocId == remoteFolder.identifier }) ?? false, "The folder itself should not be in the initial results.")
-
-        // The logic inside `if !isFollowUpPaginatedRequest` should have run,
-        // updating the folder's metadata.
-        let updatedFolderMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
-        XCTAssertNotEqual(updatedFolderMetadata.etag, oldEtag, "The folder's etag should have been updated.")
-        XCTAssertEqual(updatedFolderMetadata.etag, remoteFolder.versionIdentifier)
-
-        // --- Scenario B: Follow-up Paginated Request (isFollowUpPaginatedRequest == true) ---
-
-        // 4. Act: Call readServerUrl for the second page using the received page token.
-        let followUpPage = try NSFileProviderPage(XCTUnwrap(initialNextPage?.token?.data(using: .utf8)))
-
-        let followUpReadResult = await Enumerator.readServerUrl(
-            remoteFolder.remotePath,
-            pageSettings: (page: followUpPage, index: 1, size: 5), // index > 0 and page is non-nil
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: Self.dbManager,
-            log: FileProviderLogMock()
-        )
-        let followUpMetadatas = followUpReadResult.metadatas
-        let finalNextPage = followUpReadResult.nextPage
-        let followUpError = followUpReadResult.error
-
-        // 5. Assert: Verify the follow-up request's behavior.
-        XCTAssertNil(followUpError)
-        XCTAssertNotNil(finalNextPage, "Should receive a next page token for the second request.")
-        // A follow-up request should *only* contain the children for that page.
-        XCTAssertEqual(
-            followUpMetadatas?.count, 5, "Should get only the second page of children (5)."
-        )
-        XCTAssertFalse(
-            followUpMetadatas?.contains(where: { $0.ocId == remoteFolder.identifier }) ?? true,
-            "The folder itself should NOT be in the follow-up page results."
-        )
-
-        // This confirms the `if !isFollowUpPaginatedRequest` block was correctly skipped, as it'd
-        // have processed the first item of the result array (`folderChild5`) as the parent folder,
-        // which would lead to incorrect data or errors.
-        let child5Metadata = Self.dbManager.itemMetadata(ocId: "folderChild5")
-        XCTAssertNotNil(
-            child5Metadata, "Metadata for the items on the second page should be in the database."
-        )
-    }
-
-    func testHandlePagedReadResults() {
-        // 1. Arrange
-        let dbManager = Self.dbManager
-
-        let parentNKFile = remoteFolder.toNKFile()
-        let childrenNKFiles = (0 ..< 5).map { i in
-            MockRemoteItem(
-                identifier: "pagedChild\(i)",
-                name: "pagedChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "/folder/pagedChild\(i).txt",
-                account: Self.account.ncKitAccount,
-                username: Self.account.username,
-                userId: Self.account.id,
-                serverUrl: Self.account.serverUrl
-            ).toNKFile()
-        }
-        let followUpChildrenNKFiles = (5 ..< 10).map { i in
-            MockRemoteItem(
-                identifier: "pagedChild\(i)",
-                name: "pagedChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "/folder/pagedChild\(i).txt",
-                account: Self.account.ncKitAccount,
-                username: Self.account.username,
-                userId: Self.account.id,
-                serverUrl: Self.account.serverUrl
-            ).toNKFile()
-        }
-
-        // --- Scenario A: First Page (pageIndex == 0) ---
-        // 2. Act
-        let firstPageFiles = [parentNKFile] + childrenNKFiles
-        let (firstPageResult, firstPageError) = Enumerator.handlePagedReadResults(
-            files: firstPageFiles, pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock()
-        )
-
-        // 3. Assert
-        XCTAssertNil(firstPageError)
-        // Result should only contain the children, not the parent.
-        XCTAssertEqual(
-            firstPageResult?.count, 5, "First page result should only contain children."
-        )
-        // The parent's metadata should be processed and saved to the DB.
-        let parentMetadataFromDB = dbManager.itemMetadata(ocId: parentNKFile.ocId)
-        XCTAssertNotNil(
-            parentMetadataFromDB, "Parent folder metadata should be saved to DB from first page."
-        )
-        XCTAssertEqual(parentMetadataFromDB?.etag, parentNKFile.etag, "Parent etag should match.")
-        // The children's metadata should also be saved.
-        let childMetadataFromDB = dbManager.itemMetadata(ocId: "pagedChild0")
-        XCTAssertNotNil(
-            childMetadataFromDB, "Child metadata should be saved to DB from first page."
-        )
-
-        // --- Scenario B: Follow-up Page (pageIndex > 0) ---
-        // 4. Act
-        let (followUpPageResult, followUpPageError) = Enumerator.handlePagedReadResults(
-            files: followUpChildrenNKFiles, pageIndex: 1, dbManager: dbManager, log: FileProviderLogMock()
-        )
-
-        // 5. Assert
-        XCTAssertNil(followUpPageError)
-        // Result should contain all items passed in, as the parent is not included.
-        XCTAssertEqual(
-            followUpPageResult?.count, 5, "Follow-up page result should contain all its items."
-        )
-        let followUpChildMetadata = dbManager.itemMetadata(ocId: "pagedChild5")
-        XCTAssertNotNil(
-            followUpChildMetadata, "Child metadata should be saved to DB from follow-up page."
-        )
-
-        // --- Scenario C: Root Folder (should not be ingested) ---
-        // 6. Act
-        var rootNKFile = MockRemoteItem.rootItem(account: Self.account).toNKFile()
-        // The check is based on URL string matching.
-        rootNKFile.path = Self.account.davFilesUrl
-
-        let (rootResult, rootError) = Enumerator.handlePagedReadResults(
-            files: [rootNKFile], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock()
-        )
-
-        // 7. Assert
-        XCTAssertNil(rootError)
-        // The result should be empty as there are no children.
-        XCTAssertEqual(
-            rootResult?.count, 0, "Root folder enumeration should yield no children."
-        )
-        // Metadata should be saved for the root folder ID itself.
-        XCTAssertNotNil(
-            dbManager.itemMetadata(ocId: rootNKFile.ocId),
-            "Metadata for the root folder itself should be saved."
-        )
-    }
-
-    ///
-    /// Children persisted by a page-0 paginated read must keep their existing
-    /// ``keepDownloaded`` flag. Before the fix for #9923 the bulk write at the
-    /// end of ``Enumerator.handlePagedReadResults`` used ``addItemMetadata``
-    /// which replaces the entire row, silently clearing flags set by a prior
-    /// "Always keep downloaded" enable.
-    ///
-    /// The metadatas returned to the enumeration observer must also reflect
-    /// the preserved state: the framework builds `Item.contentPolicy` from
-    /// `metadata.keepDownloaded` on whatever metadata we hand it, so reporting
-    /// the pre-merge fresh-from-server metadata would leave the OS view of
-    /// pinned descendants stuck on `.inherited` even though the database row
-    /// is correct. (Symptom observed in #9923 for `/Documents/Documenter`.)
-    ///
-    func testHandlePagedReadResultsPreservesKeepDownloadedOnPageZeroChildren() {
-        let dbManager = Self.dbManager
-
-        // Seed two of the upcoming page-0 children as already pinned. The
-        // third stays unseeded so we can also assert the flag does not leak
-        // onto items that never had it.
-        let pinnedChildren = ["pagedChild0", "pagedChild2"]
-        for ocId in pinnedChildren {
-            var seeded = SendableItemMetadata(ocId: ocId, fileName: "\(ocId).txt", account: Self.account)
-            seeded.keepDownloaded = true
-            dbManager.addItemMetadata(seeded)
-        }
-
-        let parentNKFile = remoteFolder.toNKFile()
-        let childrenNKFiles = (0 ..< 3).map { i in
-            MockRemoteItem(
-                identifier: "pagedChild\(i)",
-                name: "pagedChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "/folder/pagedChild\(i).txt",
-                account: Self.account.ncKitAccount,
-                username: Self.account.username,
-                userId: Self.account.id,
-                serverUrl: Self.account.serverUrl
-            ).toNKFile()
-        }
-
-        let (returnedMetadatas, error) = Enumerator.handlePagedReadResults(
-            files: [parentNKFile] + childrenNKFiles, pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock()
-        )
-        XCTAssertNil(error)
-
-        for ocId in pinnedChildren {
-            let stored = dbManager.itemMetadata(ocId: ocId)
-            XCTAssertEqual(
-                stored?.keepDownloaded, true,
-                "Page-0 child \(ocId) must retain keepDownloaded across the paginated write (#9923)."
-            )
-            let returned = returnedMetadatas?.first(where: { $0.ocId == ocId })
-            XCTAssertEqual(
-                returned?.keepDownloaded, true,
-                "Page-0 child \(ocId) reported back to the enumeration observer must also reflect the preserved keepDownloaded — the framework builds contentPolicy from this value."
+                serverUrl: folder.remotePath(),
+                updatedMetadatas: [folder, child],
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                readStartedAt: Date()
             )
         }
-        XCTAssertEqual(
-            dbManager.itemMetadata(ocId: "pagedChild1")?.keepDownloaded, false,
-            "Children that were never pinned must not gain the flag from the paginated write."
-        )
+
+        try saveListing()
+        XCTAssertEqual(manager.itemMetadata(ocId: folder.ocId)?.permissions, "RMGCK")
+        XCTAssertEqual(manager.itemMetadata(ocId: child.ocId)?.permissions, "RMGCK")
+
+        let firstWrite = manager.itemMetadata(ocId: folder.ocId)?.syncTime
+        try saveListing()
+        XCTAssertEqual(manager.itemMetadata(ocId: folder.ocId)?.syncTime, firstWrite)
     }
 
-    ///
-    /// Same protection on follow-up pages: a paginated read with `pageIndex > 0`
-    /// must not clobber ``keepDownloaded`` on any of its items. This is the
-    /// path most likely to land on already-pinned descendants because the
-    /// recursive enable of "Always keep downloaded" runs without pagination
-    /// while the OS-driven enumeration that follows uses pagination.
-    ///
-    func testHandlePagedReadResultsPreservesKeepDownloadedOnFollowUpPage() {
-        let dbManager = Self.dbManager
-
-        var seeded = SendableItemMetadata(ocId: "pagedChild5", fileName: "pagedChild5.txt", account: Self.account)
-        seeded.keepDownloaded = true
-        dbManager.addItemMetadata(seeded)
-
-        let followUpChildrenNKFiles = (5 ..< 8).map { i in
-            MockRemoteItem(
-                identifier: "pagedChild\(i)",
-                name: "pagedChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "/folder/pagedChild\(i).txt",
+    func testRootFolderListingUsesItsOwnPermissions() throws {
+        let manager = Self.dbManager
+        var root = MockRemoteItem.rootItem(account: Self.account).toNKFile().toItemMetadata()
+        let permissions = ["RGDNVCK", "RGCK"]
+        for value in permissions {
+            root.permissions = value
+            _ = try manager.saveDepth1Listing(
                 account: Self.account.ncKitAccount,
-                username: Self.account.username,
-                userId: Self.account.id,
-                serverUrl: Self.account.serverUrl
-            ).toNKFile()
+                serverUrl: Self.account.davFilesUrl,
+                updatedMetadatas: [root],
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                readStartedAt: Date()
+            )
         }
 
-        let (returnedMetadatas, error) = Enumerator.handlePagedReadResults(
-            files: followUpChildrenNKFiles, pageIndex: 1, dbManager: dbManager, log: FileProviderLogMock()
-        )
-        XCTAssertNil(error)
-
-        XCTAssertEqual(
-            dbManager.itemMetadata(ocId: "pagedChild5")?.keepDownloaded, true,
-            "Follow-up page child must retain keepDownloaded across the paginated write (#9923)."
-        )
-        XCTAssertEqual(
-            returnedMetadatas?.first(where: { $0.ocId == "pagedChild5" })?.keepDownloaded, true,
-            "Follow-up page child reported back to the enumeration observer must also reflect the preserved keepDownloaded."
-        )
-    }
-
-    ///
-    /// The page-0 target directory must continue to be marked as visited
-    /// after the preservation refactor — the original inline path applied
-    /// `visitedDirectory = true` unconditionally, and that behaviour must
-    /// survive even when a previous DB row carries `visitedDirectory = false`.
-    /// Previously-set ``keepDownloaded`` on the directory must also survive.
-    ///
-    func testHandlePagedReadResultsTargetDirectoryRecordsVisitAndKeepsKeepDownloaded() {
-        let dbManager = Self.dbManager
-
-        var seeded = remoteFolder.toItemMetadata(account: Self.account)
-        seeded.keepDownloaded = true
-        seeded.visitedDirectory = false
-        dbManager.addItemMetadata(seeded)
-
-        let parentNKFile = remoteFolder.toNKFile()
-        let (_, error) = Enumerator.handlePagedReadResults(
-            files: [parentNKFile], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock()
-        )
-        XCTAssertNil(error)
-
-        let stored = dbManager.itemMetadata(ocId: parentNKFile.ocId)
-        XCTAssertEqual(
-            stored?.visitedDirectory, true,
-            "Page-0 target directory must be flagged as visited by the current request."
-        )
-        XCTAssertEqual(
-            stored?.keepDownloaded, true,
-            "Page-0 target directory must retain its existing keepDownloaded flag."
-        )
-    }
-
-    /// A mount point read page by page keeps the permissions its parent listed, while a subfolder on the same page still takes the listed value.
-    func testHandlePagedReadResultsTargetDirectoryKeepsPermissionsListedByParent() {
-        let dbManager = Self.dbManager
-        let subfolder = MockRemoteItem(
-            identifier: "subfolder",
-            name: "subfolder",
-            remotePath: Self.account.davFilesUrl + "/folder/subfolder",
-            directory: true,
-            account: Self.account.ncKitAccount,
-            username: Self.account.username,
-            userId: Self.account.id,
-            serverUrl: Self.account.serverUrl
-        )
-        subfolder.parent = remoteFolder
-
-        var listedFolder = remoteFolder.toItemMetadata(account: Self.account)
-        listedFolder.permissions = "RMGCK"
-        dbManager.addItemMetadata(listedFolder)
-        var staleSubfolder = subfolder.toItemMetadata(account: Self.account)
-        staleSubfolder.permissions = "RMGDNVCK"
-        dbManager.addItemMetadata(staleSubfolder)
-
-        var ownRead = remoteFolder.toNKFile()
-        ownRead.permissions = "RMGDNVCK"
-        var listedChild = subfolder.toNKFile()
-        listedChild.permissions = "RMGCK"
-
-        let (_, error) = Enumerator.handlePagedReadResults(
-            files: [ownRead, listedChild], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock()
-        )
-
-        XCTAssertNil(error)
-        XCTAssertEqual(dbManager.itemMetadata(ocId: remoteFolder.identifier)?.permissions, "RMGCK", "The folder's own read must keep the permissions its parent listed.")
-        XCTAssertEqual(dbManager.itemMetadata(ocId: subfolder.identifier)?.permissions, "RMGCK", "A listed subfolder must take the permissions from the listing.")
-
-        let firstWrite = dbManager.itemMetadata(ocId: remoteFolder.identifier)?.syncTime
-        _ = Enumerator.handlePagedReadResults(files: [ownRead, listedChild], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock())
-        XCTAssertEqual(dbManager.itemMetadata(ocId: remoteFolder.identifier)?.syncTime, firstWrite, "Re-reading an unchanged mount point must not rewrite its row.")
-    }
-
-    /// The root container has no parent listing, so a paged read of it must still store its own permissions.
-    func testHandlePagedReadResultsRootTakesPermissionsFromItsOwnRead() {
-        let dbManager = Self.dbManager
-        var rootRead = MockRemoteItem.rootItem(account: Self.account).toNKFile()
-
-        rootRead.permissions = "RGDNVCK"
-        _ = Enumerator.handlePagedReadResults(files: [rootRead], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock())
-        rootRead.permissions = "RGCK"
-        _ = Enumerator.handlePagedReadResults(files: [rootRead], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock())
-
-        XCTAssertEqual(dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)?.permissions, "RGCK")
+        XCTAssertEqual(manager.itemMetadata(ocId: root.ocId)?.permissions, "RGCK")
     }
 
     func testWorkingSetEnumerateChanges() async throws {
@@ -673,24 +349,29 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         // Setup remote interface with the items we're testing
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enumerateCallHandler = { [folderPath = remoteFolder.remotePath] path, depth, _, _, _, _, options, _ in
+            XCTAssertEqual(path, folderPath)
+            XCTAssertEqual(depth, .targetAndDirectChildren)
+            XCTAssertFalse(options.paginate)
+        }
 
         // --- Database State ---
-        var rootMetadata = rootItem.toItemMetadata(account: Self.account)
-        rootMetadata.syncTime = now
+        var rootMetadata = rootItem.toNKFile().toItemMetadata()
+        rootMetadata.syncTime = tenMinutesAgo
         Self.dbManager.addItemMetadata(rootMetadata)
 
-        var folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
-        folderMetadata.syncTime = now
+        var folderMetadata = remoteFolder.toNKFile().toItemMetadata()
+        folderMetadata.syncTime = tenMinutesAgo
         Self.dbManager.addItemMetadata(folderMetadata)
 
         // Item synced BEFORE the anchor date (should not be reported).
-        var oldItem = remoteItemA.toItemMetadata(account: Self.account)
+        var oldItem = remoteItemA.toNKFile().toItemMetadata()
         oldItem.downloaded = true // Materialised
         oldItem.syncTime = tenMinutesAgo
         Self.dbManager.addItemMetadata(oldItem)
 
         // Item synced AFTER the anchor date (should be reported as updated).
-        var updatedItem = remoteItemB.toItemMetadata(account: Self.account)
+        var updatedItem = remoteItemB.toNKFile().toItemMetadata()
         updatedItem.downloaded = true // Materialised
         updatedItem.deleted = false
         updatedItem.syncTime = now
@@ -731,30 +412,15 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         // 3. Assert
         XCTAssertNil(observer.error, "Enumeration should complete without error.")
-
-        // Check for updated items
-        XCTAssertEqual(observer.changedItems.count, 2, "One item changed and the other did not but still its metadata was updated in the database.")
-
-        let firstChangedItem = observer.changedItems[0]
-        let secondChangedItem = observer.changedItems[1]
-
-        XCTAssertEqual(firstChangedItem.itemIdentifier.rawValue, oldItem.ocId, "The item unchanged on the server should be reported as updated locally nonetheless.")
-        XCTAssertEqual(secondChangedItem.itemIdentifier.rawValue, updatedItem.ocId, "The item which actually changed on the server should be reported as updated.")
+        XCTAssertEqual(remoteInterface.readOperationCount, 1)
+        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [updatedItem.ocId])
 
         // Check for deleted items
         XCTAssertEqual(observer.deletedItemIdentifiers.count, 1, "There should be one deleted item.")
         XCTAssertEqual(observer.deletedItemIdentifiers.first?.rawValue, deletedItem.ocId, "The correct item should be reported as deleted.")
     }
 
-    ///
-    /// Avoid enumeration of child directories and their content when their parent directory's ETag has not changed.
-    ///
-    /// When checking the working set for changes, the file provider extension requests the latest state of every locally materialized directory from the server.
-    /// Based on this the file provider extension can report changed items to the file provider framework.
-    /// Because an unchanged directory ETag indicates the lack of changes in any of its descendants (no matter how far down the hierarchy) on the server, unnecessary requests for the server-side state of its descendants can be avoided.
-    /// This test implements the verification of this expected optimization.
-    ///
-    func testChildDirectoriesOfAnUnchangedServerDirectoryShouldNotBeEnumerated() async throws {
+    func testWorkingSetReadsVisitedDirectoriesEvenWhenETagsAreUnchanged() async throws {
         // 1. Setup: Create a directory hierarchy with a parent and child directory
 
         // Create a child directory within remoteFolder
@@ -774,6 +440,19 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         remoteFolder.children.append(remoteChildFolder)
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let reads = [
+            remoteFolder.remotePath: expectation(description: "Listed the parent directory"),
+            remoteChildFolder.remotePath: expectation(description: "Listed the child directory")
+        ]
+        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, options, _ in
+            XCTAssertEqual(depth, .targetAndDirectChildren)
+            XCTAssertFalse(options.paginate)
+            guard let read = reads[path] else {
+                XCTFail("Unexpected folder request \(path)")
+                return
+            }
+            read.fulfill()
+        }
 
         // Add parent folder to database with a specific ETag and mark as visited
         var parentFolderMetadata = remoteFolder.toItemMetadata(account: Self.account)
@@ -810,37 +489,13 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let observer = MockChangeObserver(enumerator: enumerator)
 
-        // Track how many times the remote interface is queried for each directory
-        let initialReadCount = remoteInterface.readOperationCount
-
         try await observer.enumerateChanges(from: anchor)
+        await fulfillment(of: Array(reads.values), timeout: Self.acknowledgementTimeout)
 
-        // 3. Assert: Verify optimization behavior
         XCTAssertNil(observer.error, "Enumeration should complete without error.")
-
-        // Since the parent folder's ETag hasn't changed, the child folder should NOT
-        // trigger a separate server request. The enumerator should recognize that
-        // an unchanged parent ETag means no descendants have changed.
-
-        // The parent folder should be checked (1 read), but the child should not
-        // trigger an additional read since parent ETag is unchanged
-        let finalReadCount = remoteInterface.readOperationCount
-        let additionalReads = finalReadCount - initialReadCount
-
-        // We expect reads for materialized directories, but child should be skipped
-        // because parent ETag is unchanged
-        XCTAssertLessThanOrEqual(
-            additionalReads,
-            1,
-            "Child directory should not be enumerated when parent ETag is unchanged"
-        )
-
-        // Verify that no changes were reported for either folder since nothing changed
-        XCTAssertEqual(
-            observer.changedItems.count,
-            4,
-            "When checking the remote folder for changes on the server but there are none, still all 4 items in the local client database should be updated."
-        )
+        XCTAssertEqual(remoteInterface.readOperationCount, 2)
+        let expectedIds = Set([remoteFolder.identifier, remoteChildFolder.identifier, remoteItemA.identifier, remoteItemB.identifier])
+        XCTAssertEqual(Set(observer.changedItems.map(\.itemIdentifier.rawValue)), expectedIds)
         XCTAssertEqual(
             observer.deletedItemIdentifiers.count,
             0,
@@ -1729,13 +1384,13 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testFolderPaginatedEnumeration() async throws {
+    func testFolderEnumerationPagesOneCompleteListing() async throws {
         remoteFolder.children = []
         for i in 0 ... 20 {
             let childItem = MockRemoteItem(
                 identifier: "folderChild\(i)",
                 name: "folderChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "folder/folderChild\(i).txt",
+                remotePath: remoteFolder.remotePath + "/folderChild\(i).txt",
                 directory: i % 5 == 0,
                 account: Self.account.ncKitAccount,
                 username: Self.account.username,
@@ -1746,7 +1401,12 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             remoteFolder.children.append(childItem)
         }
 
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enumerateCallHandler = { [folderPath = remoteFolder.remotePath] path, depth, _, _, _, _, options, _ in
+            XCTAssertEqual(path, folderPath)
+            XCTAssertEqual(depth, .targetAndDirectChildren)
+            XCTAssertFalse(options.paginate)
+        }
 
         let oldEtag = "OLD"
         var folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
@@ -1754,6 +1414,14 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         Self.dbManager.addItemMetadata(folderMetadata)
         XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
+
+        let pinnedChildren = [remoteFolder.children[1], remoteFolder.children[19]]
+        for child in pinnedChildren {
+            var metadata = child.toItemMetadata(account: Self.account)
+            metadata.etag = oldEtag
+            metadata.keepDownloaded = true
+            Self.dbManager.addItemMetadata(metadata)
+        }
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
@@ -1764,20 +1432,91 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             log: FileProviderLogMock()
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
-        try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 22)
-
-        for item in observer.items {
-            XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue))
+        observer.suggestedPageSize = 4
+        let initialPage = NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
+        try await observer.enumerateItemsPage(page: initialPage)
+        XCTAssertEqual(observer.items.count, 4)
+        XCTAssertNotNil(observer.page)
+        XCTAssertEqual(remoteInterface.readOperationCount, 1)
+        let childIds = remoteFolder.children.map(\.identifier)
+        for childId in childIds {
+            XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: childId), "The first Finder page must follow a complete listing.")
         }
-        XCTAssertEqual(
-            observer.items.count(where: { $0.contentType?.conforms(to: .folder) ?? false }),
-            6
-        )
-        XCTAssertTrue(observer.items.last?.contentType?.conforms(to: .folder) ?? false)
 
-        XCTAssertEqual(observer.observedPages.first, NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
-        // XCTAssertEqual(observer.observedPages.count, 5)
+        // Continuations keep the original listing even when the server changes between calls.
+        remoteFolder.children.removeLast()
+        while let page = observer.page {
+            let previousCount = observer.items.count
+            try await observer.enumerateItemsPage(page: page)
+            XCTAssertLessThanOrEqual(observer.items.count - previousCount, observer.suggestedPageSize)
+        }
+        XCTAssertEqual(remoteInterface.readOperationCount, 1)
+        XCTAssertEqual(observer.items.count, 22)
+        XCTAssertEqual(Set(observer.items.map(\.itemIdentifier.rawValue)), Set([remoteFolder.identifier] + childIds))
+        for child in pinnedChildren {
+            XCTAssertEqual(Self.dbManager.itemMetadata(ocId: child.identifier)?.keepDownloaded, true)
+            let item = observer.items.first { $0.itemIdentifier.rawValue == child.identifier } as? Item
+            XCTAssertEqual(item?.contentPolicy, .downloadEagerlyAndKeepDownloaded)
+        }
+        let unpinnedChild = observer.items.first { $0.itemIdentifier.rawValue == childIds[2] } as? Item
+        XCTAssertEqual(unpinnedChild?.contentPolicy, .inherited)
+    }
+
+    func testFolderEnumerationRejectsAnOlderContinuation() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            pageSize: 1,
+            log: FileProviderLogMock()
+        )
+        let first = MockEnumerationObserver(enumerator: enumerator)
+        let newer = MockEnumerationObserver(enumerator: enumerator)
+        let initialPage = NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
+        try await first.enumerateItemsPage(page: initialPage)
+        let oldPage = try XCTUnwrap(first.page)
+        try await newer.enumerateItemsPage(page: initialPage)
+
+        do {
+            try await first.enumerateItemsPage(page: oldPage)
+            XCTFail("A continuation from an older listing must expire.")
+        } catch {
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .pageExpired)
+        }
+        XCTAssertEqual(first.items.count, 1)
+        XCTAssertEqual(remoteInterface.readOperationCount, 2)
+    }
+
+    func testFolderEnumerationRejectsDifferentDirectoryAtTheSamePath() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let original = remoteFolder.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(original)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(original.ocId),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        remoteFolder.identifier = "replacement-folder"
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        let initialPage = NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
+
+        do {
+            try await observer.enumerateItemsPage(page: initialPage)
+            XCTFail("The enumerator must reject a listing for a different folder.")
+        } catch {
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        }
+
+        XCTAssertTrue(observer.items.isEmpty)
+        XCTAssertNil(observer.page)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId), original)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
+        XCTAssertEqual(remoteInterface.readOperationCount, 1)
     }
 
     func testEmptyFolderPaginatedEnumeration() async throws {
@@ -1788,8 +1527,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
         XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier), "Folder metadata should be in DB for enumeration.")
 
-        // Enable pagination in MockRemoteInterface to ensure the pagination path is taken
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
         // 2. Create enumerator for the empty folder with a specific pageSize.
         let enumerator = try Enumerator(
@@ -1854,7 +1592,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
         XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
 
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
         // 2. Create enumerator with pageSize > number of children.
         let enumerator = try Enumerator(
@@ -1955,6 +1693,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 1. Setup: Create a new folder that hasn't been visited yet
         var newFolderMetadata = remoteFolder.toItemMetadata(account: Self.account)
         newFolderMetadata.visitedDirectory = false
+        newFolderMetadata.keepDownloaded = true
         newFolderMetadata.etag = "INITIAL_ETAG"
         Self.dbManager.addItemMetadata(newFolderMetadata)
 
@@ -1977,6 +1716,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let updatedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
         XCTAssertTrue(updatedMetadata.visitedDirectory,
                       "visitedDirectory should be set to true after directory enumeration")
+        XCTAssertTrue(updatedMetadata.keepDownloaded)
         XCTAssertEqual(updatedMetadata.etag, remoteFolder.versionIdentifier,
                        "ETag should be updated")
     }
@@ -2078,78 +1818,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                       "Newly visited folder should now be in working set")
     }
 
-    // MARK: - Pagination Tests (Server Version Detection)
+    // MARK: - Local pagination
 
-    /// Test that pagination is enabled when server is Nextcloud 31 or newer
-    func testPaginationEnabledForNC31Plus() async throws {
-        // Setup a folder with many children to trigger pagination
-        remoteFolder.children = []
-        for i in 0 ..< 25 {
-            let childItem = MockRemoteItem(
-                identifier: "paginatedChild\(i)",
-                name: "file_\(i).pdf",
-                remotePath: Self.account.davFilesUrl + "/folder/file_\(i).pdf",
-                data: Data(repeating: UInt8(i % 256), count: 100),
-                account: Self.account.ncKitAccount,
-                username: Self.account.username,
-                userId: Self.account.id,
-                serverUrl: Self.account.serverUrl
-            )
-            childItem.parent = remoteFolder
-            remoteFolder.children.append(childItem)
-        }
-
-        // Create remote interface with pagination enabled and NC31+ capabilities
-        let remoteInterface = MockRemoteInterface(
-            account: Self.account, rootItem: rootItem, pagination: true
-        )
-        // Override capabilities to simulate NC31+
-        remoteInterface.capabilities = ##"""
-        {
-          "ocs": {
-            "data": {
-              "version": {
-                "major": 31,
-                "minor": 0,
-                "micro": 0,
-                "string": "31.0.0"
-              }
-            }
-          }
-        }
-        """##
-
-        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
-
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: Self.dbManager,
-            pageSize: 5, // Small page size to force multiple pages
-            log: FileProviderLogMock()
-        )
-        let observer = MockEnumerationObserver(enumerator: enumerator)
-        try await observer.enumerateItems()
-
-        // With pagination enabled, all items should be enumerated
-        XCTAssertEqual(
-            observer.items.count,
-            26, // folder + 25 children
-            "Pagination should enumerate all items for NC31+"
-        )
-
-        // Verify all items are in database
-        for i in 0 ..< 25 {
-            XCTAssertNotNil(
-                Self.dbManager.itemMetadata(ocId: "paginatedChild\(i)"),
-                "Child item paginatedChild\(i) should be in DB with pagination enabled"
-            )
-        }
-    }
-
-    /// Test that pagination is disabled when server is older than Nextcloud 31
-    func testPaginationDisabledForOldServers() async throws {
+    func testFolderEnumerationUsesDefaultLocalPageSize() async throws {
         // Setup a folder with children
         remoteFolder.children = []
         for i in 0 ..< 10 {
@@ -2167,25 +1838,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             remoteFolder.children.append(childItem)
         }
 
-        // Create remote interface with pagination NOT enabled (simulates old server)
-        let remoteInterface = MockRemoteInterface(
-            account: Self.account, rootItem: rootItem, pagination: false
-        )
-        // Override capabilities to simulate NC30
-        remoteInterface.capabilities = ##"""
-        {
-          "ocs": {
-            "data": {
-              "version": {
-                "major": 30,
-                "minor": 0,
-                "micro": 5,
-                "string": "30.0.5"
-              }
-            }
-          }
-        }
-        """##
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 
@@ -2194,24 +1847,21 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
-            pageSize: 5, // Page size doesn't matter when pagination is disabled
+            pageSize: 5,
             log: FileProviderLogMock()
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
         try await observer.enumerateItems()
 
-        // With pagination disabled, all items should still be enumerated (in single request)
-        XCTAssertEqual(
-            observer.items.count,
-            11, // folder + 10 children
-            "Non-paginated enumeration should work for older servers"
-        )
+        XCTAssertEqual(observer.items.count, 11)
+        XCTAssertEqual(observer.observedPages.count, 3)
+        XCTAssertEqual(remoteInterface.readOperationCount, 1)
 
         // Verify all items are in database
         for i in 0 ..< 10 {
             XCTAssertNotNil(
                 Self.dbManager.itemMetadata(ocId: "oldServerChild\(i)"),
-                "Child item oldServerChild\(i) should be in DB even without pagination"
+                "Child item oldServerChild\(i) should be in the database."
             )
         }
     }
@@ -2348,6 +1998,12 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     /// synced just now so both the working-set scan and the pending-changes re-derivation report them.
     @discardableResult
     private func seedMaterialisedWorkingSetFiles(count: Int, syncTime: Date) -> Set<String> {
+        for directory in [rootItem!, remoteFolder!] {
+            var metadata = directory.toNKFile().toItemMetadata()
+            metadata.syncTime = .distantPast
+            Self.dbManager.addItemMetadata(metadata)
+        }
+
         var expectedOcIds = Set<String>()
         for i in 0 ..< count {
             let item = MockRemoteItem(
@@ -2425,11 +2081,10 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(finalFinish.moreComing, "The final batch must report moreComing == false.")
         XCTAssertNotEqual(finalFinish.anchor.rawValue, anchor.rawValue, "The final batch must advance the working-set sync anchor.")
 
-        // The destructive scan ran once: one server read per materialised item, not once per batch.
-        XCTAssertLessThanOrEqual(
+        XCTAssertEqual(
             remoteInterface.readOperationCount,
-            itemCount + 2,
-            "Continuation batches must drain the buffer, not re-run the server scan."
+            1,
+            "Continuation batches must reuse the complete working-set folder listing."
         )
     }
 
@@ -2609,10 +2264,10 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(reportedOcIds.count, itemCount)
         XCTAssertEqual(Set(reportedOcIds), expectedOcIds)
         XCTAssertNotEqual(currentAnchor.rawValue, anchor.rawValue)
-        XCTAssertLessThanOrEqual(
+        XCTAssertEqual(
             remoteInterface.readOperationCount,
-            itemCount + 2,
-            "New enumerator instances must drain the persisted snapshot without re-reading the server."
+            1,
+            "New enumerator instances must reuse the persisted snapshot."
         )
     }
 

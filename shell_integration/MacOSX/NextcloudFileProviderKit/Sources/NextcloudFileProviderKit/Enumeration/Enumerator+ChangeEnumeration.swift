@@ -136,15 +136,10 @@ extension Enumerator {
 
             logger.info("Finished reading remote changes.", [.account: account.ncKitAccount, .url: readPath])
 
-            // Sort created+updated parents-before-children (see completeChangesBatch) and buffer the
-            // full set so it can be delivered one batch at a time across the framework's moreComing
-            // re-invocations without exceeding the per-batch limit.
-            let sortedUpdated = changes.createdAndUpdated
-                .sorted { $0.remotePath().count < $1.remotePath().count }
             changeBuffer.prime(
                 key: anchorKey,
                 finalAnchorRawValue: anchor.rawValue,
-                updated: sortedUpdated,
+                updated: changes.updatesInDeliveryOrder,
                 deleted: changes.deleted
             )
 

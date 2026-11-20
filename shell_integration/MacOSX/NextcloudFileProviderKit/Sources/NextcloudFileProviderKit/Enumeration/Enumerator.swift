@@ -3,6 +3,7 @@
 
 @preconcurrency import FileProvider
 import NextcloudKit
+import os
 
 ///
 /// The `NSFileProviderEnumerator` implementation that enumerates file-provider items and derives
@@ -22,7 +23,7 @@ import NextcloudKit
 /// The framework drives two distinct operations, kept on separate code paths:
 ///
 /// - **Items** (``enumerateItems(for:startingAt:)``): the full current contents of the container,
-///   paginated when the server supports it.
+///   reported to File Provider in pages.
 /// - **Changes** (``enumerateChanges(for:from:)``): only what changed since a sync anchor, reported
 ///   as creations/updates/deletions via a ``ChangeSet``.
 ///
@@ -54,6 +55,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     /// Stores pending changes between File Provider requests. The changes are stored in the database so a new
     /// enumerator can resume the next batch.
     let changeBuffer: ChangeDeliveryBuffer
+    let containerItemSnapshot = OSAllocatedUnfairLock<(id: UUID, items: [SendableItemMetadata])?>(initialState: nil)
 
     /// Default number of items reported per page/batch when the system does not suggest one. Mirrors the
     /// per-page item budget used for paginated item enumeration (``pageItemCount``).
@@ -115,6 +117,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     }
 
     public func invalidate() {
+        containerItemSnapshot.withLock { $0 = nil }
         logger.debug("Enumerator is being invalidated.", [.item: enumeratedItemIdentifier, .name: enumeratedItemMetadata?.fileName])
     }
 

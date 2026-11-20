@@ -157,6 +157,7 @@ public extension Item {
             newMetadata = storedMetadata
         }
 
+        signalUploadReconciliation(for: domain)
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: newMetadata.contentType)
 
         let modifiedItem = await Item(
@@ -257,6 +258,14 @@ public extension Item {
         } catch {
             logger.error("Could not reconcile the completed move.", [.item: itemIdentifier, .url: destinationPath, .error: error])
             throw NSFileProviderError(.cannotSynchronize)
+        }
+    }
+
+    private func signalUploadReconciliation(for domain: NSFileProviderDomain?) {
+        if let domain, let manager = NSFileProviderManager(for: domain) {
+            Task {
+                try? await manager.signalEnumerator(for: .workingSet)
+            }
         }
     }
 
@@ -388,6 +397,10 @@ public extension Item {
                 serverVersionConflict: serverVersionConflict
             )
 
+            if shouldClearLockToken || error.matchesCollisionError {
+                signalUploadReconciliation(for: domain)
+            }
+
             // We sent `If-Match`, so a 412 here means the server copy diverged
             // from the version this edit was based on — a genuine content conflict,
             // not merely a stale lock. Do NOT commit the rejected upload. Clear any
@@ -395,11 +408,6 @@ public extension Item {
             // server's newer version is fetched.
             if serverVersionConflict {
                 logger.error("Upload rejected: server version changed since last sync (If-Match precondition failed).", [.item: itemIdentifier, .name: filename])
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
-                }
 
                 // macOS 26+: hand the system the dedicated conflict error so it
                 // creates a conflict copy and both versions survive.
@@ -417,29 +425,12 @@ public extension Item {
                 ]))
             }
 
-            if error.isPreconditionFailedError || error.isLockedError {
-                logger.info("Upload failed with a lock or precondition error.", [.item: itemIdentifier])
-                // Signal re-enumeration: if the parent was also renamed (causing the
-                // precondition failure), the working set check will update the path
-                // before the system retries.
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
-                }
-            }
-
             // Remote path gone — parent renamed on another client while the file was
             // open. Clear any stale lock token and signal the working set enumerator
             // so the system discovers the new path before retrying. Return
             // cannotSynchronize rather than noSuchItem: the file still exists on the
             // server at a different location.
             if error.isNotFoundError {
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
-                }
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
@@ -454,9 +445,7 @@ public extension Item {
                 await InsufficientQuotaReporter.reportSummary(domainIdentifier: domain?.identifier, appProxy: appProxy, log: logger.log)
             }
 
-            // Moving should be done before uploading and should catch collisions already, but,
-            // it is painless to check here too just in case
-            return await (nil, error.fileProviderError(handlingCollisionAgainstItemInRemotePath: remotePath, dbManager: dbManager, remoteInterface: remoteInterface, log: logger.log))
+            return (nil, error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier))
         }
 
         // Re-arm the per-domain dedup so a future quota event can surface a fresh summary.

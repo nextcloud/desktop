@@ -36,27 +36,27 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
     /// Seed a small tree — folder → subfolder → file, folder → file — into
     /// the database and return the top-level folder's metadata.
     ///
-    private func seedTree() throws -> SendableItemMetadata {
+    private func seedTree(account: String = "TestAccount", filesUrl: String = "https://cloud.example.com/files") throws -> SendableItemMetadata {
         var folder = SendableItemMetadata.rawRow(ocId: "folder-1")
-        folder.account = "TestAccount"
-        folder.serverUrl = "https://cloud.example.com/files"
+        folder.account = account
+        folder.serverUrl = filesUrl
         folder.fileName = "documents"
         folder.directory = true
 
         var directChildFile = SendableItemMetadata.rawRow(ocId: "direct-child-file")
-        directChildFile.account = "TestAccount"
-        directChildFile.serverUrl = "https://cloud.example.com/files/documents"
+        directChildFile.account = account
+        directChildFile.serverUrl = filesUrl + "/documents"
         directChildFile.fileName = "report.pdf"
 
         var subfolder = SendableItemMetadata.rawRow(ocId: "subfolder-1")
-        subfolder.account = "TestAccount"
-        subfolder.serverUrl = "https://cloud.example.com/files/documents"
+        subfolder.account = account
+        subfolder.serverUrl = filesUrl + "/documents"
         subfolder.fileName = "nested"
         subfolder.directory = true
 
         var deepFile = SendableItemMetadata.rawRow(ocId: "deep-file")
-        deepFile.account = "TestAccount"
-        deepFile.serverUrl = "https://cloud.example.com/files/documents/nested"
+        deepFile.account = account
+        deepFile.serverUrl = filesUrl + "/documents/nested"
         deepFile.fileName = "note.txt"
 
         try Self.dbManager.insertForTesting(folder)
@@ -442,42 +442,20 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    ///
-    /// End-to-end regression for #9923: a paginated read that lands on
-    /// already-pinned descendants must not silently clear their flag. Before
-    /// the fix, the bulk write at the end of
-    /// ``Enumerator.handlePagedReadResults`` used ``addItemMetadata`` which
-    /// replaces rows wholesale via a full-row upsert, dropping every
-    /// local-only field — including ``keepDownloaded``. The user's pin walk
-    /// runs without pagination, but the OS-driven `enumerateItems` that
-    /// follows uses pagination, so a recently-pinned subtree was reliably
-    /// undone.
-    ///
-    func testPaginatedReadDoesNotClobberRecursivelyPinnedDescendants() throws {
+    func testDirectoryListingPreservesRecursivelyPinnedDescendants() async throws {
         // Pin the seeded tree the way `Item.set(keepDownloaded:domain:)` does.
-        let folderMetadata = try seedTree()
+        let filesUrl = Self.account.davFilesUrl
+        let folderMetadata = try seedTree(account: Self.account.ncKitAccount, filesUrl: filesUrl)
         _ = try Self.dbManager.set(keepDownloaded: true, for: folderMetadata)
         for child in Self.dbManager.childItems(directoryMetadata: folderMetadata) {
             _ = try Self.dbManager.set(keepDownloaded: true, for: child)
         }
 
-        // Build NKFiles with ocIds matching the seeded rows so the
-        // preservation lookup hits. The `MockRemoteItem` parent chain
-        // provides the right `serverUrl` on each `NKFile`.
-        let parent = MockRemoteItem(
-            identifier: "files-parent",
-            name: "files",
-            remotePath: "https://cloud.example.com/files",
-            directory: true,
-            account: Self.account.ncKitAccount,
-            username: Self.account.username,
-            userId: Self.account.id,
-            serverUrl: Self.account.serverUrl
-        )
+        let parent = MockRemoteItem.rootItem(account: Self.account)
         let folderMock = MockRemoteItem(
             identifier: "folder-1",
             name: "documents",
-            remotePath: "https://cloud.example.com/files/documents",
+            remotePath: filesUrl + "/documents",
             directory: true,
             account: Self.account.ncKitAccount,
             username: Self.account.username,
@@ -485,10 +463,11 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             serverUrl: Self.account.serverUrl
         )
         folderMock.parent = parent
+        parent.children = [folderMock]
         let directChildMock = MockRemoteItem(
             identifier: "direct-child-file",
             name: "report.pdf",
-            remotePath: "https://cloud.example.com/files/documents/report.pdf",
+            remotePath: folderMock.remotePath + "/report.pdf",
             account: Self.account.ncKitAccount,
             username: Self.account.username,
             userId: Self.account.id,
@@ -498,7 +477,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
         let subfolderMock = MockRemoteItem(
             identifier: "subfolder-1",
             name: "nested",
-            remotePath: "https://cloud.example.com/files/documents/nested",
+            remotePath: folderMock.remotePath + "/nested",
             directory: true,
             account: Self.account.ncKitAccount,
             username: Self.account.username,
@@ -506,26 +485,24 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             serverUrl: Self.account.serverUrl
         )
         subfolderMock.parent = folderMock
+        folderMock.children = [directChildMock, subfolderMock]
 
-        // Simulate the page-0 paginated PROPFIND response Finder would issue
-        // for the pinned folder.
-        let (_, error) = Enumerator.handlePagedReadResults(
-            files: [folderMock.toNKFile(), directChildMock.toNKFile(), subfolderMock.toNKFile()],
-            pageIndex: 0,
+        let listing = await Enumerator.readCompleteDirectory(
+            folderMock.remotePath,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account, rootItem: parent),
             dbManager: Self.dbManager,
+            expectedDirectoryOcId: folderMock.identifier,
             log: FileProviderLogMock()
         )
-        XCTAssertNil(error)
+        XCTAssertNil(listing.error)
+        let listed = try XCTUnwrap(listing.metadatas)
+        XCTAssertEqual(Set(listed.map(\.ocId)), ["folder-1", "direct-child-file", "subfolder-1"])
+        XCTAssertTrue(listed.allSatisfy(\.keepDownloaded))
 
-        // Both directly re-enumerated descendants and the deeper file
-        // (untouched by this PROPFIND but pinned in step 1) must remain
-        // pinned after the paginated overwrite.
         for ocId in ["folder-1", "direct-child-file", "subfolder-1", "deep-file"] {
             let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: ocId))
-            XCTAssertTrue(
-                stored.keepDownloaded,
-                "\(ocId) must remain pinned after a paginated read overwrites the row (#9923)."
-            )
+            XCTAssertTrue(stored.keepDownloaded, "\(ocId) must remain pinned after a directory read (#9923).")
         }
     }
 }

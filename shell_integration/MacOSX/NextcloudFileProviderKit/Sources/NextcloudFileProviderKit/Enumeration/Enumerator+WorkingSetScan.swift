@@ -32,10 +32,7 @@ extension Enumerator {
         let anchorKey = String(data: anchor.rawValue, encoding: .utf8) ?? ""
 
         Task {
-            // Derive the change set once per drain sequence. The scan is destructive — it persists its
-            // discoveries to the database as it recurses — so on the framework's moreComing
-            // re-invocations we must drain the buffer rather than re-derive, or every change beyond the
-            // first batch is silently dropped.
+            // The scan saves the changes once. Use the buffer to report any remaining batches.
             let isPrimed = readDeliveryState(reportingTo: observer) {
                 try changeBuffer.isPrimed(forKey: anchorKey)
             }
@@ -60,21 +57,16 @@ extension Enumerator {
                     mergingUpdated: [serverChanges.updated, pendingLocalChanges.updated],
                     deleted: [serverChanges.deleted, pendingLocalChanges.deleted]
                 )
-
-                // Sort created+updated by remote-path length (ascending) so parent directories are
-                // reported before their children. Draining the single combined list front-to-back
-                // preserves this across batches; without it macOS may create a rename-destination folder
-                // to house a child before it processes the parent rename, briefly leaving both the old
-                // and new folder names on disk.
-                // Paths of equal length are ordered by path, so the order does not depend on which scan read finished first.
-                let sortedUpdated = changes.createdAndUpdated
-                    .sorted { ($0.remotePath().count, $0.remotePath()) < ($1.remotePath().count, $1.remotePath()) }
+                let orderedUpdates = orderWorkingSetUpdates(
+                    changes.updatesInDeliveryOrder.filter { $0.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue },
+                    after: serverChanges.predecessors
+                )
 
                 let finalAnchor = hadFailure ? anchor : currentAnchor
                 changeBuffer.prime(
                     key: anchorKey,
                     finalAnchorRawValue: finalAnchor.rawValue,
-                    updated: sortedUpdated,
+                    updated: orderedUpdates,
                     deleted: changes.deleted,
                     incomplete: hadFailure
                 )
@@ -99,310 +91,202 @@ extension Enumerator {
         }
     }
 
-    ///
-    /// Scan the materialised items (and any changed subtrees they reveal) on the server, persist the
-    /// discovered changes to the database, and return them.
-    ///
-    /// The returned changes are reported to the working-set change observer directly. Relying on
-    /// ``FilesDatabaseManager/pendingWorkingSetChanges(since:)`` alone to re-derive the report from
-    /// the database loses changes to non-materialised items and to items in subtrees whose own parent
-    /// directory did not change, because that reconstruction is gated on the materialised set and
-    /// `syncTime`.
-    ///
-    /// - Returns: The discovered creations and updates (combined into `updated`) and the items that
-    ///   were marked deleted.
-    ///
+    /// Read the folders in the working set before applying any of their changes.
     func scanMaterialisedItemsForRemoteChanges() async -> (
-        updated: [SendableItemMetadata], deleted: [SendableItemMetadata], hadFailure: Bool
+        updated: [SendableItemMetadata],
+        deleted: [SendableItemMetadata],
+        hadFailure: Bool,
+        predecessors: [String: Set<String>]
     ) {
-        logger.debug("Checking materialised items for changes on the server...")
-
-        defer {
-            logger.debug("Completed checking materialised items for changes on the server.")
+        guard let storedItems = dbManager.workingSetScanMetadatas() else {
+            return ([], [], true, [:])
         }
 
-        // Trashed rows are excluded because trashing moves `serverUrl` to the trashbin without
-        // setting `deleted`, and the ordinary DAV path 404s there — which the scan reads as a
-        // deletion of the row trash reconciliation needs.
-        // Unlike when enumerating items we can't progressively enumerate items as we need to
-        // wait to see which items are truly deleted and which have just been moved elsewhere.
-        // Visited folders and downloaded files. Sort in terms of their remote URLs.
-        // This way we ensure we visit parent folders before their children.
-        // A failed read counts as a read failure of the whole scan, so the sync point does not advance past changes this pass could not see.
-        let storedMaterialisedItems = dbManager.materialisedItemMetadatas(account: account.ncKitAccount)
-        let materialisedItems = (storedMaterialisedItems ?? [])
-            .filter { !$0.deleted && !$0.isTrashed && !$0.isAtHoldingPath }
-            .sorted { $0.remotePath().count < $1.remotePath().count }
+        let trackedItems = storedItems.filter {
+            !$0.deleted && !$0.isTrashed && !isLockFileName($0.fileName)
+        }
+        let pendingUploads = trackedItems.filter(\.hasPendingUpload)
+        let trackedFolders = trackedItems.filter(\.directory)
+        let trackedFoldersByPath = Dictionary(
+            trackedFolders.map { ($0.remotePath(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
-        var accumulatedCreations = [SendableItemMetadata]()
-        var accumulatedUpdates = [SendableItemMetadata]()
-        var accumulatedDeletions = [SendableItemMetadata]()
-        var scannedItemIds = Set<String>()
-        // Track read failures so one unreadable folder no longer aborts the whole scan (see the
-        // read-error branch below). `hadReadFailure` is returned to the caller so it can avoid
-        // advancing the working-set sync point past changes this pass could not discover.
-        var hadReadFailure = storedMaterialisedItems == nil
-        var failedItemIds = Set<String>()
-        var notFoundOcIds = Set<String>()
-
-        // Reads are issued in waves by remote-path depth, so a directory's read is merged before the deeper items it covers are read.
-        func remotePathDepth(_ metadata: SendableItemMetadata) -> Int {
-            metadata.remotePath().count(where: { $0 == "/" })
+        func pathDepth(_ path: String) -> Int {
+            path.count(where: { $0 == "/" })
         }
 
-        // Work queue seeded with the materialised items. A changed child directory discovered while
-        // scanning is appended ONLY when its subtree actually contains a materialised item or the
-        // directory is pinned, so its changed descendants are visited too — otherwise a depth-1 read of
-        // a visited folder surfaces the changed subdirectory but never the changed items inside it. A
-        // changed, unpinned subdirectory whose subtree holds nothing materialised is NOT enqueued:
-        // nothing inside it is part of the working set, so there is nothing to keep in sync, and its
-        // contents are read lazily when the user navigates into it. Without that bound a single working-set signal on a sparse / freshly
-        // activated domain triggers a full recursive PROPFIND of every changed branch down to its
-        // leaves (every never-enumerated descendant looks "new"), hammering the server. Unchanged
-        // subtrees are likewise never enqueued, so the "skip unchanged directories" optimisation holds.
-        var scanQueue = Dictionary(grouping: materialisedItems, by: remotePathDepth)
-        var enqueuedDirectoryIds = Set(materialisedItems.filter(\.directory).map(\.ocId))
-
-        // Items a successful read listed, which exist on the server whatever their own read at an older path returned.
-        var listedOcIds = Set<String>()
-
-        while let waveDepth = scanQueue.keys.min() {
-            let wave = scanQueue.removeValue(forKey: waveDepth) ?? []
-
-            let toRead = wave.filter { candidate in
-                guard !scannedItemIds.contains(candidate.ocId) else { return false }
-                guard isLockFileName(candidate.fileName) == false else {
-                    // Skip server requests for locally created lock files.
-                    // They are not synchronised to the server for real.
-                    // Thus they can be expected not to be found there.
-                    // That would also cause their local deletion due to synchronisation logic.
-                    logger.debug("Skipping materialised item in working set check because the name hints a lock file.", [.item: candidate, .name: candidate.name])
-                    return false
-                }
-                return true
+        var sourceMetadataByPath = trackedFoldersByPath
+        for item in trackedItems where !item.directory {
+            if sourceMetadataByPath[item.serverUrl] == nil {
+                sourceMetadataByPath[item.serverUrl] = item
             }
+        }
+        var queue = Dictionary(grouping: sourceMetadataByPath.keys, by: pathDepth)
 
-            guard !toRead.isEmpty else { continue }
+        var listings = [(serverUrl: String, metadatas: [SendableItemMetadata], readStartedAt: Date)]()
+        var missingFolders = [SendableItemMetadata]()
+        var observedIds = Set<String>()
+        var failedPaths = Set<String>()
+        var pinnedPaths = Set(trackedFolders.filter(\.keepDownloaded).map { $0.remotePath() })
 
-            await concurrentlyReadForWorkingSetScan(toRead) { itemToScan, readResult in
-                // A sibling merged earlier in this wave covers this item when the server moved it into that sibling or onto its path.
-                guard !scannedItemIds.contains(itemToScan.ocId) else { return }
-
-                let itemRemoteUrl = itemToScan.remotePath()
-                let changes = readResult.changes ?? ChangeSet()
-
-                if readResult.error?.errorCode == 404 {
-                    accumulatedDeletions.append(itemToScan)
-                    notFoundOcIds.insert(itemToScan.ocId)
-                    scannedItemIds.insert(itemToScan.ocId)
-                    // Children are not marked deleted here — they may have moved with their parent.
-                    logger.debug("Parent returned 404; children will be checked individually.", [.url: itemRemoteUrl])
-                } else if let readError = readResult.error, readError != .success {
-                    // A single unreadable folder must NOT abort discovery for the rest of the working set.
-                    // The queue is sorted parent-first, so the account root and top-level folders (e.g. a
-                    // very large "Talk" whose depth-1 PROPFIND times out) are scanned first; a `break` here
-                    // meant one early failure silently stalled ALL remote-change propagation for every other
-                    // folder — the "files uploaded on the web never appear" bug. Skip only the failing item
-                    // (it is retried on the next scan) and keep scanning the remainder.
-                    // See nextcloud/desktop#10442.
-                    logger.error(
-                        "Read of materialised item failed during working-set scan; skipping it and continuing with the rest of the working set.",
-                        [.error: readError, .url: itemRemoteUrl]
-                    )
-                    hadReadFailure = true
-                    failedItemIds.insert(itemToScan.ocId)
-                    scannedItemIds.insert(itemToScan.ocId)
-                    return
-                } else {
-                    accumulatedDeletions += changes.deleted
-                    accumulatedUpdates += changes.updated
-                    accumulatedCreations += changes.created
-
-                    // Reading a directory's children does not by itself require scanning each child's own
-                    // children. Track which children this read has already accounted for.
-                    var childrenCoveredByThisRead = Set<String>()
-
-                    if let readItems = readResult.metadatas, let readTarget = readItems.first {
-                        listedOcIds.formUnion(readItems.map(\.ocId))
-                        scannedItemIds.insert(readTarget.ocId)
-
-                        if readItems.count > 1 {
-                            childrenCoveredByThisRead.formUnion(readItems[1...].filter { !$0.directory }.map(\.ocId))
-                        }
-
-                        if readItems.count > 1 {
-                            let childDirectories = readItems[1...].filter(\.directory)
-                            let changedChildOcIds = Set(changes.updated.map(\.ocId))
-                                .union(changes.created.map(\.ocId))
-
-                            for childDirectory in childDirectories {
-                                // A changed child directory is scanned so its changed descendants are
-                                // discovered, even when the directory itself is not materialised — but
-                                // only when the working set actually tracks something inside it, i.e. it
-                                // has a materialised descendant (a visited subfolder or a downloaded file),
-                                // or when it is pinned, because "Always keep downloaded" asks for the whole
-                                // subtree. Any other changed-but-unmaterialised subtree is never crawled
-                                // here: nothing in it is cached locally, so its contents are read lazily on
-                                // navigation rather than walked now (which on a sparse domain would recurse
-                                // into entire never-visited subtrees). Its own change is still reported
-                                // above via `accumulatedUpdates` / `accumulatedCreations`.
-                                if changedChildOcIds.contains(childDirectory.ocId) {
-                                    let childPath = childDirectory.remotePath()
-                                    let childHasMaterialisedDescendant = materialisedItems.contains {
-                                        $0.ocId != childDirectory.ocId
-                                            && ($0.hasSameRemotePath(as: childPath)
-                                                || $0.isDescendant(of: childPath))
-                                    }
-                                    // The pin is read from the stored row because the read applies the parent's pin to its own copy.
-                                    let childIsPinned = dbManager
-                                        .itemMetadata(ocId: childDirectory.ocId)?
-                                        .keepDownloaded == true
-
-                                    if childHasMaterialisedDescendant || childIsPinned,
-                                       enqueuedDirectoryIds.insert(childDirectory.ocId).inserted
-                                    {
-                                        scanQueue[remotePathDepth(childDirectory), default: []].append(childDirectory)
-                                    }
-                                    continue
-                                }
-
-                                // Only skip unchanged child directories with no materialised descendants.
-                                // Lock changes don't propagate etags, so dirs with visible children must be enumerated.
-                                guard let localItem = materialisedItems.first(
-                                    where: { $0.ocId == childDirectory.ocId }
-                                ), localItem.isInSameDatabaseStoreableRemoteState(childDirectory) else {
-                                    continue
-                                }
-
-                                let hasMaterialisedDescendants = materialisedItems.contains {
-                                    $0.ocId != localItem.ocId
-                                        && $0.isDescendant(of: localItem.remotePath())
-                                }
-
-                                if !hasMaterialisedDescendants {
-                                    childrenCoveredByThisRead.insert(childDirectory.ocId)
-                                }
-                            }
-                        }
-
-                        childrenCoveredByThisRead.formUnion(changes.deleted.map(\.ocId))
+        while let depth = queue.keys.min() {
+            let wave = queue.removeValue(forKey: depth) ?? []
+            let reads = wave.sorted().map { ($0, sourceMetadataByPath[$0]) }
+            await concurrentlyReadForWorkingSetScan(reads) { path, result in
+                if result.error?.errorCode == 404 {
+                    if let folder = trackedFoldersByPath[path] {
+                        missingFolders.append(folder)
                     }
+                    return
+                }
 
-                    scannedItemIds.formUnion(childrenCoveredByThisRead)
+                guard result.error == nil,
+                      let items = result.metadatas,
+                      let target = items.first,
+                      target.directory,
+                      let readStartedAt = result.readStartedAt
+                else {
+                    failedPaths.insert(path)
+                    logger.error("Could not read a working-set folder.", [.url: path, .error: result.error])
+                    return
+                }
+
+                listings.append((path, items, readStartedAt))
+                observedIds.formUnion(items.map(\.ocId))
+                if let oldTarget = trackedFoldersByPath[path], oldTarget.ocId != target.ocId {
+                    missingFolders.append(oldTarget)
+                }
+
+                let parentIsPinned = pinnedPaths.contains(path)
+                for child in items.dropFirst() where child.directory {
+                    let childPath = child.remotePath()
+                    let cachedChild = dbManager.itemMetadata(ocId: child.ocId)
+                    // A newly listed folder inherits its parent's pin when the batch is saved.
+                    let childIsPinned = parentIsPinned || cachedChild?.keepDownloaded == true
+                    if childIsPinned {
+                        pinnedPaths.insert(childPath)
+                    }
+                    guard sourceMetadataByPath[childPath] == nil else { continue }
+
+                    // If a tracked folder moved, read its new path as well as its old one.
+                    let previousPath = cachedChild?.remotePath() ?? childPath
+                    let tracksChild = trackedItems.contains {
+                        $0.ocId == child.ocId || $0.isDescendant(of: childPath) || $0.isDescendant(of: previousPath)
+                    }
+                    if tracksChild || childIsPinned {
+                        sourceMetadataByPath[childPath] = child
+                        queue[pathDepth(childPath), default: []].append(childPath)
+                    }
                 }
             }
         }
 
-        // Catches moves across directories: items found at a new location (updated or new)
-        // should not be marked deleted at the old location.
-        let survivingOcIds = Set(accumulatedUpdates.map(\.ocId))
-            .union(accumulatedCreations.map(\.ocId))
-            .union(listedOcIds)
+        guard !Task.isCancelled else { return ([], [], true, [:]) }
 
-        accumulatedDeletions.removeAll { survivingOcIds.contains($0.ocId) }
+        let saved: (changes: [ChangeSet], blockedPaths: Set<String>, predecessors: [String: Set<String>])
+        do {
+            saved = try await dbManager.perform { [listings] dbManager in
+                Result { try dbManager.saveWorkingSetListings(listings, isCancelled: { Task.isCancelled }) }
+            }.get()
+        } catch {
+            logger.error("Could not save the working-set folders.", [.error: error])
+            return ([], [], true, [:])
+        }
+        failedPaths.formUnion(saved.blockedPaths)
+
+        var updated = [String: SendableItemMetadata]()
+        for changes in saved.changes {
+            for item in changes.createdAndUpdated {
+                updated[item.ocId] = item
+            }
+        }
 
         var reportedDeletions = [SendableItemMetadata]()
-        for deletedMetadata in accumulatedDeletions {
-            // Check and write in one transaction, so a move that commits in between is not overwritten.
-            let deleteMarked: SendableItemMetadata? = dbManager.write("Could not mark item deleted.", [.item: deletedMetadata.ocId]) { db in
-                let current = try dbManager.itemMetadata(ocId: deletedMetadata.ocId, in: db)?.metadata
-
-                if (current ?? deletedMetadata).status >= Status.inUpload.rawValue {
-                    logger.info("Skipping deletion of item with pending upload.", [.item: deletedMetadata.ocId])
-                    return nil
+        var checkedDeletions = Set<String>()
+        let readPaths = Set(listings.map(\.serverUrl))
+        let hasUnreadUploadFolder = pendingUploads.contains { !readPaths.contains($0.serverUrl) }
+        if hasUnreadUploadFolder {
+            failedPaths.formUnion(missingFolders.map { $0.remotePath() })
+        }
+        let deletionCandidates = (hasUnreadUploadFolder ? [] : missingFolders) + saved.changes.flatMap(\.deleted)
+        for candidate in deletionCandidates where !observedIds.contains(candidate.ocId) && updated[candidate.ocId] == nil {
+            guard checkedDeletions.insert(candidate.ocId).inserted else { continue }
+            if candidate.directory, pendingUploads.contains(where: { $0.isDescendant(of: candidate.remotePath()) }) {
+                failedPaths.insert(candidate.remotePath())
+                continue
+            }
+            do {
+                if let deleted = try dbManager.markWorkingSetDeletion(candidate) {
+                    reportedDeletions.append(deleted)
                 }
-
-                // A move that reached the database during the scan makes a 404 about the old path, not the item.
-                if notFoundOcIds.contains(deletedMetadata.ocId), let current, !current.hasSameRemotePath(as: deletedMetadata.remotePath()) {
-                    logger.debug("Ignoring deletion of an item that has since moved.", [.item: deletedMetadata.ocId])
-                    return nil
-                }
-
-                var deleteMarked = deletedMetadata
-                deleteMarked.deleted = true
-                deleteMarked.syncTime = Date()
-                try dbManager.insertItemMetadata(deleteMarked, in: db)
-                return deleteMarked
-            } ?? nil
-
-            if let deleteMarked {
-                reportedDeletions.append(deleteMarked)
+            } catch {
+                logger.error("Could not record a working-set deletion.", [.item: candidate.ocId, .error: error])
+                failedPaths.insert(candidate.remotePath())
             }
         }
 
-        // Deduplicate the discovered new/updated metadata by ocId, preserving order.
-        var seenUpdatedOcIds = Set<String>()
-        let firstCopies = (accumulatedCreations + accumulatedUpdates).filter {
-            seenUpdatedOcIds.insert($0.ocId).inserted
-        }
-
-        // Each read reports rows as stored after it, so a row that a later read moved again or deleted is reported as it is stored now.
-        let storedRows = dbManager.itemMetadatas(ocIds: firstCopies.map(\.ocId))
-        var discoveredUpdates = [SendableItemMetadata]()
-        for copy in firstCopies {
-            let stored: SendableItemMetadata
-
-            if let storedRows {
-                // A row missing since its read was removed meanwhile or never written, so it is not reported and the scan counts as incomplete.
-                guard let row = storedRows[copy.ocId] else {
-                    hadReadFailure = true
-                    continue
-                }
-
-                stored = row
-            } else {
-                stored = copy
-            }
-
-            if stored.deleted {
-                reportedDeletions.append(stored)
-            } else {
-                discoveredUpdates.append(stored)
-            }
-        }
-
-        if discoveredUpdates.isEmpty, reportedDeletions.isEmpty {
-            logger.info("No remote changes found in materialised items.")
-        }
-
-        if hadReadFailure {
-            logger.error(
-                "Working-set remote-change scan was incomplete: \(failedItemIds.count) item(s) could not be read and were skipped; their changes will be retried on the next scan. Not advancing the working-set sync point past the undiscovered changes.",
-                [.account: account]
-            )
-        }
-
-        return (updated: discoveredUpdates, deleted: reportedDeletions, hadFailure: hadReadFailure)
+        return (Array(updated.values), reportedDeletions, !failedPaths.isEmpty, saved.predecessors)
     }
 
-    /// Read `items` from the server, at most ``workingSetScanConcurrency`` at a time, handing each result to `merge` as it arrives.
+    /// Read up to ``workingSetScanConcurrency`` folders at a time.
     private func concurrentlyReadForWorkingSetScan(
-        _ items: [SendableItemMetadata],
-        merge: (SendableItemMetadata, RemoteReadResult) -> Void
+        _ reads: [(path: String, sourceMetadata: SendableItemMetadata?)],
+        merge: (String, RemoteReadResult) -> Void
     ) async {
-        await withTaskGroup(of: (SendableItemMetadata, RemoteReadResult).self) { group in
-            for (index, item) in items.enumerated() {
-                if index >= workingSetScanConcurrency, let (readItem, result) = await group.next() {
-                    merge(readItem, result)
+        await withTaskGroup(of: (String, RemoteReadResult).self) { group in
+            for (index, read) in reads.enumerated() {
+                if index >= workingSetScanConcurrency, let (readPath, result) = await group.next() {
+                    merge(readPath, result)
                 }
-
                 group.addTask {
                     let result = await Enumerator.readServerUrl(
-                        item.remotePath(),
+                        read.path,
                         account: self.account,
-                        sourceMetadata: item,
+                        sourceMetadata: read.sourceMetadata,
                         remoteInterface: self.remoteInterface,
                         dbManager: self.dbManager,
-                        depth: item.directory ? .targetAndDirectChildren : .target,
+                        isWorkingSetScan: true,
                         log: self.logger.log
                     )
-                    return (item, result)
+                    return (read.path, result)
                 }
             }
 
-            for await (readItem, result) in group {
-                merge(readItem, result)
+            for await (path, result) in group {
+                merge(path, result)
             }
         }
+    }
+
+    private func orderWorkingSetUpdates(
+        _ updates: [SendableItemMetadata],
+        after predecessors: [String: Set<String>]
+    ) -> [SendableItemMetadata] {
+        guard !predecessors.isEmpty else { return updates }
+
+        let directoryIds = Dictionary(
+            updates.filter(\.directory).map { ($0.remotePath(), $0.ocId) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var remainingIds = Set(updates.map(\.ocId))
+        var remaining = updates
+        var ordered = [SendableItemMetadata]()
+
+        while !remaining.isEmpty {
+            let deferred = remaining.filter { item in
+                let waitsForMove = predecessors[item.ocId]?.isDisjoint(with: remainingIds) == false
+                let waitsForParent = directoryIds[item.serverUrl].map {
+                    $0 != item.ocId && remainingIds.contains($0)
+                } ?? false
+                guard !waitsForMove, !waitsForParent else { return true }
+                ordered.append(item)
+                remainingIds.remove(item.ocId)
+                return false
+            }
+            guard deferred.count < remaining.count else { return ordered + deferred }
+            remaining = deferred
+        }
+        return ordered
     }
 }

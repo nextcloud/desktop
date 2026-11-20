@@ -276,9 +276,9 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testCancelledUploadRemainsUnuploadedAfterPaginatedListing() async throws {
+    func testCancelledUploadRemainsUnuploadedAfterCompleteListing() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()
         let log = FileProviderLogMock()
         let dbManager = Self.dbManager
@@ -300,17 +300,16 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let item = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager)
         let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager)
 
-        @Sendable func assertPageReportsPendingUpload() async {
-            let page = await Enumerator.readServerUrl(
+        @Sendable func assertListingReportsPendingUpload() async {
+            let listing = await Enumerator.readCompleteDirectory(
                 Self.account.davFilesUrl,
-                pageSettings: (nil, 0, 100),
                 account: Self.account,
                 remoteInterface: listingInterface,
                 dbManager: dbManager,
                 log: log
             )
-            XCTAssertNil(page.error)
-            let listed = page.metadatas?.first { $0.ocId == ocId }
+            XCTAssertNil(listing.error)
+            let listed = listing.metadatas?.first { $0.ocId == ocId }
             XCTAssertEqual(listed?.uploaded, false)
             XCTAssertEqual(listed?.etag, localETag)
             XCTAssertEqual(listed?.size, localSize)
@@ -321,7 +320,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             let remoteCopy = listingInterface.rootItem?.children.first { $0.identifier == ocId }
             remoteCopy?.versionIdentifier = remoteETag
             remoteCopy?.data = remoteContents
-            await assertPageReportsPendingUpload()
+            await assertListingReportsPendingUpload()
             progress.cancel()
             let cancelled = await waitForCancellation()
             XCTAssertTrue(cancelled, "Cancellation must reach the upload")
@@ -338,7 +337,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
-        await assertPageReportsPendingUpload()
+        await assertListingReportsPendingUpload()
         let stored = try XCTUnwrap(dbManager.itemMetadata(ocId: ocId))
         XCTAssertFalse(stored.uploaded)
         XCTAssertEqual(stored.status, Status.uploadError.rawValue)

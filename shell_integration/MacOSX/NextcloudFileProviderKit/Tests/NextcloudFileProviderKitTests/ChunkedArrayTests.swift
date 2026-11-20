@@ -107,7 +107,7 @@ final class ChunkedArrayTests: NextcloudFileProviderKitTestCase {
     func testConcurrentChunkedCompactMap() async throws {
         let array = [1, 2, 3, 4, 5, 6]
         let results = try await array.concurrentChunkedCompactMap(into: 2) { $0 % 2 == 0 ? $0 : nil }
-        XCTAssertEqual(results.sorted(), [2, 4, 6])
+        XCTAssertEqual(results, [2, 4, 6])
     }
 
     func testConcurrentChunkedCompactMapEmptyArray() async throws {

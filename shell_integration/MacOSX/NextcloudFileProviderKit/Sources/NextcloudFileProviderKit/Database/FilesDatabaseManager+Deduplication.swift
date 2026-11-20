@@ -4,6 +4,7 @@
 @preconcurrency import FileProvider
 import Foundation
 import GRDB
+import NextcloudKit
 
 extension FilesDatabaseManager {
     ///
@@ -36,11 +37,21 @@ extension FilesDatabaseManager {
     ///   - db: The open database.
     ///   - now: Timestamp stamped on every evicted row so the change
     ///     surfaces through ``pendingWorkingSetChanges(since:)``.
+    ///   - preservingOcIds: Live occupants moving elsewhere in the same transaction.
+    ///   - rejectUnconfirmedEvictions: Reject replacements while a pending upload may hide a move.
+    ///   - rejectInFlightEvictions: Reject a listing if an in-flight occupant cannot be moved.
     ///
     /// - Returns: The `ocId` values of rows that were soft-deleted.
     ///
     @discardableResult
-    func evictLogicalDuplicates(of incoming: any ItemMetadata, in db: Database, now: Date = Date()) throws -> [String] {
+    func evictLogicalDuplicates(
+        of incoming: any ItemMetadata,
+        in db: Database,
+        now: Date = Date(),
+        preservingOcIds: Set<String> = [],
+        rejectUnconfirmedEvictions: Bool = false,
+        rejectInFlightEvictions: Bool = false
+    ) throws -> [String] {
         // A lock file created by the local OS should never trigger eviction:
         // it is not authoritative about the server-side state at its logical
         // address and could otherwise soft-delete a legitimate server row.
@@ -71,8 +82,10 @@ extension FilesDatabaseManager {
 
         var evicted: [String] = []
 
-        for candidate in candidates {
+        for candidate in candidates where !preservingOcIds.contains(candidate.ocId) {
+            if rejectUnconfirmedEvictions { throw NKError.staleRemoteRead }
             if candidate.status != Status.normal.rawValue {
+                if rejectInFlightEvictions { throw NKError.staleRemoteRead }
                 logger.error("Skipping eviction of in-flight logical duplicate.", [
                     .item: candidate.ocId,
                     .name: candidate.fileName,
