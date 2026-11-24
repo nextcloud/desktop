@@ -668,10 +668,12 @@ public final class FilesDatabaseManager: Sendable {
                 )
                 .fetchRecords(db, logger: logger)
 
-            let metadatasToDelete = processItemMetadatasToDelete(
+            let metadatasToDelete = try processItemMetadatasToDelete(
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas
-            ).map {
+            ).filter {
+                try !mustKeepForPendingUpload($0, in: db)
+            }.map {
                 var metadata = $0.metadata
                 metadata.deleted = true
                 return metadata

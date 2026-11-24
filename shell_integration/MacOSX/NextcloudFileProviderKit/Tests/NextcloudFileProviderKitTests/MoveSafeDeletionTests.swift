@@ -331,10 +331,21 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: fixture.root)
         let observer = try await runWorkingSetChanges(remoteInterface, anchorDate: fixture.anchorDate)
+        XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
+        for original in [fixture.parent] + fixture.descendants + protected {
+            XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId)?.deleted, false)
+        }
+
+        let uploads = protected.filter { $0.status >= Status.inUpload.rawValue }
+        for upload in uploads {
+            XCTAssertTrue(Self.dbManager.deleteItemMetadata(ocId: upload.ocId))
+        }
+
+        let afterCancellation = try await runWorkingSetChanges(remoteInterface, anchorDate: fixture.anchorDate)
         let expectedDeletedIds = Set(([fixture.parent] + fixture.descendants).map(\.ocId))
-        XCTAssertEqual(Set(observer.deletedItemIdentifiers.map(\.rawValue)), expectedDeletedIds)
+        XCTAssertEqual(Set(afterCancellation.deletedItemIdentifiers.map(\.rawValue)), expectedDeletedIds)
         try await assertMetadataRemoved(expectedDeletedIds)
-        for original in protected {
+        for original in protected where original.status < Status.inUpload.rawValue {
             let remaining = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: original.ocId))
             XCTAssertFalse(remaining.deleted)
             XCTAssertEqual(remaining.status, original.status)

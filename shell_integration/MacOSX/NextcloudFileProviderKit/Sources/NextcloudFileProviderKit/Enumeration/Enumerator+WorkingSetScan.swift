@@ -315,8 +315,8 @@ extension Enumerator {
                 let current = try dbManager.itemMetadata(ocId: deletedMetadata.ocId, in: db)?.metadata
                 let metadata = current ?? deletedMetadata
 
-                if metadata.status >= Status.inUpload.rawValue {
-                    logger.info("Skipping deletion of item with pending upload.", [.item: deletedMetadata.ocId])
+                if try dbManager.mustKeepForPendingUpload(metadata, in: db) {
+                    logger.info("Skipping deletion because an upload is pending.", [.item: deletedMetadata.ocId])
                     return []
                 }
 

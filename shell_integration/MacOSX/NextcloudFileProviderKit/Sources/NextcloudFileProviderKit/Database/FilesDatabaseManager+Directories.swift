@@ -254,6 +254,23 @@ public extension FilesDatabaseManager {
 }
 
 extension FilesDatabaseManager {
+    /// A pending upload needs its ancestor directories to resolve during working-set replay.
+    func mustKeepForPendingUpload(_ metadata: any ItemMetadata, in db: Database) throws -> Bool {
+        if metadata.status >= Status.inUpload.rawValue {
+            return true
+        }
+        guard metadata.directory else { return false }
+
+        return try !ItemMetadataRecord
+            .filter(
+                ItemMetadataRecord.Columns.account == metadata.account
+                    && ItemMetadataRecord.Columns.deleted == false
+                    && ItemMetadataRecord.Columns.status >= Status.inUpload.rawValue
+                    && ItemMetadataRecord.hasServerUrl(equalTo: metadata.remotePath(), includingDescendants: true)
+            )
+            .isEmpty(db)
+    }
+
     /// The character between a parked directory's name and its identifier in its holding name, doubled when the directory was already deleted.
     static let holdingNameSeparator = "\u{1}"
 
