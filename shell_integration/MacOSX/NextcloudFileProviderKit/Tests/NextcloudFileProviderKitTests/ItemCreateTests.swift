@@ -954,11 +954,14 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
 
         // Seed a prior interrupted attempt for the same item, contents and destination.
         let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let log = FileProviderLogMock()
+        let checksum = try CreateUploadChecksum.header(forFileAt: tempUrl.path, cancellation: NetworkOperationCancellation(log: log))
         let chunkUploadId = chunkUploadIdentifier(
             forItemWithIdentifier: illegalChunkUploadId,
             fileSize: Int64(tempData.count),
             modificationDate: modificationDate,
-            createDestination: Self.account.davFilesUrl + "/file"
+            createDestination: Self.account.davFilesUrl + "/file",
+            createChecksum: checksum
         )
         XCTAssertTrue(
             chunkUploadId.hasPrefix(
@@ -1014,7 +1017,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             forcedChunkSize: chunkSize,
             progress: Progress(),
             dbManager: Self.dbManager,
-            log: FileProviderLogMock()
+            log: log
         )
 
         let createdItem = try XCTUnwrap(createdItemMaybe)
