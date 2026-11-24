@@ -143,7 +143,7 @@ extension Enumerator {
         // advancing the working-set sync point past changes this pass could not discover.
         var hadReadFailure = storedMaterialisedItems == nil
         var failedItemIds = Set<String>()
-        var failedDirectoryPaths = [String]()
+        var failedDirectories = [SendableItemMetadata]()
         var notFoundOcIds = Set<String>()
 
         // Reads are issued in waves by remote-path depth, so a directory's read is merged before the deeper items it covers are read.
@@ -213,7 +213,7 @@ extension Enumerator {
                     hadReadFailure = true
                     failedItemIds.insert(itemToScan.ocId)
                     if itemToScan.directory {
-                        failedDirectoryPaths.append(itemRemoteUrl)
+                        failedDirectories.append(itemToScan)
                     }
                     scannedItemIds.insert(itemToScan.ocId)
                     return
@@ -305,6 +305,20 @@ extension Enumerator {
 
         accumulatedDeletions.removeAll { survivingOcIds.contains($0.ocId) }
 
+        // A failed ancestor listing could have missed a rename. Retry a 404 and its missing descendants together.
+        let deferredDirectoryPaths = accumulatedDeletions.compactMap { item -> String? in
+            guard item.directory,
+                  notFoundOcIds.contains(item.ocId),
+                  failedDirectories.contains(where: { item.isDescendant(of: $0.remotePath()) })
+            else { return nil }
+
+            return item.remotePath()
+        }
+        accumulatedDeletions.removeAll { item in
+            notFoundOcIds.contains(item.ocId)
+                && deferredDirectoryPaths.contains { item.hasSameRemotePath(as: $0) || item.isDescendant(of: $0) }
+        }
+
         var reportedDeletions = [SendableItemMetadata]()
         var reportedDeletionIds = Set<String>()
         for deletedMetadata in accumulatedDeletions {
@@ -333,13 +347,16 @@ extension Enumerator {
                 var deletions = [metadata]
                 if metadata.directory {
                     let descendants = try dbManager.deletableDescendants(of: metadata, in: db)
+                    let failedSubdirectoryPaths = failedDirectories.filter {
+                        $0.isDescendant(of: metadata.remotePath())
+                    }.map { $0.remotePath() }
                     deletions += descendants.filter { child in
                         let isMaterialised = child.directory ? child.visitedDirectory : child.downloaded
                         return !isMaterialised
                             && !reportedDeletionIds.contains(child.ocId)
                             && !survivingOcIds.contains(child.ocId)
                             && !failedItemIds.contains(child.ocId)
-                            && !failedDirectoryPaths.contains { child.isDescendant(of: $0) }
+                            && !failedSubdirectoryPaths.contains { child.isDescendant(of: $0) }
                     }.map(\.metadata)
                 }
 

@@ -788,6 +788,103 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testWorkingSetRetriesDirectoryDeletionAfterAncestorListingFails() async throws {
+        let ancestor = makeFolder(name: "ancestor", parent: rootItem, etag: "ancestor")
+        let folder = makeFolder(name: "old", parent: ancestor, etag: "folder")
+        let child = makeFile(name: "placeholder", parent: folder, etag: "file")
+        seed(rootItem, visitedDirectory: true)
+        seed(ancestor, visitedDirectory: true)
+        seed(folder, visitedDirectory: true)
+        seed(child)
+
+        ancestor.children.removeAll()
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enumerateErrorBySuffix[ancestor.remotePath] = NKError(
+            statusCode: 500,
+            fallbackDescription: "Internal Server Error"
+        )
+
+        let incomplete = try await runWorkingSetChanges(remoteInterface)
+        XCTAssertNil(incomplete.error)
+        XCTAssertTrue(incomplete.deletedItemIdentifiers.isEmpty)
+        let inputAnchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: Self.dbManager.storeIdentity)
+        XCTAssertEqual(incomplete.finishes.last?.anchor.rawValue, inputAnchor.rawValue)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: folder.identifier)?.deleted, false)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: child.identifier)?.deleted, false)
+
+        remoteInterface.enumerateErrorBySuffix.removeAll()
+        let retried = try await runWorkingSetChanges(remoteInterface)
+        XCTAssertNil(retried.error)
+        XCTAssertEqual(Set(retried.deletedItemIdentifiers.map(\.rawValue)), [folder.identifier, child.identifier])
+        await MainActor.run { [folderId = folder.identifier, childId = child.identifier] in
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: folderId))
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: childId))
+        }
+    }
+
+    func testWorkingSetCleansPlaceholdersWhenReadableParentConfirmsDeletion() async throws {
+        let parent = makeFolder(name: "parent", parent: rootItem, etag: "parent")
+        let folder = makeFolder(name: "old", parent: parent, etag: "folder")
+        let child = makeFile(name: "placeholder", parent: folder, etag: "file")
+        seed(rootItem, visitedDirectory: true)
+        seed(parent, visitedDirectory: true)
+        seed(folder, visitedDirectory: true)
+        seed(child)
+
+        parent.children.removeAll()
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enumerateErrorBySuffix[rootItem.remotePath] = NKError(
+            statusCode: 500,
+            fallbackDescription: "Internal Server Error"
+        )
+
+        let observer = try await runWorkingSetChanges(remoteInterface)
+        XCTAssertNil(observer.error)
+        XCTAssertEqual(Set(observer.deletedItemIdentifiers.map(\.rawValue)), [folder.identifier, child.identifier])
+        await MainActor.run { [folderId = folder.identifier, childId = child.identifier] in
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: folderId))
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: childId))
+        }
+    }
+
+    func testWorkingSetRetriesPossibleDirectoryRenameAfterAncestorListingFails() async throws {
+        let folder = makeFolder(name: "old", parent: rootItem, etag: "folder")
+        let child = makeFile(name: "placeholder", parent: folder, etag: "file")
+        let downloaded = makeFile(name: "downloaded", parent: folder, etag: "file")
+        seed(rootItem, visitedDirectory: true)
+        seed(folder, visitedDirectory: true)
+        seed(child)
+        seed(downloaded, downloaded: true)
+
+        folder.name = "renamed"
+        folder.remotePath = rootItem.remotePath + "/" + folder.name
+        child.remotePath = folder.remotePath + "/" + child.name
+        downloaded.remotePath = folder.remotePath + "/" + downloaded.name
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enumerateErrorBySuffix[rootItem.remotePath] = NKError(
+            statusCode: 500,
+            fallbackDescription: "Internal Server Error"
+        )
+
+        let incomplete = try await runWorkingSetChanges(remoteInterface)
+        XCTAssertNil(incomplete.error)
+        XCTAssertTrue(incomplete.deletedItemIdentifiers.isEmpty)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: folder.identifier)?.fileName, "old")
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: folder.identifier)?.deleted, false)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: child.identifier)?.deleted, false)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: downloaded.identifier)?.deleted, false)
+
+        remoteInterface.enumerateErrorBySuffix.removeAll()
+        let retried = try await runWorkingSetChanges(remoteInterface)
+        XCTAssertNil(retried.error)
+        XCTAssertTrue(retried.deletedItemIdentifiers.isEmpty)
+        XCTAssertTrue(reportedIds(retried).contains(folder.identifier))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: folder.identifier)?.remotePath(), folder.remotePath)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: child.identifier)?.remotePath(), child.remotePath)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: downloaded.identifier)?.remotePath(), downloaded.remotePath)
+    }
+
     /// S3 (push gate): on notify_push servers `processFileIdsChanged` signals the working set when at
     /// least one received fileId is locally known (`containsAnyItemMetadata`). The server propagates
     /// a change's ETag up every ancestor to the user's root, so a `notify_file_id` for a newly-created
