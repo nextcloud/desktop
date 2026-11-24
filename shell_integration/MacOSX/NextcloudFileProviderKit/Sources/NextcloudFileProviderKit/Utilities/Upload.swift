@@ -50,9 +50,19 @@ func chunkUploadIdentifier(
     return "\(contentIdentifier)_\(destinationHash)"
 }
 
+typealias UploadResult = (
+    ocId: String?,
+    etag: String?,
+    date: Date?,
+    size: Int64?,
+    failure: UploadFailure?,
+    createAttempt: PendingCreateUploadRecord?
+)
+
 func upload(
     fileLocatedAt localFilePath: String,
     toRemotePath remotePath: String,
+    sourceMetadata: SendableItemMetadata? = nil,
     usingRemoteInterface remoteInterface: RemoteInterface,
     withAccount account: Account,
     inChunksSized chunkSize: Int? = nil,
@@ -68,17 +78,12 @@ func upload(
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
     progressHandler: @Sendable @escaping (Progress) -> Void = { _ in },
     chunkUploadCompleteHandler: @Sendable @escaping (_ fileChunk: RemoteFileChunk) -> Void = { _ in }
-) async -> (
-    ocId: String?,
-    etag: String?,
-    date: Date?,
-    size: Int64?,
-    failure: UploadFailure?
-) {
+) async -> UploadResult {
     await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
         await performUpload(
             fileLocatedAt: localFilePath,
             toRemotePath: remotePath,
+            sourceMetadata: sourceMetadata,
             usingRemoteInterface: remoteInterface,
             withAccount: account,
             inChunksSized: chunkSize,
@@ -107,6 +112,7 @@ func upload(
 private func performUpload(
     fileLocatedAt localFilePath: String,
     toRemotePath remotePath: String,
+    sourceMetadata: SendableItemMetadata?,
     usingRemoteInterface remoteInterface: RemoteInterface,
     withAccount account: Account,
     inChunksSized chunkSize: Int?,
@@ -122,15 +128,100 @@ private func performUpload(
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
     progressHandler: @Sendable @escaping (Progress) -> Void,
     chunkUploadCompleteHandler: @Sendable @escaping (RemoteFileChunk) -> Void
-) async -> (ocId: String?, etag: String?, date: Date?, size: Int64?, failure: UploadFailure?) {
+) async -> UploadResult {
     let uploadLogger = FileProviderLogger(category: "upload", log: log)
 
     guard !cancellation.isCancelled, !Task.isCancelled else {
-        return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))))
+        return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))), nil)
     }
 
     let fileSize =
         (try? FileManager.default.attributesOfItem(atPath: localFilePath)[.size] as? Int64) ?? 0
+
+    let createChecksum: String?
+    do {
+        createChecksum = creatingNewFile ? try CreateUploadChecksum.header(forFileAt: localFilePath, cancellation: cancellation) : nil
+    } catch where cancellation.isCancelled || Task.isCancelled {
+        return (nil, nil, nil, nil, .other(.cancelled), nil)
+    } catch {
+        return (nil, nil, nil, nil, .other(NKError(error: error)), nil)
+    }
+
+    let priorAttempt: PendingCreateUploadRecord? = if let createChecksum,
+                                                      let pending = dbManager.pendingCreateUpload(itemIdentifier: itemIdentifier),
+                                                      pending.checksum == createChecksum,
+                                                      let pendingPath = account.filesRootRelativePath(for: pending.remotePath, sourceMetadata: sourceMetadata),
+                                                      let destinationPath = account.filesRootRelativePath(for: remotePath, sourceMetadata: sourceMetadata),
+                                                      pendingPath.utf8.elementsEqual(destinationPath.utf8)
+    {
+        pending
+    } else {
+        nil
+    }
+
+    func recoverCreate(
+        from destination: (metadata: SendableItemMetadata, responseBody: Data?),
+        recordedAttempt: PendingCreateUploadRecord? = nil
+    ) -> UploadResult? {
+        let (metadata, responseBody) = destination
+        guard let priorAttempt,
+              !metadata.directory,
+              metadata.size == fileSize,
+              !metadata.etag.isEmpty
+        else {
+            return nil
+        }
+        let attempt = recordedAttempt ?? priorAttempt
+        guard let listed = CreateUploadChecksum.listed(metadata: metadata, responseBody: responseBody) else {
+            return (nil, nil, nil, nil, .recoveryUnconfirmed(.invalidResponseError), attempt)
+        }
+
+        if listed.checksums.isEmpty {
+            // Like classic sync, compare size and mtime when the server omits a checksum.
+            guard listed.size == fileSize,
+                  let modificationDate,
+                  modificationDate.timeIntervalSince1970 > 0,
+                  listed.modificationDate?.timeIntervalSince1970 == modificationDate.timeIntervalSince1970.rounded(.towardZero)
+            else {
+                return nil
+            }
+        } else if !listed.checksums.contains(priorAttempt.checksum.lowercased()) {
+            return nil
+        }
+
+        uploadLogger.info("Recovered a file create from the destination metadata.", [.item: metadata.ocId, .url: remotePath])
+        return (metadata.ocId, metadata.etag, metadata.date, metadata.size, nil, attempt)
+    }
+
+    func checkDestination(
+        afterCollision collisionError: NKError? = nil,
+        recordedAttempt: PendingCreateUploadRecord? = nil
+    ) async -> UploadResult? {
+        let lookup = await remoteInterface.uploadDestination(
+            at: remotePath,
+            account: account,
+            sourceMetadata: sourceMetadata,
+            taskHandler: taskHandler
+        )
+        guard !cancellation.isCancelled, !Task.isCancelled else {
+            return (nil, nil, nil, nil, .other(.cancelled), nil)
+        }
+        if case let .failure(lookupError) = lookup, let priorAttempt {
+            return (nil, nil, nil, nil, .recoveryUnconfirmed(lookupError), recordedAttempt ?? priorAttempt)
+        }
+        let destination = try? lookup.get()
+        if let destination, let recovered = recoverCreate(from: destination, recordedAttempt: recordedAttempt) {
+            return recovered
+        }
+        guard destination != nil || collisionError != nil else { return nil }
+        let error = collisionError ?? NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        return (nil, nil, nil, nil, .destinationCollision(error, metadata: destination?.metadata), recordedAttempt)
+    }
+
+    // The prior upload may already occupy the destination and consume the remaining quota.
+    if priorAttempt != nil, let result = await checkDestination() {
+        return result
+    }
 
     // Pre-flight quota check: a depth-0 PROPFIND on the destination's parent picks up
     // the user-level quota plus any tighter per-folder quota (group folders, external
@@ -144,14 +235,14 @@ private func performUpload(
             let (_, files, _, propfindError) = await remoteInterface.enumerate(remotePath: parentRemotePath, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: options, taskHandler: taskHandler)
 
             guard !cancellation.isCancelled, !Task.isCancelled else {
-                return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))))
+                return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))), nil)
             }
 
             if propfindError == .success, let availableBytes = files.first?.quotaAvailableBytes, availableBytes >= 0, fileSize > availableBytes {
                 uploadLogger.info("Refusing upload: file size \(fileSize) bytes exceeds available server quota of \(availableBytes) bytes.", [.url: remotePath])
 
                 let error = NKError(statusCode: 507, fallbackDescription: "Insufficient quota on the server.")
-                return (nil, nil, nil, nil, .other(error))
+                return (nil, nil, nil, nil, .other(error), nil)
             } else if propfindError != .success {
                 uploadLogger.info("Could not check available quota. Proceeding with upload anyway.", [.error: propfindError, .url: parentRemotePath])
             }
@@ -191,17 +282,49 @@ private func performUpload(
     }()
 
     guard !cancellation.isCancelled, !Task.isCancelled else {
-        return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))))
+        return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))), nil)
     }
 
+    func recordCreateAttempt() throws -> PendingCreateUploadRecord? {
+        guard let createChecksum else { return nil }
+        guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
+        let attempt = PendingCreateUploadRecord(
+            account: account.ncKitAccount,
+            itemIdentifier: itemIdentifier,
+            remotePath: remotePath,
+            checksum: createChecksum
+        )
+        guard dbManager.recordPendingCreateUpload(attempt) else {
+            throw NKError.metadataDatabaseWriteFailed
+        }
+        return attempt
+    }
+
+    var createAttempt: PendingCreateUploadRecord?
     guard fileSize > chunkSize else {
         let uploadOptions: NKRequestOptions
         if creatingNewFile {
             var headers = options.customHeader ?? [:]
             headers["If-None-Match"] = "*"
+            do {
+                createAttempt = try recordCreateAttempt()
+            } catch let error as NKError {
+                return (nil, nil, nil, nil, .other(error), nil)
+            } catch {
+                return (nil, nil, nil, nil, .other(.cancelled), nil)
+            }
+            if let createAttempt {
+                headers["OC-Checksum"] = createAttempt.checksum
+            }
             uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
         } else {
             uploadOptions = options
+        }
+        guard !cancellation.isCancelled, !Task.isCancelled else {
+            if priorAttempt == nil, let createAttempt {
+                dbManager.discardPendingCreateUpload(createAttempt)
+            }
+            return (nil, nil, nil, nil, .other(.cancelled), nil)
         }
         let (_, ocId, etag, date, size, _, remoteError) = await remoteInterface.upload(
             remotePath: remotePath,
@@ -215,17 +338,22 @@ private func performUpload(
             progressHandler: progressHandler
         )
 
-        let failure: UploadFailure? = if remoteError == .success {
-            nil
-        } else if creatingNewFile, remoteError.isPreconditionFailedError {
-            .destinationCollision(remoteError)
-        } else {
-            .other(remoteError)
+        if let createAttempt, priorAttempt == nil, remoteError != .success, !remoteError.isAmbiguousCreateResponse {
+            dbManager.discardPendingCreateUpload(createAttempt)
         }
-
-        return (ocId, etag, date as? Date, size, failure)
+        if creatingNewFile,
+           remoteError.isPreconditionFailedError,
+           let result = await checkDestination(afterCollision: remoteError, recordedAttempt: createAttempt)
+        {
+            return result
+        }
+        let failure: UploadFailure? = remoteError == .success ? nil : .other(remoteError)
+        return (ocId, etag, date as? Date, size, failure, createAttempt)
     }
 
+    guard !cancellation.isCancelled, !Task.isCancelled else {
+        return (nil, nil, nil, nil, .other(.cancelled), nil)
+    }
     let chunkUploadId = chunkUploadIdentifier(
         forItemWithIdentifier: itemIdentifier,
         fileSize: fileSize,
@@ -276,7 +404,7 @@ private func performUpload(
     // An empty list would start the upload from scratch and overwrite the recorded chunks; the identifier stays bound, so the next attempt resumes.
     guard let remainingChunks = dbManager.remoteFileChunks(uploadId: chunkUploadId) else {
         uploadLogger.error("Could not read the recorded chunks of the upload. The upload is retried later.", [.name: chunkUploadId])
-        return (nil, nil, nil, nil, .other(.metadataDatabaseUnreadable))
+        return (nil, nil, nil, nil, .other(.metadataDatabaseUnreadable), nil)
     }
 
     let (_, file, chunksDirectory, failure) = await remoteInterface.chunkedUpload(
@@ -333,12 +461,17 @@ private func performUpload(
        error.isCancelledError || error.isChunkingCancellationError,
        cancellation.isCancelled || Task.isCancelled
     {
-        return (nil, nil, nil, nil, .other(.cancelled))
+        return (nil, nil, nil, nil, .other(.cancelled), nil)
     }
 
     if chunkUploadCompleted {
         uploadLogger.info("File successfully uploaded in chunks.", [.url: remotePath])
     }
 
-    return (file?.ocId, file?.etag, file?.date, file?.size, failure)
+    if case let .destinationCollision(error, _) = failure,
+       let result = await checkDestination(afterCollision: error)
+    {
+        return result
+    }
+    return (file?.ocId, file?.etag, file?.date, file?.size, failure, nil)
 }

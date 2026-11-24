@@ -3,6 +3,7 @@
 
 import Alamofire
 @preconcurrency import FileProvider
+import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudFileProviderXPC
@@ -57,6 +58,11 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     static let account = Account(
         user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd"
     )
+    private static let attemptedContents = Data("stored contents".utf8)
+    private static let attemptedChecksum = "SHA256:e78d42f505e9545356b716a57342aaa87c469b579ea440dd5eb8348d66521bbc"
+    private static let differentContents = Data("edited contents".utf8)
+    private static let differentChecksum = "SHA256:9369c08d1eda93053bb7eb7762af624349d64dd00a876230f5c524b7925b9281"
+    private static let uploadedModificationDate = Date(timeIntervalSince1970: 1_700_000_000)
 
     var rootItem: MockRemoteItem!
     static let dbManager = try! FilesDatabaseManager(account: account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("test"), log: FileProviderLogMock())
@@ -470,6 +476,304 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             chunkSize: nil,
             cachedItemIdentifier: "old-id",
             remoteLookupError: NKError(statusCode: 404, fallbackDescription: "File not found")
+        )
+    }
+
+    private func assertCreateChecksumRecovery(
+        remoteChecksum: String?,
+        remoteContents: Data = ItemCreateTests.attemptedContents,
+        remoteModificationDate: Date = ItemCreateTests.uploadedModificationDate,
+        retryContents: Data = ItemCreateTests.attemptedContents,
+        modificationDate: Date? = ItemCreateTests.uploadedModificationDate.addingTimeInterval(0.5),
+        firstFailure: (remoteError: NKError, fileProviderCode: NSFileProviderError.Code)? = (
+            NKError(error: URLError(.networkConnectionLost)),
+            .serverUnreachable
+        ),
+        retryOnceWhileOffline: Bool = false,
+        retryOnceWhileDestinationIsUnavailable: Bool = false,
+        destinationInitiallyAbsent: Bool = false,
+        shouldRecover: Bool = false
+    ) async throws {
+        let account = Self.account
+        let name = "lost-response.txt"
+        let remotePath = account.davFilesUrl + "/" + name
+        let committedIdentifier = "committed-id"
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
+        remoteInterface.targetChecksumsByPath[remotePath] = remoteChecksum
+        var templateMetadata = SendableItemMetadata(ocId: "stable-template-id", fileName: name, account: account)
+        templateMetadata.classFile = NKTypeClassFile.document.rawValue
+        if let modificationDate {
+            templateMetadata.date = modificationDate
+        }
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Self.attemptedContents.write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+
+        let databaseDirectory = makeDatabaseDirectory()
+        defer { try? FileManager.default.removeItem(at: databaseDirectory) }
+        let suiteName = "ItemCreateTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let domainIdentifier = NSFileProviderDomainIdentifier(suiteName)
+        let log = FileProviderLogMock()
+
+        func openDatabase() throws -> FilesDatabaseManager {
+            try FilesDatabaseManager(
+                account: account,
+                databaseDirectory: databaseDirectory,
+                fileProviderDomainIdentifier: domainIdentifier,
+                log: log,
+                defaults: defaults
+            )
+        }
+
+        func create(using dbManager: FilesDatabaseManager) async -> (Item?, Error?) {
+            let template: NSFileProviderItem = if modificationDate == nil {
+                MockFileProviderItem(
+                    identifier: NSFileProviderItemIdentifier(templateMetadata.ocId),
+                    filename: name,
+                    isUploaded: false
+                )
+            } else {
+                Item(
+                    metadata: templateMetadata,
+                    parentItemIdentifier: .rootContainer,
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager
+                )
+            }
+            return await Item.create(
+                basedOn: template,
+                contents: contents,
+                account: account,
+                remoteInterface: remoteInterface,
+                progress: Progress(),
+                dbManager: dbManager,
+                log: log
+            )
+        }
+
+        let installRemoteFile: @Sendable () -> Void = { [weak remoteInterface] in
+            guard let rootItem = remoteInterface?.rootItem else { return }
+            let committed = MockRemoteItem(
+                identifier: committedIdentifier,
+                name: name,
+                remotePath: remotePath,
+                modificationDate: remoteModificationDate,
+                data: remoteContents,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            committed.parent = rootItem
+            rootItem.children = [committed]
+        }
+
+        let committedBeforeReply = firstFailure?.fileProviderCode == .serverUnreachable
+        if let firstFailure {
+            let dbManager = try openDatabase()
+            if committedBeforeReply {
+                remoteInterface.uploadHandler = { installRemoteFile() }
+            }
+            remoteInterface.uploadError = firstFailure.remoteError
+            let (item, error) = await create(using: dbManager)
+
+            XCTAssertNil(item)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, firstFailure.fileProviderCode)
+            XCTAssertEqual(remoteInterface.lastUploadChecksumHeader, Self.attemptedChecksum)
+            let pendingCreate = dbManager.pendingCreateUpload(itemIdentifier: templateMetadata.ocId)
+            XCTAssertEqual(pendingCreate?.checksum, committedBeforeReply ? Self.attemptedChecksum : nil)
+            XCTAssertNil(dbManager.itemMetadata(ocId: committedIdentifier))
+            XCTAssertEqual(rootItem.children.first?.data, committedBeforeReply ? remoteContents : nil)
+            remoteInterface.uploadHandler = nil
+            remoteInterface.uploadError = nil
+        }
+        if rootItem.children.isEmpty {
+            installRemoteFile()
+        }
+        if retryOnceWhileOffline {
+            let dbManager = try openDatabase()
+            try await dbManager.writer.write { [itemIdentifier = templateMetadata.ocId] db in
+                try db.execute(
+                    sql: "UPDATE pendingCreateUpload SET startedAt = 1 WHERE itemIdentifier = ?",
+                    arguments: [itemIdentifier]
+                )
+            }
+            let offline = NKError(error: URLError(.notConnectedToInternet))
+            remoteInterface.enumerateErrorBySuffix[name] = offline
+            remoteInterface.uploadError = offline
+            let (item, error) = await create(using: dbManager)
+
+            XCTAssertNil(item)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+            XCTAssertEqual(dbManager.pendingCreateUpload(itemIdentifier: templateMetadata.ocId)?.checksum, Self.attemptedChecksum)
+            XCTAssertNil(dbManager.itemMetadata(ocId: committedIdentifier))
+            remoteInterface.enumerateErrorBySuffix.removeValue(forKey: name)
+            remoteInterface.uploadError = nil
+        }
+        if retryOnceWhileDestinationIsUnavailable {
+            let dbManager = try openDatabase()
+            remoteInterface.enumerateErrorBySuffix[name] = NKError(statusCode: 503, fallbackDescription: "Destination lookup failed")
+            var failedDestinationLookups = 0
+            remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+                if path == remotePath, depth == .target {
+                    failedDestinationLookups += 1
+                }
+            }
+            let (item, error) = await create(using: dbManager)
+
+            XCTAssertNil(item)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+            XCTAssertEqual(failedDestinationLookups, 1)
+            XCTAssertEqual(dbManager.pendingCreateUpload(itemIdentifier: templateMetadata.ocId)?.checksum, Self.attemptedChecksum)
+            XCTAssertNil(dbManager.itemMetadata(ocId: committedIdentifier))
+            remoteInterface.enumerateErrorBySuffix.removeValue(forKey: name)
+            remoteInterface.enumerateCallHandler = nil
+        }
+        if shouldRecover, !destinationInitiallyAbsent {
+            rootItem.quotaAvailableBytes = 0
+        }
+
+        var retryTargetReads = 0
+        remoteInterface.enumerateCallHandler = { [weak remoteInterface] path, depth, _, _, _, _, _, _ in
+            guard path == remotePath, depth == .target else { return }
+            retryTargetReads += 1
+            if destinationInitiallyAbsent {
+                remoteInterface?.enumerateErrorBySuffix[name] = retryTargetReads == 1
+                    ? NKError(statusCode: 404, fallbackDescription: "Not Found")
+                    : nil
+            }
+        }
+        try retryContents.write(to: contents)
+        let dbManager = try openDatabase()
+        let (item, error) = await create(using: dbManager)
+
+        let remoteItem = try XCTUnwrap(rootItem.children.first)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+        XCTAssertEqual(rootItem.children.count, 1)
+        XCTAssertEqual(remoteItem.data, remoteContents)
+        XCTAssertNil(dbManager.itemMetadata(ocId: templateMetadata.ocId))
+        let hasMatchingPriorAttempt = committedBeforeReply && retryContents == Self.attemptedContents
+        XCTAssertEqual(
+            dbManager.pendingCreateUpload(itemIdentifier: templateMetadata.ocId)?.checksum,
+            hasMatchingPriorAttempt && !shouldRecover ? Self.attemptedChecksum : nil
+        )
+        if hasMatchingPriorAttempt {
+            XCTAssertEqual(retryTargetReads, destinationInitiallyAbsent ? 2 : 1)
+            XCTAssertEqual(remoteInterface.uploadOperationCount, destinationInitiallyAbsent ? 2 : 1)
+        }
+        if shouldRecover {
+            XCTAssertNil(error)
+            XCTAssertEqual(item?.itemIdentifier.rawValue, committedIdentifier)
+            XCTAssertEqual(item?.metadata.etag, remoteItem.versionIdentifier)
+            XCTAssertEqual(dbManager.itemMetadata(ocId: committedIdentifier)?.uploaded, true)
+        } else {
+            XCTAssertNil(item)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .filenameCollision)
+            let occupant = (error as NSError?)?.userInfo[NSFileProviderErrorItemKey] as? NSFileProviderItem
+            XCTAssertEqual(occupant?.itemIdentifier.rawValue, committedIdentifier)
+            XCTAssertNil(dbManager.itemMetadata(ocId: committedIdentifier))
+        }
+    }
+
+    func testCreateRecoversMatchingChecksumAfterLostResponse() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            shouldRecover: true
+        )
+    }
+
+    func testCreateRecoversMatchingChecksumAfterAnOfflineRetryPastTheOldCutoff() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            retryOnceWhileOffline: true,
+            shouldRecover: true
+        )
+    }
+
+    func testCreateRecoversMatchingChecksumAfterProxyErrors() async throws {
+        for status in [520, 524] {
+            rootItem.children = []
+            rootItem.quotaAvailableBytes = -1
+            try await assertCreateChecksumRecovery(
+                remoteChecksum: Self.attemptedChecksum,
+                firstFailure: (
+                    NKError(statusCode: status, fallbackDescription: "Lost origin reply"),
+                    .serverUnreachable
+                ),
+                shouldRecover: true
+            )
+        }
+    }
+
+    func testCreateRecoversMatchingChecksumWhenDestinationAppearsDuringRetry() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            destinationInitiallyAbsent: true,
+            shouldRecover: true
+        )
+    }
+
+    func testCreateRetriesWhenRecoveryLookupFails() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            retryOnceWhileDestinationIsUnavailable: true,
+            shouldRecover: true
+        )
+    }
+
+    func testCreateKeepsCollisionWhenPostPreconditionLookupHasDifferentChecksum() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.differentChecksum,
+            remoteContents: Self.differentContents,
+            destinationInitiallyAbsent: true
+        )
+    }
+
+    func testCreateKeepsCollisionAfterLostResponseWhenRemoteChecksumDiffers() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.differentChecksum,
+            remoteContents: Self.differentContents
+        )
+    }
+
+    func testCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            shouldRecover: true
+        )
+    }
+
+    func testCreateKeepsCollisionForMatchingSizeAndMtimeWithNoPriorAttempt() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            firstFailure: nil
+        )
+    }
+
+    func testCreateKeepsCollisionAfterLostResponseWhenLocalContentsChanged() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            retryContents: Self.differentContents
+        )
+    }
+
+    func testCreateKeepsCollisionForMatchingChecksumWithNoPriorAttempt() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            firstFailure: nil
+        )
+    }
+
+    func testCreateKeepsCollisionForMatchingChecksumAfterDefiniteRejection() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            firstFailure: (
+                NKError(statusCode: 507, fallbackDescription: "Insufficient Storage"),
+                .insufficientQuota
+            )
         )
     }
 
@@ -1214,6 +1518,103 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(createdItem?.isUploaded, false)
         XCTAssertEqual(createdItem?.isDownloaded, true)
         XCTAssertTrue(rootItem.children.isEmpty)
+    }
+
+    func testCreateUsesParentFromNormalizedDAVRoot() async throws {
+        let account = Account(user: "user", id: "userId", serverUrl: "https://bücher.de/instance/", password: "password")
+        let root = MockRemoteItem.rootItem(account: account)
+        root.remotePath = "https://xn--bcher-kva.de/instance" + Account.webDavFilesUrlSuffix + account.id
+        let folder = MockRemoteItem(
+            identifier: "parent-id",
+            name: "folder",
+            remotePath: root.remotePath + "/folder",
+            directory: true,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        folder.parent = root
+        root.children = [folder]
+
+        let log = FileProviderLogMock()
+        let databaseDirectory = makeDatabaseDirectory()
+        defer { try? FileManager.default.removeItem(at: databaseDirectory) }
+        let dbManager = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseDirectory,
+            fileProviderDomainIdentifier: NSFileProviderDomainIdentifier(UUID().uuidString),
+            log: log
+        )
+        dbManager.addItemMetadata(folder.toItemMetadata(account: account))
+
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: root)
+        let ignoredFiles = IgnoredFilesMatcher(ignoreList: ["/folder/ignored.tmp"], log: log)
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Self.attemptedContents.write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+
+        func create(_ name: String) async -> (Item?, Error?) {
+            let metadata = SendableItemMetadata(ocId: "local-\(name)", fileName: name, account: account)
+            let template = Item(
+                metadata: metadata,
+                parentItemIdentifier: NSFileProviderItemIdentifier(folder.identifier),
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager
+            )
+            return await Item.create(
+                basedOn: template,
+                contents: contents,
+                account: account,
+                remoteInterface: remoteInterface,
+                ignoredFiles: ignoredFiles,
+                progress: Progress(),
+                dbManager: dbManager,
+                log: log
+            )
+        }
+
+        let (ignored, ignoredError) = await create("ignored.tmp")
+        XCTAssertEqual((ignoredError as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(ignored?.isUploaded, false)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+
+        let name = "document.txt"
+        let destination = folder.remotePath + "/" + name
+        let committedIdentifier = "committed-id"
+        remoteInterface.targetChecksumsByPath[destination] = Self.attemptedChecksum
+        remoteInterface.uploadError = NKError(error: URLError(.networkConnectionLost))
+        remoteInterface.uploadHandler = { [weak remoteInterface] in
+            guard let parent = remoteInterface?.rootItem?.children.first else { return }
+            let file = MockRemoteItem(
+                identifier: committedIdentifier,
+                name: name,
+                remotePath: destination,
+                data: Self.attemptedContents,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            file.parent = parent
+            parent.children = [file]
+        }
+
+        let (firstItem, firstError) = await create(name)
+        XCTAssertNil(firstItem)
+        XCTAssertEqual((firstError as? NSFileProviderError)?.code, .serverUnreachable)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        remoteInterface.uploadError = nil
+        remoteInterface.uploadHandler = nil
+
+        let (created, error) = await create(name)
+        XCTAssertNil(error)
+        XCTAssertEqual(created?.itemIdentifier.rawValue, committedIdentifier)
+        XCTAssertEqual(created?.parentItemIdentifier.rawValue, folder.identifier)
+        XCTAssertEqual(dbManager.itemMetadata(ocId: committedIdentifier)?.remotePath(), destination)
+        XCTAssertEqual(folder.children.map(\.name), [name])
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
     }
 
     func testCreateLockFileTriggersRemoteLockInsteadOfUpload() async throws {

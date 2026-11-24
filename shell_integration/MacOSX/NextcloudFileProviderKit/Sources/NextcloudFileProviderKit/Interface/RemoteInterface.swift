@@ -165,6 +165,45 @@ public protocol RemoteInterface: Sendable {
     ) async -> AuthenticationAttemptResultState
 }
 
+extension RemoteInterface {
+    /// Read the destination without recording it in the metadata database.
+    func uploadDestination(
+        at remotePath: String,
+        account: Account,
+        sourceMetadata: SendableItemMetadata? = nil,
+        taskHandler: @Sendable @escaping (URLSessionTask) -> Void
+    ) async -> Result<(metadata: SendableItemMetadata, responseBody: Data?)?, NKError> {
+        guard !remotePath.contains(FilesDatabaseManager.holdingNameSeparator),
+              let relativePath = account.filesRootRelativePath(for: remotePath, sourceMetadata: sourceMetadata)
+        else {
+            return .failure(.urlError)
+        }
+
+        let (_, files, response, error) = await enumerate(
+            remotePath: remotePath,
+            depth: .target,
+            showHiddenFiles: true,
+            includeHiddenFiles: [],
+            requestBody: nil,
+            account: account,
+            options: .init(),
+            taskHandler: taskHandler
+        )
+        guard error == .success else {
+            return error.isNotFoundError ? .success(nil) : .failure(error)
+        }
+        guard let metadata = files.first?.toItemMetadata(),
+              !metadata.ocId.isEmpty,
+              metadata.account == account.ncKitAccount,
+              let responsePath = account.filesRootRelativePath(for: metadata.remotePath(), sourceMetadata: metadata),
+              responsePath.utf8.elementsEqual(relativePath.utf8)
+        else {
+            return .failure(.invalidResponseError)
+        }
+        return .success((metadata, response?.data))
+    }
+}
+
 public extension RemoteInterface {
     /// Callers share one capabilities request per account.
     /// Cancelling a caller stops its wait. The request continues only while other callers still need it.

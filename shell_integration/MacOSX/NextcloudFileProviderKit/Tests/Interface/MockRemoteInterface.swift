@@ -693,6 +693,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// Records the create-only precondition on the most recent upload.
     public var lastUploadIfNoneMatchHeader: String?
 
+    public private(set) var lastUploadChecksumHeader: String?
+
     /// Records the WebDAV `If` header the most recent upload call carried (nil if none).
     public var lastUploadIfHeader: String?
 
@@ -715,10 +717,20 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// which one folder's PROPFIND fails (e.g. a large container timing out) while the rest succeed.
     /// `.success` answers with a successful response which lists nothing.
     public var enumerateErrorBySuffix: [String: NKError] = [:]
+    public var targetChecksumsByPath: [String: String] = [:]
     public var enumerateResponseStatusCode = 200
 
     /// Test hook: how long a directory read of a path with the given suffix takes before it answers, as a slow server would.
     public var enumerateLatencyBySuffix: [String: Duration] = [:]
+
+    private static let davDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return formatter
+    }()
 
     public init(
         account: Account,
@@ -746,6 +758,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             filesPath = account.davFilesUrl
         } else if sanitisedPath.hasPrefix(account.trashUrl) {
             filesPath = account.trashUrl
+        } else if let rootItem,
+                  rootItem.account == account.ncKitAccount,
+                  (sanitisedPath + "/").hasPrefix(rootItem.remotePath + "/")
+        {
+            filesPath = rootItem.remotePath
         } else {
             print("Invalid files path! Cannot create sanitised path for \(path)")
             return nil
@@ -897,6 +914,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         uploadOperationCount += 1
         lastUploadIfMatchHeader = options.customHeader?["If-Match"]
         lastUploadIfNoneMatchHeader = options.customHeader?["If-None-Match"]
+        lastUploadChecksumHeader = options.customHeader?["OC-Checksum"]
         lastUploadIfHeader = options.customHeader?["If"]
 
         if let uploadRequest {
@@ -1383,7 +1401,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             )
         }
 
-        func generateResponse(itemCount: Int, finalPage: Bool, paginationHeaders: Bool = true) -> AFDataResponse<Data>? {
+        func generateResponse(
+            itemCount: Int,
+            finalPage: Bool,
+            paginationHeaders: Bool = true,
+            body: Data = Data()
+        ) -> AFDataResponse<Data>? {
             var responseHeaders: [String: String] = [:]
             if pagination, options.paginate, paginationHeaders {
                 responseHeaders["X-NC-PAGINATE"] = "true"
@@ -1410,10 +1433,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                     httpVersion: "HTTP/1.1",
                     headerFields: responseHeaders
                 ),
-                data: Data(),
+                data: body,
                 metrics: nil,
                 serializationDuration: 0,
-                result: .success(Data())
+                result: .success(body)
             )
         }
 
@@ -1458,7 +1481,19 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         switch depth {
             case .target:
-                let responseData = generateResponse(itemCount: 1, finalPage: true)
+                let checksum = targetChecksumsByPath[remotePath].map { "<oc:checksum>\($0)</oc:checksum>" } ?? ""
+                let modificationDate = Self.davDateFormatter.string(from: item.modificationDate)
+                let body = Data("""
+                <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+                    <d:response><d:propstat><d:prop>
+                        <oc:id>\(item.identifier)</oc:id>
+                        <oc:checksums>\(checksum)</oc:checksums>
+                        <d:getcontentlength>\(item.size)</d:getcontentlength>
+                        <d:getlastmodified>\(modificationDate)</d:getlastmodified>
+                    </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+                </d:multistatus>
+                """.utf8)
+                let responseData = generateResponse(itemCount: 1, finalPage: true, body: body)
                 return (account.ncKitAccount, [item.toNKFile()], responseData, .success)
             case .targetAndDirectChildren:
                 let files = [item.toNKFile()] + item.children.map { $0.toNKFile(asListedByParent: true) }

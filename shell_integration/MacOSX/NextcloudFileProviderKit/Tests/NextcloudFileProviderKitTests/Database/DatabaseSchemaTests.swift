@@ -6,6 +6,7 @@ import Foundation
 import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+import os
 import Testing
 
 extension DatabaseTestSuites {
@@ -22,7 +23,7 @@ extension DatabaseTestSuites {
             }
 
             #expect(!tables.contains(false))
-            #expect(DatabaseSchema.tableNames.count == 7)
+            #expect(DatabaseSchema.tableNames.count == 8)
         }
 
         @Test func theSchemaIsPinned() throws {
@@ -48,7 +49,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "fcc17d71e87a19fec2618ee2af02dde59a20dab172662ebcdc6d7023fb64258f", "Schema:\n\(schema)")
+            #expect(digest == "3c354ee7197939ef46b8318fc9b165002ec1d62f963ba2d41c32a8a024b52e09", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -67,6 +68,175 @@ extension DatabaseTestSuites {
             #expect(reopened.storeIdentity == manager.storeIdentity)
             let version = try reopened.writer.read { db in try Int.fetchOne(db, sql: "PRAGMA user_version") }
             #expect(version == StoreVersion.current)
+        }
+
+        @Test func initialSchemaIncludesTheCreateUploadJournal() throws {
+            let database = try DatabaseQueue()
+            try DatabaseSchema.migrator.migrate(database, upTo: "v1_initial")
+
+            #expect(try database.read { db in try db.tableExists(PendingCreateUploadRecord.databaseTableName) })
+        }
+
+        @Test func oldPendingCreateUploadSurvivesReopeningAndStaleCleanupKeepsTheNewAttempt() throws {
+            let account = DatabaseTestSuites.account
+            let attempt = PendingCreateUploadRecord(
+                account: account.ncKitAccount,
+                itemIdentifier: "template-id",
+                remotePath: account.davFilesUrl + "/file.txt",
+                checksum: "SHA256:" + String(repeating: "a", count: 64)
+            )
+            try #require(manager.recordPendingCreateUpload(attempt))
+            try markCreateAttemptAsOld(attempt)
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+            let unrelatedAttempt = makePendingCreateAttempt(for: "other-item")
+            try #require(manager.recordPendingCreateUpload(unrelatedAttempt))
+
+            let databaseURL = try #require(manager.databaseURL)
+            let reopened = try FilesDatabaseManager(
+                account: account,
+                databaseDirectory: databaseURL.deletingLastPathComponent(),
+                fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
+            )
+            let persisted = try #require(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier))
+            #expect(persisted.attemptIdentifier == attempt.attemptIdentifier)
+            #expect(persisted.remotePath == attempt.remotePath)
+            #expect(persisted.checksum == attempt.checksum)
+            #expect(reopened.pendingCreateUpload(itemIdentifier: unrelatedAttempt.itemIdentifier)?.attemptIdentifier == unrelatedAttempt.attemptIdentifier)
+            #expect(reopened.itemMetadata(ocId: attempt.itemIdentifier) == nil)
+
+            let newer = PendingCreateUploadRecord(
+                account: account.ncKitAccount,
+                itemIdentifier: attempt.itemIdentifier,
+                remotePath: account.davFilesUrl + "/renamed.txt",
+                checksum: attempt.checksum
+            )
+            try #require(reopened.recordPendingCreateUpload(newer))
+            manager.discardPendingCreateUpload(attempt)
+            #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == newer.attemptIdentifier)
+
+            let originalFile = DatabaseTestSuites.makeFile(ocId: "original", fileName: "file.txt")
+            #expect(manager.saveCreatedFile(originalFile, attempt: attempt))
+            #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == newer.attemptIdentifier)
+
+            let renamedFile = DatabaseTestSuites.makeFile(ocId: "renamed", fileName: "renamed.txt")
+            #expect(reopened.saveCreatedFile(renamedFile, attempt: newer))
+            #expect(manager.itemMetadata(ocId: renamedFile.ocId)?.fileName == "renamed.txt")
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier) == nil)
+        }
+
+        @Test(arguments: [false, true], [false, true])
+        func createBarrierRemovesOnlyUnchangedSnapshotAfterSuccess(fails: Bool, finishedAttemptIsOld: Bool) throws {
+            let (cleanup, barriers) = makeCreateUploadJournalCleanup()
+            defer { cleanup.invalidate() }
+            let finishedAttempt = makePendingCreateAttempt(for: "finished-item")
+            let oldAttempt = makePendingCreateAttempt(for: "edited-item")
+            let foreignAttempt = makePendingCreateAttempt(for: "foreign-item", account: "other-account")
+            try #require(manager.recordPendingCreateUpload(finishedAttempt))
+            if finishedAttemptIsOld {
+                try markCreateAttemptAsOld(finishedAttempt)
+            }
+            try #require(manager.recordPendingCreateUpload(oldAttempt))
+            try manager.writer.write { db in
+                try foreignAttempt.insert(db)
+            }
+
+            cleanup.setDatabase(manager)
+            cleanup.schedule()
+            let completeBarrier = try #require(barriers.withLock { $0.first })
+
+            let editedAttempt = makePendingCreateAttempt(for: oldAttempt.itemIdentifier)
+            try #require(manager.recordPendingCreateUpload(editedAttempt))
+            let newAttempt = makePendingCreateAttempt(for: "new-item")
+            try #require(manager.recordPendingCreateUpload(newAttempt))
+            completeBarrier(fails ? URLError(.notConnectedToInternet) : nil)
+
+            let remainingAttempts = try manager.writer.read { db in
+                try Set(PendingCreateUploadRecord.fetchAll(db).map(\.attemptIdentifier))
+            }
+            var expectedAttempts = Set([editedAttempt, newAttempt, foreignAttempt].map(\.attemptIdentifier))
+            if fails {
+                expectedAttempts.insert(finishedAttempt.attemptIdentifier)
+            }
+            #expect(remainingAttempts == expectedAttempts)
+        }
+
+        @Test(arguments: [false, true])
+        func createStartedDuringBarrierDefersCleanupUntilAnotherSuccess(finishesBeforeReply: Bool) throws {
+            let (cleanup, barriers) = makeCreateUploadJournalCleanup()
+            defer { cleanup.invalidate() }
+            let attempt = makePendingCreateAttempt(for: "pending-item")
+            try #require(manager.recordPendingCreateUpload(attempt))
+
+            cleanup.setDatabase(manager)
+            cleanup.schedule()
+            let firstBarrier = try #require(barriers.withLock { $0.first })
+            cleanup.createStarted()
+            if finishesBeforeReply {
+                cleanup.createFinished()
+            }
+            #expect(barriers.withLock { $0.count } == 1)
+            firstBarrier(nil)
+
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+            if !finishesBeforeReply {
+                #expect(barriers.withLock { $0.count } == 1)
+                cleanup.createFinished()
+            }
+            #expect(barriers.withLock { $0.count } == 2)
+            let secondBarrier = try #require(barriers.withLock { $0.last })
+            secondBarrier(nil)
+
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier) == nil)
+        }
+
+        @Test(arguments: [false, true])
+        func createBarrierFromOldDatabaseCannotRemoveAttempts(invalidate: Bool) throws {
+            let (cleanup, barriers) = makeCreateUploadJournalCleanup()
+            defer { cleanup.invalidate() }
+            let attempt = makePendingCreateAttempt(for: "pending-item")
+            try #require(manager.recordPendingCreateUpload(attempt))
+            cleanup.setDatabase(manager)
+            cleanup.schedule()
+            let oldBarrier = try #require(barriers.withLock { $0.first })
+
+            if invalidate {
+                cleanup.invalidate()
+            } else {
+                cleanup.setDatabase(DatabaseTestSuites.makeManager())
+            }
+            oldBarrier(nil)
+
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+        }
+
+        private typealias BarrierCompletion = @Sendable ((any Error)?) -> Void
+
+        private func makeCreateUploadJournalCleanup() -> (CreateUploadJournalCleanup, OSAllocatedUnfairLock<[BarrierCompletion]>) {
+            let barriers = OSAllocatedUnfairLock(initialState: [BarrierCompletion]())
+            let cleanup = CreateUploadJournalCleanup { completion in
+                barriers.withLock { $0.append(completion) }
+            }
+            return (cleanup, barriers)
+        }
+
+        private func makePendingCreateAttempt(for itemIdentifier: String, account: String = DatabaseTestSuites.account.ncKitAccount) -> PendingCreateUploadRecord {
+            PendingCreateUploadRecord(
+                account: account,
+                itemIdentifier: itemIdentifier,
+                remotePath: DatabaseTestSuites.account.davFilesUrl + "/\(itemIdentifier).txt",
+                checksum: "SHA256:" + String(repeating: "a", count: 64)
+            )
+        }
+
+        private func markCreateAttemptAsOld(_ attempt: PendingCreateUploadRecord) throws {
+            try manager.writer.write { db in
+                try db.execute(
+                    sql: "UPDATE pendingCreateUpload SET startedAt = 1 WHERE attemptIdentifier = ?",
+                    arguments: [attempt.attemptIdentifier]
+                )
+            }
         }
 
         @Test func aCorruptDatabaseFileIsSetAsideAndReplaced() throws {
