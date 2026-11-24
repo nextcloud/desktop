@@ -60,9 +60,9 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     )
     private static let attemptedContents = Data("stored contents".utf8)
     private static let attemptedChecksum = "SHA256:e78d42f505e9545356b716a57342aaa87c469b579ea440dd5eb8348d66521bbc"
+    private static let uploadedModificationDate = Date(timeIntervalSince1970: 1_700_000_000)
     private static let differentContents = Data("edited contents".utf8)
     private static let differentChecksum = "SHA256:9369c08d1eda93053bb7eb7762af624349d64dd00a876230f5c524b7925b9281"
-    private static let uploadedModificationDate = Date(timeIntervalSince1970: 1_700_000_000)
 
     var rootItem: MockRemoteItem!
     static let dbManager = try! FilesDatabaseManager(account: account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("test"), log: FileProviderLogMock())
@@ -483,12 +483,15 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         remoteChecksum: String?,
         remoteContents: Data = ItemCreateTests.attemptedContents,
         remoteModificationDate: Date = ItemCreateTests.uploadedModificationDate,
+        remoteListsModificationDate: Bool = true,
         retryContents: Data = ItemCreateTests.attemptedContents,
         modificationDate: Date? = ItemCreateTests.uploadedModificationDate.addingTimeInterval(0.5),
         firstFailure: (remoteError: NKError, fileProviderCode: NSFileProviderError.Code)? = (
             NKError(error: URLError(.networkConnectionLost)),
             .serverUnreachable
         ),
+        forcedChunkSize: Int? = nil,
+        failsBeforeAssembly: Bool = false,
         retryOnceWhileOffline: Bool = false,
         retryOnceWhileDestinationIsUnavailable: Bool = false,
         destinationInitiallyAbsent: Bool = false,
@@ -500,6 +503,9 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         let committedIdentifier = "committed-id"
         let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
         remoteInterface.targetChecksumsByPath[remotePath] = remoteChecksum
+        if !remoteListsModificationDate {
+            remoteInterface.targetPathsWithoutModificationDate.insert(remotePath)
+        }
         var templateMetadata = SendableItemMetadata(ocId: "stable-template-id", fileName: name, account: account)
         templateMetadata.classFile = NKTypeClassFile.document.rawValue
         if let modificationDate {
@@ -548,6 +554,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
                 contents: contents,
                 account: account,
                 remoteInterface: remoteInterface,
+                forcedChunkSize: forcedChunkSize,
                 progress: Progress(),
                 dbManager: dbManager,
                 log: log
@@ -571,24 +578,38 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             rootItem.children = [committed]
         }
 
-        let committedBeforeReply = firstFailure?.fileProviderCode == .serverUnreachable
+        let committedBeforeReply = firstFailure?.fileProviderCode == .serverUnreachable && !failsBeforeAssembly
+        let collidedOnAssembly = firstFailure?.fileProviderCode == .filenameCollision
         if let firstFailure {
             let dbManager = try openDatabase()
             if committedBeforeReply {
                 remoteInterface.uploadHandler = { installRemoteFile() }
             }
-            remoteInterface.uploadError = firstFailure.remoteError
+            if collidedOnAssembly {
+                installRemoteFile()
+            } else if failsBeforeAssembly {
+                remoteInterface.chunkTransferError = firstFailure.remoteError
+            } else {
+                remoteInterface.uploadError = firstFailure.remoteError
+            }
             let (item, error) = await create(using: dbManager)
 
             XCTAssertNil(item)
             XCTAssertEqual((error as? NSFileProviderError)?.code, firstFailure.fileProviderCode)
-            XCTAssertEqual(remoteInterface.lastUploadChecksumHeader, Self.attemptedChecksum)
+            if forcedChunkSize != nil {
+                XCTAssertEqual(remoteInterface.chunkUploadOperationCount, 1)
+                XCTAssertNil(remoteInterface.lastChunkUploadChecksumHeader)
+                XCTAssertEqual(remoteInterface.lastChunkAssemblyChecksum, failsBeforeAssembly ? nil : Self.attemptedChecksum)
+            } else {
+                XCTAssertEqual(remoteInterface.lastUploadChecksumHeader, Self.attemptedChecksum)
+            }
             let pendingCreate = dbManager.pendingCreateUpload(itemIdentifier: templateMetadata.ocId)
             XCTAssertEqual(pendingCreate?.checksum, committedBeforeReply ? Self.attemptedChecksum : nil)
             XCTAssertNil(dbManager.itemMetadata(ocId: committedIdentifier))
-            XCTAssertEqual(rootItem.children.first?.data, committedBeforeReply ? remoteContents : nil)
+            XCTAssertEqual(rootItem.children.first?.data, committedBeforeReply || collidedOnAssembly ? remoteContents : nil)
             remoteInterface.uploadHandler = nil
             remoteInterface.uploadError = nil
+            remoteInterface.chunkTransferError = nil
         }
         if rootItem.children.isEmpty {
             installRemoteFile()
@@ -662,7 +683,13 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         )
         if hasMatchingPriorAttempt {
             XCTAssertEqual(retryTargetReads, destinationInitiallyAbsent ? 2 : 1)
-            XCTAssertEqual(remoteInterface.uploadOperationCount, destinationInitiallyAbsent ? 2 : 1)
+            if forcedChunkSize == nil {
+                XCTAssertEqual(remoteInterface.uploadOperationCount, destinationInitiallyAbsent ? 2 : 1)
+            }
+        }
+        if forcedChunkSize != nil {
+            let skippedChunkUpload = hasMatchingPriorAttempt && !destinationInitiallyAbsent
+            XCTAssertEqual(remoteInterface.chunkUploadOperationCount, skippedChunkUpload ? 1 : 2)
         }
         if shouldRecover {
             XCTAssertNil(error)
@@ -724,6 +751,15 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testChunkedCreateRetriesWhenRecoveryLookupFails() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            forcedChunkSize: 4,
+            retryOnceWhileDestinationIsUnavailable: true,
+            shouldRecover: true
+        )
+    }
+
     func testCreateKeepsCollisionWhenPostPreconditionLookupHasDifferentChecksum() async throws {
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.differentChecksum,
@@ -774,6 +810,87 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
                 NKError(statusCode: 507, fallbackDescription: "Insufficient Storage"),
                 .insufficientQuota
             )
+        )
+    }
+
+    func testChunkedCreateRecoversMatchingChecksumAfterLostMoveResponse() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            firstFailure: (
+                NKError(error: URLError(.timedOut)),
+                .serverUnreachable
+            ),
+            forcedChunkSize: 4,
+            shouldRecover: true
+        )
+    }
+
+    func testChunkedCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            remoteContents: Self.differentContents,
+            forcedChunkSize: 4,
+            shouldRecover: true
+        )
+    }
+
+    func testChunkedCreateKeepsCollisionForDifferentSizeWhenRemoteChecksumIsMissing() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            remoteContents: Self.attemptedContents + Data([0]),
+            forcedChunkSize: 4
+        )
+    }
+
+    func testChunkedCreateKeepsCollisionForDifferentMtimeWhenRemoteChecksumIsMissing() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            remoteModificationDate: Self.uploadedModificationDate.addingTimeInterval(1),
+            forcedChunkSize: 4
+        )
+    }
+
+    func testChunkedCreateKeepsCollisionWhenMtimeWasNotSentAndRemoteChecksumIsMissing() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            modificationDate: nil,
+            forcedChunkSize: 4
+        )
+    }
+
+    func testChunkedCreateKeepsCollisionWhenRemoteMtimeAndChecksumAreMissing() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: nil,
+            remoteListsModificationDate: false,
+            forcedChunkSize: 4
+        )
+    }
+
+    func testChunkedCreateRecoversMatchingChecksumWhenDestinationAppearsDuringRetry() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            forcedChunkSize: 4,
+            destinationInitiallyAbsent: true,
+            shouldRecover: true
+        )
+    }
+
+    func testChunkedCreateKeepsCollisionAfterChunkTransferFails() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            forcedChunkSize: 4,
+            failsBeforeAssembly: true
+        )
+    }
+
+    func testChunkedCreateKeepsCollisionAfterMovePreconditionFails() async throws {
+        try await assertCreateChecksumRecovery(
+            remoteChecksum: Self.attemptedChecksum,
+            firstFailure: (
+                NKError(statusCode: 412, fallbackDescription: "Precondition Failed"),
+                .filenameCollision
+            ),
+            forcedChunkSize: 4
         )
     }
 
@@ -1394,11 +1511,14 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
 
         // Seed a prior interrupted attempt for the same item, contents and destination.
         let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let log = FileProviderLogMock()
+        let checksum = try CreateUploadChecksum.header(forFileAt: tempUrl.path, cancellation: NetworkOperationCancellation(log: log))
         let chunkUploadId = chunkUploadIdentifier(
             forItemWithIdentifier: illegalChunkUploadId,
             fileSize: Int64(tempData.count),
             modificationDate: modificationDate,
-            createDestination: Self.account.davFilesUrl + "/file"
+            createDestination: Self.account.davFilesUrl + "/file",
+            createChecksum: checksum
         )
         XCTAssertTrue(
             chunkUploadId.hasPrefix(
@@ -1451,7 +1571,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             forcedChunkSize: chunkSize,
             progress: Progress(),
             dbManager: Self.dbManager,
-            log: FileProviderLogMock()
+            log: log
         )
 
         let createdItem = try XCTUnwrap(createdItemMaybe)
