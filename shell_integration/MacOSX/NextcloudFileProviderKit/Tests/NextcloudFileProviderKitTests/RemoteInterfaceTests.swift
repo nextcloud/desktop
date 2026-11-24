@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
 import Alamofire
+@preconcurrency import FileProvider
 import Foundation
 import NextcloudCapabilitiesKit
 @testable import NextcloudFileProviderKit
