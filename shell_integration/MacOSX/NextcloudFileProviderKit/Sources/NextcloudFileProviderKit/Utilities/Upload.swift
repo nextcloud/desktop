@@ -414,6 +414,14 @@ private func performUpload(
         return (nil, nil, nil, nil, .other(.metadataDatabaseUnreadable), nil)
     }
 
+    if creatingNewFile,
+       priorAttempt == nil,
+       remainingChunks.isEmpty,
+       let result = await checkDestination()
+    {
+        return result
+    }
+
     let (_, file, chunksDirectory, failure) = await remoteInterface.chunkedUpload(
         localPath: localFilePath,
         remotePath: remotePath,
