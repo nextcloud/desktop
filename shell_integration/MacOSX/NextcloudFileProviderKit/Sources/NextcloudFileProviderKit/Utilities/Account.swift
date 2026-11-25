@@ -56,9 +56,16 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
     ///
     /// Paths outside the files root, such as trash paths, do not have a sync-relative path.
     public func filesRootRelativePath(for remotePath: String) -> String? {
-        let filesRootPrefix = davFilesUrl + "/"
-        guard remotePath.hasPrefix(filesRootPrefix) else { return nil }
-        return String(remotePath.dropFirst(filesRootPrefix.count))
+        filesRootRelativePath(for: remotePath, sourceMetadata: nil)
+    }
+
+    func filesRootRelativePath(for remotePath: String, sourceMetadata: SendableItemMetadata?) -> String? {
+        guard let root = matchingDAVReadRoot(for: remotePath, roots: [davFilesUrl], sourceMetadata: sourceMetadata) else {
+            return nil
+        }
+        let prefix = (root + "/").utf8
+        guard remotePath.utf8.starts(with: prefix) else { return nil }
+        return String(decoding: remotePath.utf8.dropFirst(prefix.count), as: UTF8.self)
     }
 
     func ownsDAVReadURL(_ url: String, sourceMetadata: SendableItemMetadata? = nil) -> Bool {
@@ -98,7 +105,7 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
               sourceMetadata.urlBase.utf8.elementsEqual(serverUrl.utf8),
               sourceMetadata.userId.utf8.elementsEqual(id.utf8)
         else {
-            return false
+            return nil
         }
 
         // NextcloudKit joins the scheme, host and port with the decoded DAV parent path.
