@@ -226,6 +226,14 @@ func upload(
         .where { $0.remoteChunkStoreFolderName == chunkUploadId }
         .toUnmanagedResults()
 
+    if creatingNewFile,
+       priorAttempt == nil,
+       remainingChunks.isEmpty,
+       let result = await checkDestination()
+    {
+        return result
+    }
+
     let (_, file, chunksDirectory, failure) = await remoteInterface.chunkedUpload(
         localPath: localFilePath,
         remotePath: remotePath,
