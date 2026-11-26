@@ -515,19 +515,21 @@ if(NOT DEFINED APPLICATION_FOLDER_ICON_INDEX)
     set(APPLICATION_FOLDER_ICON_INDEX 0)
 endif()
 
+add_subdirectory("${CMAKE_SOURCE_DIR}/cmake/svgtopng" svgtopng)
+ecm_mark_nongui_executable(svgtopng)
+
 set(STATE_ICONS_COLORS colored black white)
+set(STATE_ICONS_NAMES state-error state-ok state-pause state-sync state-offline state-warning)
+set(STATE_ICONS_PNG)
 
+# The build renders the state icons into the build directory and embeds them under the names the client looks up.
 foreach(state_icons_color ${STATE_ICONS_COLORS})
-    set(STATE_ICONS_PATH "${theme_dir}/${state_icons_color}/")
-
-    message("Generating state icons from SVG in path: ${STATE_ICONS_PATH}")
-
-    file(GLOB_RECURSE STATE_ICONS_SVG "${STATE_ICONS_PATH}/state-*.svg")
-
-    foreach(state_icon_svg ${STATE_ICONS_SVG})
-        get_filename_component(status_icon_name_wle ${state_icon_svg} NAME_WLE)
+    foreach(state_icon_name ${STATE_ICONS_NAMES})
         foreach(size IN ITEMS 16;32;64;128;256)
-            generate_sized_png_from_svg(${state_icon_svg} ${size} OUTPUT_ICON_FULL_NAME_WLE "${status_icon_name_wle}-${size}")
+            set(state_icon_png "${state_icons_color}/${state_icon_name}-${size}.png")
+            add_png_from_svg("${theme_dir}/${state_icons_color}/${STATE_SUBDIR}${state_icon_name}.svg" ${size} "${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}")
+            set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}" PROPERTIES QT_RESOURCE_ALIAS "theme/${state_icon_png}")
+            list(APPEND STATE_ICONS_PNG "${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}")
         endforeach()
     endforeach()
 endforeach()
@@ -613,6 +615,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
 endif()
 
 add_library(nextcloudCore STATIC ${final_src})
+qt_add_resources(nextcloudCore "stateicons" PREFIX "/client" FILES ${STATE_ICONS_PNG})
 add_qml_window_close_shortcut_check("${CMAKE_CURRENT_SOURCE_DIR}" nextcloudCore)
 
 target_link_libraries(nextcloudCore
