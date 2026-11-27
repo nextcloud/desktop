@@ -15,6 +15,17 @@ struct CraftMasterConfiguration: Decodable {
     let buildTests: Bool?
     let workOffline: Bool?
     let blueprintRoot: String?
+    let craftRoot: String
+    let kdeBlueprintsProbeURL: String?
+    let clientBlueprintsProbeURL: String?
+
+    var blueprintDirectory: URL {
+        if let blueprintRoot {
+            return URL(fileURLWithPath: blueprintRoot, isDirectory: true)
+        }
+        return URL(fileURLWithPath: craftRoot, isDirectory: true)
+            .appendingPathComponent("etc/blueprints/locations")
+    }
 
     init(
         at file: URL,
@@ -23,7 +34,10 @@ struct CraftMasterConfiguration: Decodable {
         craftMasterDirectory: URL,
         overrideFile: URL? = nil,
         buildTestsOverride: Bool? = nil,
-        blueprintRootOnly: Bool = false
+        blueprintRootOnly: Bool = false,
+        kdeBlueprintsURL: String? = nil,
+        clientBlueprintsURL: String? = nil,
+        prepareCraft: Bool = false
     ) throws {
         guard let reader = Bundle.module.url(forResource: "read_craftmaster_config", withExtension: "py") else {
             throw MacCrafterError.craftError("CraftMaster configuration reader is missing from mac-crafter's resources.")
@@ -47,6 +61,9 @@ struct CraftMasterConfiguration: Decodable {
             overrideFile?.path ?? "",
             buildTestsOverride.map { String($0) } ?? "",
             String(blueprintRootOnly),
+            kdeBlueprintsURL ?? "",
+            clientBlueprintsURL ?? "",
+            String(prepareCraft),
         ]
         task.standardOutput = output
         task.standardError = errors

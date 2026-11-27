@@ -122,30 +122,45 @@ struct Build: AsyncParsableCommand {
         at config: URL,
         target: String,
         craftMasterDirectory: URL,
-        overrideFile: URL? = nil
+        overrideFile: URL? = nil,
+        configuringCraft: Bool = false,
+        prepareCraft: Bool = false
     ) throws -> (
         kdeBlueprintsRevision: String?,
         clientBlueprintsRevision: String?,
+        kdeBlueprintsProbeURL: String,
+        clientBlueprintsProbeURL: String,
+        blueprintDirectory: URL,
         compileBuildType: String,
         buildType: String,
         buildTests: Bool,
         workOffline: Bool
     ) {
+        let kdeURL = craftGitURL(kdeBlueprintsGitUrl)
+        let clientURL = craftGitURL(clientBlueprintsGitUrl)
+        let useKDERevision = kdeURL == Self.defaultKDEBlueprintsURL
+        let useClientRevision = clientURL == Self.defaultClientBlueprintsURL
+        let readKDEMirror = configuringCraft && useKDERevision && kdeBlueprintsGitRef == nil
+        let readClientMirror = configuringCraft && useClientRevision && clientBlueprintsGitRef == nil
         let configuration = try CraftMasterConfiguration(
             at: config,
             target: target,
             blueprint: craftBlueprintName,
             craftMasterDirectory: craftMasterDirectory,
             overrideFile: overrideFile,
-            buildTestsOverride: buildTests
+            buildTestsOverride: buildTests,
+            kdeBlueprintsURL: readKDEMirror ? kdeURL : nil,
+            clientBlueprintsURL: readClientMirror ? clientURL : nil,
+            prepareCraft: prepareCraft
         )
 
         let compileBuildType = buildType ?? configuration.compileBuildType ?? "RelWithDebInfo"
-        let useKDERevision = craftGitURL(kdeBlueprintsGitUrl) == Self.defaultKDEBlueprintsURL
-        let useClientRevision = craftGitURL(clientBlueprintsGitUrl) == Self.defaultClientBlueprintsURL
         return (
             kdeBlueprintsRevision: useKDERevision ? configuration.kdeBlueprintsRevision : nil,
             clientBlueprintsRevision: useClientRevision ? configuration.clientBlueprintsRevision : nil,
+            kdeBlueprintsProbeURL: configuration.kdeBlueprintsProbeURL ?? kdeURL,
+            clientBlueprintsProbeURL: configuration.clientBlueprintsProbeURL ?? clientURL,
+            blueprintDirectory: configuration.blueprintDirectory,
             compileBuildType: compileBuildType,
             buildType: buildType ?? configuration.blueprintBuildType ?? compileBuildType,
             buildTests: configuration.buildTests ?? false,
@@ -153,7 +168,13 @@ struct Build: AsyncParsableCommand {
         )
     }
 
-    func craftBlueprintRoot(at config: URL, target: String, craftMasterDirectory: URL, craftTargetURL: URL) throws -> URL {
+    func craftBlueprintRoot(
+        at config: URL,
+        target: String,
+        craftMasterDirectory: URL,
+        craftTargetURL: URL,
+        prepareCraft: Bool = false
+    ) throws -> URL {
         let defaultRoot = craftTargetURL.appendingPathComponent("etc/blueprints/locations")
         guard kdeBlueprintsGitRef != nil else { return defaultRoot }
 
@@ -162,22 +183,22 @@ struct Build: AsyncParsableCommand {
             target: target,
             blueprint: craftBlueprintName,
             craftMasterDirectory: craftMasterDirectory,
-            blueprintRootOnly: true
+            blueprintRootOnly: true,
+            prepareCraft: prepareCraft
         )
-        guard let root = configuration.blueprintRoot else { return defaultRoot }
-        return URL(fileURLWithPath: root, isDirectory: true)
+        return configuration.blueprintDirectory
+    }
+
+    private func checkoutName(_ repositoryURL: String) -> String? {
+        repositoryURL.firstMatch(of: #/.*[\/:]([^.:|\n\/]+)/#).map { String($0.1) }
     }
 
     func blueprintOverrides(target: String, blueprintRoot: URL, registeringBlueprints: Bool = false) throws -> String? {
-        func checkoutName(_ repositoryURL: String) -> Substring? {
-            repositoryURL.firstMatch(of: #/.*[\/:]([^.:|\n\/]+)/#)?.1
-        }
-
         let kdeCheckout = checkoutName(kdeBlueprintsGitUrl)
         let legacyKDE = blueprintRoot.appendingPathComponent("craft-kde")
         let usesLegacyKDE = FileManager.default.fileExists(atPath: legacyKDE.path)
             || (registeringBlueprints && kdeCheckout == "craft-kde")
-        let kdeRecipeCheckout: Substring = usesLegacyKDE ? "craft-kde" : "craft-blueprints-kde"
+        let kdeRecipeCheckout = usesLegacyKDE ? "craft-kde" : "craft-blueprints-kde"
         let repositories = [
             (CraftMasterConfiguration.kdeBlueprintsRevisionKey, kdeBlueprintsGitRef, kdeCheckout == kdeRecipeCheckout),
             (CraftMasterConfiguration.clientBlueprintsRevisionKey, clientBlueprintsGitRef, checkoutName(clientBlueprintsGitUrl) == "craft-blueprints-nextcloud"),
@@ -277,7 +298,8 @@ struct Build: AsyncParsableCommand {
             at: craftMasterIni,
             target: craftTarget,
             craftMasterDirectory: craftMasterDir,
-            craftTargetURL: craftTargetURL
+            craftTargetURL: craftTargetURL,
+            prepareCraft: true
         )
         let overrideContent = try blueprintOverrides(
             target: craftTarget,
@@ -298,7 +320,9 @@ struct Build: AsyncParsableCommand {
             at: craftMasterIni,
             target: craftTarget,
             craftMasterDirectory: craftMasterDir,
-            overrideFile: overrideFile
+            overrideFile: overrideFile,
+            configuringCraft: configureCraft,
+            prepareCraft: true
         )
         let buildType = settings.buildType
         let buildTestsOption = "\(craftBlueprintName).buildTests=\(settings.buildTests ? "True" : "False")"
@@ -324,17 +348,23 @@ struct Build: AsyncParsableCommand {
             Log.info("Configuring required KDE Craft blueprint repositories...")
             stopwatch.record("Craft Blueprints Configuration")
 
+            let kdeCheckout = checkoutName(kdeBlueprintsGitUrl).map { settings.blueprintDirectory.appendingPathComponent($0) }
+            let clientCheckout = checkoutName(clientBlueprintsGitUrl).map { settings.blueprintDirectory.appendingPathComponent($0) }
             let kdeRepository = try await craftBlueprintRepository(
                 kdeBlueprintsGitUrl,
                 branch: kdeBlueprintsGitRef,
                 revision: settings.kdeBlueprintsRevision,
-                offline: settings.workOffline
+                offline: settings.workOffline,
+                probeURL: settings.kdeBlueprintsProbeURL,
+                checkout: kdeCheckout
             )
             let clientRepository = try await craftBlueprintRepository(
                 clientBlueprintsGitUrl,
                 branch: clientBlueprintsGitRef,
                 revision: settings.clientBlueprintsRevision,
-                offline: settings.workOffline
+                offline: settings.workOffline,
+                probeURL: settings.clientBlueprintsProbeURL,
+                checkout: clientCheckout
             )
             guard await craft(["--add-blueprint-repository", kdeRepository]) == 0 else {
                 throw MacCrafterError.craftError("Error adding KDE blueprint repository.")

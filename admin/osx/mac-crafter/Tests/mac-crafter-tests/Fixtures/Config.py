@@ -27,6 +27,9 @@ class Config:
             )
         return self.settings.has_section(entry)
 
+    def getSection(self, section):
+        return self.settings[section].items()
+
     def get(self, section, key, default=None, target=None):
         target_section = f"{target}-{section}"
         if (target_section, key) in self:

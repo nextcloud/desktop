@@ -98,6 +98,30 @@ struct CraftMasterConfigurationTests {
     }
 
     @Test
+    func loadsCustomCraftMasterModuleWithDataclasses() throws {
+        let customModule = """
+
+        from dataclasses import dataclass
+        from pickle import dumps, loads
+
+        @dataclass
+        class RecipeOption:
+            build_type: "str"
+
+        assert loads(dumps(RecipeOption("Debug"))).build_type == "Debug"
+        """
+
+        try withConfiguration(
+            "[GeneralSettings]\nCompile/BuildType = Debug\n",
+            fixtureSuffix: customModule
+        ) { file, craftMasterDirectory in
+            let settings = try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+
+            #expect(settings.compileBuildType == "Debug")
+        }
+    }
+
+    @Test
     func buildUsesConfiguredDefaults() throws {
         let contents = """
         [GeneralSettings]
@@ -147,16 +171,72 @@ struct CraftMasterConfigurationTests {
     }
 
     @Test
-    func buildUsesConfiguredOfflineMode() throws {
+    func usesFirstMatchingMirrorInTheConfiguredCraftTarget() throws {
+        try withConfiguration("") { file, craftMasterDirectory in
+            let directory = file.deletingLastPathComponent()
+            let targetName = "custom target"
+            let etc = directory.appendingPathComponent(targetName).appendingPathComponent("etc")
+            let contents = """
+            [Variables]
+            Root = \(directory.path)
+
+            [BlueprintSettings]
+            craft/craft-blueprints-kde.revision = stable-kde
+            craft/craft-blueprints-nextcloud.revision = stable-client
+
+            [\(target)-Settings]
+            Root = \(targetName)
+            """
+            let hosts = """
+            [First mirror]
+            host = https://github.com/nextcloud/craft-blueprints-kde
+            replace = https://mirror.example.test/kde-first
+
+            [Second mirror]
+            host = https://github.com/nextcloud/craft-blueprints-kde.git
+            replace = https://mirror.example.test/kde-second.git
+            """
+            try contents.write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.createDirectory(at: etc, withIntermediateDirectories: true)
+            try hosts.write(to: etc.appendingPathComponent("crafthosts.conf"), atomically: true, encoding: .utf8)
+            let craftCheckout = directory.appendingPathComponent("craft-clone")
+            try FileManager.default.createDirectory(at: craftCheckout, withIntermediateDirectories: true)
+            try "[Compile]\nBuildType = Debug\n".write(
+                to: craftCheckout.appendingPathComponent("CraftSettings.ini.template"),
+                atomically: true,
+                encoding: .utf8
+            )
+
+            let build = try Build.parse([])
+            let settings = try build.craftSettings(
+                at: file,
+                target: target,
+                craftMasterDirectory: craftMasterDirectory,
+                configuringCraft: true
+            )
+
+            #expect(settings.kdeBlueprintsProbeURL == "https://mirror.example.test/kde-first.git")
+            #expect(settings.clientBlueprintsProbeURL == "https://github.com/nextcloud/desktop-client-blueprints.git")
+            #expect(settings.compileBuildType == "Debug")
+        }
+    }
+
+    @Test
+    func buildUsesDeferredCraftSettings() throws {
         let contents = """
         [GeneralSettings]
         General/WorkOffline = Off
+        Compile/BuildType = Release
 
         [\(target)-GeneralSettings]
         General/WorkOffline = No
+        Compile/BuildType = MinSizeRel
 
         [\(target)]
-        General/WorkOffline = Yes
+        Variables/MirrorOnly = Yes
+        Variables/RequestedType = Debug
+        General/WorkOffline = $${Variables:MirrorOnly}
+        Compile/BuildType = $${Variables:RequestedType}
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
@@ -165,7 +245,49 @@ struct CraftMasterConfigurationTests {
             let intel = try build.craftSettings(at: file, target: "macos-64-clang", craftMasterDirectory: craftMasterDirectory)
 
             #expect(arm.workOffline)
+            #expect(arm.compileBuildType == "Debug")
+            #expect(arm.buildType == "Debug")
             #expect(!intel.workOffline)
+            #expect(intel.compileBuildType == "Release")
+        }
+    }
+
+    @Test
+    func preparesFreshCraftTemplateWhenNeededForDeferredSetting() throws {
+        let contents = """
+        [General]
+        ForceClone = True
+
+        [GeneralSettings]
+        Compile/BuildType = $${Compile:DefaultType}
+        """
+        let craftMaster = #"""
+        from pathlib import Path
+
+        class CraftMaster:
+            def _run(self, arguments, **kwargs):
+                raise AssertionError(arguments)
+
+            def _init(self, workDir):
+                assert not self.config.getBool("General", "ForceClone")
+                checkout = Path(workDir) / "craft-clone"
+                checkout.mkdir()
+                (checkout / "CraftSettings.ini.template").write_text("[Compile]\nDefaultType = Debug\n", encoding="utf-8")
+                print("Craft fixture prepared")
+        """#
+
+        try withConfiguration(contents) { file, craftMasterDirectory in
+            let script = craftMasterDirectory.appendingPathComponent("CraftMaster.py")
+            try craftMaster.write(to: script, atomically: true, encoding: .utf8)
+            let settings = try CraftMasterConfiguration(
+                at: file,
+                target: target,
+                blueprint: "nextcloud-client",
+                craftMasterDirectory: craftMasterDirectory,
+                prepareCraft: true
+            )
+
+            #expect(settings.compileBuildType == "Debug")
         }
     }
 
@@ -300,10 +422,18 @@ struct CraftMasterConfigurationTests {
         try withConfiguration("") { file, craftMasterDirectory in
             let directory = file.deletingLastPathComponent()
             let craftTargetURL = directory.appendingPathComponent(target)
-            let targetRoot = directory.appendingPathComponent("configured blueprints")
+            let workRoot = directory.appendingPathComponent("configured work root")
+            let targetName = "configured target"
+            let targetRoot = workRoot.appendingPathComponent(targetName).appendingPathComponent("configured blueprints")
             let contents = """
             [Variables]
-            SelectedRoot = \(targetRoot.path)
+            Root = \(workRoot.path)
+
+            [Settings]
+            Root = base target
+
+            [\(target)-Settings]
+            Root = \(targetName)
 
             [GeneralSettings]
             Blueprints/BlueprintRoot = \(directory.appendingPathComponent("global").path)
@@ -312,7 +442,7 @@ struct CraftMasterConfigurationTests {
             Blueprints/BlueprintRoot = \(directory.appendingPathComponent("legacy target").path)
 
             [\(target)]
-            Blueprints/BlueprintRoot = ${Variables:SelectedRoot}
+            Blueprints/BlueprintRoot = $${Variables:CraftRoot}/configured blueprints
             """
             try contents.write(to: file, atomically: true, encoding: .utf8)
             try FileManager.default.createDirectory(
