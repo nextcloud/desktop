@@ -1184,6 +1184,18 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testMoveReconcilesCanonicalDAVResponseForServerURLWithTrailingSlash() async throws {
+        for sourceIsDirectory in [false, true] {
+            try await assertMove(
+                sourceIsDirectory: sourceIsDirectory,
+                serverURLHasTrailingSlash: true,
+                destinationLookup: .listing("source-id"),
+                sourceLookup: .status(404),
+                expected: .success
+            )
+        }
+    }
+
     func testMovePreservesNewerCachedPathDuringRecovery() async throws {
         try await assertMove(
             destinationLookup: .listing("source-id"),
@@ -1297,11 +1309,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
                 case .cancelled:
                     http.client?.urlProtocol(http, didFailWithError: URLError(.cancelled))
                 case let .listing(ocId, pathSuffixes):
-                    guard let path = http.request.url?.path else {
+                    guard let requestPath = http.request.url?.path else {
                         http.respond(status: 400)
                         return
                     }
 
+                    let path = "/" + requestPath.drop(while: { $0 == "/" })
                     let collection = isDirectory ? "<d:collection/>" : ""
                     let items = pathSuffixes.map { suffix in
                         """
@@ -1323,6 +1336,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         statusCode: Int = 412,
         sourceIsDirectory: Bool = false,
         hasCachedDestination: Bool = false,
+        serverURLHasTrailingSlash: Bool = false,
         destinationLookup: MoveLookupResponse? = nil,
         sourceLookup: MoveLookupResponse? = nil,
         cachedSourceNameDuringLookup: String? = nil,
@@ -1330,10 +1344,11 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         expected: ExpectedMoveOutcome
     ) async throws {
         let host = UUID().uuidString.lowercased() + ".example.invalid"
+        let serverURL = "https://" + host
         let account = Account(
             user: "login",
             id: "user-id",
-            serverUrl: "https://" + host,
+            serverUrl: serverURL + (serverURLHasTrailingSlash ? "/" : ""),
             password: "test"
         )
         let manager = DatabaseTestSuites.makeManager(account: account)
@@ -1356,7 +1371,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let sourceURL = try XCTUnwrap(URL(string: sourcePath))
         let destinationPath = account.davFilesUrl + "/" + destinationName
         let destinationURL = try XCTUnwrap(URL(string: destinationPath))
-        let capabilitiesURL = try XCTUnwrap(URL(string: account.serverUrl + "/ocs/v1.php/cloud/capabilities"))
+        let capabilitiesURL = try XCTUnwrap(URL(string: serverURL + "/ocs/v1.php/cloud/capabilities"))
         let capabilities = Data(#"{"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK"},"data":{"version":{"string":"32.0.5","minor":0,"micro":5,"major":32},"capabilities":{}}}}"#.utf8)
         let sourceChildId = "source-child"
         let cachedDestinationId = "cached-destination-id"
@@ -1379,7 +1394,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             manager.addItemMetadata(cachedMetadata)
 
             let storedDestination = try XCTUnwrap(
-                manager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: destinationPath)
+                manager.itemMetadata(locatedAtRemoteUrl: destinationPath)
             )
             XCTAssertEqual(storedDestination.ocId, cachedMetadata.ocId)
 

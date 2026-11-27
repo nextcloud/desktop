@@ -382,10 +382,14 @@ extension DatabaseTestSuites {
                 metadata("new-report", "Report.docx", at: filesUrl + "/src/Project")
             )
 
-            let changes = manager.depth1ReadUpdateItemMetadatas(serverUrl: filesUrl + "/dst", updatedMetadatas: [
-                metadata("dst", "dst", at: filesUrl, directory: true),
-                metadata("new-project", "Project", at: filesUrl + "/dst", directory: true)
-            ], keepExistingDownloadState: true)
+            let changes = manager.depth1ReadUpdateItemMetadatas(
+                serverUrl: filesUrl + "/dst",
+                updatedMetadatas: [
+                    metadata("dst", "dst", at: filesUrl, directory: true),
+                    metadata("new-project", "Project", at: filesUrl + "/dst", directory: true)
+                ],
+                keepExistingDownloadState: true
+            )
 
             #expect(manager.itemMetadata(ocId: "old-project")?.deleted == true)
             #expect(liveRows(at: filesUrl + "/dst/Project", named: "Report.docx").map(\.ocId) == ["new-report"])
@@ -530,7 +534,7 @@ extension DatabaseTestSuites {
             remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
                 recorder.add(remotePath)
             }
-            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("child"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("child"), remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             let error = await #expect(throws: NSFileProviderError.self) {
                 try await observer.enumerateChanges()
@@ -549,7 +553,7 @@ extension DatabaseTestSuites {
             write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)])
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
 
-            let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
+            let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
 
             #expect(!scan.hadFailure)
             #expect(!scan.deleted.map(\.ocId).contains("other"))
@@ -567,7 +571,7 @@ extension DatabaseTestSuites {
             manager.removeItemMetadata(ocId: "old-docs")
             #expect(manager.itemMetadata(ocId: "child")?.isAtHoldingPath == true)
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
-            let observer = try MockEnumerationObserver(enumerator: Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockEnumerationObserver(enumerator: Enumerator(enumeratedItemIdentifier: .workingSet, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateItems()
 
@@ -592,7 +596,7 @@ extension DatabaseTestSuites {
             destination.children = [newDocs]
             newDocs.parent = destination
             let remoteInterface = MockRemoteInterface(account: account, rootItem: root)
-            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: .workingSet, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: Date(timeIntervalSinceNow: -300), storeIdentity: manager.storeIdentity))
 
@@ -850,7 +854,7 @@ extension DatabaseTestSuites {
                 }
             }
 
-            let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
+            let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
 
             #expect(scan.hadFailure)
             #expect(!scan.updated.map(\.ocId).contains("folder"))
@@ -863,7 +867,7 @@ extension DatabaseTestSuites {
             let remoteInterface = remoteInterface(secondMount: false)
             addSeededContents(to: remoteInterface, below: "dst")
             remoteInterface.enumerateErrorBySuffix = ["/dst/Ontwerp/sub": NKError(statusCode: 404, fallbackDescription: "Not Found")]
-            let staleEnumerator = try Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
+            let staleEnumerator = try Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), remoteInterface: remoteInterface, dbManager: manager, log: log)
 
             write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)])
             let recorder = EnumeratePathRecorder()
@@ -885,7 +889,7 @@ extension DatabaseTestSuites {
             seedFolderBelowSource()
             let remoteInterface = remoteInterface(secondMount: false)
             addSeededContents(to: remoteInterface, below: "dst")
-            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateChanges()
             _ = await readDestination(remoteInterface: remoteInterface)
@@ -900,7 +904,7 @@ extension DatabaseTestSuites {
             seedFolderBelowSource()
             let remoteInterface = remoteInterface(secondMount: false)
             addSeededContents(to: remoteInterface, below: "dst")
-            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("folder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("folder"), remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateChanges()
             _ = await readDestination(remoteInterface: remoteInterface)
@@ -924,7 +928,7 @@ extension DatabaseTestSuites {
             parent.parent = root
             root.children = [parent]
             let remoteInterface = MockRemoteInterface(account: account, rootItem: root)
-            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("old-docs"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("old-docs"), remoteInterface: remoteInterface, dbManager: manager, log: log))
             write([metadata("new-docs", "Docs", at: filesUrl + "/P", directory: true)])
             let recorder = EnumeratePathRecorder()
             remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
@@ -947,7 +951,7 @@ extension DatabaseTestSuites {
             addSeededContents(to: remoteInterface, below: "src")
             let atSource = remoteInterface.rootItem?.children.first { $0.identifier == "src" }?.children.first { $0.identifier == "folder" }
             atSource?.children.removeAll { $0.identifier == "subfolder" }
-            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
+            let observer = try MockChangeObserver(enumerator: Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("subfolder"), remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             try await observer.enumerateChanges()
 
@@ -1130,7 +1134,7 @@ extension DatabaseTestSuites {
             let remoteInterface = remoteInterface(secondMount: true)
             addSeededContents(to: remoteInterface, below: "src")
             addSeededContents(to: remoteInterface, below: "dst")
-            let enumerator = try Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("folder"), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
+            let enumerator = try Enumerator(enumeratedItemIdentifier: NSFileProviderItemIdentifier("folder"), remoteInterface: remoteInterface, dbManager: manager, log: log)
             remoteInterface.enumerateErrorBySuffix = ["/src/Ontwerp": NKError(statusCode: 500, fallbackDescription: "Internal server error")]
             _ = await readDestination(remoteInterface: remoteInterface)
             remoteInterface.enumerateErrorBySuffix = [:]

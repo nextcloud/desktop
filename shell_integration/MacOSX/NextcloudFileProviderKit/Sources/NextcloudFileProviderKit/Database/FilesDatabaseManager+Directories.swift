@@ -266,7 +266,7 @@ extension FilesDatabaseManager {
     /// - Returns: The descendants of `incoming` that moved with it.
     ///
     func placeDirectory(_ incoming: any ItemMetadata, in db: Database) throws -> [SendableItemMetadata] {
-        guard incoming.directory, incoming.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue else {
+        guard incoming.directory, !incoming.isFilesRoot, !incoming.ocId.isEmpty else {
             return []
         }
 
@@ -317,7 +317,7 @@ extension FilesDatabaseManager {
 
     private func parkDirectories(at parent: DAVPath, fileName: String, otherThan ocId: String, in db: Database) throws {
         let matchesLocation = ItemMetadataRecord.matchesStoredParentLocationAndFileName(parent: parent, fileName: fileName)
-        guard try ItemMetadataRecord.filter(key: ocId).filter(matchesLocation).fetchCount(db) == 0 else {
+        guard try ItemMetadataRecord.filter(key: ocId).filter(matchesLocation).isEmpty(db) else {
             return
         }
 
@@ -391,6 +391,8 @@ extension FilesDatabaseManager {
         try renameItemMetadata(directoryMetadata, newParent: newParent, newFileName: newFileName, in: db)
         let newDirectoryPath = newParent.path + "/" + newFileName
         let oldSeparatorCount = oldDirectory.path.unicodeScalars.lazy.filter { $0 == "/" }.count
+        var movedChildren: [SendableItemMetadata] = []
+        movedChildren.reserveCapacity(childItemResults.count)
 
         for var childItem in childItemResults {
             // The subtree query matched the prefix. Find the next slash without changing the stored suffix.
@@ -404,6 +406,7 @@ extension FilesDatabaseManager {
             childItem.updateLocation(parent: movedParent, fileName: childItem.fileName, domainAccount: account)
             childItem.lockToken = nil
             try childItem.upsertRow(db)
+            movedChildren.append(childItem.metadata)
             logger.debug("Moved descendant metadata.", [
                 .item: childItem.ocId,
                 .previousUrl: previousURL,
@@ -411,10 +414,6 @@ extension FilesDatabaseManager {
             ])
         }
 
-        let newDirectory = DAVPath(root: newParent.root, path: newDirectoryPath)
-        return try ItemMetadataRecord
-            .filter(ItemMetadataRecord.matchesStoredParentLocation(newDirectory, includingDescendants: true))
-            .fetchRecords(db, account: account, logger: logger)
-            .map(\.metadata)
+        return movedChildren
     }
 }

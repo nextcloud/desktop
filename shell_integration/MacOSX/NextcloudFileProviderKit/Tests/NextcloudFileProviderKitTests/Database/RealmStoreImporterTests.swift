@@ -26,7 +26,6 @@ struct RealmStoreImporterTests {
     enum DAVReadMode: CaseIterable {
         case item
         case completeListing
-        case pagedListing
     }
 
     struct Fixture {
@@ -594,10 +593,13 @@ struct RealmStoreImporterTests {
         root.children = [listedItem]
         listedItem.parent = root
         let remote = MockRemoteInterface(account: account, rootItem: root)
-        remote.pagination = readMode == .pagedListing
+        let requestedPath = readMode == .item ? listedItem.remotePath : account.davFilesUrl
+        remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            #expect(path == requestedPath)
+            #expect(depth == (readMode == .item ? .target : .targetAndDirectChildren))
+        }
         let listing = await Enumerator.readServerUrl(
-            readMode == .item ? listedItem.remotePath : account.davFilesUrl,
-            pageSettings: readMode == .pagedListing ? (page: nil, index: 0, size: 100) : nil,
+            requestedPath,
             remoteInterface: remote,
             dbManager: manager,
             depth: readMode == .item ? .target : .targetAndDirectChildren,
@@ -605,6 +607,7 @@ struct RealmStoreImporterTests {
         )
 
         #expect(listing.error == nil)
+        #expect(remote.readOperationCount == 1)
         let reported = try #require(listing.metadatas?.first { $0.ocId == item.ocId })
         let saved = try #require(manager.itemMetadata(ocId: item.ocId))
         #expect(reported.keepDownloaded)

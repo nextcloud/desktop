@@ -7,6 +7,7 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
+import os
 import Testing
 @testable import TestInterface
 
@@ -383,8 +384,7 @@ struct EnumeratorPersistenceTests {
         let configuredURL = try #require(URL(string: account.serverUrl + filePath))
         let parsedURL = try #require(URL(string: origin + "/instance/nextcloud" + filePath))
         let ocId = "parser-file-id"
-        let body = Data("""
-        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+        let fileResponse = """
           <d:response>
             <d:href>\(responseWebroot)\(filePath)</d:href>
             <d:propstat>
@@ -395,6 +395,10 @@ struct EnumeratorPersistenceTests {
               <d:status>HTTP/1.1 200 OK</d:status>
             </d:propstat>
           </d:response>
+        """
+        let body = Data("""
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+        \(fileResponse)
         </d:multistatus>
         """.utf8)
         MockHTTPURLProtocol.setResponse(for: configuredURL, statusCode: 207, body: body)
@@ -421,8 +425,6 @@ struct EnumeratorPersistenceTests {
             depth: .target,
             log: FileProviderLogMock()
         )
-
-        #expect(MockHTTPURLProtocol.requests(for: parsedURL).map(\.httpMethod) == ["PROPFIND"])
         #expect(result.error == nil)
         #expect(result.metadatas?.map(\.ocId) == [ocId])
     }
@@ -490,6 +492,64 @@ struct EnumeratorPersistenceTests {
             #expect(result.error == .invalidData)
             #expect(manager.itemMetadata(ocId: "file-id") == nil)
         }
+    }
+
+    @Test func relistingWithAnEquivalentDAVWebrootKeepsTheSubfolder() async throws {
+        let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(user: "login", id: "user-id", serverUrl: origin + "/N%C3%A9xt", password: "test")
+        let docsURL = account.davFilesUrl + "/Team/Docs"
+        let docsRequestURL = try #require(URL(string: docsURL))
+        let subfolderRequestURL = try #require(URL(string: docsURL + "/Sub"))
+        let docsResponsePath = "/Ne%CC%81xt" + Account.webDavFilesUrlSuffix + account.id + "/Team/Docs"
+        let subfolderResponsePath = docsResponsePath + "/Sub"
+
+        func directoryResponse(_ identifier: String, path: String) -> String {
+            """
+              <d:response>
+                <d:href>\(path)/</d:href>
+                <d:propstat>
+                  <d:prop>
+                    <oc:id>\(identifier)</oc:id>
+                    <d:resourcetype><d:collection/></d:resourcetype>
+                  </d:prop>
+                  <d:status>HTTP/1.1 200 OK</d:status>
+                </d:propstat>
+              </d:response>
+            """
+        }
+
+        func multistatus(_ entries: String...) -> Data {
+            Data("""
+            <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+            \(entries.joined(separator: "\n"))
+            </d:multistatus>
+            """.utf8)
+        }
+
+        let docs = directoryResponse("docs-id", path: docsResponsePath)
+        let subfolder = directoryResponse("subfolder-id", path: subfolderResponsePath)
+        MockHTTPURLProtocol.setResponse(for: docsRequestURL, statusCode: 207, body: multistatus(docs, subfolder))
+        MockHTTPURLProtocol.setResponse(for: subfolderRequestURL, statusCode: 207, body: multistatus(subfolder))
+        defer {
+            MockHTTPURLProtocol.removeResponse(for: docsRequestURL)
+            MockHTTPURLProtocol.removeResponse(for: subfolderRequestURL)
+        }
+
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let remote = nextcloudKitForDAVRead(account: account)
+        let log = FileProviderLogMock()
+        let first = await Enumerator.readServerUrl(docsURL, remoteInterface: remote, dbManager: manager, log: log)
+        try #require(first.error == nil)
+        try #require(manager.itemMetadata(ocId: "subfolder-id")?.deleted == false)
+
+        let second = await Enumerator.readServerUrl(docsURL, remoteInterface: remote, dbManager: manager, log: log)
+        #expect(second.error == nil)
+        #expect(second.changes?.deleted.isEmpty == true)
+        #expect(manager.itemMetadata(ocId: "subfolder-id")?.deleted == false)
+        let requests = MockHTTPURLProtocol.requests(for: docsRequestURL)
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "PROPFIND"])
+        #expect(requests.compactMap { $0.value(forHTTPHeaderField: "Depth") } == ["1", "1"])
+        #expect(MockHTTPURLProtocol.requests(for: subfolderRequestURL).isEmpty)
     }
 
     @Test func davReadRejectsThePreviousServerURL() async throws {
@@ -703,6 +763,30 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: failingFile.ocId)?.keepDownloaded == true)
         #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == "folder-v2")
         #expect(manager.itemMetadata(ocId: folder.identifier)?.visitedDirectory == true)
+    }
+
+    @Test func cancelledListingRollsBackTargetAndChildren() {
+        folder.versionIdentifier = "folder-v2"
+        file.versionIdentifier = "file-v2"
+        let checks = OSAllocatedUnfairLock(initialState: 0)
+
+        #expect(throws: CancellationError.self) {
+            try manager.saveDepth1Listing(
+                serverUrl: folder.remotePath,
+                updatedMetadatas: [folder.toNKFile().toItemMetadata(), file.toNKFile().toItemMetadata()],
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                readStartedAt: Date(),
+                isCancelled: {
+                    checks.withLock { count in
+                        count += 1
+                        return count >= 2
+                    }
+                }
+            )
+        }
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == "folder-v1")
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
     }
 
     @Test func folderItemReadPropagatesPersistenceFailure() async throws {
