@@ -95,7 +95,7 @@ extension Enumerator {
         }
     }
 
-    /// Read the folders in the working set before applying any of their changes.
+    /// Scan tracked folders and save the complete listings that can be reconciled.
     func scanMaterialisedItemsForRemoteChanges() async -> (
         updated: [SendableItemMetadata],
         deleted: [SendableItemMetadata],
@@ -139,13 +139,16 @@ extension Enumerator {
         var savedChanges = [(parentOcId: String?, changes: ChangeSet)]()
         var predecessors = [String: Set<String>]()
 
+        let operation = SyncOperations.Operation.current
+        let isCancelled: @Sendable () -> Bool = { Task.isCancelled || operation?.isStopped == true }
+
         func saveListings(_ listings: [Listing]) async {
             do {
                 let saved = try await dbManager.perform { [listings] manager in
                     Result {
                         try manager.saveWorkingSetListings(
                             listings,
-                            isCancelled: { Task.isCancelled }
+                            isCancelled: isCancelled
                         )
                     }
                 }.get()
@@ -160,7 +163,7 @@ extension Enumerator {
             }
         }
 
-        while let depth = queue.keys.min() {
+        while !isCancelled(), let depth = queue.keys.min() {
             let wave = queue.removeValue(forKey: depth) ?? []
             let reads = wave.sorted().map { ($0, sourceMetadataByPath[$0]) }
             var listings = [Listing]()
@@ -219,7 +222,7 @@ extension Enumerator {
                 }
             }
 
-            guard !Task.isCancelled else { return ([], [], true, [:]) }
+            guard !isCancelled() else { return ([], [], true, [:]) }
             if pendingUploads.isEmpty {
                 // Later waves use the locations assigned by their parents. Pending uploads need
                 // all listings together to prove where a file moved before replacing its old name.
@@ -230,6 +233,7 @@ extension Enumerator {
             }
         }
 
+        guard !isCancelled() else { return ([], [], true, [:]) }
         if !deferredListings.isEmpty, !observedStoredFolders.isEmpty {
             // A later read can outlive a folder that another enumeration removed after it was observed.
             guard let stored = dbManager.itemMetadatas(ocIds: Array(observedStoredFolders)) else {
@@ -251,6 +255,7 @@ extension Enumerator {
             readPaths.formUnion(deferredListings.map(\.serverUrl))
         }
 
+        guard !isCancelled() else { return ([], [], true, [:]) }
         let updates = savedChanges.flatMap(\.changes.createdAndUpdated)
         let deletions = savedChanges.flatMap { saved in
             saved.changes.deleted.map { (item: $0, parentOcId: saved.parentOcId) }
@@ -289,14 +294,6 @@ extension Enumerator {
                 logger.error("Could not record a working-set deletion.", [.item: candidate.ocId, .error: error])
                 failedPaths.insert(candidate.remotePath())
             }
-            var deleteMarked = deletedMetadata
-            deleteMarked.deleted = true
-            deleteMarked.syncTime = Date()
-            guard dbManager.deleteItemMetadata(ocId: deleteMarked.ocId, syncTime: deleteMarked.syncTime) else {
-                hadReadFailure = true
-                continue
-            }
-            reportedDeletions.append(deleteMarked)
         }
 
         let reportedDeletionIds = Set(reportedDeletions.map(\.ocId))
@@ -313,7 +310,7 @@ extension Enumerator {
                 if index >= workingSetScanConcurrency, let (readPath, result) = await group.next() {
                     merge(readPath, result)
                 }
-                group.addTask {
+                _ = group.addTaskUnlessCancelled {
                     let result = await Enumerator.readServerUrl(
                         read.path,
                         sourceMetadata: read.sourceMetadata,

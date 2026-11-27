@@ -164,6 +164,7 @@ struct LegacyDAVAccountTests {
         await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
             _ = try await previousManager.reconcileItemMetadataFromRemoteRead(
                 delayedResponse,
+                requestedURL: delayedResponse.remotePath(),
                 readStartedAt: Date(),
                 isCancelled: { false }
             )

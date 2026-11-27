@@ -435,7 +435,9 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                 incoming.size = original.size + 1
 
                 let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
-                    updatedMetadatas: [folder, incoming], keepExistingDownloadState: true
+                    serverUrl: folder.remotePath(),
+                    updatedMetadatas: [folder, incoming],
+                    keepExistingDownloadState: true
                 ))
 
                 var expected = incoming
@@ -481,7 +483,9 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             }
 
             let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
-                updatedMetadatas: [folder, incoming], keepExistingDownloadState: true
+                serverUrl: folder.remotePath(),
+                updatedMetadatas: [folder, incoming],
+                keepExistingDownloadState: true
             ))
 
             XCTAssertTrue(changes.updated.isEmpty)
@@ -524,7 +528,9 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             incoming.size = existing.size + 1
 
             let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
-                updatedMetadatas: [incoming], keepExistingDownloadState: true
+                serverUrl: incoming.remotePath(),
+                updatedMetadatas: [incoming],
+                keepExistingDownloadState: true
             ))
 
             var expected = incoming
@@ -569,7 +575,9 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                 }
 
                 let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
-                    updatedMetadatas: [incoming], keepExistingDownloadState: true
+                    serverUrl: incoming.remotePath(),
+                    updatedMetadatas: [incoming],
+                    keepExistingDownloadState: true
                 ))
 
                 var expected = existing
@@ -597,7 +605,9 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             incoming.etag = "new-etag"
 
             let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
-                updatedMetadatas: [incoming], keepExistingDownloadState: true
+                serverUrl: incoming.remotePath(),
+                updatedMetadatas: [incoming],
+                keepExistingDownloadState: true
             ))
 
             var expected = incoming
@@ -2363,7 +2373,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     expected.downloaded = true
                     expected.keepDownloaded = false
                     expected.visitedDirectory = !isListedChild
-                    expected.lockToken = isListedChild || rotatesIdentifier ? original.lockToken : incoming.lockToken
+                    expected.lockToken = original.lockToken
                     expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
                     XCTAssertEqual(reported, expected, "Unexpected listing for \(suffix)")
                     XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")
@@ -2569,6 +2579,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let received = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))
         let (_, changes) = try await Self.dbManager.reconcileItemMetadataFromRemoteRead(
             received,
+            requestedURL: received.remotePath(),
             readStartedAt: Date(),
             isCancelled: { false }
         )

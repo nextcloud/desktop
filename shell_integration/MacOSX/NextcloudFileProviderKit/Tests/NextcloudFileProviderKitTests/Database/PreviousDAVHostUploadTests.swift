@@ -6,10 +6,11 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import Testing
+import TestInterface
 
 @Suite("Uploads across a DAV host change")
 struct PreviousDAVHostUploadTests {
-    @Test func unfinishedUploadSurvivesCurrentHostListing() throws {
+    @Test func unfinishedUploadSurvivesCurrentHostListing() async throws {
         let identifier = NSFileProviderDomainIdentifier("previous-dav-host-\(UUID().uuidString)")
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(identifier.rawValue, isDirectory: true)
@@ -42,12 +43,37 @@ struct PreviousDAVHostUploadTests {
 
         let current = try openDatabase(currentAccount)
         #expect(current.itemMetadata(ocId: itemID)?.chunkUploadId == chunkID)
-        var listing = DatabaseTestSuites.makeFile(ocId: itemID, fileName: "notes.txt", account: currentAccount)
-        listing.uploaded = true
-        listing.status = Status.normal.rawValue
-        _ = current.addItemMetadataPreservingLocalState(listing)
+        let root = MockRemoteItem.rootItem(account: currentAccount)
+        let item = MockRemoteItem(
+            identifier: itemID,
+            name: "notes.txt",
+            remotePath: currentAccount.davFilesUrl + "/notes.txt",
+            account: currentAccount.ncKitAccount,
+            username: currentAccount.username,
+            userId: currentAccount.id,
+            serverUrl: currentAccount.serverUrl
+        )
+        root.children = [item]
+        item.parent = root
+        let remote = MockRemoteInterface(account: currentAccount, rootItem: root)
+        remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            #expect(path == currentAccount.davFilesUrl)
+            #expect(depth == .targetAndDirectChildren)
+        }
+        let listing = await Enumerator.readServerUrl(
+            currentAccount.davFilesUrl,
+            remoteInterface: remote,
+            dbManager: current,
+            log: FileProviderLogMock()
+        )
+
+        #expect(listing.error == nil)
+        #expect(remote.readOperationCount == 1)
+        let reported = try #require(listing.metadatas?.first { $0.ocId == itemID })
+        #expect(reported.chunkUploadId == chunkID)
         let stored = try #require(current.allItemMetadatasForTesting().first { $0.ocId == itemID })
         #expect(stored.chunkUploadId == chunkID)
         #expect(stored.status == Status.uploadError.rawValue)
+        #expect(stored.remotePath() == item.remotePath)
     }
 }

@@ -1587,6 +1587,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                     earlierVersion.syncTime = Date()
                     let refreshed = try await dbManager.reconcileItemMetadataFromRemoteRead(
                         earlierVersion,
+                        requestedURL: earlierVersion.remotePath(),
                         readStartedAt: Date(),
                         isCancelled: { false }
                     )
@@ -2501,19 +2502,38 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(completed.uploaded)
     }
 
-    func testFolderFetchDoesNotPublishContentsIfPendingChildWasRenamed() async throws {
+    func testFolderFetchRecordsFailedUploadRenameBeforeRetry() async throws {
         let (folder, remote, directory) = makeFetchItem(directory: true)
         let child = try XCTUnwrap(directory.children.first)
+        directory.children = [child]
+        child.versionIdentifier = "previous-version"
+        remote.enforceUploadIfMatch = true
         var pending = child.toItemMetadata(account: Self.account)
         pending.status = Status.uploadError.rawValue
         pending.uploaded = false
         pending.downloaded = true
         pending.chunkUploadId = "pending-child-edit"
+        pending.sessionError = "Interrupted upload"
         let dbManager = Self.dbManager
         dbManager.addItemMetadata(pending)
+        let chunk = RemoteFileChunk(fileName: "1", size: 4, remoteChunkStoreFolderName: "pending-child-edit")
+        XCTAssertTrue(dbManager.addRemoteFileChunks([chunk]))
+        let targetBeforeRename = Item(
+            metadata: pending,
+            parentItemIdentifier: NSFileProviderItemIdentifier(directory.identifier),
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+        let editURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let editedContents = Data("Pending edit".utf8)
+        try editedContents.write(to: editURL)
+        defer { try? FileManager.default.removeItem(at: editURL) }
+
+        let renamedPath = directory.remotePath + "/Renamed.txt"
         let moved = await remote.move(
             remotePathSource: child.remotePath,
-            remotePathDestination: directory.remotePath + "/Renamed.txt",
+            remotePathDestination: renamedPath,
             account: Self.account
         )
         XCTAssertEqual(moved.error, .success)
@@ -2530,9 +2550,42 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
         XCTAssertEqual(remote.downloadOperationCount, 0)
         let saved = try XCTUnwrap(dbManager.itemMetadata(ocId: pending.ocId))
-        XCTAssertEqual(saved.remotePath(), pending.remotePath())
+        XCTAssertEqual(saved.remotePath(), renamedPath)
+        XCTAssertEqual(saved.etag, pending.etag)
+        XCTAssertEqual(saved.status, Status.uploadError.rawValue)
+        XCTAssertEqual(saved.sessionError, pending.sessionError)
         XCTAssertEqual(saved.chunkUploadId, pending.chunkUploadId)
+        XCTAssertEqual(dbManager.remoteFileChunks(uploadId: chunk.remoteChunkStoreFolderName), [chunk])
         XCTAssertTrue(saved.hasUnfinishedUpload)
+        XCTAssertTrue(saved.downloaded)
+        XCTAssertEqual(try Data(contentsOf: editURL), editedContents)
+
+        let renamedItem = Item(
+            metadata: saved,
+            parentItemIdentifier: NSFileProviderItemIdentifier(directory.identifier),
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+        let (modified, uploadError) = await renamedItem.modify(
+            itemTarget: targetBeforeRename,
+            changedFields: [.contents],
+            contents: editURL,
+            dbManager: dbManager
+        )
+        XCTAssertNil(uploadError)
+        XCTAssertEqual(modified?.metadata.remotePath(), renamedPath)
+        XCTAssertEqual(remote.uploadOperationCount, 1)
+        XCTAssertEqual(remote.lastUploadIfMatchHeader, "\"\(pending.etag)\"")
+        XCTAssertEqual(child.data, editedContents)
+
+        let (retriedContents, retriedFolder, retryError) = await folder.fetchContents(dbManager: dbManager)
+        XCTAssertNil(retryError)
+        XCTAssertNotNil(retriedFolder)
+        let downloadedDirectory = try XCTUnwrap(retriedContents)
+        defer { try? FileManager.default.removeItem(at: downloadedDirectory) }
+        XCTAssertEqual(remote.downloadOperationCount, 1)
+        XCTAssertEqual(try Data(contentsOf: downloadedDirectory.appendingPathComponent(child.name)), editedContents)
     }
 
     func testDiscardedFolderDownloadLeavesCompletedChildrenDataless() async throws {

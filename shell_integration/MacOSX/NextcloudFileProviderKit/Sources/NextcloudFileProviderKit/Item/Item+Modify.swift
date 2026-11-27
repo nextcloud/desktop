@@ -255,7 +255,7 @@ public extension Item {
               files.count == 1,
               let file = files.first,
               !file.ocId.isEmpty,
-              file.fullUrlMatches(path)
+              account.hasSameDAVPath(path, file.serverUrl + "/" + file.fileName)
         else { return (nil, error) }
         return (file, .success)
     }
@@ -301,7 +301,7 @@ public extension Item {
             }
             guard files.count == 1,
                   let file = files.first,
-                  file.fullUrlMatches(remotePath)
+                  account.hasSameDAVPath(remotePath, file.serverUrl + "/" + file.fileName)
             else {
                 logger.error("The move path lookup did not return exactly the requested item.", [.item: itemIdentifier, .url: remotePath])
                 throw NSFileProviderError(.cannotSynchronize)
@@ -1099,6 +1099,12 @@ public extension Item {
                     account: account,
                     dbManager: dbManager
                 )
+                guard !destination.metadata.isAtHoldingPath
+                    || changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])
+                else {
+                    logger.info("Not modifying an item whose target folder waits to be placed again by a listing.", [.item: modifiedItem.itemIdentifier, .name: itemTarget.filename])
+                    return (nil, NSFileProviderError(.cannotSynchronize))
+                }
                 newParentItemRemoteUrl = destination.metadata.remotePath()
             } catch {
                 logger.error("Could not look up the destination folder before modifying the item.", [.item: newParentItemIdentifier, .error: error])
