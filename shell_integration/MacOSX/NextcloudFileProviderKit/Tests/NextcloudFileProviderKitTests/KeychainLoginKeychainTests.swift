@@ -56,6 +56,12 @@ final class KeychainLoginKeychainTests: Sendable {
         }
     }
 
+    enum ChunkCleanupSetup: CaseIterable {
+        case cold
+        case live
+        case signedOut
+    }
+
     let account = "nextcloud-test-\(UUID().uuidString)"
     let renamedAccount = "nextcloud-test-\(UUID().uuidString)"
     let service = UUID().uuidString
@@ -262,6 +268,92 @@ final class KeychainLoginKeychainTests: Sendable {
             userAgent: userAgent
         )
         return key
+    }
+
+    @Test(arguments: ChunkCleanupSetup.allCases)
+    func accountSetupCleansAbandonedChunksBeforeOpeningAdmission(mode: ChunkCleanupSetup) async throws {
+        let domain = NSFileProviderDomain(
+            identifier: NSFileProviderDomainIdentifier(service),
+            displayName: LoginKeychainFixture.label
+        )
+        let previous = Account(
+            user: account,
+            id: "server-user",
+            serverUrl: "https://" + service.lowercased() + ".example.invalid",
+            password: "previous"
+        )
+        let current = Account(davAccountIdentity: previous.davAccountIdentity, password: "current")
+        let davURL = try #require(URL(string: current.davFilesUrl + "/"))
+        let tempDirectory = FileManager.default.temporaryDirectory
+        let databaseDirectory = tempDirectory.appendingPathComponent(service, isDirectory: true)
+        let uploadID = "orphan-upload-" + service
+        let chunksDirectory = tempDirectory.appendingPathComponent(uploadID, isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: databaseDirectory)
+            try? FileManager.default.removeItem(at: chunksDirectory)
+            UserDefaults.standard.removeObject(forKey: domain.identifier.rawValue)
+            MockHTTPURLProtocol.removeResponse(for: davURL)
+        }
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: chunksDirectory, withIntermediateDirectories: false)
+        try Data([1]).write(to: chunksDirectory.appendingPathComponent("1"))
+        MockHTTPURLProtocol.setResponse(for: davURL, statusCode: 207, body: Self.filesRootResponse(at: davURL))
+
+        let cachedManager = try FilesDatabaseManager(
+            account: previous,
+            databaseDirectory: databaseDirectory,
+            fileProviderDomainIdentifier: domain.identifier,
+            log: FileProviderLogMock()
+        )
+        try #require(cachedManager.addRemoteFileChunks([
+            RemoteFileChunk(fileName: "1", size: 1, remoteChunkStoreFolderName: uploadID)
+        ]))
+        let (refreshes, notifyRefresh) = AsyncStream<Bool>.makeStream()
+        defer { notifyRefresh.finish() }
+        let remote = NextcloudKit()
+        Self.installMockSession(in: remote, account: previous, key: previous.ncKitAccount)
+        let provider = FileProviderExtension(
+            domain: domain,
+            ncKit: remote,
+            databaseDirectory: databaseDirectory,
+            authenticationRetryDelays: [],
+            makeDAVValidationSession: Self.makeMockValidationSession,
+            enumerateMaterializedItems: { observer, _ in
+                notifyRefresh.yield(FileManager.default.fileExists(atPath: chunksDirectory.path))
+                observer.finishEnumerating(upTo: nil)
+            }
+        )
+        defer { provider.invalidate() }
+
+        if mode != .cold {
+            try #require(provider.publishDatabaseManager(cachedManager, generation: provider.setupGeneration))
+            if mode == .signedOut {
+                provider.removeAccountConfig()
+            } else {
+                cachedManager.syncOperations.stopAcceptingWork()
+            }
+        }
+
+        // A pending refresh runs synchronously as soon as setup starts admitting Finder requests.
+        provider.materializedItemsDidChange {}
+        let (finished, notifyFinished) = AsyncStream<NSError?>.makeStream()
+        provider.setupDomainAccount(
+            user: current.username,
+            userId: current.id,
+            serverUrl: current.serverUrl,
+            password: current.password
+        ) { error in
+            notifyFinished.yield(error)
+            notifyFinished.finish()
+        }
+
+        let setupError = try #require(try await nextTestValue(from: finished))
+        try #require(setupError == nil)
+        #expect(try await nextTestValue(from: refreshes) == false)
+        let (manager, operation) = try provider.beginSyncOperation()
+        defer { operation.finish() }
+        #expect(operation.beginServerWrite())
+        #expect(!manager.hasRemoteFileChunks(uploadId: uploadID))
     }
 
     @Test(arguments: [false, true])
