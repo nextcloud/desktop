@@ -534,9 +534,14 @@ public final class FilesDatabaseManager: Sendable {
                   !current.deleted,
                   current.status == Status.uploading.rawValue,
                   current.session == attemptID,
-                  current.account == attempted.account,
-                  current.hasSameLocation(as: attempted) || uploadedOcId == current.ocId
+                  current.account == attempted.account
             else { throw NSFileProviderError(.cannotSynchronize) }
+            if let uploadedOcId, uploadedOcId != current.ocId {
+                throw UploadReconciliationError.awaitingListing
+            }
+            guard current.hasSameLocation(as: attempted) || uploadedOcId == current.ocId else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
 
             try current.updateChanges(db) {
                 $0.status = Status.normal.rawValue
@@ -621,8 +626,46 @@ public final class FilesDatabaseManager: Sendable {
         relocated.fileNameView = incoming.fileNameView
         relocated.name = incoming.name
         relocated.path = incoming.path
+        relocated.lockToken = nil
         relocated.syncTime = Date()
         return relocated.metadata
+    }
+
+    private func reconcileRejectedUpload(
+        _ existing: ItemMetadataRecord,
+        to incoming: SendableItemMetadata,
+        keepExistingDownloadState: Bool,
+        readStartedAt: Date?
+    ) -> SendableItemMetadata? {
+        guard existing.status == Status.uploadAwaitingReconciliation.rawValue,
+              existing.hasPendingUpload,
+              let readStartedAt,
+              existing.syncTime <= readStartedAt,
+              existing.ocId == incoming.ocId,
+              existing.account == incoming.account,
+              !existing.directory,
+              !incoming.directory
+        else { return nil }
+
+        var failed = existing
+        failed.status = Status.uploadError.rawValue
+        if let relocated = relocatedFailedUpload(failed, to: incoming, readStartedAt: readStartedAt) {
+            return relocated
+        }
+
+        guard incoming.uploaded, !incoming.etag.isEmpty else { return nil }
+        var refreshed = existing.mergingRemoteMetadata(
+            incoming,
+            preserveVisitedDirectory: true,
+            preserveDownloadState: keepExistingDownloadState,
+            lock: .preserveLocal
+        )
+        refreshed.status = Status.uploadError.rawValue
+        refreshed.sessionError = existing.sessionError
+        if refreshed.etag.utf8.elementsEqual(existing.etag.utf8) {
+            refreshed.chunkUploadId = existing.chunkUploadId
+        }
+        return refreshed
     }
 
     private func canRefreshFromListing(_ item: ItemMetadataRecord, readStartedAt: Date?) -> Bool {
@@ -672,8 +715,16 @@ public final class FilesDatabaseManager: Sendable {
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             let hasPlannedMove = movingOcIds.contains(updatedMetadata.ocId)
             if let stored, stored.hasPendingUpload {
-                if hasPlannedMove, let relocated = relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt) {
-                    returningUpdatedMetadatas.append(relocated)
+                if hasPlannedMove || stored.hasSameLocation(as: updatedMetadata) {
+                    let refreshed = reconcileRejectedUpload(
+                        stored,
+                        to: updatedMetadata,
+                        keepExistingDownloadState: keepExistingDownloadState,
+                        readStartedAt: readStartedAt
+                    ) ?? relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt)
+                    if let refreshed {
+                        returningUpdatedMetadatas.append(refreshed)
+                    }
                 }
                 continue
             }
@@ -1123,10 +1174,14 @@ public final class FilesDatabaseManager: Sendable {
             ownersByPath[existing.remotePath()] = ocId
             let readStartedAt = observation.indexes.compactMap { listings[$0].readStartedAt }.min()
             if existing.hasPendingUpload {
+                let relocation = reconcileRejectedUpload(
+                    existing,
+                    to: incoming,
+                    keepExistingDownloadState: true,
+                    readStartedAt: readStartedAt
+                ) ?? relocatedFailedUpload(existing, to: incoming, readStartedAt: readStartedAt)
                 // Keep the pending row at its old address so an unsuccessful source read is retried.
-                guard source != nil,
-                      relocatedFailedUpload(existing, to: incoming, readStartedAt: readStartedAt) != nil
-                else {
+                guard source != nil, relocation != nil else {
                     blocked.formUnion(participants)
                     continue
                 }
@@ -1235,12 +1290,54 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
+    enum UploadReconciliationError: Error {
+        case awaitingListing
+        case versionConflict
+    }
+
+    func beginContentUpload(ocId: String, destinationURL: String, baseVersion: Data) throws -> SendableItemMetadata? {
+        try write(durability: .full) { db in
+            guard var item = try itemMetadata(ocId: ocId, in: db), !item.deleted else { return nil }
+            try validateContentUpload(item, at: destinationURL, baseVersion: baseVersion)
+            try item.updateChanges(db) {
+                $0.status = Status.uploading.rawValue
+                $0.uploaded = false
+                $0.session = UUID().uuidString
+            }
+            return item.metadata
+        }
+    }
+
+    func checkMoveBeforeContentUpload(_ metadata: SendableItemMetadata, baseVersion: Data) throws {
+        try writer.read { db in
+            guard let item = try itemMetadata(ocId: metadata.ocId, in: db), !item.deleted else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
+            try validateContentUpload(item, at: metadata.remotePath(), baseVersion: baseVersion)
+        }
+    }
+
+    private func validateContentUpload(_ item: ItemMetadataRecord, at destinationURL: String, baseVersion: Data) throws {
+        guard item.hasSameRemotePath(as: destinationURL), item.status != Status.uploadAwaitingReconciliation.rawValue else {
+            throw UploadReconciliationError.awaitingListing
+        }
+        if item.status == Status.uploadError.rawValue, item.uploaded {
+            let serverVersion = (item.fileProviderContentVersion ?? item.etag).utf8
+            guard !baseVersion.isEmpty, !serverVersion.isEmpty else {
+                throw UploadReconciliationError.awaitingListing
+            }
+            if !baseVersion.elementsEqual(serverVersion) {
+                throw UploadReconciliationError.versionConflict
+            }
+        }
+    }
+
     /// Mark the attempt that sent the edit as failed while preserving other local state.
     func recordUploadFailure(
         _ attempted: SendableItemMetadata,
         errorDescription: String,
         staleLockToken: String?,
-        serverVersionConflict: Bool
+        awaitingReconciliation: Bool = false
     ) {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db in
             guard let attemptID = attempted.session,
@@ -1252,12 +1349,10 @@ public final class FilesDatabaseManager: Sendable {
             else { return }
 
             try record.updateChanges(db) {
-                $0.status = Status.uploadError.rawValue
+                $0.status = awaitingReconciliation ? Status.uploadAwaitingReconciliation.rawValue : Status.uploadError.rawValue
                 $0.session = ""
                 $0.sessionError = errorDescription
-                if serverVersionConflict {
-                    // File Provider keeps the rejected edit. Enumeration can refresh the server copy.
-                    $0.uploaded = true
+                if awaitingReconciliation {
                     $0.syncTime = Date()
                 }
                 if let staleLockToken, $0.lockToken == staleLockToken {

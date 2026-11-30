@@ -88,6 +88,26 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         return (item, remoteInterface, remoteItem)
     }
 
+    func testFetchReturnsRetryableErrorWhileUploadOwnsMetadata() async throws {
+        for status in [Status.uploading, .uploadAwaitingReconciliation] {
+            let (item, remoteInterface, _) = makeFetchItem()
+            defer { removeDownloadedContents(remoteInterface: remoteInterface) }
+            var pending = item.metadata
+            pending.status = status.rawValue
+            pending.uploaded = false
+            pending.chunkUploadId = "pending-chunks"
+            Self.dbManager.addItemMetadata(pending)
+
+            let (url, fetched, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+            XCTAssertNil(url)
+            XCTAssertNil(fetched)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+            XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+            XCTAssertEqual(Self.dbManager.itemMetadata(ocId: pending.ocId), pending)
+        }
+    }
+
     private func makePackageFetchItem(contentType: UTType = .bundle) -> (Item, MockRemoteInterface, MockRemoteItem) {
         let (_, remoteInterface, directory) = makeFetchItem(directory: true)
         directory.name += ".bundle"

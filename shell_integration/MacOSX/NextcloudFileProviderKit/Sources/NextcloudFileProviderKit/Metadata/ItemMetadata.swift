@@ -17,6 +17,7 @@ public enum Status: Int {
     case inUpload = 2
     case uploading = 3
     case uploadError = 4
+    case uploadAwaitingReconciliation = 5
 }
 
 ///
@@ -138,7 +139,11 @@ public extension ItemMetadata {
     }
 
     internal var hasPendingUpload: Bool {
-        !deleted && (isUpload || (!uploaded && status == Status.uploadError.rawValue))
+        !deleted && (isUpload || (!uploaded && hasUploadError))
+    }
+
+    internal var hasUploadError: Bool {
+        status == Status.uploadError.rawValue || status == Status.uploadAwaitingReconciliation.rawValue
     }
 
     var isTrashed: Bool {

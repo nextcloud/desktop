@@ -77,7 +77,7 @@ extension FilesDatabaseManager {
                 .filter(
                     ItemMetadataRecord.Columns.chunkUploadId != nil
                         && ItemMetadataRecord.Columns.deleted == false
-                        && [Status.inUpload.rawValue, Status.uploading.rawValue, Status.uploadError.rawValue].contains(ItemMetadataRecord.Columns.status)
+                        && (ItemMetadataRecord.hasPendingUpload || ItemMetadataRecord.uploadErrorStatuses.contains(ItemMetadataRecord.Columns.status))
                 )
                 .select(ItemMetadataRecord.Columns.chunkUploadId, as: String.self)
                 .fetchAll(db)
