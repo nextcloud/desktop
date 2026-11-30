@@ -568,7 +568,9 @@ if(APPLE AND MACOS_USE_ICON_COMPOSER)
     compile_apple_icon_composer(
         "${CMAKE_SOURCE_DIR}/theme/colored/AppIcon.icon"
         "${CMAKE_CURRENT_BINARY_DIR}/AppIconCompiled"
-        APP_ICON)
+        APP_ICON
+        # Adds the file provider extension's logo symbol for MACOSX_BUNDLE_SYMBOL_NAME.
+        "${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/FileProviderExt/Assets.xcassets")
 else()
     ecm_add_app_icon(APP_ICON ICONS "${OWNCLOUD_ICONS}" OUTFILE_BASENAME "${APPLICATION_ICON_NAME}")
 endif()
@@ -693,9 +695,14 @@ else()
         # Modern Icon Composer path also publishes CFBundleIconName so Finder
         # finds the asset in the bundle's Assets.car.
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "<key>CFBundleIconName</key>\n    <string>AppIcon</string>")
+        # Finder shows this symbol instead of the app icon for classic sync folders in its
+        # sidebar, because the FinderSync extension is part of this app.
+        set(MACOSX_BUNDLE_SYMBOL_NAME "FileProviderDomainSymbol")
     else()
         set(MACOSX_BUNDLE_ICON_FILE "${APPLICATION_ICON_NAME}.icns")
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "")
+        # Without an asset catalog, only system symbols are available.
+        set(MACOSX_BUNDLE_SYMBOL_NAME "cloud")
     endif()
 
     # we must add MACOSX_BUNDLE only if building a bundle
