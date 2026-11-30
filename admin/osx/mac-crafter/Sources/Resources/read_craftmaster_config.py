@@ -22,10 +22,6 @@ def main():
         kde_revision_key,
         client_revision_key,
         override_path,
-        build_tests_override,
-        blueprint_root_only,
-        kde_blueprints_url,
-        client_blueprints_url,
         prepare_craft,
     ) = sys.argv[1:]
     config_file = Path(craftmaster_directory).absolute() / "Config.py"
@@ -55,14 +51,13 @@ def main():
         paths.append(Path(override_path).absolute())
     config = ReadOnlyConfig(paths, variables=None)
 
-    work_dir = Path(config.get("Variables", "Root", default=str(config_file.parent.parent)))
-    craft_root = Path(os.path.abspath(work_dir / config.get("Settings", "Root", default=target, target=target)))
-    managed_checkout = work_dir / "craft-clone"
     general_sections = ("GeneralSettings", f"{target}-GeneralSettings", target)
-    craft_settings = None
 
     def blueprint_value(key):
         return config.get("BlueprintSettings", key, default=None, target=target) or None
+
+    def blueprint_branch(revision_key):
+        return blueprint_value(f"{revision_key.removesuffix('.revision')}.branch")
 
     def prepare_checkout(directory):
         # Only the checkout is needed here. CraftMaster will generate settings with the final overlay.
@@ -80,6 +75,9 @@ def main():
             config.preparing_checkout = False
 
     def read_craft_settings():
+        work_dir = Path(config.get("Variables", "Root", default=str(config_file.parent.parent)))
+        craft_root = Path(os.path.abspath(work_dir / config.get("Settings", "Root", default=target, target=target)))
+        managed_checkout = work_dir / "craft-clone"
         can_prepare = prepare_craft == "true"
         fresh_checkout = can_prepare and not os.path.lexists(managed_checkout) and not os.path.lexists(craft_root / "craft")
         if fresh_checkout:
@@ -141,63 +139,24 @@ def main():
         settings.read_file(stream)
         return settings
 
-    def target_setting(key, *, boolean=False):
-        nonlocal craft_settings
+    def compile_build_type():
+        key = "Compile/BuildType"
         for section in reversed(general_sections):
             if (section, key) not in config:
                 continue
             value = config.get(section, key)
             if value is None or "$" not in value:
-                return config.getBool(section, key) if boolean else value
+                return value
             break
-
-        if craft_settings is None:
-            craft_settings = read_craft_settings()
-        get_value = craft_settings.getboolean if boolean else craft_settings.get
-        return get_value(*key.split("/", 1), fallback=None)
-
-    def blueprint_root():
-        value = target_setting("Blueprints/BlueprintRoot")
-        return str(Path(value).absolute()) if value is not None else None
-
-    if blueprint_root_only == "true":
-        return {"blueprintRoot": blueprint_root(), "craftRoot": str(craft_root)}
-
-    tests_key = f"{blueprint}.buildTests"
-    build_tests = None
-    if build_tests_override:
-        build_tests = build_tests_override == "true"
-    elif blueprint_value(tests_key) is not None:
-        build_tests = config.getBool("BlueprintSettings", tests_key, target=target)
-
-    kde_revision = blueprint_value(kde_revision_key)
-    client_revision = blueprint_value(client_revision_key)
-    work_offline = target_setting("General/WorkOffline", boolean=True)
-    kde_url = kde_blueprints_url if kde_revision else ""
-    client_url = client_blueprints_url if client_revision else ""
-    rewrites = {}
-    if not work_offline and (kde_url or client_url):
-        hosts = configparser.ConfigParser()
-        hosts.read(craft_root / "etc" / "crafthosts.conf", encoding="utf-8")
-        rewrites = {hosts.get(section, "host"): hosts.get(section, "replace") for section in hosts.sections()}
-
-    def probe_url(url):
-        for host, replacement in rewrites.items():
-            if host in url:
-                return url.replace(host, replacement)
-        return None
+        return read_craft_settings().get("Compile", "BuildType", fallback=None)
 
     return {
-        "kdeBlueprintsRevision": kde_revision,
-        "clientBlueprintsRevision": client_revision,
-        "kdeBlueprintsProbeURL": probe_url(kde_url) if kde_url else None,
-        "clientBlueprintsProbeURL": probe_url(client_url) if client_url else None,
-        "compileBuildType": target_setting("Compile/BuildType") or None,
+        "kdeBlueprintsBranch": blueprint_branch(kde_revision_key),
+        "kdeBlueprintsRevision": blueprint_value(kde_revision_key),
+        "clientBlueprintsBranch": blueprint_branch(client_revision_key),
+        "clientBlueprintsRevision": blueprint_value(client_revision_key),
+        "compileBuildType": compile_build_type() or None,
         "blueprintBuildType": blueprint_value(f"{blueprint}.buildType"),
-        "buildTests": build_tests,
-        "workOffline": work_offline,
-        "craftRoot": str(craft_root),
-        "blueprintRoot": blueprint_root() if not work_offline and (kde_url or client_url) else None,
     }
 
 

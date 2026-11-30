@@ -31,6 +31,9 @@ The script will also clone the KDE Craft repository if it is not already present
 mac-crafter comes with several subcommands.
 To see a full reference, run `mac-crafter --help` or `mac-crafter <subcommand> --help` for further specific information about the command.
 
+For the default blueprint repositories, setup reads `.branch` or `.revision` from `craftmaster.ini`.
+Bare names select moving branches. Use `refs/tags/<name>` or a full commit ID to pin a checkout.
+
 ## Additional Information
 
 - **Python Script for Universal App Bundles:**

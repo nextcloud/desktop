@@ -6,8 +6,7 @@ import Testing
 @testable import mac_crafter
 
 struct CraftBlueprintRepositoryTests {
-    private let missingRepository = FileManager.default.temporaryDirectory
-        .appendingPathComponent("missing mac-crafter repository \(UUID())").path
+    private let repositoryURL = "[git]https://GitHub.com/Nextcloud/Craft-Blueprints-KDE.git/"
     private let commitArguments = [
         "-c",
         "user.name=mac-crafter tests",
@@ -23,69 +22,42 @@ struct CraftBlueprintRepositoryTests {
     ]
 
     @Test
-    func distinguishesMovingBranchesFromPinnedRevisions() async throws {
-        let repository = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mac-crafter repository \(UUID())")
-        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: repository) }
-
-        let branch = "stable/release"
-        _ = try git(["init", "--initial-branch", branch], in: repository)
-        _ = try git(commitArguments + ["Blueprint fixture"], in: repository)
-        _ = try git(["-c", "tag.gpgSign=false", "tag", "pinned"], in: repository)
-        _ = try git(["-c", "tag.gpgSign=false", "tag", "ambiguous"], in: repository)
-        _ = try git(["branch", "topic/refs/heads/missing"], in: repository)
-        let commit = try git(["rev-parse", "HEAD"], in: repository)
-        _ = try git(commitArguments + ["Moving branch fixture"], in: repository)
-        _ = try git(["branch", "ambiguous"], in: repository)
-        let path = repository.path
-        let craftURL = "[git]\(repository.absoluteString)"
-
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: branch) == "\(path)|\(branch)|")
-        #expect(try await craftBlueprintRepository(craftURL, branch: nil, revision: branch) == "\(craftURL)|\(branch)|")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: "refs/heads/\(branch)") == "\(path)|\(branch)|")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: "refs/heads/ambiguous") == "\(path)|ambiguous|")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: "pinned") == "\(path)||refs/tags/pinned")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: "ambiguous") == "\(path)||refs/tags/ambiguous")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: "refs/tags/pinned") == "\(path)||refs/tags/pinned")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: "missing") == "\(path)||missing")
-        #expect(try await craftBlueprintRepository(path, branch: nil, revision: commit) == "\(path)||\(commit)")
-
-        let mirroredRepository = try await craftBlueprintRepository(
-            missingRepository,
-            branch: nil,
-            revision: branch,
-            probeURL: craftURL,
-            checkout: URL(fileURLWithPath: missingRepository, isDirectory: true)
-        )
-        #expect(mirroredRepository == "\(missingRepository)|\(branch)|")
+    func usesExplicitBranchAndDefaultsToMaster() {
+        #expect(craftBlueprintRepository(repositoryURL, branch: "custom", revision: "refs/tags/pinned") == "\(repositoryURL)|custom|")
+        #expect(craftBlueprintRepository(repositoryURL, branch: nil, revision: nil) == "\(repositoryURL)|master|")
     }
 
-    @Test
-    func probesTheCachedCheckoutRemoteInsteadOfTheConfiguredMirror() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mac-crafter cached checkout \(UUID())")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+    @Test(arguments: ["stable-35.0", "Stable/Release", "v1.0", "a1b2c3d"])
+    func usesBareAndQualifiedBranchRevisions(_ branch: String) {
+        #expect(craftBlueprintRepository(repositoryURL, branch: nil, revision: branch) == "\(repositoryURL)|\(branch)|")
+        #expect(craftBlueprintRepository(repositoryURL, branch: nil, revision: "refs/heads/\(branch)") == "\(repositoryURL)|\(branch)|")
+    }
 
-        let branch = "stable/release"
-        let upstream = directory.appendingPathComponent("upstream")
-        let checkout = directory.appendingPathComponent("cached")
-        _ = try git(["init", "--initial-branch", branch, "upstream"], in: directory)
-        _ = try git(commitArguments + ["Blueprint fixture"], in: upstream)
-        _ = try git(["clone", "upstream", "cached"], in: directory)
-        _ = try git(["remote", "set-url", "origin", missingRepository], in: checkout)
-        _ = try git(["remote", "add", "working", "../upstream"], in: checkout)
-        _ = try git(["config", "branch.\(branch).remote", "working"], in: checkout)
+    @Test(arguments: ["refs/tags/pinned", String(repeating: "a", count: 40), String(repeating: "F", count: 64)])
+    func preservesExplicitPins(_ revision: String) {
+        #expect(craftBlueprintRepository(repositoryURL, branch: nil, revision: revision) == "\(repositoryURL)||\(revision)")
+    }
 
-        let repository = try await craftBlueprintRepository(
-            "https://example.test/blueprints.git",
-            branch: nil,
-            revision: branch,
-            probeURL: missingRepository,
-            checkout: checkout
-        )
-        #expect(repository == "https://example.test/blueprints.git|\(branch)|")
+    @Test(arguments: [
+        "https://github.com/nextcloud/craft-blueprints-kde.git",
+        "https://github.com/nextcloud/craft-blueprints-kde",
+        "http://github.com:80/nextcloud/craft-blueprints-kde/",
+        "[git]HTTPS://GitHub.COM:443/Nextcloud/Craft-Blueprints-KDE.GIT/",
+    ])
+    func identifiesEquivalentGitHubRepositoryURLs(_ url: String) {
+        #expect(craftGitRepository(url) == "nextcloud/craft-blueprints-kde")
+    }
+
+    @Test(arguments: [
+        "https://mirror.example.test/nextcloud/craft-blueprints-kde.git",
+        "https://github.com@mirror.example.test/nextcloud/craft-blueprints-kde.git",
+        "https://github.com:8443/nextcloud/craft-blueprints-kde.git",
+        "ssh://git@github.com/nextcloud/craft-blueprints-kde.git",
+        "git@github.com:nextcloud/craft-blueprints-kde.git",
+        "https://github.com/nextcloud/craft-blueprints-kde/tree/master",
+    ])
+    func ignoresURLsOutsideGitHubRepositoryHTTPRoutes(_ url: String) {
+        #expect(craftGitRepository(url) == nil)
     }
 
     @Test
@@ -178,36 +150,6 @@ struct CraftBlueprintRepositoryTests {
         #expect(try readSettings().compileBuildType == "MinSizeRel")
         #expect(try git(["rev-parse", "HEAD"], in: checkout) == currentRevision)
         #expect(try String(contentsOf: template, encoding: .utf8) == uncommittedTemplate)
-    }
-
-    @Test
-    func usesExplicitAndFallbackBranchesWithoutContactingRemote() async throws {
-        #expect(try await craftBlueprintRepository(missingRepository, branch: "custom", revision: "stable") == "\(missingRepository)|custom|")
-        #expect(try await craftBlueprintRepository(missingRepository, branch: nil, revision: nil) == "\(missingRepository)|master|")
-    }
-
-    @Test(arguments: ["refs/tags/pinned", String(repeating: "a", count: 40), String(repeating: "a", count: 64)])
-    func preservesExplicitPinsWithoutContactingRemote(_ revision: String) async throws {
-        #expect(try await craftBlueprintRepository(missingRepository, branch: nil, revision: revision) == "\(missingRepository)||\(revision)")
-    }
-
-    @Test
-    func preservesConfiguredRevisionWithoutContactingRemoteInOfflineMode() async throws {
-        let repository = try await craftBlueprintRepository(
-            missingRepository,
-            branch: nil,
-            revision: "stable",
-            offline: true,
-            probeURL: missingRepository
-        )
-        #expect(repository == "\(missingRepository)||stable")
-    }
-
-    @Test
-    func failsWhenRemoteCannotBeQueried() async {
-        await #expect(throws: MacCrafterError.self) {
-            try await craftBlueprintRepository(missingRepository, branch: nil, revision: "stable")
-        }
     }
 
     private func git(_ arguments: [String], in repository: URL) throws -> String {

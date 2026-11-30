@@ -7,6 +7,8 @@ import Testing
 
 struct CraftMasterConfigurationTests {
     private let target = "macos-clang-arm64"
+    private let kdeBlueprints = "https://github.com/nextcloud/craft-blueprints-kde.git"
+    private let clientBlueprints = "https://github.com/nextcloud/desktop-client-blueprints.git"
 
     private func withConfiguration(
         _ contents: String,
@@ -55,8 +57,7 @@ struct CraftMasterConfigurationTests {
         Compile/BuildType : Release
 
         [BlueprintSettings]
-        nextcloud-client.buildTests = Off
-        nextcloud-client.buildtests = On
+        nextcloud-client.buildtype = Debug
 
         [macos-clang-arm64-GeneralSettings]
         Compile/BuildType = MinSizeRel
@@ -80,7 +81,6 @@ struct CraftMasterConfigurationTests {
             #expect(arm.clientBlueprintsRevision == nil)
             #expect(arm.compileBuildType == "MinSizeRel")
             #expect(arm.blueprintBuildType == nil)
-            #expect(arm.buildTests == false)
             #expect(intel.compileBuildType == "Debug")
             #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("dump").path))
         }
@@ -142,82 +142,61 @@ struct CraftMasterConfigurationTests {
             let build = try Build.parse([])
             let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsRevision == "stable-kde")
-            #expect(settings.clientBlueprintsRevision == "6e684481b778f177944642f588e6e6f3ed95f558")
+            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|stable-kde|")
+            #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)||6e684481b778f177944642f588e6e6f3ed95f558")
             #expect(settings.compileBuildType == "Release")
             #expect(settings.buildType == "MinSizeRel")
-            #expect(settings.buildTests)
+            #expect(build.craftBuildTestsOptions.isEmpty)
+            #expect(build.craftOfflineOptions.isEmpty)
+        }
+    }
+
+    @Test(arguments: [
+        "https://github.com/nextcloud/craft-blueprints-nextcloud.git",
+        "https://github.com/nextcloud/desktop-client-blueprints.git",
+        "http://github.com/nextcloud/craft-blueprints-nextcloud/",
+        "https://github.com/nextcloud/desktop-client-blueprints.git/",
+    ])
+    func officialRepositoryAliasesUseConfiguredBranches(_ clientURL: String) throws {
+        let contents = """
+        [BlueprintSettings]
+        craft/craft-blueprints-kde.branch = stable-kde
+        craft/craft-blueprints-nextcloud.branch = stable-client
+        """
+        let kdeURL = "http://github.com/nextcloud/craft-blueprints-kde/"
+
+        try withConfiguration(contents) { file, craftMasterDirectory in
+            let build = try Build.parse([
+                "--kde-blueprints-git-url=\(kdeURL)",
+                "--client-blueprints-git-url=\(clientURL)",
+            ])
+            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+
+            #expect(settings.kdeBlueprintsRepository == "\(kdeURL)|stable-kde|")
+            #expect(settings.clientBlueprintsRepository == "\(clientURL)|stable-client|")
         }
     }
 
     @Test
-    func customRepositoryURLsDoNotInheritStockRevisions() throws {
+    func unrelatedRepositoriesKeepTheirDefaultBranch() throws {
         let contents = """
         [BlueprintSettings]
         craft/craft-blueprints-kde.revision = stable-kde
         craft/craft-blueprints-nextcloud.revision = stable-client
         """
 
+        let kdeFork = "https://github.com/fork/craft-blueprints-kde.git"
+        let clientFork = "https://example.test/nextcloud/craft-blueprints-nextcloud.git"
+
         try withConfiguration(contents) { file, craftMasterDirectory in
             let build = try Build.parse([
-                "--kde-blueprints-git-url=https://example.test/kde-fork.git",
-                "--client-blueprints-git-url=https://example.test/client-fork.git",
+                "--kde-blueprints-git-url=\(kdeFork)",
+                "--client-blueprints-git-url=\(clientFork)",
             ])
             let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsRevision == nil)
-            #expect(settings.clientBlueprintsRevision == nil)
-        }
-    }
-
-    @Test
-    func usesFirstMatchingMirrorInTheConfiguredCraftTarget() throws {
-        try withConfiguration("") { file, craftMasterDirectory in
-            let directory = file.deletingLastPathComponent()
-            let targetName = "custom target"
-            let etc = directory.appendingPathComponent(targetName).appendingPathComponent("etc")
-            let contents = """
-            [Variables]
-            Root = \(directory.path)
-
-            [BlueprintSettings]
-            craft/craft-blueprints-kde.revision = stable-kde
-            craft/craft-blueprints-nextcloud.revision = stable-client
-
-            [\(target)-Settings]
-            Root = \(targetName)
-            """
-            let hosts = """
-            [First mirror]
-            host = https://github.com/nextcloud/craft-blueprints-kde
-            replace = https://mirror.example.test/kde-first
-
-            [Second mirror]
-            host = https://github.com/nextcloud/craft-blueprints-kde.git
-            replace = https://mirror.example.test/kde-second.git
-            """
-            try contents.write(to: file, atomically: true, encoding: .utf8)
-            try FileManager.default.createDirectory(at: etc, withIntermediateDirectories: true)
-            try hosts.write(to: etc.appendingPathComponent("crafthosts.conf"), atomically: true, encoding: .utf8)
-            let craftCheckout = directory.appendingPathComponent("craft-clone")
-            try FileManager.default.createDirectory(at: craftCheckout, withIntermediateDirectories: true)
-            try "[Compile]\nBuildType = Debug\n".write(
-                to: craftCheckout.appendingPathComponent("CraftSettings.ini.template"),
-                atomically: true,
-                encoding: .utf8
-            )
-
-            let build = try Build.parse([])
-            let settings = try build.craftSettings(
-                at: file,
-                target: target,
-                craftMasterDirectory: craftMasterDirectory,
-                configuringCraft: true
-            )
-
-            #expect(settings.kdeBlueprintsProbeURL == "https://mirror.example.test/kde-first.git")
-            #expect(settings.clientBlueprintsProbeURL == "https://github.com/nextcloud/desktop-client-blueprints.git")
-            #expect(settings.compileBuildType == "Debug")
+            #expect(settings.kdeBlueprintsRepository == "\(kdeFork)|master|")
+            #expect(settings.clientBlueprintsRepository == "\(clientFork)|master|")
         }
     }
 
@@ -225,17 +204,13 @@ struct CraftMasterConfigurationTests {
     func buildUsesDeferredCraftSettings() throws {
         let contents = """
         [GeneralSettings]
-        General/WorkOffline = Off
         Compile/BuildType = Release
 
         [\(target)-GeneralSettings]
-        General/WorkOffline = No
         Compile/BuildType = MinSizeRel
 
         [\(target)]
-        Variables/MirrorOnly = Yes
         Variables/RequestedType = Debug
-        General/WorkOffline = $${Variables:MirrorOnly}
         Compile/BuildType = $${Variables:RequestedType}
         """
 
@@ -244,10 +219,8 @@ struct CraftMasterConfigurationTests {
             let arm = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
             let intel = try build.craftSettings(at: file, target: "macos-64-clang", craftMasterDirectory: craftMasterDirectory)
 
-            #expect(arm.workOffline)
             #expect(arm.compileBuildType == "Debug")
             #expect(arm.buildType == "Debug")
-            #expect(!intel.workOffline)
             #expect(intel.compileBuildType == "Release")
         }
     }
@@ -293,7 +266,7 @@ struct CraftMasterConfigurationTests {
 
     @Test(arguments: ["--build-tests", "--no-build-tests"])
     func commandLineOverridesConfiguredValues(_ testFlag: String) throws {
-        let configuredBuildTests = testFlag == "--build-tests" ? "False" : "True"
+        let explicitBuildTests = testFlag == "--build-tests" ? "True" : "False"
         let contents = """
         [Variables]
         Revision = stable
@@ -304,33 +277,26 @@ struct CraftMasterConfigurationTests {
 
         [BlueprintSettings]
         craft/craft-blueprints-kde.revision = ${Variables:Revision}
-        craft/craft-blueprints-nextcloud.revision = ${Variables:Revision}
+        craft/craft-blueprints-nextcloud.branch = stable-client
         nextcloud-client.buildType = MinSizeRel
-        nextcloud-client.buildTests = \(configuredBuildTests)
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
             let build = try Build.parse([
                 "--build-type=Debug",
+                "--kde-blueprints-git-ref=custom-kde",
+                "--client-blueprints-git-ref=custom-client",
+                "--offline",
                 testFlag,
             ])
             let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsRevision == "stable")
-            #expect(settings.clientBlueprintsRevision == "stable")
+            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|custom-kde|")
+            #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)|custom-client|")
             #expect(settings.compileBuildType == "Debug")
             #expect(settings.buildType == "Debug")
-            #expect(settings.buildTests == (testFlag == "--build-tests"))
-        }
-    }
-
-    @Test(arguments: ["--build-tests", "--no-build-tests"])
-    func commandLineOverridesInvalidBuildTestsValue(_ testFlag: String) throws {
-        try withConfiguration("[BlueprintSettings]\nnextcloud-client.buildTests = maybe\n") { file, craftMasterDirectory in
-            let build = try Build.parse([testFlag])
-            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-
-            #expect(settings.buildTests == (testFlag == "--build-tests"))
+            #expect(build.craftBuildTestsOptions == ["--options", "nextcloud-client.buildTests=\(explicitBuildTests)"])
+            #expect(build.craftOfflineOptions == ["--offline"])
         }
     }
 
@@ -348,37 +314,32 @@ struct CraftMasterConfigurationTests {
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
+            let branch = "custom-$kde"
             let build = try Build.parse([
-                "--kde-blueprints-git-ref=custom-kde",
+                "--kde-blueprints-git-ref=\(branch)",
                 "--client-blueprints-git-ref=custom-client",
             ])
-            let directory = file.deletingLastPathComponent()
-            let craftTargetURL = directory.appendingPathComponent(target)
-            let blueprintRoot = try build.craftBlueprintRoot(
-                at: file,
-                target: target,
-                craftMasterDirectory: craftMasterDirectory,
-                craftTargetURL: craftTargetURL
-            )
-            let generatedOverride = try build.blueprintOverrides(target: target, blueprintRoot: blueprintRoot)
+            let generatedOverride = try build.blueprintOverrides(target: target)
             let overlay = try #require(generatedOverride)
             let lines = overlay.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
 
             #expect(lines.contains("[BlueprintSettings]"))
             #expect(lines.contains("[\(target)-BlueprintSettings]"))
-            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.branch = custom-kde" }.count == 2)
+            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.branch = custom-$$kde" }.count == 2)
             #expect(lines.filter { $0 == "craft/craft-blueprints-kde.revision =" }.count == 2)
             #expect(!overlay.contains("craft/craft-blueprints-nextcloud."))
 
-            let overrideFile = directory.appendingPathComponent("override.ini")
+            let overrideFile = file.deletingLastPathComponent().appendingPathComponent("override.ini")
             try overlay.write(to: overrideFile, atomically: true, encoding: .utf8)
-            let settings = try build.craftSettings(
+            let settings = try CraftMasterConfiguration(
                 at: file,
                 target: target,
+                blueprint: "nextcloud-client",
                 craftMasterDirectory: craftMasterDirectory,
                 overrideFile: overrideFile
             )
 
+            #expect(settings.kdeBlueprintsBranch == branch)
             #expect(settings.kdeBlueprintsRevision == nil)
             #expect(settings.clientBlueprintsRevision == "stable-client")
         }
@@ -386,84 +347,13 @@ struct CraftMasterConfigurationTests {
 
     @Test
     func unrelatedBlueprintOverrideDoesNotChangeCraftConfiguration() throws {
-        try withConfiguration("") { file, _ in
-            let build = try Build.parse([
-                "--kde-blueprints-git-url=https://example.test/different.git",
-                "--kde-blueprints-git-ref=custom-kde",
-                "--client-blueprints-git-ref=custom-client",
-            ])
-            let blueprintRoot = file.deletingLastPathComponent().appendingPathComponent("blueprints")
+        let build = try Build.parse([
+            "--kde-blueprints-git-url=https://example.test/different.git",
+            "--kde-blueprints-git-ref=custom-kde",
+            "--client-blueprints-git-ref=custom-client",
+        ])
 
-            #expect(try build.blueprintOverrides(target: target, blueprintRoot: blueprintRoot) == nil)
-        }
-    }
-
-    @Test
-    func kdeOverrideFollowsLegacyCheckoutWhenPresent() throws {
-        try withConfiguration("") { file, _ in
-            let blueprintRoot = file.deletingLastPathComponent().appendingPathComponent("blueprints")
-            let legacyCheckout = blueprintRoot.appendingPathComponent("craft-kde")
-            let arguments = ["--kde-blueprints-git-ref=stable"]
-            let current = try Build.parse(arguments)
-            let legacy = try Build.parse(arguments + ["--kde-blueprints-git-url=git@example.test:craft-kde.git"])
-
-            #expect(try legacy.blueprintOverrides(target: target, blueprintRoot: blueprintRoot) == nil)
-            #expect(try legacy.blueprintOverrides(target: target, blueprintRoot: blueprintRoot, registeringBlueprints: true) != nil)
-
-            try FileManager.default.createDirectory(at: legacyCheckout, withIntermediateDirectories: true)
-
-            #expect(try legacy.blueprintOverrides(target: target, blueprintRoot: blueprintRoot) != nil)
-            #expect(try current.blueprintOverrides(target: target, blueprintRoot: blueprintRoot) == nil)
-        }
-    }
-
-    @Test
-    func targetBlueprintRootControlsWhichCheckoutReceivesTheOverride() throws {
-        try withConfiguration("") { file, craftMasterDirectory in
-            let directory = file.deletingLastPathComponent()
-            let craftTargetURL = directory.appendingPathComponent(target)
-            let workRoot = directory.appendingPathComponent("configured work root")
-            let targetName = "configured target"
-            let targetRoot = workRoot.appendingPathComponent(targetName).appendingPathComponent("configured blueprints")
-            let contents = """
-            [Variables]
-            Root = \(workRoot.path)
-
-            [Settings]
-            Root = base target
-
-            [\(target)-Settings]
-            Root = \(targetName)
-
-            [GeneralSettings]
-            Blueprints/BlueprintRoot = \(directory.appendingPathComponent("global").path)
-
-            [\(target)-GeneralSettings]
-            Blueprints/BlueprintRoot = \(directory.appendingPathComponent("legacy target").path)
-
-            [\(target)]
-            Blueprints/BlueprintRoot = $${Variables:CraftRoot}/configured blueprints
-            """
-            try contents.write(to: file, atomically: true, encoding: .utf8)
-            try FileManager.default.createDirectory(
-                at: targetRoot.appendingPathComponent("craft-kde"),
-                withIntermediateDirectories: true
-            )
-
-            let arguments = ["--kde-blueprints-git-ref=stable"]
-            let current = try Build.parse(arguments)
-            let legacy = try Build.parse(arguments + ["--kde-blueprints-git-url=git@example.test:craft-kde.git"])
-            let blueprintRoot = try current.craftBlueprintRoot(
-                at: file,
-                target: target,
-                craftMasterDirectory: craftMasterDirectory,
-                craftTargetURL: craftTargetURL
-            )
-
-            #expect(blueprintRoot.path == targetRoot.path)
-            #expect(try current.blueprintOverrides(target: target, blueprintRoot: blueprintRoot) == nil)
-            #expect(try legacy.blueprintOverrides(target: target, blueprintRoot: blueprintRoot) != nil)
-        }
+        #expect(try build.blueprintOverrides(target: target) == nil)
     }
 
     @Test
@@ -472,21 +362,10 @@ struct CraftMasterConfigurationTests {
             let build = try Build.parse([])
             let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsRevision == nil)
-            #expect(settings.clientBlueprintsRevision == nil)
+            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|master|")
+            #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)|master|")
             #expect(settings.compileBuildType == "RelWithDebInfo")
             #expect(settings.buildType == "RelWithDebInfo")
-            #expect(!settings.buildTests)
-            #expect(!settings.workOffline)
-        }
-    }
-
-    @Test
-    func rejectsInvalidBoolean() throws {
-        try withConfiguration("[BlueprintSettings]\nnextcloud-client.buildTests = maybe\n") { file, craftMasterDirectory in
-            #expect(throws: MacCrafterError.self) {
-                try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-            }
         }
     }
 

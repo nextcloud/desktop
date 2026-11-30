@@ -9,18 +9,25 @@ func archToCraftTarget(_ arch: String) -> String {
     return arch == "arm64" ? "macos-clang-arm64" : "macos-64-clang"
 }
 
-func craftGitURL(_ url: String) -> String {
-    url.replacingOccurrences(of: "[git]", with: "")
+func craftGitRepository(_ url: String) -> String? {
+    let gitURL = url.replacingOccurrences(of: "[git]", with: "")
+    guard let components = URLComponents(string: gitURL),
+          let defaultPort = ["http": 80, "https": 443][components.scheme?.lowercased() ?? ""],
+          components.host?.lowercased() == "github.com",
+          components.port == nil || components.port == defaultPort,
+          components.query == nil,
+          components.fragment == nil else {
+        return nil
+    }
+
+    let path = components.percentEncodedPath.lowercased().split(separator: "/")
+    guard path.count == 2 else { return nil }
+    let repository = path[1].hasSuffix(".git") ? path[1].dropLast(4) : path[1]
+    guard !repository.isEmpty else { return nil }
+    return "\(path[0])/\(repository)"
 }
 
-func craftBlueprintRepository(
-    _ url: String,
-    branch: String?,
-    revision: String?,
-    offline: Bool = false,
-    probeURL: String? = nil,
-    checkout: URL? = nil
-) async throws -> String {
+func craftBlueprintRepository(_ url: String, branch: String?, revision: String?) -> String {
     if let branch {
         return "\(url)|\(branch)|"
     }
@@ -32,52 +39,9 @@ func craftBlueprintRepository(
     if revision.hasPrefix(branchPrefix) {
         return "\(url)|\(revision.dropFirst(branchPrefix.count))|"
     }
-    let tagPrefix = "refs/tags/"
     let isObjectID = revision.wholeMatch(of: #/[0-9a-fA-F]{40}|[0-9a-fA-F]{64}/#) != nil
-    let pinnedRepository = "\(url)||\(revision)"
-    if offline || revision.hasPrefix(tagPrefix) || isObjectID {
-        return pinnedRepository
+    if revision.hasPrefix("refs/tags/") || isObjectID {
+        return "\(url)||\(revision)"
     }
-
-    let existingCheckout = checkout.flatMap { directory in
-        let gitPath = directory.appendingPathComponent(".git").path
-        return FileManager.default.fileExists(atPath: gitPath) ? directory : nil
-    }
-    let branchRef = "\(branchPrefix)\(revision)"
-    let tagRef = "\(tagPrefix)\(revision)"
-    var arguments = ["--exit-code", "--refs"]
-    if existingCheckout == nil {
-        arguments += ["--", craftGitURL(probeURL ?? url), branchRef, tagRef]
-    }
-
-    // Omitting the remote in an existing checkout picks the same default as git fetch.
-    let result = try await gitRemoteOutput(arguments, in: existingCheckout)
-    guard result.status == 0 || result.status == 2 else {
-        throw MacCrafterError.gitError("Unable to resolve blueprint revision \(revision). Git exited with status \(result.status).")
-    }
-
-    let refs = result.output.split(separator: "\n")
-    if refs.contains(where: { $0.hasSuffix("\t\(tagRef)") }) {
-        return "\(url)||\(tagRef)"
-    }
-    if refs.contains(where: { $0.hasSuffix("\t\(branchRef)") }) {
-        return "\(url)|\(revision)|"
-    }
-    return pinnedRepository
-}
-
-private func gitRemoteOutput(_ arguments: [String], in directory: URL?) async throws -> (output: String, status: Int32) {
-    let task = Process()
-    let output = Pipe()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    task.arguments = ["git", "ls-remote"] + arguments
-    task.currentDirectoryURL = directory
-    task.standardOutput = output
-    task.standardError = FileHandle.standardError
-    await State.shared.register(task)
-    try task.run()
-
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    task.waitUntilExit()
-    return (String(decoding: data, as: UTF8.self), task.terminationStatus)
+    return "\(url)|\(revision)|"
 }
