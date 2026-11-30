@@ -171,6 +171,7 @@ struct DAVPathPersistenceTests {
 
         let reported = try await manager.reconcileItemMetadataFromRemoteRead(
             response,
+            requestedURL: folder.remotePath,
             readStartedAt: readStartedAt,
             isCancelled: { false }
         )

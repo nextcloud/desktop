@@ -88,7 +88,16 @@ struct EnumeratorPersistenceTests {
         cached.keepDownloaded = true
         manager.addItemMetadata(cached)
         file.versionIdentifier = "file-v2"
-        try manager.setItemMetadataWriteFailureForTesting(saveFails)
+
+        let pending: SendableItemMetadata? = if saveFails {
+            try #require(manager.setStatusForItemMetadata(cached, status: .uploading))
+        } else {
+            nil
+        }
+        if saveFails {
+            // A pending upload returns before any item insert or update, so fail at transaction start.
+            try await manager.writer.writeWithoutTransaction { try $0.execute(sql: "PRAGMA query_only = ON") }
+        }
 
         let result = await Enumerator.readServerUrl(
             file.remotePath,
@@ -98,6 +107,14 @@ struct EnumeratorPersistenceTests {
             log: FileProviderLogMock()
         )
 
+        if let pending {
+            #expect(result.error == .metadataDatabaseWriteFailed)
+            #expect(result.error?.fileProviderError?.code == .cannotSynchronize)
+            #expect(result.metadatas == nil)
+            #expect(result.changes == nil)
+            #expect(manager.itemMetadata(ocId: file.identifier) == pending)
+            return
+        }
         #expect(result.error == nil)
         let reported = try #require(result.metadatas?.first)
         let changes = try #require(result.changes)
@@ -106,7 +123,7 @@ struct EnumeratorPersistenceTests {
         #expect(reported.downloaded)
         #expect(reported.keepDownloaded)
         #expect(reported.etag == "file-v2")
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == (saveFails ? "file-v1" : "file-v2"))
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
     }
 
     @Test(arguments: [false, true])
@@ -123,18 +140,20 @@ struct EnumeratorPersistenceTests {
             log: FileProviderLogMock()
         )
 
+        if saveFails {
+            #expect(result.error == .metadataDatabaseWriteFailed)
+            #expect(result.metadatas == nil)
+            #expect(result.changes == nil)
+            #expect(manager.itemMetadata(ocId: file.identifier) == nil)
+            return
+        }
         #expect(result.error == nil)
         let reported = try #require(result.metadatas?.first)
         let changes = try #require(result.changes)
         #expect(changes.created == [reported])
         #expect(changes.updated.isEmpty)
         #expect(reported.keepDownloaded)
-        let saved = manager.itemMetadata(ocId: file.identifier)
-        if saveFails {
-            #expect(saved == nil)
-        } else {
-            #expect(saved?.keepDownloaded == true)
-        }
+        #expect(manager.itemMetadata(ocId: file.identifier)?.keepDownloaded == true)
     }
 
     @Test func folderListingReportsNewTargetWithInheritedPin() async throws {
@@ -1011,26 +1030,27 @@ struct EnumeratorPersistenceTests {
         #expect(result.changes?.updated == [stored])
     }
 
-    @Test func failedFileCacheWriteReturnsReconciledMetadata() async throws {
+    @Test func failedFileCacheWriteReturnsARetryableErrorAndLeavesTheRowUnchanged() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         _ = try manager.set(keepDownloaded: true, for: original)
+        let pinned = try #require(manager.itemMetadata(ocId: file.identifier))
         file.versionIdentifier = "file-v2"
         try manager.setItemMetadataWriteFailureForTesting(true)
 
-        let result = await Enumerator.readServerUrl(
-            file.remotePath,
-            remoteInterface: remote,
-            dbManager: manager,
-            depth: .target,
-            log: FileProviderLogMock()
-        )
+        let failed = await readFile()
+        #expect(failed.error == .metadataDatabaseWriteFailed)
+        #expect(failed.error?.fileProviderError?.code == .cannotSynchronize)
+        #expect(failed.metadatas == nil)
+        #expect(failed.changes == nil)
+        #expect(manager.itemMetadata(ocId: file.identifier) == pinned)
 
-        #expect(result.error == nil)
-        let metadata = try #require(result.metadatas?.first)
-        #expect(metadata.etag == "file-v2")
-        #expect(metadata.keepDownloaded)
-        #expect(result.changes?.updated == [metadata])
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == original.etag)
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        let retried = await readFile()
+        let saved = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(retried.error == nil)
+        #expect(retried.metadatas == [saved])
+        #expect(saved.etag == "file-v2")
+        #expect(saved.keepDownloaded)
     }
 
     @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
@@ -1201,6 +1221,7 @@ struct EnumeratorPersistenceTests {
             do {
                 _ = try await manager.reconcileItemMetadataFromRemoteRead(
                     newerMetadata,
+                    requestedURL: newerMetadata.remotePath(),
                     readStartedAt: Date(),
                     isCancelled: { false }
                 )
