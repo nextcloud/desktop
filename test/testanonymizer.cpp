@@ -102,7 +102,7 @@ private Q_SLOTS:
     {
         Anonymizer anonymizer;
         anonymizer.seedUser(QStringLiteral("username"));
-        anonymizer.anonymizeText(QStringLiteral("username"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("username")), QStringLiteral("user1"));
         const auto table = anonymizer.mapping();
         QVERIFY(table.contains(QStringLiteral("username")));
         QCOMPARE(table.value(QStringLiteral("username")), QStringLiteral("user1"));
@@ -157,6 +157,166 @@ private Q_SLOTS:
         QVERIFY(scrubbed.contains(QLatin1String("OCC::Application")));
         QVERIFY(!scrubbed.contains(QLatin1String("fe80::1ff:fe23:4567:890a")));
         QVERIFY(scrubbed.contains(QLatin1String("127.0.0.1")));
+    }
+
+    void testLongestSeededLiteralWins()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("admin"));
+        anonymizer.seedUser(QStringLiteral("admin2"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("admin2 and admin")), QStringLiteral("user2 and user1"));
+    }
+
+    void testSeedNameReplacesQuotedFileName()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("photo.jpeg"), false);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("name: \"photo.jpeg\"")), QStringLiteral("name: \"file_1.jpeg\""));
+    }
+
+    void testSeedNameKeepsExtensionInsideTempFileName()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("photo.jpeg"), false);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/dir/.photo.jpeg.~424ec272")), QStringLiteral("/dir/.file_1.jpeg.~424ec272"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("myphoto.jpeg")), QStringLiteral("myphoto.jpeg"));
+    }
+
+    void testSeedNameWithoutDotNeedsDelimiter()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("data"), true);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("failed to read data")), QStringLiteral("failed to read data"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("metadata")), QStringLiteral("metadata"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/files/data/x")), QStringLiteral("/files/dir_1/x"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"data\"")), QStringLiteral("\"dir_1\""));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/files/data")), QStringLiteral("/files/dir_1"));
+    }
+
+    void testSeedPathMatchesWithoutTrailingSlash()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedPath(QStringLiteral("/home/username/Nextcloud/data/admin/"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"/home/username/Nextcloud/data/admin\"")), QStringLiteral("\"/home/dir_1/dir_2/dir_3/dir_4\""));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/home/username/Nextcloud/data/admin/a.txt")), QStringLiteral("/home/dir_1/dir_2/dir_3/dir_4/a.txt"));
+    }
+
+    void testSeedPathDoesNotEatLongerName()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedPath(QStringLiteral("/sync/root"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/sync/root2")), QStringLiteral("/sync/root2"));
+    }
+
+    void testSeedPathRelativeToHome()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedPath(QStringLiteral("Nextcloud/data/admin"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("for folder [Nextcloud/data/admin] of account")),
+                 QStringLiteral("for folder [dir_1/dir_2/dir_3] of account"));
+    }
+
+    void testProtectedValueKeptWhenProtectedAfterSeeding()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral(".sync-exclude.lst"), false);
+        anonymizer.protect(QStringLiteral(".sync-exclude.lst"));
+        const auto line = QStringLiteral("/dir/.sync-exclude.lst");
+        QCOMPARE(anonymizer.anonymizeText(line), line);
+        QVERIFY(!anonymizer.mapping().contains(QStringLiteral(".sync-exclude.lst")));
+    }
+
+    void testSeedPathMatchesBackslashForm()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedPath(QStringLiteral("C:/Users/camila/Work"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("C:\\Users\\camila\\Work\\a.txt")), QStringLiteral("C:\\Users\\dir_1\\dir_2\\a.txt"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("C:/Users/camila/Work/a.txt")), QStringLiteral("C:/Users/dir_1/dir_2/a.txt"));
+    }
+
+    void testIpv4MappedIpv6AddressIsScrubbed()
+    {
+        Anonymizer anonymizer;
+        const auto scrubbed = anonymizer.anonymizeText(QStringLiteral("peer ::ffff:192.168.1.5 done"));
+        QVERIFY(!scrubbed.contains(QLatin1String("192.168.1.5")));
+        QVERIFY(!scrubbed.contains(QLatin1String("168.1.5")));
+    }
+
+    void testProtectedValueWinsOverShorterSeed()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("sync"));
+        anonymizer.protect(QStringLiteral(".sync-exclude.lst"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("sync uses /dir/.sync-exclude.lst")), QStringLiteral("user1 uses /dir/.sync-exclude.lst"));
+    }
+
+    void testProtectedValueWinsOverLaterShorterSeed()
+    {
+        Anonymizer anonymizer;
+        anonymizer.protect(QStringLiteral(".sync-exclude.lst"));
+        anonymizer.seedUser(QStringLiteral("sync"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("sync uses /dir/.sync-exclude.lst")), QStringLiteral("user1 uses /dir/.sync-exclude.lst"));
+    }
+
+    void testProtectedNameIsNotSeeded()
+    {
+        Anonymizer anonymizer;
+        anonymizer.protect(QStringLiteral(".sync-exclude.lst"));
+        anonymizer.seedName(QStringLiteral(".sync-exclude.lst"), false);
+        const auto line = QStringLiteral("/dir/.sync-exclude.lst");
+        QCOMPARE(anonymizer.anonymizeText(line), line);
+        QVERIFY(!anonymizer.mapping().contains(QStringLiteral(".sync-exclude.lst")));
+    }
+
+    void testSeedNameInCommaSeparatedPathList()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("Project"), true);
+        anonymizer.seedName(QStringLiteral("gIQz5PrnCr"), false);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"Project/gIQz5PrnCr, Project/x\"")), QStringLiteral("\"dir_1/file_1, dir_1/x\""));
+    }
+
+    void testSeedNameWithoutSeparatorKeepsProse()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("data"), true);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"read data\" and data, more")), QStringLiteral("\"read data\" and data, more"));
+    }
+
+    void testSeedNameReplacesPercentEncodedForm()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("My Folder"), true);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/dav/files/My%20Folder/x")), QStringLiteral("/dav/files/dir_1/x"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"My Folder\"")), QStringLiteral("\"dir_1\""));
+    }
+
+    void testSeedNameSharesTokenWithSeededPath()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedPath(QStringLiteral("/home/other/Media"));
+        anonymizer.seedName(QStringLiteral("Media"), true);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"Media\"")), QStringLiteral("\"dir_2\""));
+    }
+
+    void testSeedNameKeepsLooserRuleOfSeededUser()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("admin"));
+        anonymizer.seedName(QStringLiteral("admin"), true);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("by admin done")), QStringLiteral("by user1 done"));
+    }
+
+    void testManySeededNamesDoNotLeak()
+    {
+        Anonymizer anonymizer;
+        constexpr auto nameCount = 20000;
+        for (auto nameNumber = 1; nameNumber <= nameCount; ++nameNumber) {
+            anonymizer.seedName(QStringLiteral("name_%1.txt").arg(nameNumber), false);
+        }
+
+        const auto scrubbed = anonymizer.anonymizeText(QStringLiteral("\"name_1.txt\" \"name_19999.txt\" \"name_20001.txt\""));
+        QCOMPARE(scrubbed, QStringLiteral("\"file_1.txt\" \"file_19999.txt\" \"name_20001.txt\""));
     }
 
     void testBareDoubleColonKept()
