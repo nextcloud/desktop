@@ -513,7 +513,7 @@ public final class FilesDatabaseManager: Sendable {
 
     // MARK: - Writing
 
-    /// Commit the accepted content version and transfer state on the existing row.
+    /// Commit the accepted content version and transfer state for the attempt that sent the edit.
     func recordSuccessfulUpload(
         _ attempted: SendableItemMetadata,
         uploadedOcId: String?,
@@ -522,9 +522,12 @@ public final class FilesDatabaseManager: Sendable {
         size: Int64
     ) throws -> SendableItemMetadata {
         try write(durability: .full) { db in
-            guard var current = try itemMetadata(ocId: attempted.ocId, in: db),
+            guard let attemptID = attempted.session,
+                  !attemptID.isEmpty,
+                  var current = try itemMetadata(ocId: attempted.ocId, in: db),
                   !current.deleted,
                   current.status == Status.uploading.rawValue,
+                  current.session == attemptID,
                   current.account == attempted.account,
                   current.hasSameLocation(as: attempted) || uploadedOcId == current.ocId
             else { throw NSFileProviderError(.cannotSynchronize) }
@@ -870,14 +873,14 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// If setting a downloading or uploading status, also modified the relevant boolean properties
-    /// of the item metadata object
+    /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
     public func setStatusForItemMetadata(
-        _ metadata: SendableItemMetadata, status: Status
+        _ metadata: SendableItemMetadata,
+        status: Status
     ) -> SendableItemMetadata? {
         write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
-            guard var record = try itemMetadata(ocId: metadata.ocId, in: db) else {
-                logger.debug("Did not update status for item metadata as it was not found. ocID: \(metadata.ocId)")
+            guard var record = try itemMetadata(ocId: metadata.ocId, in: db), !record.deleted else {
+                logger.debug("Cannot update the status of a missing item.", [.item: metadata.ocId])
                 return nil
             }
 
@@ -886,6 +889,9 @@ public final class FilesDatabaseManager: Sendable {
                 record.downloaded = false
             } else if record.isUpload {
                 record.uploaded = false
+            }
+            if status == .uploading {
+                record.session = UUID().uuidString
             }
 
             try record.upsertRow(db)
@@ -901,21 +907,25 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
-    /// Update the current upload state without writing back metadata captured before the transfer.
+    /// Mark the attempt that sent the edit as failed while preserving other local state.
     func recordUploadFailure(
-        ocId: String,
+        _ attempted: SendableItemMetadata,
         errorDescription: String,
         staleLockToken: String?,
         serverVersionConflict: Bool
     ) {
-        write("Could not record upload failure.", [.item: ocId]) { db in
-            guard var record = try itemMetadata(ocId: ocId, in: db),
+        write("Could not record upload failure.", [.item: attempted.ocId]) { db in
+            guard let attemptID = attempted.session,
+                  !attemptID.isEmpty,
+                  var record = try itemMetadata(ocId: attempted.ocId, in: db),
                   !record.deleted,
-                  record.status == Status.uploading.rawValue
+                  record.status == Status.uploading.rawValue,
+                  record.session == attemptID
             else { return }
 
             try record.updateChanges(db) {
                 $0.status = Status.uploadError.rawValue
+                $0.session = ""
                 $0.sessionError = errorDescription
                 if serverVersionConflict {
                     // File Provider keeps the rejected edit. Enumeration can refresh the server copy.

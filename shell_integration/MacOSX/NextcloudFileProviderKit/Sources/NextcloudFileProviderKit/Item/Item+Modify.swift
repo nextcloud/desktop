@@ -382,7 +382,7 @@ public extension Item {
             let shouldClearLockToken = error.isPreconditionFailedError || error.isLockedError || error.isNotFoundError
             let serverVersionConflict = sentIfMatch && error.isPreconditionFailedError
             dbManager.recordUploadFailure(
-                ocId: ocId,
+                metadata,
                 errorDescription: error.errorDescription,
                 staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
                 serverVersionConflict: serverVersionConflict
@@ -473,7 +473,7 @@ public extension Item {
             let error = NSFileProviderError(.cannotSynchronize)
             logger.error("Completed upload response lacked a usable ETag or file size.", [.item: ocId])
             dbManager.recordUploadFailure(
-                ocId: ocId,
+                metadata,
                 errorDescription: error.localizedDescription,
                 staleLockToken: nil,
                 serverVersionConflict: false

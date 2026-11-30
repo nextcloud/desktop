@@ -699,9 +699,9 @@ struct EnumeratorPersistenceTests {
 
     @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        _ = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
         manager.recordUploadFailure(
-            ocId: file.identifier,
+            pending,
             errorDescription: "Precondition Failed",
             staleLockToken: nil,
             serverVersionConflict: true
@@ -736,7 +736,7 @@ struct EnumeratorPersistenceTests {
         pending.chunkUploadId = "pending-chunks"
         manager.addItemMetadata(pending)
         manager.recordUploadFailure(
-            ocId: file.identifier,
+            pending,
             errorDescription: "Not Found",
             staleLockToken: nil,
             serverVersionConflict: false
@@ -804,9 +804,9 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [false, true])
     func olderFolderListingKeepsRediscoveredUploadPath(paged: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        _ = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
         manager.recordUploadFailure(
-            ocId: file.identifier,
+            pending,
             errorDescription: "Not Found",
             staleLockToken: nil,
             serverVersionConflict: false
