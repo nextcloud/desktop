@@ -46,7 +46,7 @@ func craftBlueprintRepository(_ url: String, branch: String?, revision: String?)
     return "\(url)|\(revision)|"
 }
 
-func craftBlueprintCheckout(_ arguments: [String]) async throws -> URL {
+func craftQuery(_ arguments: [String]) async throws -> String {
     let task = Process()
     let output = Pipe()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -59,52 +59,9 @@ func craftBlueprintCheckout(_ arguments: [String]) async throws -> URL {
     let data = output.fileHandleForReading.readDataToEndOfFile()
     task.waitUntilExit()
     let report = String(decoding: data, as: UTF8.self)
-    guard task.terminationStatus == 0, let path = report.split(whereSeparator: \.isNewline).last else {
-        throw MacCrafterError.craftError("Unable to determine the KDE blueprint checkout. \(report)")
+    guard task.terminationStatus == 0,
+          let value = report.split(whereSeparator: \.isNewline).last else {
+        throw MacCrafterError.craftError("Craft query failed with status \(task.terminationStatus). \(report)")
     }
-    return URL(fileURLWithPath: String(path))
-}
-
-func withPreservedBlueprintSettings<T>(
-    at url: URL,
-    isolation: isolated (any Actor)? = #isolation,
-    _ operation: () async throws -> T
-) async throws -> T {
-    func read(_ file: URL) throws -> Data? {
-        do {
-            return try Data(contentsOf: file)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return nil
-        }
-    }
-
-    let settingsFile = url.resolvingSymlinksInPath()
-    let original = try read(settingsFile)
-    func restore() throws {
-        // A dangling symlink can resolve once CraftMaster creates its settings.
-        let file = original == nil ? settingsFile.resolvingSymlinksInPath() : settingsFile
-        guard try read(file) != original else { return }
-        if let original {
-            try original.write(to: file, options: .atomic)
-        } else {
-            do {
-                try FileManager.default.removeItem(at: file)
-            } catch let error as CocoaError where error.code == .fileNoSuchFile {}
-        }
-    }
-
-    await State.shared.beginDeferredTermination()
-    let result: Result<T, Error>
-    do {
-        result = .success(try await operation())
-    } catch {
-        result = .failure(error)
-    }
-    let restoration = Result { try restore() }
-    let interrupted = await State.shared.endDeferredTermination()
-    try restoration.get()
-    if interrupted {
-        throw CancellationError()
-    }
-    return try result.get()
+    return String(value)
 }

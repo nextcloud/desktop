@@ -31,21 +31,6 @@ struct CraftMasterConfigurationTests {
         try validate(file, craftMasterDirectory)
     }
 
-    private func readConfiguration(
-        at file: URL,
-        target: String,
-        craftMasterDirectory: URL,
-        overrideFile: URL? = nil
-    ) throws -> CraftMasterConfiguration {
-        try CraftMasterConfiguration(
-            at: file,
-            target: target,
-            blueprint: "nextcloud-client",
-            craftMasterDirectory: craftMasterDirectory,
-            overrideFile: overrideFile
-        )
-    }
-
     @Test
     func readsCraftMasterSettingsWithoutWritingConfigDump() throws {
         let contents = """
@@ -57,37 +42,23 @@ struct CraftMasterConfigurationTests {
 
         [Variables]
         KdeRevision = stable-kde
-        BuildType = Debug
-
-        [GeneralSettings]
-        Compile/BuildType : Release
+        ClientRevision = stable-client
 
         [BlueprintSettings]
-        nextcloud-client.buildtype = Debug
+        craft/craft-blueprints-nextcloud.branch : ${Variables:ClientRevision}
 
-        [macos-clang-arm64-GeneralSettings]
-        Compile/BuildType = MinSizeRel
-
-        [macos-clang-arm64]
-        General/Description = A setting with a continuation
-            Compile/BuildType = RelWithDebInfo
-
-        [macos-64-clang-GeneralSettings]
-        Compile/BuildType = MinSizeRel
-
-        [macos-64-clang]
-        Compile/BuildType = ${Variables:BuildType}
+        [macos-64-clang-BlueprintSettings]
+        craft/craft-blueprints-nextcloud.branch = next-intel
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
-            let arm = try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-            let intel = try readConfiguration(at: file, target: "macos-64-clang", craftMasterDirectory: craftMasterDirectory)
+            let arm = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let intel = try CraftMasterConfiguration(at: file, target: "macos-64-clang", craftMasterDirectory: craftMasterDirectory)
 
             #expect(arm.kdeBlueprintsRevision == "stable-kde")
             #expect(arm.clientBlueprintsRevision == nil)
-            #expect(arm.compileBuildType == "MinSizeRel")
-            #expect(arm.blueprintBuildType == nil)
-            #expect(intel.compileBuildType == "Debug")
+            #expect(arm.clientBlueprintsBranch == "stable-client")
+            #expect(intel.clientBlueprintsBranch == "next-intel")
             #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("dump").path))
         }
     }
@@ -96,15 +67,15 @@ struct CraftMasterConfigurationTests {
     func readsSettingsWhenCraftMasterWritesDiagnostics() throws {
         let diagnostic = "\nimport sys\nprint('CraftMaster fixture diagnostic', file=sys.stderr)\n"
 
-        try withConfiguration("[GeneralSettings]\nCompile/BuildType = Debug\n", fixtureSuffix: diagnostic) { file, craftMasterDirectory in
-            let settings = try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+        try withConfiguration("[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n", fixtureSuffix: diagnostic) { file, craftMasterDirectory in
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.compileBuildType == "Debug")
+            #expect(settings.kdeBlueprintsBranch == "testing")
         }
     }
 
     @Test
-    func resolvesGeneratedBlueprintSettingsPathUnderConfiguredTargetRoot() throws {
+    func resolvesConfiguredTargetRoot() throws {
         let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("mac-crafter work \(UUID())")
         let contents = """
         [Variables]
@@ -119,10 +90,10 @@ struct CraftMasterConfigurationTests {
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
-            let settings = try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-            let expectedPath = workRoot.appendingPathComponent("selected target/etc/BlueprintSettings.ini").path
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let expectedPath = workRoot.appendingPathComponent("selected target").path
 
-            #expect(settings.blueprintSettingsPath == expectedPath)
+            #expect(settings.craftRoot == expectedPath)
         }
     }
 
@@ -141,12 +112,12 @@ struct CraftMasterConfigurationTests {
         """
 
         try withConfiguration(
-            "[GeneralSettings]\nCompile/BuildType = Debug\n",
+            "[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n",
             fixtureSuffix: customModule
         ) { file, craftMasterDirectory in
-            let settings = try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.compileBuildType == "Debug")
+            #expect(settings.kdeBlueprintsBranch == "testing")
         }
     }
 
@@ -173,8 +144,7 @@ struct CraftMasterConfigurationTests {
 
             #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|stable-kde|")
             #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)||6e684481b778f177944642f588e6e6f3ed95f558")
-            #expect(settings.compileBuildType == "Release")
-            #expect(settings.buildType == "MinSizeRel")
+            #expect(build.craftBuildTypeOptions.isEmpty)
             #expect(build.craftBuildTestsOptions.isEmpty)
             #expect(build.craftOfflineOptions.isEmpty)
         }
@@ -229,85 +199,16 @@ struct CraftMasterConfigurationTests {
         }
     }
 
-    @Test
-    func buildUsesDeferredCraftSettings() throws {
-        let contents = """
-        [GeneralSettings]
-        Compile/BuildType = Release
-
-        [\(target)-GeneralSettings]
-        Compile/BuildType = MinSizeRel
-
-        [\(target)]
-        Variables/RequestedType = Debug
-        Compile/BuildType = $${Variables:RequestedType}
-        """
-
-        try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse([])
-            let arm = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-            let intel = try build.craftSettings(at: file, target: "macos-64-clang", craftMasterDirectory: craftMasterDirectory)
-
-            #expect(arm.compileBuildType == "Debug")
-            #expect(arm.buildType == "Debug")
-            #expect(intel.compileBuildType == "Release")
-        }
-    }
-
-    @Test
-    func preparesFreshCraftTemplateWhenNeededForDeferredSetting() throws {
-        let contents = """
-        [General]
-        ForceClone = True
-
-        [GeneralSettings]
-        Compile/BuildType = $${Compile:DefaultType}
-        """
-        let craftMaster = #"""
-        from pathlib import Path
-
-        class CraftMaster:
-            def _run(self, arguments, **kwargs):
-                raise AssertionError(arguments)
-
-            def _init(self, workDir):
-                assert not self.config.getBool("General", "ForceClone")
-                checkout = Path(workDir) / "craft-clone"
-                checkout.mkdir()
-                (checkout / "CraftSettings.ini.template").write_text("[Compile]\nDefaultType = Debug\n", encoding="utf-8")
-                print("Craft fixture prepared")
-        """#
-
-        try withConfiguration(contents) { file, craftMasterDirectory in
-            let script = craftMasterDirectory.appendingPathComponent("CraftMaster.py")
-            try craftMaster.write(to: script, atomically: true, encoding: .utf8)
-            let settings = try CraftMasterConfiguration(
-                at: file,
-                target: target,
-                blueprint: "nextcloud-client",
-                craftMasterDirectory: craftMasterDirectory,
-                prepareCraft: true
-            )
-
-            #expect(settings.compileBuildType == "Debug")
-        }
-    }
-
     @Test(arguments: ["--build-tests", "--no-build-tests"])
     func commandLineOverridesConfiguredValues(_ testFlag: String) throws {
         let explicitBuildTests = testFlag == "--build-tests" ? "True" : "False"
         let contents = """
         [Variables]
         Revision = stable
-        BuildType = Release
-
-        [GeneralSettings]
-        Compile/BuildType = ${Variables:BuildType}
 
         [BlueprintSettings]
         craft/craft-blueprints-kde.revision = ${Variables:Revision}
         craft/craft-blueprints-nextcloud.branch = stable-client
-        nextcloud-client.buildType = MinSizeRel
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
@@ -322,115 +223,10 @@ struct CraftMasterConfigurationTests {
 
             #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|custom-kde|")
             #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)|custom-client|")
-            #expect(settings.compileBuildType == "Debug")
-            #expect(settings.buildType == "Debug")
+            #expect(build.craftBuildTypeOptions == ["--buildtype", "Debug", "--options", "nextcloud-client.buildType=Debug"])
             #expect(build.craftBuildTestsOptions == ["--options", "nextcloud-client.buildTests=\(explicitBuildTests)"])
             #expect(build.craftOfflineOptions == ["--offline"])
         }
-    }
-
-    @Test(arguments: ["etc/blueprints/locations", "custom blueprint root"])
-    func matchingBlueprintOverrideReplacesConfiguredBranchAndRevision(_ blueprintRoot: String) throws {
-        let contents = """
-        [BlueprintSettings]
-        craft/craft-blueprints-kde.branch = configured-kde
-        craft/craft-blueprints-kde.revision = ${Variables:MissingRevision}
-        craft/craft-blueprints-nextcloud.revision = stable-client
-
-        [\(target)-BlueprintSettings]
-        craft/craft-blueprints-kde.branch = target-kde
-        craft/craft-blueprints-kde.revision = ${Variables:MissingRevision}
-        """
-
-        try withConfiguration(contents) { file, craftMasterDirectory in
-            let branch = "custom-$kde"
-            let build = try Build.parse([
-                "--kde-blueprints-git-ref=\(branch)",
-                "--client-blueprints-git-ref=custom-client",
-            ])
-            let checkout = file.deletingLastPathComponent()
-                .appendingPathComponent(blueprintRoot)
-                .appendingPathComponent("craft-blueprints-kde")
-            let generatedOverride = try build.blueprintOverrides(target: target, checkout: checkout)
-            let overlay = try #require(generatedOverride)
-            let lines = overlay.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-
-            #expect(lines.contains("[BlueprintSettings]"))
-            #expect(lines.contains("[\(target)-BlueprintSettings]"))
-            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.branch = custom-$$kde" }.count == 2)
-            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.revision =" }.count == 2)
-            #expect(!overlay.contains("craft/craft-blueprints-nextcloud."))
-
-            let overrideFile = file.deletingLastPathComponent().appendingPathComponent("override.ini")
-            try overlay.write(to: overrideFile, atomically: true, encoding: .utf8)
-            let settings = try readConfiguration(
-                at: file,
-                target: target,
-                craftMasterDirectory: craftMasterDirectory,
-                overrideFile: overrideFile
-            )
-
-            #expect(settings.kdeBlueprintsBranch == branch)
-            #expect(settings.kdeBlueprintsRevision == nil)
-            #expect(settings.clientBlueprintsRevision == "stable-client")
-        }
-    }
-
-    @Test
-    func neutralBlueprintOverrideClearsConfiguredKDEBranchAndRevision() throws {
-        let contents = """
-        [BlueprintSettings]
-        craft/craft-blueprints-kde.branch = release
-        craft/craft-blueprints-kde.revision = stable
-        craft/craft-blueprints-nextcloud.revision = stable-client
-
-        [\(target)-BlueprintSettings]
-        craft/craft-blueprints-kde.branch = target-release
-        craft/craft-blueprints-kde.revision = target-stable
-        """
-
-        try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse(["--kde-blueprints-git-ref=custom-kde"])
-            let generatedOverride = try build.blueprintOverrides(target: target)
-            let overlay = try #require(generatedOverride)
-            let lines = overlay.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-
-            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.branch =" }.count == 2)
-            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.revision =" }.count == 2)
-
-            let overrideFile = file.deletingLastPathComponent().appendingPathComponent("override.ini")
-            try overlay.write(to: overrideFile, atomically: true, encoding: .utf8)
-            let settings = try readConfiguration(
-                at: file,
-                target: target,
-                craftMasterDirectory: craftMasterDirectory,
-                overrideFile: overrideFile
-            )
-
-            #expect(settings.kdeBlueprintsBranch == nil)
-            #expect(settings.kdeBlueprintsRevision == nil)
-            #expect(settings.clientBlueprintsRevision == "stable-client")
-        }
-    }
-
-    @Test
-    func unrelatedBlueprintOverrideDoesNotChangeCraftConfiguration() throws {
-        let build = try Build.parse([
-            "--kde-blueprints-git-url=https://example.test/different.git",
-            "--kde-blueprints-git-ref=custom-kde",
-            "--client-blueprints-git-ref=custom-client",
-        ])
-        let checkout = FileManager.default.temporaryDirectory.appendingPathComponent("craft-blueprints-kde")
-
-        #expect(try build.blueprintOverrides(target: target, checkout: checkout) == nil)
-    }
-
-    @Test
-    func selectedCheckoutMustMatchRequestedRepository() throws {
-        let build = try Build.parse(["--kde-blueprints-git-ref=custom-kde"])
-        let checkout = FileManager.default.temporaryDirectory.appendingPathComponent("other-blueprints")
-
-        #expect(try build.blueprintOverrides(target: target, checkout: checkout) == nil)
     }
 
     @Test
@@ -441,19 +237,22 @@ struct CraftMasterConfigurationTests {
 
             #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|master|")
             #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)|master|")
-            #expect(settings.compileBuildType == "RelWithDebInfo")
-            #expect(settings.buildType == "RelWithDebInfo")
+            #expect(build.craftBuildTypeOptions.isEmpty)
         }
     }
 
-    @Test
-    func rejectsMalformedConfiguration() throws {
-        try withConfiguration("Compile/BuildType = Debug\n") { file, craftMasterDirectory in
+    @Test(arguments: [
+        ("Compile/BuildType = Debug\n", "MissingSectionHeaderError"),
+        ("[BlueprintSettings]\ncraft/craft-blueprints-kde.revision = ${Variables:Missing}\n", "InterpolationMissingOptionError"),
+    ])
+    func rejectsMalformedConfiguration(_ contents: String, diagnostic: String) throws {
+        try withConfiguration(contents) { file, craftMasterDirectory in
+            let build = try Build.parse(["--kde-blueprints-git-ref=custom-kde"])
             let error = #expect(throws: MacCrafterError.self) {
-                try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+                try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
             }
 
-            #expect(error?.description.contains("MissingSectionHeaderError") == true)
+            #expect(error?.description.contains(diagnostic) == true)
         }
     }
 }

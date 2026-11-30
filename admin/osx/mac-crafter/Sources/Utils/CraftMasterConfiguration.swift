@@ -5,24 +5,16 @@ import Foundation
 import os
 
 struct CraftMasterConfiguration: Decodable {
-    static let kdeBlueprintsRevisionKey = "craft/craft-blueprints-kde.revision"
-    static let clientBlueprintsRevisionKey = "craft/craft-blueprints-nextcloud.revision"
-
     let kdeBlueprintsBranch: String?
     let kdeBlueprintsRevision: String?
     let clientBlueprintsBranch: String?
     let clientBlueprintsRevision: String?
-    let compileBuildType: String?
-    let blueprintBuildType: String?
-    let blueprintSettingsPath: String
+    let craftRoot: String
 
     init(
         at file: URL,
         target: String,
-        blueprint: String,
-        craftMasterDirectory: URL,
-        overrideFile: URL? = nil,
-        prepareCraft: Bool = false
+        craftMasterDirectory: URL
     ) throws {
         guard let reader = Bundle.module.url(forResource: "read_craftmaster_config", withExtension: "py") else {
             throw MacCrafterError.craftError("CraftMaster configuration reader is missing from mac-crafter's resources.")
@@ -39,12 +31,7 @@ struct CraftMasterConfiguration: Decodable {
             reader.path,
             file.path,
             target,
-            blueprint,
             craftMasterDirectory.path,
-            Self.kdeBlueprintsRevisionKey,
-            Self.clientBlueprintsRevisionKey,
-            overrideFile?.path ?? "",
-            String(prepareCraft),
         ]
         task.standardOutput = output
         task.standardError = errors

@@ -121,64 +121,60 @@ struct Build: AsyncParsableCommand {
     func craftSettings(
         at config: URL,
         target: String,
-        craftMasterDirectory: URL,
-        overrideFile: URL? = nil,
-        prepareCraft: Bool = false
+        craftMasterDirectory: URL
     ) throws -> (
         kdeBlueprintsRepository: String,
         clientBlueprintsRepository: String,
-        compileBuildType: String,
-        buildType: String,
-        blueprintSettingsFile: URL
+        root: URL
     ) {
         let configuration = try CraftMasterConfiguration(
             at: config,
             target: target,
-            blueprint: craftBlueprintName,
-            craftMasterDirectory: craftMasterDirectory,
-            overrideFile: overrideFile,
-            prepareCraft: prepareCraft
+            craftMasterDirectory: craftMasterDirectory
         )
 
-        let useKDERef = craftGitRepository(kdeBlueprintsGitUrl) == "nextcloud/craft-blueprints-kde"
+        var kdeBranch = kdeBlueprintsGitRef
+        var kdeRevision: String?
+        if craftGitRepository(kdeBlueprintsGitUrl) == "nextcloud/craft-blueprints-kde" {
+            kdeBranch = kdeBranch ?? configuration.kdeBlueprintsBranch
+            kdeRevision = configuration.kdeBlueprintsRevision
+        }
+
+        var clientBranch = clientBlueprintsGitRef
+        var clientRevision: String?
         let clientRepository = craftGitRepository(clientBlueprintsGitUrl)
-        let useClientRef = clientRepository == "nextcloud/desktop-client-blueprints"
-            || clientRepository == "nextcloud/craft-blueprints-nextcloud"
-        let compileBuildType = buildType ?? configuration.compileBuildType ?? "RelWithDebInfo"
+        if clientRepository == "nextcloud/desktop-client-blueprints"
+            || clientRepository == "nextcloud/craft-blueprints-nextcloud" {
+            clientBranch = clientBranch ?? configuration.clientBlueprintsBranch
+            clientRevision = configuration.clientBlueprintsRevision
+        }
+
         return (
-            kdeBlueprintsRepository: craftBlueprintRepository(
-                kdeBlueprintsGitUrl,
-                branch: kdeBlueprintsGitRef ?? (useKDERef ? configuration.kdeBlueprintsBranch : nil),
-                revision: useKDERef ? configuration.kdeBlueprintsRevision : nil
-            ),
-            clientBlueprintsRepository: craftBlueprintRepository(
-                clientBlueprintsGitUrl,
-                branch: clientBlueprintsGitRef ?? (useClientRef ? configuration.clientBlueprintsBranch : nil),
-                revision: useClientRef ? configuration.clientBlueprintsRevision : nil
-            ),
-            compileBuildType: compileBuildType,
-            buildType: buildType ?? configuration.blueprintBuildType ?? compileBuildType,
-            blueprintSettingsFile: URL(fileURLWithPath: configuration.blueprintSettingsPath)
+            kdeBlueprintsRepository: craftBlueprintRepository(kdeBlueprintsGitUrl, branch: kdeBranch, revision: kdeRevision),
+            clientBlueprintsRepository: craftBlueprintRepository(clientBlueprintsGitUrl, branch: clientBranch, revision: clientRevision),
+            root: URL(fileURLWithPath: configuration.craftRoot)
         )
     }
 
-    func blueprintOverrides(target: String, checkout: URL? = nil) throws -> String? {
-        guard let branch = kdeBlueprintsGitRef else { return nil }
-        guard !branch.contains(where: \.isNewline) else {
-            throw ValidationError("Invalid KDE blueprint branch.")
-        }
-        guard let registration = kdeBlueprintsGitUrl.firstMatch(of: #/.*[\/:]([^.:|\n\/]+)/#)?.1,
-              registration == "craft-blueprints-kde" else { return nil }
-        // Both recipes resolve their checkout under Craft's blueprint root.
-        if let checkout, checkout.lastPathComponent != registration { return nil }
+    func kdeBlueprintOverride(target: String, arguments: [String]) async throws -> String? {
+        guard let branch = kdeBlueprintsGitRef,
+              let registeredCheckout = kdeBlueprintsGitUrl.firstMatch(of: #/.*[\/:]([^.:|\n\/]+)/#)?.1,
+              registeredCheckout == "craft-blueprints-kde" else { return nil }
 
-        let revisionKey = CraftMasterConfiguration.kdeBlueprintsRevisionKey
-        let branchKey = revisionKey.replacingOccurrences(of: ".revision", with: ".branch")
-        // Clear the refs until Craft confirms which checkout will receive the override.
-        let escaped = checkout == nil ? "" : branch.replacingOccurrences(of: "$", with: "$$")
-        let values = "\(branchKey) = \(escaped)\n\(revisionKey) ="
-        // CraftMaster expands both sections before writing the blueprint settings.
-        return "[BlueprintSettings]\n\(values)\n[\(target)-BlueprintSettings]\n\(values)\n"
+        let blueprint = "craft/craft-blueprints-kde"
+        let path = try await craftQuery(arguments + ["--offline", "-q", "--get", "checkoutDir", blueprint])
+        let checkout = URL(fileURLWithPath: path)
+        guard checkout.lastPathComponent == registeredCheckout else {
+            Log.info("Keeping the configured KDE blueprint settings for Craft's separate checkout at \(checkout.path).")
+            return nil
+        }
+        let escaped = branch.replacingOccurrences(of: "$", with: "$$")
+        return "[\(target)-BlueprintSettings]\n\(blueprint).branch = \(escaped)\n\(blueprint).revision =\n"
+    }
+
+    var craftBuildTypeOptions: [String] {
+        guard let buildType else { return [] }
+        return ["--buildtype", buildType, "--options", "\(craftBlueprintName).buildType=\(buildType)"]
     }
 
     var craftBuildTestsOptions: [String] {
@@ -212,6 +208,9 @@ struct Build: AsyncParsableCommand {
     }
 
     mutating func run() async throws {
+        if kdeBlueprintsGitRef?.contains(where: \.isNewline) == true {
+            throw ValidationError("Invalid KDE blueprint branch.")
+        }
         if clientBlueprintsGitRef?.contains(where: \.isNewline) == true {
             throw ValidationError("Invalid Nextcloud blueprint branch.")
         }
@@ -266,34 +265,7 @@ struct Build: AsyncParsableCommand {
             }
         }
 
-        let neutralOverride = try blueprintOverrides(target: craftTarget)
-        let temporaryOverride = neutralOverride.map { _ in fm.temporaryDirectory.appendingPathComponent("mac-crafter-\(UUID()).ini") }
-        var overrideFile = temporaryOverride
-        defer {
-            if let temporaryOverride {
-                try? fm.removeItem(at: temporaryOverride)
-            }
-        }
-        if let neutralOverride, let temporaryOverride {
-            try neutralOverride.write(to: temporaryOverride, atomically: true, encoding: .utf8)
-        }
-
-        func readSettings() throws -> (
-            kdeBlueprintsRepository: String,
-            clientBlueprintsRepository: String,
-            compileBuildType: String,
-            buildType: String,
-            blueprintSettingsFile: URL
-        ) {
-            try craftSettings(
-                at: craftMasterIni,
-                target: craftTarget,
-                craftMasterDirectory: craftMasterDir,
-                overrideFile: overrideFile,
-                prepareCraft: !offline
-            )
-        }
-        var settings = try readSettings()
+        let settings = try craftSettings(at: craftMasterIni, target: craftTarget, craftMasterDirectory: craftMasterDir)
         let craftMasterArguments = [
             "python3",
             craftMasterPy.path,
@@ -302,56 +274,36 @@ struct Build: AsyncParsableCommand {
             "--target",
             craftTarget,
         ]
-
-        func craftArguments(_ arguments: [String], forceOffline: Bool = false) -> [String] {
-            let overrideOptions = overrideFile.map { ["--config-override", $0.path] } ?? []
-            let offlineOptions = forceOffline ? ["--offline"] : craftOfflineOptions
-            return craftMasterArguments + overrideOptions + ["-c"] + offlineOptions + arguments
+        var overrideFile: URL?
+        defer {
+            if let overrideFile {
+                try? fm.removeItem(at: overrideFile)
+            }
         }
 
         func craft(_ arguments: [String]) async -> Int32 {
-            await mac_crafter.run("/usr/bin/env", craftArguments(arguments))
+            let overrideOptions = overrideFile.map { ["--config-override", $0.path] } ?? []
+            return await mac_crafter.run("/usr/bin/env", craftMasterArguments + overrideOptions + ["-c"] + craftOfflineOptions + arguments)
         }
 
-        func prepareBlueprints() async throws -> URL? {
-            try await State.shared.checkForInterrupt()
-            if configureCraft {
-                Log.info("Configuring required KDE Craft blueprint repositories...")
-                stopwatch.record("Craft Blueprints Configuration")
+        if configureCraft {
+            Log.info("Configuring required KDE Craft blueprint repositories...")
+            stopwatch.record("Craft Blueprints Configuration")
 
-                guard await craft(["--add-blueprint-repository", settings.kdeBlueprintsRepository]) == 0 else {
-                    throw MacCrafterError.craftError("Error adding KDE blueprint repository.")
-                }
-                try await State.shared.checkForInterrupt()
-
-                guard await craft(["--add-blueprint-repository", settings.clientBlueprintsRepository]) == 0 else {
-                    throw MacCrafterError.craftError("Error adding Nextcloud Client blueprint repository.")
-                }
+            guard await craft(["--add-blueprint-repository", settings.kdeBlueprintsRepository]) == 0 else {
+                throw MacCrafterError.craftError("Error adding KDE blueprint repository.")
             }
-            guard temporaryOverride != nil else { return nil }
-            try await State.shared.checkForInterrupt()
-            let query = craftArguments(["-q", "--get", "checkoutDir", "craft/craft-blueprints-kde"], forceOffline: true)
-            return try await craftBlueprintCheckout(query)
+
+            guard await craft(["--add-blueprint-repository", settings.clientBlueprintsRepository]) == 0 else {
+                throw MacCrafterError.craftError("Error adding Nextcloud Client blueprint repository.")
+            }
         }
 
-        let checkout = if temporaryOverride != nil {
-            try await withPreservedBlueprintSettings(at: settings.blueprintSettingsFile) {
-                try await prepareBlueprints()
-            }
-        } else {
-            try await prepareBlueprints()
+        if let overlay = try await kdeBlueprintOverride(target: craftTarget, arguments: craftMasterArguments + ["-c"]) {
+            let file = fm.temporaryDirectory.appendingPathComponent("mac-crafter-\(UUID()).ini")
+            overrideFile = file
+            try overlay.write(to: file, atomically: true, encoding: .utf8)
         }
-
-        if let temporaryOverride, let checkout {
-            if let overrideContent = try blueprintOverrides(target: craftTarget, checkout: checkout) {
-                try overrideContent.write(to: temporaryOverride, atomically: true, encoding: .utf8)
-            } else {
-                overrideFile = nil
-                Log.info("Keeping the configured KDE blueprint settings for Craft's separate checkout at \(checkout.path).")
-            }
-            settings = try readSettings()
-        }
-        let buildType = settings.buildType
 
         if configureCraft {
             Log.info("Crafting KDE Craft...")
@@ -378,10 +330,6 @@ struct Build: AsyncParsableCommand {
             "\(craftBlueprintName).buildFileProviderModule=\(buildFileProviderModule ? "True" : "False")"
         ]
 
-        if self.buildType != nil || buildType != settings.compileBuildType {
-            craftOptions.append("\(craftBlueprintName).buildType=\(buildType)")
-        }
-        
         if let overrideServerUrl {
             craftOptions.append("\(craftBlueprintName).overrideServerUrl=\(overrideServerUrl)")
             craftOptions.append("\(craftBlueprintName).forceOverrideServerUrl=\(forceOverrideServerUrl ? "True" : "False")")
@@ -460,7 +408,7 @@ struct Build: AsyncParsableCommand {
         
         let buildMode = fullRebuild ? ["-i"] : disableAppBundle ? ["--compile"] : ["--compile", "--install"]
         let options = craftOptions.flatMap { ["--options", $0] } + craftBuildTestsOptions
-        let buildArguments = ["--buildtype", settings.compileBuildType] + buildMode + options + [craftBlueprintName]
+        let buildArguments = craftBuildTypeOptions + buildMode + options + [craftBlueprintName]
 
         guard await craft(buildArguments) == 0 else {
             // Troubleshooting: This can happen because a CraftMaster repository was cloned which does not contain the commit defined in craftmaster.ini of this project due to use of customized forks.
@@ -468,6 +416,22 @@ struct Build: AsyncParsableCommand {
         }
 
         // MARK: Debug Symbols
+
+        let buildType: String
+        if let explicitType = self.buildType {
+            buildType = explicitType
+        } else {
+            // Ask the initialized checkout so CraftMaster does not regenerate its settings or re-clone it.
+            let bin = settings.root.appendingPathComponent("craft/bin")
+            let python = ["python3", "-X", "utf8", "-u"]
+            let setup = bin.appendingPathComponent("CraftSetupHelper.py").path
+            let ciMode = try await craftQuery(python + [setup, "--get", "ContinuousIntegration", "Enabled", "False"])
+            // Craft enables CI mode for --get. Keep the recipe in the same mode as the build.
+            let ciOptions = ["--options", "[ContinuousIntegration]Enabled=\(ciMode)"]
+            let craftScript = bin.appendingPathComponent("craft.py").path
+            let arguments = python + [craftScript] + craftOfflineOptions + ciOptions + options
+            buildType = try await craftQuery(arguments + ["-q", "--get", "buildType", craftBlueprintName])
+        }
 
         let clientAppURL = clientBuildURL
             .appendingPathComponent("image-\(buildType)-master")
