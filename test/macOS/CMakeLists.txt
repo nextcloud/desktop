@@ -14,6 +14,15 @@ nextcloud_add_test(FinderSyncServiceBranding)
 nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
 
+if(TARGET nextcloud AND BUILD_OWNCLOUD_OSX_BUNDLE)
+    add_test(NAME SparklePublicKeyTest
+        COMMAND ${CMAKE_COMMAND}
+            "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"
+            "-DEXPECTED_PUBLIC_KEY=${APPLICATION_SPARKLE_PUBLIC_ED_KEY}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/checksparklepublickey.cmake"
+    )
+endif()
+
 if(SPARKLE_FOUND AND BUILD_UPDATER)
     nextcloud_add_test(SparkleUpdaterMacOS)
     target_sources(SparkleUpdaterMacOSTest PRIVATE sparkleupdatertestcontroller.mm)
