@@ -45,6 +45,32 @@ bool isFilePathSegment(const QString &segment)
 {
     return segment.startsWith(QLatin1Char('.')) || segment.lastIndexOf(QLatin1Char('.')) > 0;
 }
+
+constexpr auto noChildIndex = -1;
+
+using ChildEntries = std::vector<std::pair<char16_t, int>>;
+
+ChildEntries::const_iterator lowerBoundChild(const ChildEntries &children, const char16_t unicode)
+{
+    return std::lower_bound(children.cbegin(), children.cend(), unicode, [](const auto &entry, const char16_t value) {
+        return entry.first < value;
+    });
+}
+
+bool isWordCharacter(const QChar character)
+{
+    return character.isLetterOrNumber() || character == QLatin1Char('_');
+}
+
+bool isPathSeparator(const QChar character)
+{
+    return character == QLatin1Char('/') || character == QLatin1Char('\\');
+}
+
+bool isPathDelimiter(const QChar character)
+{
+    return isPathSeparator(character) || character == QLatin1Char('"') || character == QLatin1Char('\'');
+}
 }
 
 namespace OCC
@@ -69,10 +95,43 @@ void Anonymizer::seedServer(const QString &url)
 
 void Anonymizer::seedPath(const QString &path)
 {
-    if (path.isEmpty()) {
+    // A trailing slash would stop the literal matching a root that is followed by a quote or a comma.
+    auto trimmedPath = path;
+    while (trimmedPath.size() > 1 && trimmedPath.endsWith(QLatin1Char('/'))) {
+        trimmedPath.chop(1);
+    }
+
+    const auto token = anonymizePath(trimmedPath);
+    if (token == trimmedPath) {
+        return; // empty, "/" or only generic segments, nothing to hide
+    }
+    addLiteral(trimmedPath, token, EdgeRule::NonWord);
+
+    // Logs on Windows may print the same path with native separators, so keep them in the token too.
+    auto backslashPath = trimmedPath;
+    backslashPath.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    if (backslashPath != trimmedPath) {
+        auto backslashToken = token;
+        backslashToken.replace(QLatin1Char('/'), QLatin1Char('\\'));
+        addLiteral(backslashPath, backslashToken, EdgeRule::NonWord);
+    }
+}
+
+void Anonymizer::seedName(const QString &name, const bool isDirectory)
+{
+    if (name.isEmpty() || _protectedValues.contains(name)) {
         return;
     }
-    addLiteral(path, anonymizePath(path));
+
+    const auto token = tokenFor(name, isDirectory ? Category::Directory : Category::File);
+    // A dotted name is a file like "photo.jpeg" and rarely prose; a plain word such as "data" needs a delimiter.
+    const auto edgeRule = name.contains(QLatin1Char('.')) ? EdgeRule::NonWord : EdgeRule::Delimiter;
+    addLiteral(name, token, edgeRule);
+
+    const auto percentEncodedName = QString::fromLatin1(QUrl::toPercentEncoding(name));
+    if (percentEncodedName != name) {
+        addLiteral(percentEncodedName, token, edgeRule);
+    }
 }
 
 void Anonymizer::seedApplicationName(const QString &name)
@@ -90,14 +149,36 @@ void Anonymizer::protect(const QString &value)
     }
 
     _protectedValues.insert(value);
+    _values.remove(value); // an earlier pseudonym never appears in the archive, so keep it out of the lookup table
+    // Maps to itself, so the longest match wins over shorter seeds inside it, e.g. user "sync" in ".sync-exclude.lst".
+    // It matches anywhere, which is harmless because the replacement is the same text.
+    addLiteral(value, value);
 }
 
 QString Anonymizer::anonymizeText(const QString &text)
 {
-    auto result = text;
-    for (const auto &entry : _literals) {
-        result.replace(entry.first, entry.second);
+    if (_nodes.size() == 1) {
+        return anonymizeIps(text); // no literal seeded
     }
+
+    QString result;
+    result.reserve(text.size());
+    qsizetype copiedUntil = 0;
+    qsizetype position = 0;
+    while (position < text.size()) {
+        QString token;
+        const auto matchLength = _firstCharacters.test(text.at(position).unicode()) ? longestMatchAt(text, position, token) : 0;
+        if (matchLength == 0) {
+            ++position;
+            continue;
+        }
+
+        result.append(QStringView{text}.mid(copiedUntil, position - copiedUntil));
+        result.append(token);
+        position += matchLength;
+        copiedUntil = position;
+    }
+    result.append(QStringView{text}.mid(copiedUntil));
     return anonymizeIps(result);
 }
 
@@ -165,13 +246,75 @@ QString Anonymizer::tokenFor(const QString &real, Category category)
     return token;
 }
 
-void Anonymizer::addLiteral(const QString &real, const QString &token)
+void Anonymizer::addLiteral(const QString &real, const QString &token, const EdgeRule edgeRule)
 {
-    // Longest real first so a path containing a username is replaced before the bare username.
-    const auto pos = std::find_if(_literals.cbegin(), _literals.cend(), [&real](const auto &entry) {
-        return entry.first.size() < real.size();
-    });
-    _literals.insert(pos, {real, token});
+    auto nodeIndex = 0;
+    for (const auto character : real) {
+        auto nextIndex = childIndex(nodeIndex, character);
+        if (nextIndex == noChildIndex) {
+            nextIndex = static_cast<int>(_nodes.size());
+            _nodes.emplace_back();
+            auto &children = _nodes[nodeIndex].children;
+            children.insert(lowerBoundChild(children, character.unicode()), std::pair<char16_t, int>{character.unicode(), nextIndex});
+        }
+        nodeIndex = nextIndex;
+    }
+
+    auto &node = _nodes[nodeIndex];
+    // The same string may be seeded twice, keep the looser rule so a seeded user is never hidden by a stricter one.
+    node.edgeRule = node.token.isEmpty() ? edgeRule : std::min(node.edgeRule, edgeRule);
+    node.token = _protectedValues.contains(real) ? real : token; // a protected value always maps to itself
+    _firstCharacters.set(real.at(0).unicode());
+}
+
+int Anonymizer::childIndex(const int nodeIndex, const QChar character) const
+{
+    const auto &children = _nodes[nodeIndex].children;
+    const auto child = lowerBoundChild(children, character.unicode());
+    return child != children.cend() && child->first == character.unicode() ? child->second : noChildIndex;
+}
+
+qsizetype Anonymizer::longestMatchAt(const QString &text, const qsizetype start, QString &token) const
+{
+    qsizetype longestLength = 0;
+    auto nodeIndex = 0;
+    for (auto end = start; end < text.size(); ++end) {
+        nodeIndex = childIndex(nodeIndex, text.at(end));
+        if (nodeIndex == noChildIndex) {
+            break;
+        }
+
+        const auto &node = _nodes[nodeIndex];
+        if (!node.token.isEmpty() && hasValidEdges(text, start, end + 1, node.edgeRule)) {
+            longestLength = end + 1 - start;
+            token = node.token;
+        }
+    }
+    return longestLength;
+}
+
+bool Anonymizer::hasValidEdges(const QString &text, const qsizetype start, const qsizetype end, const EdgeRule edgeRule)
+{
+    if (edgeRule == EdgeRule::None) {
+        return true;
+    }
+
+    // A null character stands for the start or end of the text.
+    const auto before = start == 0 ? QChar() : text.at(start - 1);
+    const auto after = end == text.size() ? QChar() : text.at(end);
+    const auto bothNonWord = !isWordCharacter(before) && !isWordCharacter(after);
+    if (edgeRule == EdgeRule::NonWord) {
+        return bothNonWord;
+    }
+
+    const auto isDelimiterOrEdge = [](const QChar character) {
+        return character.isNull() || isPathDelimiter(character);
+    };
+    if (isDelimiterOrEdge(before) && isDelimiterOrEdge(after)) {
+        return true;
+    }
+    // Names in a list like "Project/a, Project/b" have a space on one side but touch a separator on the other.
+    return bothNonWord && (isPathSeparator(before) || isPathSeparator(after));
 }
 
 QString Anonymizer::anonymizeIps(const QString &text)
