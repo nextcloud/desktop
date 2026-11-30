@@ -13,6 +13,7 @@ extension Enumerator {
         isWorkingSetScan: Bool,
         persistDirectoryDeletions: Bool,
         readStartedAt: Date,
+        claimDeliveryBeforeSaving: Bool,
         isCancelled: @Sendable @escaping () -> Bool,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
@@ -49,7 +50,10 @@ extension Enumerator {
         visitedDirectory.visitedDirectory = true
         let listingMetadata = [visitedDirectory] + children
 
-        guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
+        // Saved container changes must be delivered before a replacement account can take over.
+        guard !isCancelled(),
+              !claimDeliveryBeforeSaving || SyncOperations.Operation.current?.beginDelivery() != false
+        else { return RemoteReadResult(error: .cancelled) }
         let (listing, batchElapsed) = await dbManager.perform { dbManager in
             let batchClock = ContinuousClock()
             let batchStart = batchClock.now
@@ -125,6 +129,7 @@ extension Enumerator {
         depth: EnumerateDepth = .targetAndDirectChildren,
         isWorkingSetScan: Bool = false,
         persistDirectoryDeletions: Bool = true,
+        claimDeliveryBeforeSaving: Bool = false,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         log: any FileProviderLogging
@@ -232,6 +237,9 @@ extension Enumerator {
         }
 
         func finishTargetRead(_ metadata: SendableItemMetadata) async -> RemoteReadResult {
+            guard !claimDeliveryBeforeSaving || operation?.beginDelivery() != false else {
+                return RemoteReadResult(error: .cancelled)
+            }
             do {
                 let (saved, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
                     metadata,
@@ -295,6 +303,7 @@ extension Enumerator {
                 isWorkingSetScan: isWorkingSetScan,
                 persistDirectoryDeletions: persistDirectoryDeletions,
                 readStartedAt: readStartedAt,
+                claimDeliveryBeforeSaving: claimDeliveryBeforeSaving,
                 isCancelled: readIsCancelled,
                 log: logger.log
             )
