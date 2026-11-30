@@ -14,6 +14,7 @@ struct CraftMasterConfiguration: Decodable {
     let clientBlueprintsRevision: String?
     let compileBuildType: String?
     let blueprintBuildType: String?
+    let blueprintSettingsPath: String
 
     init(
         at file: URL,

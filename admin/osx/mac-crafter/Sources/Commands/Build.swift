@@ -128,7 +128,8 @@ struct Build: AsyncParsableCommand {
         kdeBlueprintsRepository: String,
         clientBlueprintsRepository: String,
         compileBuildType: String,
-        buildType: String
+        buildType: String,
+        blueprintSettingsFile: URL
     ) {
         let configuration = try CraftMasterConfiguration(
             at: config,
@@ -156,7 +157,8 @@ struct Build: AsyncParsableCommand {
                 revision: useClientRef ? configuration.clientBlueprintsRevision : nil
             ),
             compileBuildType: compileBuildType,
-            buildType: buildType ?? configuration.blueprintBuildType ?? compileBuildType
+            buildType: buildType ?? configuration.blueprintBuildType ?? compileBuildType,
+            blueprintSettingsFile: URL(fileURLWithPath: configuration.blueprintSettingsPath)
         )
     }
 
@@ -280,7 +282,8 @@ struct Build: AsyncParsableCommand {
             kdeBlueprintsRepository: String,
             clientBlueprintsRepository: String,
             compileBuildType: String,
-            buildType: String
+            buildType: String,
+            blueprintSettingsFile: URL
         ) {
             try craftSettings(
                 at: craftMasterIni,
@@ -310,22 +313,36 @@ struct Build: AsyncParsableCommand {
             await mac_crafter.run("/usr/bin/env", craftArguments(arguments))
         }
 
-        if configureCraft {
-            Log.info("Configuring required KDE Craft blueprint repositories...")
-            stopwatch.record("Craft Blueprints Configuration")
+        func prepareBlueprints() async throws -> URL? {
+            try await State.shared.checkForInterrupt()
+            if configureCraft {
+                Log.info("Configuring required KDE Craft blueprint repositories...")
+                stopwatch.record("Craft Blueprints Configuration")
 
-            guard await craft(["--add-blueprint-repository", settings.kdeBlueprintsRepository]) == 0 else {
-                throw MacCrafterError.craftError("Error adding KDE blueprint repository.")
-            }
+                guard await craft(["--add-blueprint-repository", settings.kdeBlueprintsRepository]) == 0 else {
+                    throw MacCrafterError.craftError("Error adding KDE blueprint repository.")
+                }
+                try await State.shared.checkForInterrupt()
 
-            guard await craft(["--add-blueprint-repository", settings.clientBlueprintsRepository]) == 0 else {
-                throw MacCrafterError.craftError("Error adding Nextcloud Client blueprint repository.")
+                guard await craft(["--add-blueprint-repository", settings.clientBlueprintsRepository]) == 0 else {
+                    throw MacCrafterError.craftError("Error adding Nextcloud Client blueprint repository.")
+                }
             }
+            guard temporaryOverride != nil else { return nil }
+            try await State.shared.checkForInterrupt()
+            let query = craftArguments(["-q", "--get", "checkoutDir", "craft/craft-blueprints-kde"], forceOffline: true)
+            return try await craftBlueprintCheckout(query)
         }
 
-        if let temporaryOverride {
-            let query = craftArguments(["-q", "--get", "checkoutDir", "craft/craft-blueprints-kde"], forceOffline: true)
-            let checkout = try await craftBlueprintCheckout(query)
+        let checkout = if temporaryOverride != nil {
+            try await withPreservedBlueprintSettings(at: settings.blueprintSettingsFile) {
+                try await prepareBlueprints()
+            }
+        } else {
+            try await prepareBlueprints()
+        }
+
+        if let temporaryOverride, let checkout {
             if let overrideContent = try blueprintOverrides(target: craftTarget, checkout: checkout) {
                 try overrideContent.write(to: temporaryOverride, atomically: true, encoding: .utf8)
             } else {

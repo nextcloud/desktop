@@ -104,6 +104,29 @@ struct CraftMasterConfigurationTests {
     }
 
     @Test
+    func resolvesGeneratedBlueprintSettingsPathUnderConfiguredTargetRoot() throws {
+        let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("mac-crafter work \(UUID())")
+        let contents = """
+        [Variables]
+        Root = \(workRoot.path)
+        TargetFolder = selected target
+
+        [Settings]
+        Root = default target
+
+        [\(target)-Settings]
+        Root = ${Variables:TargetFolder}
+        """
+
+        try withConfiguration(contents) { file, craftMasterDirectory in
+            let settings = try readConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let expectedPath = workRoot.appendingPathComponent("selected target/etc/BlueprintSettings.ini").path
+
+            #expect(settings.blueprintSettingsPath == expectedPath)
+        }
+    }
+
+    @Test
     func loadsCustomCraftMasterModuleWithDataclasses() throws {
         let customModule = """
 

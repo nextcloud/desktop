@@ -6,6 +6,10 @@ import Testing
 @testable import mac_crafter
 
 struct CraftBlueprintRepositoryTests {
+    private enum FixtureError: Error {
+        case operationFailed
+    }
+
     private let repositoryURL = "[git]https://GitHub.com/Nextcloud/Craft-Blueprints-KDE.git/"
     private let commitArguments = [
         "-c",
@@ -71,6 +75,80 @@ struct CraftBlueprintRepositoryTests {
     func rejectsFailedCheckoutQuery() async {
         await #expect(throws: MacCrafterError.self) {
             try await craftBlueprintCheckout(["false"])
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func restoresGeneratedSettingsAfterSuccessOrFailure(_ shouldFail: Bool) async throws {
+        let fileManager = FileManager.default
+        let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: directory) }
+
+        let settings = directory.appendingPathComponent("BlueprintSettings.ini")
+        let link = directory.appendingPathComponent("linked settings.ini")
+        let original = Data("revision = release\n".utf8)
+        try original.write(to: settings)
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: settings)
+
+        do {
+            let value = try await withPreservedBlueprintSettings(at: link) {
+                try Data("revision =\n".utf8).write(to: link)
+                if shouldFail {
+                    throw FixtureError.operationFailed
+                }
+                return "checkout"
+            }
+            #expect(!shouldFail)
+            #expect(value == "checkout")
+        } catch FixtureError.operationFailed {
+            #expect(shouldFail)
+        }
+        #expect(try Data(contentsOf: settings) == original)
+        #expect(try fileManager.destinationOfSymbolicLink(atPath: link.path) == settings.path)
+    }
+
+    @Test(arguments: [false, true])
+    func removesGeneratedSettingsWhenOriginallyAbsent(_ throughSymlink: Bool) async throws {
+        let fileManager = FileManager.default
+        let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: directory) }
+
+        let settings = directory.appendingPathComponent("BlueprintSettings.ini")
+        let link = directory.appendingPathComponent("linked settings.ini")
+        if throughSymlink {
+            try fileManager.createSymbolicLink(at: link, withDestinationURL: settings)
+        }
+        let path = throughSymlink ? link : settings
+
+        await #expect(throws: FixtureError.self) {
+            try await withPreservedBlueprintSettings(at: path) {
+                try Data("revision =\n".utf8).write(to: path)
+                throw FixtureError.operationFailed
+            }
+        }
+        #expect(!fileManager.fileExists(atPath: settings.path))
+        if throughSymlink {
+            #expect(try fileManager.destinationOfSymbolicLink(atPath: link.path) == settings.path)
+        }
+    }
+
+    @Test
+    func surfacesFailureToRestoreGeneratedSettings() async throws {
+        let fileManager = FileManager.default
+        let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: directory) }
+
+        let settings = directory.appendingPathComponent("BlueprintSettings.ini")
+        try Data("revision = release\n".utf8).write(to: settings)
+
+        await #expect(throws: CocoaError.self) {
+            try await withPreservedBlueprintSettings(at: settings) {
+                try fileManager.removeItem(at: settings)
+                try fileManager.createDirectory(at: settings, withIntermediateDirectories: false)
+            }
         }
     }
 

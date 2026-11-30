@@ -51,6 +51,8 @@ def main():
         paths.append(Path(override_path).absolute())
     config = ReadOnlyConfig(paths, variables=None)
 
+    work_dir = Path(config.get("Variables", "Root", default=str(config_file.parent.parent)))
+    craft_root = Path(os.path.abspath(work_dir / config.get("Settings", "Root", default=target, target=target)))
     general_sections = ("GeneralSettings", f"{target}-GeneralSettings", target)
 
     def blueprint_value(key):
@@ -75,8 +77,6 @@ def main():
             config.preparing_checkout = False
 
     def read_craft_settings():
-        work_dir = Path(config.get("Variables", "Root", default=str(config_file.parent.parent)))
-        craft_root = Path(os.path.abspath(work_dir / config.get("Settings", "Root", default=target, target=target)))
         managed_checkout = work_dir / "craft-clone"
         can_prepare = prepare_craft == "true"
         fresh_checkout = can_prepare and not os.path.lexists(managed_checkout) and not os.path.lexists(craft_root / "craft")
@@ -157,6 +157,7 @@ def main():
         "clientBlueprintsRevision": blueprint_value(client_revision_key),
         "compileBuildType": compile_build_type() or None,
         "blueprintBuildType": blueprint_value(f"{blueprint}.buildType"),
+        "blueprintSettingsPath": str(craft_root / "etc" / "BlueprintSettings.ini"),
     }
 
 

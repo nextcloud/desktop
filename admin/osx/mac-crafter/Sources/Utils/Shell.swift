@@ -28,8 +28,9 @@ func run(
 
     signal(SIGINT) { _ in
         Task {
-            await State.shared.terminate()
-            exit(0)
+            if await State.shared.terminate() {
+                exit(0)
+            }
         }
     }
 

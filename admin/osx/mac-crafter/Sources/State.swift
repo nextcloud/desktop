@@ -8,7 +8,14 @@ import Foundation
 /// Global state object.
 ///
 actor State {
+    private enum Termination {
+        case immediate
+        case deferred
+        case requested
+    }
+
     weak private var process: Process?
+    private var termination = Termination.immediate
 
     static let shared = State()
 
@@ -19,12 +26,29 @@ actor State {
         self.process = process
     }
 
-    ///
-    /// Terminate any previously registered shell command process.
-    ///
-    /// Silently fails in case no process is registered.
-    ///
-    func terminate() {
-        process?.terminate()
+    func beginDeferredTermination() {
+        termination = .deferred
+    }
+
+    func endDeferredTermination() -> Bool {
+        let interrupted = termination == .requested
+        termination = .immediate
+        return interrupted
+    }
+
+    func checkForInterrupt() throws {
+        if termination == .requested {
+            throw CancellationError()
+        }
+    }
+
+    /// Stop the current process and indicate whether the caller can exit immediately.
+    func terminate() -> Bool {
+        if let process, process.isRunning {
+            process.terminate()
+        }
+        guard termination != .immediate else { return true }
+        termination = .requested
+        return false
     }
 }
