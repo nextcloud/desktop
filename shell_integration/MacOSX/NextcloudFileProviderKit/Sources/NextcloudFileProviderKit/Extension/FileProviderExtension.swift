@@ -1140,15 +1140,6 @@ import OSLog
         }
     }
 
-    /// A new file has no metadata until its upload completes, so scan for abandoned chunks before admitting requests.
-    private func cleanupAbandonedChunks(in databaseManager: FilesDatabaseManager) {
-        cleanupAbandonedChunkUploads(
-            usingRemoteInterface: ncKit,
-            dbManager: databaseManager,
-            logger: logger
-        )
-    }
-
     private func replaceDAVAccount(
         _ account: Account,
         previousManager: FilesDatabaseManager,
@@ -1166,7 +1157,8 @@ import OSLog
             ncKit.appendSession(account: account, userAgent: userAgent)
             keychain.savePassword(account.password, for: account.username)
             config.recordAccountAfterDatabaseSetup(account)
-            cleanupAbandonedChunks(in: manager)
+            // A new file has no metadata until its upload completes.
+            cleanupAbandonedChunkUploads(usingRemoteInterface: ncKit, dbManager: manager, logger: logger)
             if manager === previousManager {
                 _ = manager.syncOperations.resumeAcceptingWork()
             } else {
@@ -1281,7 +1273,7 @@ import OSLog
                 logger.info("Cancelling domain account setup because the account was removed meanwhile.")
                 return NSError(.missingAccountInformation)
             }
-            cleanupAbandonedChunks(in: databaseManager)
+            cleanupAbandonedChunkUploads(usingRemoteInterface: ncKit, dbManager: databaseManager, logger: logger)
         }
 
         return await MainActor.run {
