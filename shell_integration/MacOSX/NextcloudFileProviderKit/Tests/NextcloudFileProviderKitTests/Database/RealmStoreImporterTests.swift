@@ -25,6 +25,7 @@ struct RealmStoreImporterTests {
 
     enum DAVReadMode: CaseIterable {
         case item
+        case targetAndChildren
         case completeListing
     }
 
@@ -45,6 +46,7 @@ struct RealmStoreImporterTests {
                 databaseDirectory: directory,
                 fileProviderDomainIdentifier: domain,
                 log: FileProviderLogMock(),
+                pendingMaterializations: PendingMaterializationRegistry(),
                 defaults: DatabaseTestSuites.defaults
             )
         }
@@ -266,7 +268,7 @@ struct RealmStoreImporterTests {
         )
 
         var pending = DatabaseTestSuites.makeFile(
-            ocId: "pending-edit",
+            ocId: "pending-draft",
             fileName: "draft.txt",
             serverUrl: Self.account.davFilesUrl + "/Docs",
             account: Self.account
@@ -315,7 +317,7 @@ struct RealmStoreImporterTests {
             let published = try #require(try Row.fetchOne(
                 db,
                 sql: "SELECT davRoot, parentPath FROM itemMetadata WHERE ocId = ?",
-                arguments: ["pending-edit"]
+                arguments: [pending.ocId]
             ))
             #expect(published["davRoot"] as String? == "files")
             #expect(published["parentPath"] as String? == "/Docs")
@@ -335,7 +337,7 @@ struct RealmStoreImporterTests {
         #expect(saved.chunkUploadId == pending.chunkUploadId)
         #expect(saved.downloaded)
         #expect(saved.keepDownloaded)
-        #expect(saved.lockToken == nil)
+        #expect(saved.lockToken == (backendUserIDChanged ? nil : pending.lockToken))
         if hasCurrentServerRows {
             let refreshed = try #require(manager.itemMetadata(ocId: alreadyRefreshed.ocId))
             #expect(refreshed.remotePath() == alreadyRefreshed.remotePath())
@@ -596,7 +598,7 @@ struct RealmStoreImporterTests {
             password: account.password
         )
         var item = DatabaseTestSuites.makeFile(
-            ocId: "cached-item",
+            ocId: "previous-item",
             fileName: isDirectory ? "Reports" : "Report.txt",
             serverUrl: previousAccount.davFilesUrl,
             account: previousAccount
@@ -620,7 +622,7 @@ struct RealmStoreImporterTests {
         #expect(imported.serverUrl == account.davFilesUrl)
         #expect(imported.keepDownloaded)
         #expect(imported.downloaded)
-        #expect(imported.lockToken == nil)
+        #expect(imported.lockToken == item.lockToken)
 
         let root = MockRemoteItem.rootItem(account: account)
         let listedItem = MockRemoteItem(
@@ -637,7 +639,7 @@ struct RealmStoreImporterTests {
         root.children = [listedItem]
         listedItem.parent = root
         let remote = MockRemoteInterface(account: account, rootItem: root)
-        let requestedPath = readMode == .item ? listedItem.remotePath : account.davFilesUrl
+        let requestedPath = readMode == .completeListing ? account.davFilesUrl : listedItem.remotePath
         remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
             #expect(path == requestedPath)
             #expect(depth == (readMode == .item ? .target : .targetAndDirectChildren))
@@ -658,7 +660,7 @@ struct RealmStoreImporterTests {
         #expect(reported.downloaded)
         #expect(reported.visitedDirectory == isDirectory)
         #expect(reported.fileProviderContentVersion == item.fileProviderContentVersion)
-        #expect(reported.lockToken == nil)
+        #expect(reported.lockToken == item.lockToken)
         #expect(saved == reported)
         #expect(saved.remotePath() == listedItem.remotePath)
     }

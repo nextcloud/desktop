@@ -224,6 +224,7 @@ enum RealmStoreImporter {
                         domainAccount: account,
                         resolvedDAVParent: source.location,
                         usesPreviousRoot: usesPreviousRoot,
+                        preserveLockToken: source.account.matchesUser(currentAccount),
                         logger: logger
                     ) else { return false }
                     try record.upsertRow(db)
@@ -270,6 +271,7 @@ enum RealmStoreImporter {
         domainAccount: Account,
         resolvedDAVParent: (parent: DAVPath, isFilesRoot: Bool),
         usesPreviousRoot: Bool,
+        preserveLockToken: Bool,
         logger: FileProviderLogger
     ) -> ItemMetadataRecord? {
         var record = ItemMetadataRecord(row, domainAccount: domainAccount, resolvedDAVParent: resolvedDAVParent)
@@ -290,7 +292,9 @@ enum RealmStoreImporter {
         }
 
         if usesPreviousRoot {
-            record.lockToken = nil
+            if !preserveLockToken {
+                record.lockToken = nil
+            }
             if record.isDownload {
                 record.status = Status.normal.rawValue
             } else if record.status == Status.uploading.rawValue {

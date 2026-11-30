@@ -33,6 +33,12 @@ struct DAVAccountIdentity: Equatable, Sendable {
         )
     }
 
+    /// A backend user ID is scoped to one login on a given server instance.
+    func matchesUser(_ other: Self) -> Bool {
+        username.utf8.elementsEqual(other.username.utf8)
+            && backendUserID.utf8.elementsEqual(other.backendUserID.utf8)
+    }
+
     /// Match the server URL and backend user recorded in item metadata.
     func matchesDAVLocation(of metadata: SendableItemMetadata) -> Bool {
         serverBaseURL.utf8.elementsEqual(metadata.urlBase.utf8)
@@ -41,8 +47,6 @@ struct DAVAccountIdentity: Equatable, Sendable {
 
     /// Compare the configured login and DAV location byte for byte.
     func matchesByteForByte(_ other: Self) -> Bool {
-        username.utf8.elementsEqual(other.username.utf8)
-            && serverBaseURL.utf8.elementsEqual(other.serverBaseURL.utf8)
-            && backendUserID.utf8.elementsEqual(other.backendUserID.utf8)
+        matchesUser(other) && serverBaseURL.utf8.elementsEqual(other.serverBaseURL.utf8)
     }
 }

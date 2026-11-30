@@ -376,21 +376,18 @@ extension NextcloudKit: RemoteInterface {
             taskHandler: taskHandler
         )
 
-        if error != .success {
+        guard error == .success else {
             nkLog(error: "Error in auth check: \(error.errorDescription)")
+            let statusCode = response?.response?.statusCode ?? error.errorCode
+            let clientErrorStatusCodes = 400 ..< 500
+            let retryableClientErrorStatusCodes = [408, 429]
+            let isDefinitiveClientError = clientErrorStatusCodes.contains(statusCode) && !retryableClientErrorStatusCodes.contains(statusCode)
+            if error.isUnauthenticatedError || isDefinitiveClientError {
+                return .authenticationError
+            }
+            return .connectionError
         }
 
-        if error == .success {
-            return .success
-        }
-
-        let statusCode = response?.response?.statusCode ?? error.errorCode
-        let clientErrorStatusCodes = 400 ..< 500
-        let retryableClientErrorStatusCodes = [408, 429]
-        let isDefinitiveClientError = clientErrorStatusCodes.contains(statusCode) && !retryableClientErrorStatusCodes.contains(statusCode)
-        if error.isUnauthenticatedError || isDefinitiveClientError {
-            return .authenticationError
-        }
-        return .connectionError
+        return .success
     }
 }

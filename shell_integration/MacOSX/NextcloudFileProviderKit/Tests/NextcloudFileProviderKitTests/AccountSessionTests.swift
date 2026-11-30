@@ -3,7 +3,7 @@
 
 @preconcurrency import Alamofire
 import Foundation
-import NextcloudFileProviderKit
+@testable import NextcloudFileProviderKit
 @testable import NextcloudKit
 import Testing
 
@@ -114,23 +114,7 @@ struct AccountSessionTests {
             : Data(#"{"ocs":{"meta":{"status":"failure","statuscode":997,"message":"Unauthorised"},"data":[]}}"#.utf8)
         MockHTTPURLProtocol.setResponse(for: capabilitiesURL, statusCode: statusCode, body: body)
         defer { MockHTTPURLProtocol.removeResponse(for: capabilitiesURL) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockHTTPURLProtocol.self]
-        let session = NKSession(
-            nkCommonInstance: kit.nkCommonInstance,
-            urlBase: account.serverUrl,
-            user: account.username,
-            userId: account.id,
-            password: "obsolete-app-password",
-            account: account.ncKitAccount,
-            userAgent: "old-user-agent",
-            groupIdentifier: "",
-            httpMaximumConnectionsPerHost: 1,
-            httpMaximumConnectionsPerHostInDownload: 1,
-            httpMaximumConnectionsPerHostInUpload: 1,
-            sessionDataOverride: Alamofire.Session(configuration: configuration)
-        )
-        kit.nkCommonInstance.nksessions.append(session)
+        installMockSession(in: kit, account: account, password: "obsolete-app-password")
         defaults.set([account.ncKitAccount], forKey: kit.nkCommonInstance.groupDefaultsUnauthorized)
 
         kit.appendSession(account: account, userAgent: "FileProviderUIExt-test")
@@ -148,6 +132,63 @@ struct AccountSessionTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == authorization)
         #expect(request.value(forHTTPHeaderField: "User-Agent") == "FileProviderUIExt-test")
         #expect(request.value(forHTTPHeaderField: "OCS-APIRequest") == "true")
+    }
+
+    @Test(arguments: [
+        (207, .success),
+        (401, .authenticationError),
+        (503, .connectionError)
+    ] as [(Int, AuthenticationAttemptResultState)])
+    func credentialCheckUsesDAVResponseStatus(status: Int, expectedResult: AuthenticationAttemptResultState) async throws {
+        let (kit, defaults, suiteName) = try makeKit()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let account = makeAccount()
+        let url = try #require(URL(string: account.davFilesUrl + "/"))
+        let response = Data("""
+        <d:multistatus xmlns:d="DAV:">
+          <d:response>
+            <d:href>/remote.php/dav/files/\(account.id)/</d:href>
+            <d:propstat>
+              <d:prop>
+                <d:resourcetype><d:collection/></d:resourcetype>
+              </d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+        </d:multistatus>
+        """.utf8)
+        MockHTTPURLProtocol.setResponse(for: url, statusCode: status, body: response)
+        defer { MockHTTPURLProtocol.removeResponse(for: url) }
+        installMockSession(in: kit, account: account, password: account.password)
+
+        let result = await kit.validateDAVCredentials(
+            account: account,
+            sessionKey: account.ncKitAccount,
+            options: NKRequestOptions(checkInterceptor: false)
+        )
+
+        #expect(result == expectedResult)
+        #expect(MockHTTPURLProtocol.requests(for: url).map(\.httpMethod) == ["PROPFIND"])
+    }
+
+    private func installMockSession(in kit: NextcloudKit, account: Account, password: String) {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let session = NKSession(
+            nkCommonInstance: kit.nkCommonInstance,
+            urlBase: account.serverUrl,
+            user: account.username,
+            userId: account.id,
+            password: password,
+            account: account.ncKitAccount,
+            userAgent: "old-user-agent",
+            groupIdentifier: "",
+            httpMaximumConnectionsPerHost: 1,
+            httpMaximumConnectionsPerHostInDownload: 1,
+            httpMaximumConnectionsPerHostInUpload: 1,
+            sessionDataOverride: Alamofire.Session(configuration: configuration)
+        )
+        kit.nkCommonInstance.nksessions.append(session)
     }
 
     private func makeKit() throws -> (NextcloudKit, UserDefaults, String) {
