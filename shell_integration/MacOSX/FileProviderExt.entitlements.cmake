@@ -10,8 +10,6 @@
 	</array>
 	<key>com.apple.security.network.client</key>
 	<true/>
-	<key>com.apple.security.network.server</key>
-	<true/>
 @DEBUG_ENTITLEMENTS@
 </dict>
 </plist>
