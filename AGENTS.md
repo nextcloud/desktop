@@ -22,7 +22,7 @@ All contributions generated or assisted by this agent must fully comply with:
 
 ### What this agent must always do
 
-- Add an `Assisted-by: AGENT_NAME:MODEL_VERSION` git trailer to every commit containing AI-assisted content.
+- Add an `Assisted-by: AGENT_NAME:MODEL_VERSION` git trailer to every commit containing AI-assisted content, as required by the AI Contribution Policy. This is the single AI-provenance trailer for commits: never also add a `Co-authored-by` trailer to the same commit, the two are redundant.
 - Ensure every pull request includes a disclosure of AI tool use in the PR description, and end every AI-drafted issue or comment with a footer such as `Assisted by AGENT_NAME:MODEL_VERSION`.
 - Write issues, PR descriptions, and comments for human readers:
   - Lead with what changed and why it matters, in plain and concise sentences.
@@ -154,6 +154,7 @@ Assisted-by: AGENT_NAME:MODEL_VERSION
 
 - Use `feat: ...`, `fix: ...`, or `refactor: ...` as appropriate in the commit message prefix.
 - Include a short summary of what changed. *Example:* `fix: prevent crash on empty todo title`. If a GitHub issue exists, reference it (e.g., “Closes #123”).
+- Keep exactly one AI-provenance trailer per commit: `Assisted-by: AGENT_NAME:MODEL_VERSION`. Do not add a `Co-authored-by` trailer on top of it; if your tooling appends one automatically, strip it before committing.
 
 Example:
 ```
