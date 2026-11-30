@@ -229,7 +229,7 @@ private Q_SLOTS:
 
         Anonymizer anonymizer;
         anonymizer.seedUser(QStringLiteral("username"));
-        anonymizer.anonymizeText(QStringLiteral("username"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("username")), QStringLiteral("user1"));
 
         QVERIFY(DebugArchiveAnonymizer::writeLookupTable(anonymizer, destinationPath));
         const auto outputText = readText(destinationPath);
