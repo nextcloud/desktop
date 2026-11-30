@@ -343,6 +343,50 @@ struct RealmStoreImporterTests {
         }
     }
 
+    @Test(arguments: DAVRoot.allCases, [false, true])
+    func importRecoversSyntheticContainersFromPreviousServer(davRoot: DAVRoot, backendUserIDChanged: Bool) throws {
+        let fixture = Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let previousAccount = Self.account
+        let currentAccount = Account(
+            user: previousAccount.username,
+            id: backendUserIDChanged ? "new-backend-id" : previousAccount.id,
+            serverUrl: "https://new.example.com/cloud",
+            password: previousAccount.password
+        )
+        fixture.savePreviouslyConfiguredAccount(currentAccount)
+
+        let isFilesRoot = davRoot == .files
+        let identifier: NSFileProviderItemIdentifier = isFilesRoot ? .rootContainer : .trashContainer
+        var legacy = DatabaseTestSuites.makeFile(
+            ocId: identifier.rawValue,
+            fileName: isFilesRoot ? SendableItemMetadata.filesRootPlaceholderName : "Trash",
+            serverUrl: isFilesRoot ? previousAccount.davFilesUrl : previousAccount.trashUrl,
+            account: previousAccount
+        )
+        legacy.directory = true
+        legacy.fileId = ""
+        legacy.urlBase = ""
+        legacy.user = ""
+        legacy.userId = ""
+        legacy.keepDownloaded = true
+        try fixture.writeItems([legacy])
+
+        let manager = try fixture.openManager(account: currentAccount)
+        let stored = try #require(try manager.storedParentLocationKeysForTesting(ocId: identifier.rawValue))
+        #expect(stored.davRoot == davRoot)
+        #expect(stored.parentPath.isEmpty)
+
+        let imported = try #require(manager.itemMetadata(identifier))
+        let currentURL = isFilesRoot ? currentAccount.davFilesUrl : currentAccount.trashUrl
+        #expect(imported.serverUrl == currentURL)
+        #expect(imported.userId == currentAccount.id)
+        #expect(imported.keepDownloaded)
+        if isFilesRoot {
+            #expect(manager.rootItemMetadata()?.keepDownloaded == true)
+        }
+    }
+
     @Test(arguments: [false, true])
     func importedItemsAppearInTheWorkingSetBeforeAnyListing(settingsAlreadyCurrent: Bool) async throws {
         let fixture = Self.makeFixture()
