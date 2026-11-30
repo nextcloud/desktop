@@ -60,6 +60,20 @@ struct CraftBlueprintRepositoryTests {
         #expect(craftGitRepository(url) == nil)
     }
 
+    @Test(arguments: ["/tmp/blueprints with spaces/craft-blueprints-kde", "custom checkout/craft-blueprints-kde"])
+    func readsCraftCheckoutAfterSetupOutput(_ path: String) async throws {
+        let checkout = try await craftBlueprintCheckout(["/usr/bin/printf", "%s\n", "Generate Settings", path])
+
+        #expect(checkout == URL(fileURLWithPath: path))
+    }
+
+    @Test
+    func rejectsFailedCheckoutQuery() async {
+        await #expect(throws: MacCrafterError.self) {
+            try await craftBlueprintCheckout(["false"])
+        }
+    }
+
     @Test
     func readsPinnedCraftDefaultsWithoutChangingTheCachedCheckout() throws {
         let fileManager = FileManager.default

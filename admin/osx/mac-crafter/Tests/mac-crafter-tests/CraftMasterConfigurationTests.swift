@@ -31,12 +31,18 @@ struct CraftMasterConfigurationTests {
         try validate(file, craftMasterDirectory)
     }
 
-    private func readConfiguration(at file: URL, target: String, craftMasterDirectory: URL) throws -> CraftMasterConfiguration {
+    private func readConfiguration(
+        at file: URL,
+        target: String,
+        craftMasterDirectory: URL,
+        overrideFile: URL? = nil
+    ) throws -> CraftMasterConfiguration {
         try CraftMasterConfiguration(
             at: file,
             target: target,
             blueprint: "nextcloud-client",
-            craftMasterDirectory: craftMasterDirectory
+            craftMasterDirectory: craftMasterDirectory,
+            overrideFile: overrideFile
         )
     }
 
@@ -300,8 +306,8 @@ struct CraftMasterConfigurationTests {
         }
     }
 
-    @Test
-    func matchingBlueprintOverrideReplacesConfiguredBranchAndRevision() throws {
+    @Test(arguments: ["etc/blueprints/locations", "custom blueprint root"])
+    func matchingBlueprintOverrideReplacesConfiguredBranchAndRevision(_ blueprintRoot: String) throws {
         let contents = """
         [BlueprintSettings]
         craft/craft-blueprints-kde.branch = configured-kde
@@ -319,7 +325,10 @@ struct CraftMasterConfigurationTests {
                 "--kde-blueprints-git-ref=\(branch)",
                 "--client-blueprints-git-ref=custom-client",
             ])
-            let generatedOverride = try build.blueprintOverrides(target: target)
+            let checkout = file.deletingLastPathComponent()
+                .appendingPathComponent(blueprintRoot)
+                .appendingPathComponent("craft-blueprints-kde")
+            let generatedOverride = try build.blueprintOverrides(target: target, checkout: checkout)
             let overlay = try #require(generatedOverride)
             let lines = overlay.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
 
@@ -331,15 +340,51 @@ struct CraftMasterConfigurationTests {
 
             let overrideFile = file.deletingLastPathComponent().appendingPathComponent("override.ini")
             try overlay.write(to: overrideFile, atomically: true, encoding: .utf8)
-            let settings = try CraftMasterConfiguration(
+            let settings = try readConfiguration(
                 at: file,
                 target: target,
-                blueprint: "nextcloud-client",
                 craftMasterDirectory: craftMasterDirectory,
                 overrideFile: overrideFile
             )
 
             #expect(settings.kdeBlueprintsBranch == branch)
+            #expect(settings.kdeBlueprintsRevision == nil)
+            #expect(settings.clientBlueprintsRevision == "stable-client")
+        }
+    }
+
+    @Test
+    func neutralBlueprintOverrideClearsConfiguredKDEBranchAndRevision() throws {
+        let contents = """
+        [BlueprintSettings]
+        craft/craft-blueprints-kde.branch = release
+        craft/craft-blueprints-kde.revision = stable
+        craft/craft-blueprints-nextcloud.revision = stable-client
+
+        [\(target)-BlueprintSettings]
+        craft/craft-blueprints-kde.branch = target-release
+        craft/craft-blueprints-kde.revision = target-stable
+        """
+
+        try withConfiguration(contents) { file, craftMasterDirectory in
+            let build = try Build.parse(["--kde-blueprints-git-ref=custom-kde"])
+            let generatedOverride = try build.blueprintOverrides(target: target)
+            let overlay = try #require(generatedOverride)
+            let lines = overlay.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+
+            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.branch =" }.count == 2)
+            #expect(lines.filter { $0 == "craft/craft-blueprints-kde.revision =" }.count == 2)
+
+            let overrideFile = file.deletingLastPathComponent().appendingPathComponent("override.ini")
+            try overlay.write(to: overrideFile, atomically: true, encoding: .utf8)
+            let settings = try readConfiguration(
+                at: file,
+                target: target,
+                craftMasterDirectory: craftMasterDirectory,
+                overrideFile: overrideFile
+            )
+
+            #expect(settings.kdeBlueprintsBranch == nil)
             #expect(settings.kdeBlueprintsRevision == nil)
             #expect(settings.clientBlueprintsRevision == "stable-client")
         }
@@ -352,8 +397,17 @@ struct CraftMasterConfigurationTests {
             "--kde-blueprints-git-ref=custom-kde",
             "--client-blueprints-git-ref=custom-client",
         ])
+        let checkout = FileManager.default.temporaryDirectory.appendingPathComponent("craft-blueprints-kde")
 
-        #expect(try build.blueprintOverrides(target: target) == nil)
+        #expect(try build.blueprintOverrides(target: target, checkout: checkout) == nil)
+    }
+
+    @Test
+    func selectedCheckoutMustMatchRequestedRepository() throws {
+        let build = try Build.parse(["--kde-blueprints-git-ref=custom-kde"])
+        let checkout = FileManager.default.temporaryDirectory.appendingPathComponent("other-blueprints")
+
+        #expect(try build.blueprintOverrides(target: target, checkout: checkout) == nil)
     }
 
     @Test

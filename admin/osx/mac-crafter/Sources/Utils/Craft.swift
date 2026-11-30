@@ -45,3 +45,22 @@ func craftBlueprintRepository(_ url: String, branch: String?, revision: String?)
     }
     return "\(url)|\(revision)|"
 }
+
+func craftBlueprintCheckout(_ arguments: [String]) async throws -> URL {
+    let task = Process()
+    let output = Pipe()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    task.arguments = arguments
+    task.standardOutput = output
+    task.standardError = FileHandle.standardError
+    await State.shared.register(task)
+    try task.run()
+
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    task.waitUntilExit()
+    let report = String(decoding: data, as: UTF8.self)
+    guard task.terminationStatus == 0, let path = report.split(whereSeparator: \.isNewline).last else {
+        throw MacCrafterError.craftError("Unable to determine the KDE blueprint checkout. \(report)")
+    }
+    return URL(fileURLWithPath: String(path))
+}

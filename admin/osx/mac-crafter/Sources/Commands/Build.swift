@@ -160,17 +160,20 @@ struct Build: AsyncParsableCommand {
         )
     }
 
-    func blueprintOverrides(target: String) throws -> String? {
+    func blueprintOverrides(target: String, checkout: URL? = nil) throws -> String? {
         guard let branch = kdeBlueprintsGitRef else { return nil }
         guard !branch.contains(where: \.isNewline) else {
             throw ValidationError("Invalid KDE blueprint branch.")
         }
-        let checkout = kdeBlueprintsGitUrl.firstMatch(of: #/.*[\/:]([^.:|\n\/]+)/#)?.1
-        guard checkout == "craft-blueprints-kde" else { return nil }
+        guard let registration = kdeBlueprintsGitUrl.firstMatch(of: #/.*[\/:]([^.:|\n\/]+)/#)?.1,
+              registration == "craft-blueprints-kde" else { return nil }
+        // Both recipes resolve their checkout under Craft's blueprint root.
+        if let checkout, checkout.lastPathComponent != registration { return nil }
 
         let revisionKey = CraftMasterConfiguration.kdeBlueprintsRevisionKey
         let branchKey = revisionKey.replacingOccurrences(of: ".revision", with: ".branch")
-        let escaped = branch.replacingOccurrences(of: "$", with: "$$")
+        // Clear the refs until Craft confirms which checkout will receive the override.
+        let escaped = checkout == nil ? "" : branch.replacingOccurrences(of: "$", with: "$$")
         let values = "\(branchKey) = \(escaped)\n\(revisionKey) ="
         // CraftMaster expands both sections before writing the blueprint settings.
         return "[BlueprintSettings]\n\(values)\n[\(target)-BlueprintSettings]\n\(values)\n"
@@ -261,26 +264,34 @@ struct Build: AsyncParsableCommand {
             }
         }
 
-        let overrideContent = try blueprintOverrides(target: craftTarget)
-        let overrideFile = overrideContent.map { _ in fm.temporaryDirectory.appendingPathComponent("mac-crafter-\(UUID()).ini") }
+        let neutralOverride = try blueprintOverrides(target: craftTarget)
+        let temporaryOverride = neutralOverride.map { _ in fm.temporaryDirectory.appendingPathComponent("mac-crafter-\(UUID()).ini") }
+        var overrideFile = temporaryOverride
         defer {
-            if let overrideFile {
-                try? fm.removeItem(at: overrideFile)
+            if let temporaryOverride {
+                try? fm.removeItem(at: temporaryOverride)
             }
         }
-        if let overrideContent, let overrideFile {
-            try overrideContent.write(to: overrideFile, atomically: true, encoding: .utf8)
+        if let neutralOverride, let temporaryOverride {
+            try neutralOverride.write(to: temporaryOverride, atomically: true, encoding: .utf8)
         }
 
-        let settings = try craftSettings(
-            at: craftMasterIni,
-            target: craftTarget,
-            craftMasterDirectory: craftMasterDir,
-            overrideFile: overrideFile,
-            prepareCraft: !offline
-        )
-        let buildType = settings.buildType
-        var craftArguments = [
+        func readSettings() throws -> (
+            kdeBlueprintsRepository: String,
+            clientBlueprintsRepository: String,
+            compileBuildType: String,
+            buildType: String
+        ) {
+            try craftSettings(
+                at: craftMasterIni,
+                target: craftTarget,
+                craftMasterDirectory: craftMasterDir,
+                overrideFile: overrideFile,
+                prepareCraft: !offline
+            )
+        }
+        var settings = try readSettings()
+        let craftMasterArguments = [
             "python3",
             craftMasterPy.path,
             "--config",
@@ -289,14 +300,14 @@ struct Build: AsyncParsableCommand {
             craftTarget,
         ]
 
-        if let overrideFile {
-            craftArguments += ["--config-override", overrideFile.path]
+        func craftArguments(_ arguments: [String], forceOffline: Bool = false) -> [String] {
+            let overrideOptions = overrideFile.map { ["--config-override", $0.path] } ?? []
+            let offlineOptions = forceOffline ? ["--offline"] : craftOfflineOptions
+            return craftMasterArguments + overrideOptions + ["-c"] + offlineOptions + arguments
         }
-        craftArguments.append("-c")
-        craftArguments += craftOfflineOptions
 
         func craft(_ arguments: [String]) async -> Int32 {
-            await mac_crafter.run("/usr/bin/env", craftArguments + arguments)
+            await mac_crafter.run("/usr/bin/env", craftArguments(arguments))
         }
 
         if configureCraft {
@@ -310,7 +321,22 @@ struct Build: AsyncParsableCommand {
             guard await craft(["--add-blueprint-repository", settings.clientBlueprintsRepository]) == 0 else {
                 throw MacCrafterError.craftError("Error adding Nextcloud Client blueprint repository.")
             }
-            
+        }
+
+        if let temporaryOverride {
+            let query = craftArguments(["-q", "--get", "checkoutDir", "craft/craft-blueprints-kde"], forceOffline: true)
+            let checkout = try await craftBlueprintCheckout(query)
+            if let overrideContent = try blueprintOverrides(target: craftTarget, checkout: checkout) {
+                try overrideContent.write(to: temporaryOverride, atomically: true, encoding: .utf8)
+            } else {
+                overrideFile = nil
+                Log.info("Keeping the configured KDE blueprint settings for Craft's separate checkout at \(checkout.path).")
+            }
+            settings = try readSettings()
+        }
+        let buildType = settings.buildType
+
+        if configureCraft {
             Log.info("Crafting KDE Craft...")
             stopwatch.record("Craft Crafting")
 
