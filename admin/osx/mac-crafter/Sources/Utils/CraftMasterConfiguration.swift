@@ -5,11 +5,21 @@ import Foundation
 import os
 
 struct CraftMasterConfiguration: Decodable {
-    let kdeBlueprintsBranch: String?
-    let kdeBlueprintsRevision: String?
-    let clientBlueprintsBranch: String?
-    let clientBlueprintsRevision: String?
+    private let kdeBlueprintsURL: String
+    private let kdeBlueprintsBranch: String?
+    private let kdeBlueprintsRevision: String?
+    private let clientBlueprintsURL: String
+    private let clientBlueprintsBranch: String?
+    private let clientBlueprintsRevision: String?
     let craftRoot: String
+
+    var kdeBlueprintsRepository: String {
+        craftBlueprintRepository(kdeBlueprintsURL, branch: kdeBlueprintsBranch, revision: kdeBlueprintsRevision)
+    }
+
+    var clientBlueprintsRepository: String {
+        craftBlueprintRepository(clientBlueprintsURL, branch: clientBlueprintsBranch, revision: clientBlueprintsRevision)
+    }
 
     init(
         at file: URL,

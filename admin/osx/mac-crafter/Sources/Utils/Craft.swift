@@ -9,30 +9,12 @@ func archToCraftTarget(_ arch: String) -> String {
     return arch == "arm64" ? "macos-clang-arm64" : "macos-64-clang"
 }
 
-func craftGitRepository(_ url: String) -> String? {
-    let gitURL = url.replacingOccurrences(of: "[git]", with: "")
-    guard let components = URLComponents(string: gitURL),
-          let defaultPort = ["http": 80, "https": 443][components.scheme?.lowercased() ?? ""],
-          components.host?.lowercased() == "github.com",
-          components.port == nil || components.port == defaultPort,
-          components.query == nil,
-          components.fragment == nil else {
-        return nil
-    }
-
-    let path = components.percentEncodedPath.lowercased().split(separator: "/")
-    guard path.count == 2 else { return nil }
-    let repository = path[1].hasSuffix(".git") ? path[1].dropLast(4) : path[1]
-    guard !repository.isEmpty else { return nil }
-    return "\(path[0])/\(repository)"
-}
-
 func craftBlueprintRepository(_ url: String, branch: String?, revision: String?) -> String {
     if let branch {
         return "\(url)|\(branch)|"
     }
     guard let revision else {
-        return "\(url)|master|"
+        return url
     }
 
     let branchPrefix = "refs/heads/"

@@ -10,6 +10,14 @@ struct CraftMasterConfigurationTests {
     private let kdeBlueprints = "https://github.com/nextcloud/craft-blueprints-kde.git"
     private let clientBlueprints = "https://github.com/nextcloud/desktop-client-blueprints.git"
 
+    private var repositoryVariables: String {
+        """
+        [Variables]
+        KDEBlueprintsURL = \(kdeBlueprints)
+        NextcloudBlueprintsURL = \(clientBlueprints)
+        """
+    }
+
     private func withConfiguration(
         _ contents: String,
         fixtureSuffix: String = "",
@@ -40,7 +48,7 @@ struct CraftMasterConfigurationTests {
         [General]
         DumpConfig = True
 
-        [Variables]
+        \(repositoryVariables)
         KdeRevision = stable-kde
         ClientRevision = stable-client
 
@@ -55,10 +63,9 @@ struct CraftMasterConfigurationTests {
             let arm = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
             let intel = try CraftMasterConfiguration(at: file, target: "macos-64-clang", craftMasterDirectory: craftMasterDirectory)
 
-            #expect(arm.kdeBlueprintsRevision == "stable-kde")
-            #expect(arm.clientBlueprintsRevision == nil)
-            #expect(arm.clientBlueprintsBranch == "stable-client")
-            #expect(intel.clientBlueprintsBranch == "next-intel")
+            #expect(arm.kdeBlueprintsRepository == "\(kdeBlueprints)|stable-kde|")
+            #expect(arm.clientBlueprintsRepository == "\(clientBlueprints)|stable-client|")
+            #expect(intel.clientBlueprintsRepository == "\(clientBlueprints)|next-intel|")
             #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("dump").path))
         }
     }
@@ -67,10 +74,11 @@ struct CraftMasterConfigurationTests {
     func readsSettingsWhenCraftMasterWritesDiagnostics() throws {
         let diagnostic = "\nimport sys\nprint('CraftMaster fixture diagnostic', file=sys.stderr)\n"
 
-        try withConfiguration("[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n", fixtureSuffix: diagnostic) { file, craftMasterDirectory in
+        let contents = "\(repositoryVariables)\n[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n"
+        try withConfiguration(contents, fixtureSuffix: diagnostic) { file, craftMasterDirectory in
             let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsBranch == "testing")
+            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|testing|")
         }
     }
 
@@ -78,7 +86,7 @@ struct CraftMasterConfigurationTests {
     func resolvesConfiguredTargetRoot() throws {
         let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("mac-crafter work \(UUID())")
         let contents = """
-        [Variables]
+        \(repositoryVariables)
         Root = \(workRoot.path)
         TargetFolder = selected target
 
@@ -112,41 +120,33 @@ struct CraftMasterConfigurationTests {
         """
 
         try withConfiguration(
-            "[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n",
+            "\(repositoryVariables)\n[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n",
             fixtureSuffix: customModule
         ) { file, craftMasterDirectory in
             let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsBranch == "testing")
+            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|testing|")
         }
     }
 
     @Test
-    func buildUsesConfiguredDefaults() throws {
+    func usesTargetSpecificBlueprintPin() throws {
         let contents = """
-        [GeneralSettings]
-        Compile/BuildType = Release
+        \(repositoryVariables)
 
         [BlueprintSettings]
         craft/craft-blueprints-kde.revision = stable-kde
         craft/craft-blueprints-nextcloud.revision = stable-client
-        nextcloud-client.buildTests = False
 
         [macos-clang-arm64-BlueprintSettings]
         craft/craft-blueprints-nextcloud.revision = 6e684481b778f177944642f588e6e6f3ed95f558
-        nextcloud-client.buildType = MinSizeRel
-        nextcloud-client.buildTests = Yes
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse([])
-            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
             #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|stable-kde|")
             #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)||6e684481b778f177944642f588e6e6f3ed95f558")
-            #expect(build.craftBuildTypeOptions.isEmpty)
-            #expect(build.craftBuildTestsOptions.isEmpty)
-            #expect(build.craftOfflineOptions.isEmpty)
         }
     }
 
@@ -156,20 +156,20 @@ struct CraftMasterConfigurationTests {
         "http://github.com/nextcloud/craft-blueprints-nextcloud/",
         "https://github.com/nextcloud/desktop-client-blueprints.git/",
     ])
-    func officialRepositoryAliasesUseConfiguredBranches(_ clientURL: String) throws {
+    func preservesConfiguredRepositoryURLs(_ clientURL: String) throws {
+        let kdeURL = "[git]http://github.com/nextcloud/craft-blueprints-kde/"
         let contents = """
+        [Variables]
+        KDEBlueprintsURL = \(kdeURL)
+        NextcloudBlueprintsURL = \(clientURL)
+
         [BlueprintSettings]
         craft/craft-blueprints-kde.branch = stable-kde
         craft/craft-blueprints-nextcloud.branch = stable-client
         """
-        let kdeURL = "http://github.com/nextcloud/craft-blueprints-kde/"
 
         try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse([
-                "--kde-blueprints-git-url=\(kdeURL)",
-                "--client-blueprints-git-url=\(clientURL)",
-            ])
-            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
             #expect(settings.kdeBlueprintsRepository == "\(kdeURL)|stable-kde|")
             #expect(settings.clientBlueprintsRepository == "\(clientURL)|stable-client|")
@@ -177,67 +177,50 @@ struct CraftMasterConfigurationTests {
     }
 
     @Test
-    func unrelatedRepositoriesKeepTheirDefaultBranch() throws {
-        let contents = """
-        [BlueprintSettings]
-        craft/craft-blueprints-kde.revision = stable-kde
-        craft/craft-blueprints-nextcloud.revision = stable-client
-        """
-
+    func pairsConfiguredForksWithTheirRefs() throws {
         let kdeFork = "https://github.com/fork/craft-blueprints-kde.git"
-        let clientFork = "https://example.test/nextcloud/craft-blueprints-nextcloud.git"
-
-        try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse([
-                "--kde-blueprints-git-url=\(kdeFork)",
-                "--client-blueprints-git-url=\(clientFork)",
-            ])
-            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-
-            #expect(settings.kdeBlueprintsRepository == "\(kdeFork)|master|")
-            #expect(settings.clientBlueprintsRepository == "\(clientFork)|master|")
-        }
-    }
-
-    @Test(arguments: ["--build-tests", "--no-build-tests"])
-    func commandLineOverridesConfiguredValues(_ testFlag: String) throws {
-        let explicitBuildTests = testFlag == "--build-tests" ? "True" : "False"
+        let mirror = "git@example.test:nextcloud"
+        let clientFork = "\(mirror)/craft-blueprints-nextcloud.git"
         let contents = """
         [Variables]
-        Revision = stable
+        KDEBlueprintsURL = \(kdeFork)
+        Mirror = \(mirror)
+        NextcloudBlueprintsURL = ${Variables:Mirror}/craft-blueprints-nextcloud.git
 
         [BlueprintSettings]
-        craft/craft-blueprints-kde.revision = ${Variables:Revision}
-        craft/craft-blueprints-nextcloud.branch = stable-client
+        craft/craft-blueprints-kde.revision = refs/tags/fork-release
+        craft/craft-blueprints-nextcloud.branch = fork-client
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse([
-                "--build-type=Debug",
-                "--kde-blueprints-git-ref=custom-kde",
-                "--client-blueprints-git-ref=custom-client",
-                "--offline",
-                testFlag,
-            ])
-            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|custom-kde|")
-            #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)|custom-client|")
-            #expect(build.craftBuildTypeOptions == ["--buildtype", "Debug", "--options", "nextcloud-client.buildType=Debug"])
-            #expect(build.craftBuildTestsOptions == ["--options", "nextcloud-client.buildTests=\(explicitBuildTests)"])
-            #expect(build.craftOfflineOptions == ["--offline"])
+            #expect(settings.kdeBlueprintsRepository == "\(kdeFork)||refs/tags/fork-release")
+            #expect(settings.clientBlueprintsRepository == "\(clientFork)|fork-client|")
         }
     }
 
     @Test
-    func buildFallsBackWhenSettingsAreAbsent() throws {
-        try withConfiguration("[macos-clang-arm64]\nGeneral/ABI = macos-clang-arm64\n") { file, craftMasterDirectory in
-            let build = try Build.parse([])
-            let settings = try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+    func leavesRefSelectionToCraftWithoutConfiguredRefs() throws {
+        try withConfiguration(repositoryVariables) { file, craftMasterDirectory in
+            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|master|")
-            #expect(settings.clientBlueprintsRepository == "\(clientBlueprints)|master|")
-            #expect(build.craftBuildTypeOptions.isEmpty)
+            #expect(settings.kdeBlueprintsRepository == kdeBlueprints)
+            #expect(settings.clientBlueprintsRepository == clientBlueprints)
+        }
+    }
+
+    @Test(arguments: [
+        ("NextcloudBlueprintsURL = https://example.test/client.git", "KDEBlueprintsURL"),
+        ("KDEBlueprintsURL = https://example.test/kde.git\nNextcloudBlueprintsURL =", "NextcloudBlueprintsURL"),
+    ])
+    func rejectsMissingOrBlankRepositoryURL(_ variables: String, key: String) throws {
+        try withConfiguration("[Variables]\n\(variables)\n") { file, craftMasterDirectory in
+            let error = #expect(throws: MacCrafterError.self) {
+                try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            }
+
+            #expect(error?.description.contains("[Variables] \(key) must specify a blueprint repository URL") == true)
         }
     }
 
@@ -246,10 +229,9 @@ struct CraftMasterConfigurationTests {
         ("[BlueprintSettings]\ncraft/craft-blueprints-kde.revision = ${Variables:Missing}\n", "InterpolationMissingOptionError"),
     ])
     func rejectsMalformedConfiguration(_ contents: String, diagnostic: String) throws {
-        try withConfiguration(contents) { file, craftMasterDirectory in
-            let build = try Build.parse(["--kde-blueprints-git-ref=custom-kde"])
+        try withConfiguration("\(contents)\n\(repositoryVariables)\n") { file, craftMasterDirectory in
             let error = #expect(throws: MacCrafterError.self) {
-                try build.craftSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+                try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
             }
 
             #expect(error?.description.contains(diagnostic) == true)

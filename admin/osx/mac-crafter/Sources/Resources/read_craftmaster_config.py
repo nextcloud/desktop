@@ -32,9 +32,17 @@ def main():
     def blueprint_value(key):
         return config.get("BlueprintSettings", key, default=None, target=target) or None
 
+    def blueprint_url(key):
+        value = (config.get("Variables", key, default=None) or "").strip()
+        if not value:
+            raise ValueError(f"[Variables] {key} must specify a blueprint repository URL in {path}.")
+        return value
+
     return {
+        "kdeBlueprintsURL": blueprint_url("KDEBlueprintsURL"),
         "kdeBlueprintsBranch": blueprint_value("craft/craft-blueprints-kde.branch"),
         "kdeBlueprintsRevision": blueprint_value("craft/craft-blueprints-kde.revision"),
+        "clientBlueprintsURL": blueprint_url("NextcloudBlueprintsURL"),
         "clientBlueprintsBranch": blueprint_value("craft/craft-blueprints-nextcloud.branch"),
         "clientBlueprintsRevision": blueprint_value("craft/craft-blueprints-nextcloud.revision"),
         "craftRoot": str(craft_root),
