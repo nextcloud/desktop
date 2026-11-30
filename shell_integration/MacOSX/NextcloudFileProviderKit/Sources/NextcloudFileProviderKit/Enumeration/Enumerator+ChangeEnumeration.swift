@@ -65,6 +65,7 @@ extension Enumerator {
                 sourceMetadata: currentItem ?? enumeratedItemMetadata,
                 remoteInterface: remoteInterface,
                 dbManager: dbManager,
+                claimDeliveryBeforeSaving: true,
                 log: logger.log
             )
             let readError = readResult.error
@@ -113,6 +114,10 @@ extension Enumerator {
                         return
                     }
 
+                    if let error = beginEnumerationDelivery(staleAccountError: .syncAnchorExpired) {
+                        observer.finishEnumeratingWithError(error)
+                        return
+                    }
                     let recordedDeletion = if itemMetadata.directory {
                         dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: itemMetadata.ocId) != nil
                     } else {
