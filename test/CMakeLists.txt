@@ -60,6 +60,16 @@ endif()
 
 nextcloud_add_test(Utility)
 
+if(APPLE AND TARGET nextcloud AND BUILD_OWNCLOUD_OSX_BUNDLE)
+    configure_file(macOS/checksparklepublickey.cmake checksparklepublickey.cmake COPYONLY)
+    add_test(NAME SparklePublicKeyTest
+        COMMAND ${CMAKE_COMMAND}
+            "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"
+            "-DEXPECTED_PUBLIC_KEY=${APPLICATION_SPARKLE_PUBLIC_ED_KEY}"
+            -P "${CMAKE_CURRENT_BINARY_DIR}/checksparklepublickey.cmake"
+    )
+endif()
+
 if (NOT APPLE)
     nextcloud_add_test(SyncEngine)
     nextcloud_add_test(SyncVirtualFiles)
