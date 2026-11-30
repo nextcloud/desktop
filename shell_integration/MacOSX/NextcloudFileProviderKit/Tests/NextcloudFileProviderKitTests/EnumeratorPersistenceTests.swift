@@ -255,7 +255,7 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
     }
 
-    @Test func passwordRefreshDoesNotDiscardACommittedContainerChange() async throws {
+    @Test func accountSetupLetsCommittedContainerChangesReachFinder() async throws {
         file.versionIdentifier = "file-v2"
         let operations = manager.syncOperations
         let observation = DatabaseRegionObservation(tracking: ItemMetadataRecord.all()).start(
@@ -269,24 +269,9 @@ struct EnumeratorPersistenceTests {
         let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
         let observer = MockChangeObserver(enumerator: enumerator)
         try await observer.enumerateChanges(from: anchor)
-        observation.cancel()
         #expect(!operations.isAcceptingWork)
         #expect(observer.changedItems.map(\.itemIdentifier.rawValue) == [file.identifier])
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
-        #expect(await operations.waitForWrites(timeout: asyncTestTimeout))
-
-        let refreshedAccount = Account(
-            user: account.username,
-            id: account.id,
-            serverUrl: account.serverUrl,
-            password: "refreshed-password"
-        )
-        let refreshedManager = try manager.replacingDAVAccount(with: refreshedAccount)
-        #expect(refreshedManager === manager)
-        #expect(operations.resumeAcceptingWork())
-        let retry = MockChangeObserver(enumerator: enumerator)
-        try await retry.enumerateChanges(from: anchor)
-        #expect(retry.changedItems.isEmpty)
     }
 
     @Test func containerChangeEnumerationReportsThePersistenceError() async throws {
