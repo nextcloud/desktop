@@ -537,6 +537,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             expected.downloaded = true
             expected.keepDownloaded = existing.keepDownloaded
             expected.visitedDirectory = true
+            expected.lockToken = existing.lockToken
             expected.fileProviderContentVersion = testCase.unchangedEtag ? existing.fileProviderContentVersion : incoming.fileProviderContentVersion
             XCTAssertEqual(changes.updated, [expected], "Unexpected target update for case \(index)")
             XCTAssertTrue(changes.created.isEmpty)

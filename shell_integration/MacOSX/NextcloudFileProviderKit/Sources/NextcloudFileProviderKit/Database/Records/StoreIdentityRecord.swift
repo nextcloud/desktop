@@ -15,8 +15,10 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
 
     /// Record the domain's DAV account and invalidate results derived from the previous DAV root.
     /// Item paths already omit that root, so the new manager can use them without rewriting them.
+    /// Live replacement interrupts transfers even when only the credentials change.
     static func updateDatabaseForCurrentDAVAccount(
         _ account: Account,
+        interruptActiveTransfers: Bool = false,
         in db: Database
     ) throws -> String {
         var store = try fetchOne(db) ?? StoreIdentityRecord(identity: UUID().uuidString)
@@ -24,15 +26,23 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
         let previousAccount = store.accountBinding
             .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
             .flatMap(DAVAccountIdentity.init(serializedFields:))
-        guard previousAccount?.matchesByteForByte(currentAccount) != true else { return store.identity }
+        let bindingMatches = previousAccount?.matchesByteForByte(currentAccount) == true
+        let changedDAVAccount = !bindingMatches && store.accountBinding != nil
 
-        let changedDAVAccount = store.accountBinding != nil
-        if changedDAVAccount {
-            // Old lock tokens and active transfer attempts belong to the previous DAV account.
-            let lockToken = ItemMetadataRecord.Columns.lockToken
+        if interruptActiveTransfers || changedDAVAccount {
             try ItemMetadataRecord
-                .filter(lockToken != nil || ItemMetadataRecord.hasActiveTransfer)
-                .updateAll(db, [lockToken.set(to: nil)] + ItemMetadataRecord.interruptedTransferAssignments)
+                .filter(ItemMetadataRecord.hasActiveTransfer)
+                .updateAll(db, ItemMetadataRecord.interruptedTransferAssignments)
+        }
+
+        guard !bindingMatches else { return store.identity }
+
+        if changedDAVAccount {
+            // A URL-only change points to the same Nextcloud instance.
+            if previousAccount?.matchesUser(currentAccount) != true {
+                let lockToken = ItemMetadataRecord.Columns.lockToken
+                try ItemMetadataRecord.filter(lockToken != nil).updateAll(db, lockToken.set(to: nil))
+            }
             // Old changes may contain deletions inferred using the previous DAV base.
             _ = try ChangeDeliveryItemRecord.deleteAll(db)
             _ = try ChangeDeliverySessionRecord.deleteAll(db)

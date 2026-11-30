@@ -10,23 +10,16 @@ extension FilesDatabaseManager {
     /// The write checks the old store identity and rolls back every change together on failure.
     func replacingDAVAccount(with account: Account) throws -> FilesDatabaseManager {
         let storeIdentity = try write(durability: .full) { db in
-            if matchesDAVAccount(account) {
-                // A credentials-only change keeps the same DAV paths. Cancelled transfers
-                // still need their status cleared before synchronization resumes.
-                try ItemMetadataRecord
-                    .filter(ItemMetadataRecord.hasActiveTransfer)
-                    .updateAll(db, ItemMetadataRecord.interruptedTransferAssignments)
-            }
-            return try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(account, in: db)
+            try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(
+                account,
+                interruptActiveTransfers: true,
+                in: db
+            )
         }
         if storeIdentity == self.storeIdentity, refreshCredentialsIfSameDAVAccount(account) {
             return self
         }
         return FilesDatabaseManager(account: account, continuingFrom: self, storeIdentity: storeIdentity)
-    }
-
-    private func matchesDAVAccount(_ account: Account) -> Bool {
-        self.account.davAccountIdentity.matchesByteForByte(account.davAccountIdentity)
     }
 
     /// Check that this manager can still use the DAV account it opened the database with.

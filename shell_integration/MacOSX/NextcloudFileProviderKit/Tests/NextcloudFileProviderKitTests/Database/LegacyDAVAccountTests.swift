@@ -15,11 +15,12 @@ struct LegacyDAVAccountTests {
     enum AccountChange: CaseIterable {
         case serverURL
         case backendUserID
+        case login
         case unchanged
 
         func applying(to account: Account) -> Account {
             Account(
-                user: account.username,
+                user: self == .login ? "new-login" : account.username,
                 id: self == .backendUserID ? "new-alice-id" : account.id,
                 serverUrl: self == .serverURL ? "https://current.example.com" : account.serverUrl,
                 password: account.password
@@ -66,23 +67,45 @@ struct LegacyDAVAccountTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    @Test(arguments: AccountChange.allCases)
-    func reopeningClearsLockTokenWhenTheDAVAccountChanges(change: AccountChange) throws {
+    @Test(arguments: AccountChange.allCases, [false, true])
+    func lockTokenFollowsDAVUserAcrossURLChanges(change: AccountChange, liveReplacement: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let previous = Self.previousAccount
         let current = change.applying(to: previous)
-        var file = DatabaseTestSuites.makeFile(ocId: "locked-file", fileName: "Report.txt", account: previous)
+        var file = DatabaseTestSuites.makeFile(ocId: "locked-report", fileName: "Report.txt", account: previous)
+        file.lock = true
+        file.lockOwner = previous.id
+        file.lockOwnerType = NKLockType.token.rawValue
         file.lockToken = "saved-dav-lock"
-        do {
-            let manager = try openDatabase(account: previous)
-            manager.addItemMetadata(file)
-            try #require(manager.itemMetadata(ocId: file.ocId)?.lockToken == file.lockToken)
+        file.permissions = "W"
+        file.status = Status.uploading.rawValue
+        file.session = "interrupted-upload"
+
+        let manager = try openDatabase(account: previous)
+        manager.addItemMetadata(file)
+        try #require(manager.itemMetadata(ocId: file.ocId)?.lockToken == file.lockToken)
+
+        let currentManager = if liveReplacement {
+            try manager.replacingDAVAccount(with: current)
+        } else {
+            try openDatabase(account: current)
         }
 
-        let reopened = try openDatabase(account: current)
-        let saved = try #require(reopened.itemMetadata(ocId: file.ocId))
+        let saved = try #require(currentManager.itemMetadata(ocId: file.ocId))
+        let preservesToken = change == .unchanged || change == .serverURL
+        let interruptsTransfer = change != .unchanged || liveReplacement
         #expect(saved.remotePath() == current.davFilesUrl + "/" + file.fileName)
-        #expect(saved.lockToken == (change == .unchanged ? file.lockToken : nil))
+        #expect(saved.lockToken == (preservesToken ? file.lockToken : nil))
+        #expect(saved.status == (interruptsTransfer ? Status.uploadError.rawValue : file.status))
+        #expect(saved.session == (interruptsTransfer ? "" : file.session))
+        let item = Item(
+            metadata: saved,
+            parentItemIdentifier: .rootContainer,
+            account: current,
+            remoteInterface: MockRemoteInterface(account: current),
+            dbManager: currentManager
+        )
+        #expect(item.capabilities.contains(.allowsWriting) == preservesToken)
     }
 
     @Test
@@ -415,6 +438,7 @@ struct LegacyDAVAccountTests {
             databaseDirectory: directory,
             fileProviderDomainIdentifier: domain,
             log: FileProviderLogMock(),
+            pendingMaterializations: PendingMaterializationRegistry(),
             defaults: DatabaseTestSuites.defaults
         )
     }

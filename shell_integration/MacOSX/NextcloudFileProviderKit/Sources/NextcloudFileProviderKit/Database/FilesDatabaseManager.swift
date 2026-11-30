@@ -252,19 +252,12 @@ public final class FilesDatabaseManager: Sendable {
         return [ResultCode.SQLITE_CORRUPT, .SQLITE_NOTADB].contains(databaseError.resultCode.primaryResultCode)
     }
 
-    private static func openPool(
-        at url: URL,
-        label: String,
-        account: Account
-    ) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+    private static func openPool(at url: URL, label: String, account: Account) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         let pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
         try DatabaseSchema.migrator.migrate(pool)
         let storeIdentity = try pool.write { db in
             try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
-            return try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(
-                account,
-                in: db
-            )
+            return try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(account, in: db)
         }
         return (pool, storeIdentity)
     }
@@ -1138,11 +1131,12 @@ public final class FilesDatabaseManager: Sendable {
                     }
 
                     readTargetMetadata.keepPermissionsListedByParent(from: existing)
+                    let sameLocation = !readTargetMoved && existing.hasSameLocation(as: readTargetMetadata)
                     readTargetMetadata = existing.mergingRemoteMetadata(
                         readTargetMetadata,
                         preserveVisitedDirectory: false,
                         preserveDownloadState: keepExistingDownloadState,
-                        lock: .useIncoming
+                        lock: sameLocation ? .preserveLocal : .clear
                     )
 
                     if canUpdateTarget,
