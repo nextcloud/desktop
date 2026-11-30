@@ -1836,72 +1836,56 @@ public final class FilesDatabaseManager: Sendable {
         readStartedAt: Date,
         isCancelled: @Sendable @escaping () -> Bool
     ) async throws -> (metadata: SendableItemMetadata, changes: ChangeSet) {
-        let prepared = OSAllocatedUnfairLock<(metadata: SendableItemMetadata, changes: ChangeSet)?>(initialState: nil)
-        do {
-            return try await write(durability: .full) { db in
-                guard !isCancelled() else { throw CancellationError() }
+        try await write(durability: .full) { db in
+            guard !isCancelled() else { throw CancellationError() }
+            if try self.pendingUploadOccupyingLocation(of: received, in: db) != nil {
+                throw NKError.staleRemoteRead
+            }
 
-                if try self.pendingUploadOccupyingLocation(of: received, in: db) != nil {
+            var metadata: SendableItemMetadata
+            let changes: ChangeSet
+            if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
+                let relocated = try self.relocatedFailedUpload(
+                    existing,
+                    to: received,
+                    readStartedAt: readStartedAt,
+                    in: db
+                )
+                if existing.hasPendingUpload {
+                    guard self.account.hasSameDAVPath(received.remotePath(), requestedURL) else {
+                        throw NKError.invalidData
+                    }
+                    if relocated == nil {
+                        guard existing.directory == received.directory,
+                              self.hasSameListingLocation(existing, received)
+                        else { throw NKError.invalidData }
+                        return (existing.metadata, ChangeSet())
+                    }
+                }
+                // An upload or lock change can finish while PROPFIND is in flight.
+                guard existing.syncTime <= readStartedAt else {
                     throw NKError.staleRemoteRead
                 }
-
-                var metadata: SendableItemMetadata
-                let changes: ChangeSet
-                if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
-                    let relocated = try self.relocatedFailedUpload(
-                        existing,
-                        to: received,
-                        readStartedAt: readStartedAt,
-                        in: db
-                    )
-                    if existing.hasPendingUpload {
-                        guard self.account.hasSameDAVPath(received.remotePath(), requestedURL) else {
-                            throw NKError.invalidData
-                        }
-                        if relocated == nil {
-                            guard existing.directory == received.directory,
-                                  self.hasSameListingLocation(existing, received)
-                            else { throw NKError.invalidData }
-                            return (existing.metadata, ChangeSet())
-                        }
-                    }
-                    // An upload or lock change can finish while PROPFIND is in flight.
-                    guard existing.syncTime <= readStartedAt else {
-                        throw NKError.staleRemoteRead
-                    }
-                    metadata = relocated ?? existing.mergingRemoteMetadata(
-                        received,
-                        preserveVisitedDirectory: true,
-                        preserveDownloadState: true,
-                        lock: self.hasSameListingLocation(existing, received) ? .preserveLocal : .clear
-                    )
-                    metadata.keepPermissionsListedByParent(from: existing)
-                    changes = ChangeSet(updated: [metadata])
-                } else {
-                    var newMetadata = received
-                    newMetadata.keepDownloaded = try self.inheritedKeepDownloaded(for: received, in: db)
-                    metadata = newMetadata
-                    changes = ChangeSet(created: [metadata])
-                }
-
-                // File Provider can retry a failed upload at the reported address once it is persisted.
-                if !metadata.hasPendingUpload {
-                    prepared.withLock { [metadata] in $0 = (metadata, changes) }
-                }
-                _ = try self.placeDirectory(metadata, in: db)
-                try self.insertItemMetadata(metadata, in: db)
-                // Progress can be cancelled before its handler cancels the Swift task.
-                guard !isCancelled() else { throw CancellationError() }
-                return (metadata, changes)
+                metadata = relocated ?? existing.mergingRemoteMetadata(
+                    received,
+                    preserveVisitedDirectory: true,
+                    preserveDownloadState: true,
+                    lock: self.hasSameListingLocation(existing, received) ? .preserveLocal : .clear
+                )
+                metadata.keepPermissionsListedByParent(from: existing)
+                changes = ChangeSet(updated: [metadata])
+            } else {
+                var newMetadata = received
+                newMetadata.keepDownloaded = try self.inheritedKeepDownloaded(for: received, in: db)
+                metadata = newMetadata
+                changes = ChangeSet(created: [metadata])
             }
-        } catch {
-            if error is CancellationError || isCancelled() {
-                throw CancellationError()
-            }
-            guard let prepared = prepared.withLock({ $0 }) else { throw error }
-            // A single-item lookup can still return the reconciled result if caching fails.
-            self.logger.error("Could not persist remote item metadata.", [.item: received.ocId, .error: error])
-            return prepared
+
+            _ = try self.placeDirectory(metadata, in: db)
+            try self.insertItemMetadata(metadata, in: db)
+            // Progress can be cancelled before its handler cancels the Swift task.
+            guard !isCancelled() else { throw CancellationError() }
+            return (metadata, changes)
         }
     }
 
