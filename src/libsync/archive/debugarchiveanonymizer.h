@@ -8,22 +8,44 @@
 
 #include "owncloudlib.h"
 
+#include <QByteArray>
+#include <QList>
 #include <QString>
 
 namespace OCC
 {
 
 class Anonymizer;
+class SyncJournalDb;
 
 /**
  * @brief File level anonymization steps for the debug archive.
  *
- * Each function reads a source file and writes an anonymized copy to a
- * destination, returning false on I/O failure. Seeding lives in the caller.
+ * Each file function reads a source file and writes an anonymized copy to a
+ * destination, returning false on I/O failure. Seeding lives in the caller,
+ * except for the names read from a sync journal.
  * @ingroup libsync
  */
 namespace DebugArchiveAnonymizer
 {
+
+/** The name of one file or folder from a sync journal, as UTF-8 bytes. */
+struct JournalName {
+    QByteArray name;
+    bool isDirectory = false;
+};
+
+/**
+ * Read the name of every file and folder in a sync journal.
+ *
+ * The journal is locked while it is read, so this only copies bytes. Seed the result afterwards
+ * with seedJournalNames. Returns false when the journal could not be read completely, and
+ * names holds what was read until then.
+ */
+[[nodiscard]] OWNCLOUDSYNC_EXPORT bool readJournalNames(SyncJournalDb &journal, QList<JournalName> &names);
+
+/** Seed the names so that file and folder names in logs are replaced. */
+OWNCLOUDSYNC_EXPORT void seedJournalNames(Anonymizer &anonymizer, const QList<JournalName> &names);
 
 /**
  * Anonymize a log file. Handles both plain logs and gzip compressed rotated logs (.gz),
