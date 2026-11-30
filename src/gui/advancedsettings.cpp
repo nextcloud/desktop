@@ -10,6 +10,7 @@
 #include "accountmanager.h"
 #include "application.h"
 #include "capabilities.h"
+#include "common/syncjournaldb.h"
 #include "common/utility.h"
 #include "common/vfs.h"
 #include "configfile.h"
@@ -44,6 +45,7 @@
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QOperatingSystemVersion>
+#include <QPointer>
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -108,6 +110,32 @@ void seedAnonymizer(OCC::Anonymizer &anonymizer)
     anonymizer.protect(QString::fromLatin1(qVersion()));
 }
 
+QList<QPointer<OCC::SyncJournalDb>> folderJournals()
+{
+    QList<QPointer<OCC::SyncJournalDb>> journals;
+    const auto folders = OCC::FolderMan::instance()->map().values();
+    for (const auto folder : folders) {
+        journals.append(folder->journalDb());
+    }
+    return journals;
+}
+
+// Runs on the worker thread: the journal locks itself, and a large account would stall the GUI.
+void seedNamesFromJournals(OCC::Anonymizer &anonymizer, const QList<QPointer<OCC::SyncJournalDb>> &journals)
+{
+    for (const auto &journal : journals) {
+        if (!journal) {
+            continue;
+        }
+
+        QList<OCC::DebugArchiveAnonymizer::JournalName> journalNames;
+        if (!OCC::DebugArchiveAnonymizer::readJournalNames(*journal, journalNames)) {
+            qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journal for the debug archive.";
+        }
+        OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
+    }
+}
+
 bool addAnonymizedText(OCC::Anonymizer &anonymizer, KZip &zip, const QString &content, const QString &zipName)
 {
     const auto anonymized = anonymizer.anonymizeText(content).toUtf8();
@@ -123,11 +151,8 @@ struct DebugArchiveResult {
     QStringList skippedFiles; // files left out because they could not be anonymized or added
 };
 
-DebugArchiveResult createDebugArchive(const QString &filename)
+DebugArchiveResult createDebugArchive(const QString &filename, OCC::Anonymizer &anonymizer)
 {
-    OCC::Anonymizer anonymizer;
-    seedAnonymizer(anonymizer);
-
     QTemporaryDir stagingDir;
     if (!stagingDir.isValid()) {
         return {false, QObject::tr("Could not create a temporary staging directory!")};
@@ -152,8 +177,8 @@ DebugArchiveResult createDebugArchive(const QString &filename)
         logFiles.append(QFileInfo(logger->logFile()));
     }
 
-        // Every log is staged and stored as gzip, so many large logs do not fill the temporary folder as plain text.
     for (const auto &logInfo : logFiles) {
+        // Every log is staged and stored as gzip, so many large logs do not fill the temporary folder as plain text.
         QString zipName = QStringLiteral("logs/") + logInfo.fileName();
         if (!zipName.endsWith(QStringLiteral(".gz"))) {
             zipName.append(QStringLiteral(".gz"));
@@ -466,6 +491,11 @@ void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString
 
     const auto archiveLocalFile = destination.toLocalFile();
 
+    // Accounts and folders belong to the GUI thread, so seed them here and hand the result to the worker.
+    OCC::Anonymizer anonymizer;
+    seedAnonymizer(anonymizer);
+    const auto journals = folderJournals();
+
     // Archiving reads and compresses every log, so run it off the GUI thread to avoid freezing.
     _ui->debugArchiveButton->setEnabled(false);
 
@@ -483,15 +513,34 @@ void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString
 
         const auto archiveInfo = QFileInfo(archiveLocalFile);
         const auto lookupInfo = QFileInfo(QStringLiteral("%1-lookup.txt").arg(archiveLocalFile));
-        QMessageBox::information(this,
-                                 tr("Debug Archive Created"),
-                                 tr("The anonymized debug archive %1 was created with its lookup file at %2.\n"
-                                    "Keep %3 private and never share it with the archive.")
-                                     .arg(archiveInfo.fileName(), archiveInfo.absoluteDir().path(), lookupInfo.fileName()));
+
+        QStringList messageLines;
+        //: %1 is the archive file name, %2 the folder it was saved in.
+        messageLines.append(tr("The anonymized debug archive %1 was created in %2.").arg(archiveInfo.fileName(), archiveInfo.absoluteDir().path()));
+        if (result.lookupFileWritten) {
+            //: %1 is the lookup file name.
+            messageLines.append(tr("Keep %1 private and never share it with the archive.").arg(lookupInfo.fileName()));
+        } else {
+            messageLines.append(tr("The lookup file could not be written, so anonymized names cannot be matched to real ones."));
+        }
+        // A long list would make the dialog too tall, so many skipped files are only counted.
+        constexpr auto maxListedSkippedFiles = 5;
+        const auto skippedCount = static_cast<int>(result.skippedFiles.size());
+        if (skippedCount > maxListedSkippedFiles) {
+            //: %n is the number of files that are missing from the debug archive.
+            messageLines.append(tr("%n file(s) could not be added and are missing from the archive.", nullptr, skippedCount));
+        }
+        if (skippedCount > 0 && skippedCount <= maxListedSkippedFiles) {
+            //: %1 is a comma separated list of file names.
+            messageLines.append(tr("These files could not be added and are missing from the archive: %1").arg(result.skippedFiles.join(QStringLiteral(", "))));
+        }
+        messageLines.append(tr("Names of files that are not in the sync journal yet may still appear in the logs."));
+        QMessageBox::information(this, tr("Debug Archive Created"), messageLines.join(QLatin1Char('\n')));
     });
 
-    watcher->setFuture(QtConcurrent::run([archiveLocalFile, accessKeepAlive]() {
-        return createDebugArchive(archiveLocalFile);
+    watcher->setFuture(QtConcurrent::run([archiveLocalFile, accessKeepAlive, anonymizer = std::move(anonymizer), journals]() mutable {
+        seedNamesFromJournals(anonymizer, journals);
+        return createDebugArchive(archiveLocalFile, anonymizer);
     }));
 }
 
