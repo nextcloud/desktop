@@ -220,7 +220,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
     }
 
     public var uploadingError: Error? {
-        if metadata.status == Status.uploadError.rawValue {
+        if metadata.hasUploadError {
             FileProviderItemTransferError.uploadError
         } else {
             nil

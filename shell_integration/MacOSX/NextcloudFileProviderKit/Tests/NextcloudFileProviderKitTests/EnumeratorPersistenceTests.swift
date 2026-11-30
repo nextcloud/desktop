@@ -738,7 +738,7 @@ struct EnumeratorPersistenceTests {
             attempted,
             errorDescription: "Precondition Failed",
             staleLockToken: nil,
-            serverVersionConflict: true
+            awaitingReconciliation: true
         )
         file.versionIdentifier = serverVersion
 
@@ -774,8 +774,7 @@ struct EnumeratorPersistenceTests {
         manager.recordUploadFailure(
             attempted,
             errorDescription: "Not Found",
-            staleLockToken: nil,
-            serverVersionConflict: false
+            staleLockToken: nil
         )
         file.name = "renamed.txt"
         file.remotePath = folder.remotePath + "/" + file.name
@@ -842,8 +841,7 @@ struct EnumeratorPersistenceTests {
         manager.recordUploadFailure(
             attempted,
             errorDescription: "Not Found",
-            staleLockToken: nil,
-            serverVersionConflict: false
+            staleLockToken: nil
         )
         var renamed = original
         renamed.apply(fileName: "renamed.txt")
@@ -1807,6 +1805,53 @@ struct EnumeratorPersistenceTests {
         #expect(stored.etag == original.etag)
     }
 
+    @Test(arguments: [Data(), Data("W/\"base\"".utf8), Data("bad,base".utf8), Data([0xff])])
+    func uploadRejectsAnUnusableBaseVersion(contentVersion: Data) async throws {
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        if contentVersion.isEmpty {
+            original.etag = ""
+            original.downloaded = true
+            manager.addItemMetadata(original)
+        }
+        let baseVersion = NSFileProviderItemVersion(contentVersion: contentVersion, metadataVersion: Data())
+        let originalContents = file.data
+
+        for _ in 0 ..< 2 {
+            let current = try #require(manager.itemMetadata(ocId: original.ocId))
+            let (uploaded, error) = try await uploadEdit(
+                metadata: current,
+                contents: Data("Pending local edit".utf8),
+                modifiedAt: Date(),
+                baseVersion: baseVersion
+            )
+
+            #expect(uploaded == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.uploadOperationCount == 0)
+        #expect(file.data == originalContents)
+        #expect(manager.itemMetadata(ocId: original.ocId)?.status == Status.uploadAwaitingReconciliation.rawValue)
+    }
+
+    @Test func successfulResponseForDifferentIdentityLeavesTheUploadPending() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        file.versionIdentifier = "server-after-upload"
+        remote.uploadResponseOcId = "different-file"
+
+        let (uploaded, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
+
+        #expect(uploaded == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        let stored = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(stored.hasPendingUpload)
+        #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(stored.etag == original.etag)
+    }
+
     @Test(arguments: [false, true])
     func collisionErrorUsesOnlyCachedParentMetadata(parentIsCached: Bool) async throws {
         if !parentIsCached {
@@ -1879,7 +1924,7 @@ struct EnumeratorPersistenceTests {
             #expect(stored.status == Status.normal.rawValue)
             #expect(stored.uploaded)
         } else {
-            #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
             #expect(reported == nil)
             #expect(stored.etag == original.etag)
             #expect(stored.size == original.size)
@@ -1963,8 +2008,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [false, true])
     func listingFailsAsAWholeWhenAnUploadBlocksAName(downloaded: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let attempted = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
-        var pending = attempted
+        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
         pending.downloaded = downloaded
         pending.chunkUploadId = "pending-chunks"
         manager.addItemMetadata(pending)
@@ -1979,8 +2023,10 @@ struct EnumeratorPersistenceTests {
 
         let replacement = MockRemoteItem(
             identifier: "replacement",
+            versionIdentifier: "replacement-version",
             name: pending.fileName,
             remotePath: pending.remotePath(),
+            data: Data("Server replacement".utf8),
             account: account.ncKitAccount,
             username: account.username,
             userId: account.id,
@@ -1998,12 +2044,18 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
 
         manager.setMaterializationStates([(ocId: folder.identifier, downloaded: nil, visitedDirectory: false)])
-        manager.recordUploadFailure(
-            attempted,
-            errorDescription: "Not Found",
-            staleLockToken: nil,
-            serverVersionConflict: false
-        )
+        remote.enforceUploadIfMatch = true
+        let edit = Data("Pending local edit".utf8)
+        let serverContents = replacement.data
+        for _ in 0 ..< 2 {
+            let (uploaded, error) = try await uploadEdit(metadata: pending, contents: edit, modifiedAt: Date())
+            #expect(uploaded == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.lastUploadIfMatchHeader == "\"\(pending.etag)\"")
+        #expect(replacement.data == serverContents)
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.status == Status.uploadAwaitingReconciliation.rawValue)
 
         let readCount = remote.readOperationCount
         remote.enumerateCallHandler = { [folderPath = folder.remotePath] path, depth, _, _, _, _, _, _ in

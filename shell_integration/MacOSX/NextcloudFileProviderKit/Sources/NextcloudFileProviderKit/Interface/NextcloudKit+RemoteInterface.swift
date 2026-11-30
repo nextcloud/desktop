@@ -81,15 +81,7 @@ extension NextcloudKit: RemoteInterface {
                 let ocId = self.nkCommonInstance.findHeader("oc-fileid", allHeaderFields: allHeaderFields)
                 let ocETag = self.nkCommonInstance.findHeader("oc-etag", allHeaderFields: allHeaderFields)
                 let httpETag = self.nkCommonInstance.findHeader("etag", allHeaderFields: allHeaderFields)
-                // The next edit can use this tag in If-Match, which requires a strong ETag.
-                let etag = [ocETag, httpETag].compactMap { header -> String? in
-                    guard let header,
-                          !header.hasPrefix("W/"),
-                          let normalized = self.nkCommonInstance.normalizedETag(header),
-                          !normalized.isEmpty
-                    else { return nil }
-                    return normalized
-                }.first
+                let etag = etagForConditionalWrite(ocETag) ?? etagForConditionalWrite(httpETag)
                 let date = self.nkCommonInstance.findHeader("date", allHeaderFields: allHeaderFields)?.parsedDate(using: "EEE, dd MMM y HH:mm:ss zzz")
 
                 // The size the server stored equals the bytes we sent, i.e. the local file's size.
@@ -137,10 +129,11 @@ extension NextcloudKit: RemoteInterface {
     ) async -> (account: String, file: NKFile?, chunksDirectory: URL?, nkError: NKError) {
         let logger = FileProviderLogger(category: "NextcloudKit+RemoteInterface", log: log)
 
-        guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath),
-              let chunkTarget = options.forChunkedUpload(to: remotePath)
-        else {
+        guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath) else {
             return ("", nil, nil, .urlError)
+        }
+        guard let chunkTarget = options.forChunkedUpload(to: remotePath) else {
+            return (account.ncKitAccount, nil, nil, .invalidData)
         }
         let localUrl = URL(fileURLWithPath: localPath)
 

@@ -8,6 +8,41 @@ import NextcloudKit
 
 let defaultFileChunkSize = 104_857_600 // 100 MiB
 
+func etagForConditionalWrite(_ header: String?) -> String? {
+    guard let header else { return nil }
+    let value = header.hasPrefix("\"") && header.hasSuffix("\"") ? String(header.dropFirst().dropLast()) : header
+    guard !value.isEmpty,
+          !value.hasPrefix("W/"),
+          value.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.whitespacesAndNewlines)) == nil,
+          !value.contains(where: { ["\"", "\\", "]", ","].contains($0) })
+    else { return nil }
+    return value
+}
+
+func contentUploadOptions(
+    to remotePath: String,
+    lockToken: String?,
+    baseVersion: Data,
+    fallbackVersion: String
+) -> NKRequestOptions? {
+    let headers: [String: String]
+    if let token = lockToken,
+       !token.isEmpty,
+       !token.contains(where: { "<>()".contains($0) }),
+       token.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.whitespacesAndNewlines)) == nil,
+       let destination = remotePath.urlEncoded
+    {
+        // Acquiring a lock can change the ETag of the version being edited.
+        let lockToken = token.hasPrefix("opaquelocktoken:") ? token : "opaquelocktoken:\(token)"
+        headers = ["If": "<\(destination)> (<\(lockToken)>)"]
+    } else {
+        let version = baseVersion.isEmpty ? fallbackVersion : String(data: baseVersion, encoding: .utf8)
+        guard let etag = etagForConditionalWrite(version) else { return nil }
+        headers = ["If-Match": "\"\(etag)\""]
+    }
+    return NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
+}
+
 extension NKRequestOptions {
     func forChunkedUpload(to destination: String) -> (options: NKRequestOptions, overwrite: Bool)? {
         var headers = customHeader ?? [:]
@@ -18,14 +53,16 @@ extension NKRequestOptions {
         if let match = headers.removeValue(forKey: "If-Match") {
             // SabreDAV drops tagged conditions whose ETag contains the closing delimiter.
             guard !match.unicodeScalars.contains("]"),
+                  let etag = etagForConditionalWrite(match),
                   let path = destination.urlEncoded
             else { return nil }
             // An untagged If-Match would apply to the chunk or the assembly MOVE's source.
+            let condition = "[\"\(etag)\"]"
             if let lockCondition = headers["If"] {
                 guard lockCondition.hasSuffix(")") else { return nil }
-                headers["If"] = lockCondition.dropLast() + " [\(match)])"
+                headers["If"] = lockCondition.dropLast() + " \(condition))"
             } else {
-                headers["If"] = "<\(path)> ([\(match)])"
+                headers["If"] = "<\(path)> (\(condition))"
             }
         }
         return (withUploadHeaders(headers), overwrite)
@@ -114,7 +151,7 @@ func upload(
     remoteError: NKError
 ) {
     await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
-        await performUpload(
+        var result = await performUpload(
             fileLocatedAt: localFilePath,
             toRemotePath: remotePath,
             usingRemoteInterface: remoteInterface,
@@ -138,6 +175,11 @@ func upload(
             progressHandler: progressHandler,
             chunkUploadCompleteHandler: chunkUploadCompleteHandler
         )
+        // A completed guarded edit needs a version the next write can use.
+        if options.customHeader?["If-Match"] != nil || options.customHeader?["If"] != nil {
+            result.etag = etagForConditionalWrite(result.etag)
+        }
+        return result
     }
 }
 

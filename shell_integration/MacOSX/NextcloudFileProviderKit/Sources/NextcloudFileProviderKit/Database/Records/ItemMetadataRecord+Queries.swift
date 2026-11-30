@@ -48,8 +48,10 @@ extension ItemMetadataRecord {
         Columns.deleted == false
             && (Columns.status == Status.inUpload.rawValue
                 || Columns.status == Status.uploading.rawValue
-                || (Columns.status == Status.uploadError.rawValue && Columns.uploaded == false))
+                || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
     }
+
+    static let uploadErrorStatuses = [Status.uploadError.rawValue, Status.uploadAwaitingReconciliation.rawValue]
 
     /// Files whose download may be removed: downloaded, live and not pinned.
     static var isEvictableFile: SQLExpression {

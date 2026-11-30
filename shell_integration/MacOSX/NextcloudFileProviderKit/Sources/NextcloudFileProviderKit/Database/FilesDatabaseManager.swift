@@ -538,6 +538,9 @@ public final class FilesDatabaseManager: Sendable {
                   current.session == attemptID,
                   current.account == attempted.account
             else { throw NSFileProviderError(.cannotSynchronize) }
+            if let uploadedOcId, uploadedOcId != current.ocId {
+                throw UploadReconciliationError.awaitingListing
+            }
             if let verifiedRemotePath {
                 guard current.hasSameRemotePath(as: verifiedRemotePath) else { throw NSFileProviderError(.cannotSynchronize) }
             } else if !current.hasSameLocation(as: attempted), uploadedOcId != current.ocId {
@@ -672,8 +675,50 @@ public final class FilesDatabaseManager: Sendable {
         relocated.fileNameView = incoming.fileNameView
         relocated.name = incoming.name
         relocated.path = incoming.path
+        relocated.lockToken = nil
         relocated.syncTime = Date()
         return relocated.metadata
+    }
+
+    private func reconcileRejectedUpload(
+        _ existing: ItemMetadataRecord,
+        to incoming: SendableItemMetadata,
+        keepExistingDownloadState: Bool,
+        readStartedAt: Date?,
+        in db: Database
+    ) throws -> SendableItemMetadata? {
+        guard existing.status == Status.uploadAwaitingReconciliation.rawValue,
+              existing.hasPendingUpload,
+              let readStartedAt,
+              existing.syncTime <= readStartedAt,
+              existing.ocId == incoming.ocId,
+              existing.account == incoming.account,
+              !existing.directory,
+              !incoming.directory
+        else { return nil }
+
+        var failed = existing
+        failed.status = Status.uploadError.rawValue
+        if let relocated = try relocatedFailedUpload(failed, to: incoming, readStartedAt: readStartedAt, in: db) {
+            return relocated
+        }
+        if failed.awaitsUploadVerification {
+            return failed.metadata
+        }
+
+        guard incoming.uploaded, !incoming.etag.isEmpty else { return nil }
+        var refreshed = existing.mergingRemoteMetadata(
+            incoming,
+            preserveVisitedDirectory: true,
+            preserveDownloadState: keepExistingDownloadState,
+            lock: .preserveLocal
+        )
+        refreshed.status = Status.uploadError.rawValue
+        refreshed.sessionError = existing.sessionError
+        if refreshed.etag.utf8.elementsEqual(existing.etag.utf8) {
+            refreshed.chunkUploadId = existing.chunkUploadId
+        }
+        return refreshed
     }
 
     private func canRefreshFromListing(_ item: ItemMetadataRecord, readStartedAt: Date?) -> Bool {
@@ -732,8 +777,17 @@ public final class FilesDatabaseManager: Sendable {
                 continue
             }
             if let stored, stored.hasPendingUpload {
-                if hasPlannedMove, let relocated = try relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt, in: db) {
-                    returningUpdatedMetadatas.append(relocated)
+                if hasPlannedMove || stored.hasSameLocation(as: updatedMetadata) {
+                    let refreshed = try reconcileRejectedUpload(
+                        stored,
+                        to: updatedMetadata,
+                        keepExistingDownloadState: keepExistingDownloadState,
+                        readStartedAt: readStartedAt,
+                        in: db
+                    ) ?? relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt, in: db)
+                    if let refreshed {
+                        returningUpdatedMetadatas.append(refreshed)
+                    }
                 }
                 continue
             }
@@ -1224,10 +1278,15 @@ public final class FilesDatabaseManager: Sendable {
                 continue
             }
             if existing.hasPendingUpload {
+                let relocation = try reconcileRejectedUpload(
+                    existing,
+                    to: incoming,
+                    keepExistingDownloadState: true,
+                    readStartedAt: readStartedAt,
+                    in: db
+                ) ?? relocatedFailedUpload(existing, to: incoming, readStartedAt: readStartedAt, in: db)
                 // Keep the pending row at its old address so an unsuccessful source read is retried.
-                guard source != nil,
-                      try relocatedFailedUpload(existing, to: incoming, readStartedAt: readStartedAt, in: db) != nil
-                else {
+                guard source != nil, relocation != nil else {
                     blocked.formUnion(participants)
                     continue
                 }
@@ -1333,7 +1392,6 @@ public final class FilesDatabaseManager: Sendable {
             } else if record.isUpload {
                 record.uploaded = false
             }
-
             try record.upsertRow(db)
 
             logger.debug("Updated status for item metadata.", [
@@ -1347,14 +1405,83 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
+    enum UploadReconciliationError: Error {
+        case awaitingListing
+        case versionConflict
+    }
+
+    func beginContentUpload(
+        ocId: String,
+        destinationURL: String,
+        baseVersion: Data,
+        replacingVerificationSession: String? = nil
+    ) throws -> SendableItemMetadata? {
+        try write(durability: .full) { db in
+            guard var item = try itemMetadata(ocId: ocId, in: db), !item.deleted else { return nil }
+            try validateContentUpload(item, at: destinationURL, baseVersion: baseVersion)
+
+            let session: String
+            if let replacingVerificationSession {
+                guard item.awaitsUploadVerification,
+                      let recovery = item.uploadRecovery,
+                      item.session == replacingVerificationSession
+                else { return nil }
+                session = recovery.makeSessionIdentifier()
+            } else if item.awaitsUploadVerification {
+                return item.metadata
+            } else {
+                session = item.uploadRecovery?.makeSessionIdentifier() ?? UUID().uuidString
+            }
+
+            try item.updateChanges(db) {
+                $0.status = Status.uploading.rawValue
+                $0.uploaded = false
+                $0.session = session
+            }
+            return item.metadata
+        }
+    }
+
+    func checkMoveBeforeContentUpload(_ metadata: SendableItemMetadata, baseVersion: Data) throws {
+        try writer.read { db in
+            guard let item = try itemMetadata(ocId: metadata.ocId, in: db), !item.deleted else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
+            try validateContentUpload(item, at: metadata.remotePath(), baseVersion: baseVersion)
+        }
+    }
+
+    private func validateContentUpload(_ item: ItemMetadataRecord, at destinationURL: String, baseVersion: Data) throws {
+        guard item.hasSameRemotePath(as: destinationURL), item.status != Status.uploadAwaitingReconciliation.rawValue else {
+            throw UploadReconciliationError.awaitingListing
+        }
+        let conflictNeedsRefresh = item.uploadRecovery?.conflictNeedsRefresh
+        if let conflictNeedsRefresh {
+            guard !conflictNeedsRefresh,
+                  baseVersion != NSFileProviderItemVersion.beforeFirstSyncComponent,
+                  !item.etag.isEmpty
+            else { throw UploadReconciliationError.versionConflict }
+        }
+        if conflictNeedsRefresh != nil || (item.status == Status.uploadError.rawValue && item.uploaded) {
+            let serverVersion = (item.fileProviderContentVersion ?? item.etag).utf8
+            guard !baseVersion.isEmpty, !serverVersion.isEmpty else {
+                throw UploadReconciliationError.awaitingListing
+            }
+            if !baseVersion.elementsEqual(serverVersion) {
+                throw UploadReconciliationError.versionConflict
+            }
+        }
+    }
+
     /// Keep a verification session when the server accepted the edit and its version is still unknown.
     @discardableResult
     func recordUploadFailure(
         _ attempted: SendableItemMetadata,
         errorDescription: String,
         staleLockToken: String?,
-        serverVersionConflict: Bool,
+        serverVersionConflict: Bool = false,
         verifiedRemotePath: String? = nil,
+        awaitingReconciliation: Bool = false,
         recovery: UploadRecovery? = nil
     ) -> SendableItemMetadata? {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
@@ -1370,13 +1497,15 @@ public final class FilesDatabaseManager: Sendable {
             }
 
             try record.updateChanges(db) {
-                $0.status = Status.uploadError.rawValue
+                $0.status = awaitingReconciliation ? Status.uploadAwaitingReconciliation.rawValue : Status.uploadError.rawValue
                 $0.session = recovery?.makeSessionIdentifier() ?? ""
                 $0.sessionError = errorDescription
-                if serverVersionConflict {
+                if awaitingReconciliation || serverVersionConflict {
+                    $0.syncTime = Date()
+                }
+                if serverVersionConflict, !awaitingReconciliation {
                     // File Provider keeps the rejected edit. Enumeration can refresh the server copy.
                     $0.uploaded = true
-                    $0.syncTime = Date()
                 }
                 if let staleLockToken, $0.lockToken == staleLockToken {
                     $0.lockToken = nil

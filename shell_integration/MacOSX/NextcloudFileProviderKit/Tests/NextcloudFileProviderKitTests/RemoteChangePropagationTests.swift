@@ -238,12 +238,7 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: thirdFile.identifier))
         XCTAssertTrue(blocked.deletedItemIdentifiers.isEmpty)
 
-        Self.dbManager.recordUploadFailure(
-            attempted,
-            errorDescription: "Precondition Failed",
-            staleLockToken: nil,
-            serverVersionConflict: false
-        )
+        Self.dbManager.recordUploadFailure(attempted, errorDescription: "Precondition Failed", staleLockToken: nil)
         let reads = EnumeratePathRecorder()
         remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
             XCTAssertEqual(depth, .targetAndDirectChildren)

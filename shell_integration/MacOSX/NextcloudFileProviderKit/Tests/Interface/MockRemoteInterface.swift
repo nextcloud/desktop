@@ -631,6 +631,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// exercising the locally-known-mtime fallback in the production code.
     public var uploadReturnsNilDate: Bool = false
 
+    public var uploadResponseOcId: String?
+    public var enforceUploadIfMatch = false
+
     /// When set, every upload call returns this error immediately without touching the mock tree.
     /// Use this to simulate server-side upload rejections (e.g. 404 path gone, 507 quota).
     public var uploadError: NKError?
@@ -900,8 +903,17 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
         debugPrint("Parent is:", parent.remotePath)
 
+        let existingItem = parent.children.first { $0.remotePath == remotePath }
+        if enforceUploadIfMatch,
+           let condition = options.customHeader?["If-Match"],
+           existingItem.map({ "\"\($0.versionIdentifier)\"" }) != condition
+        {
+            let error = NKError(statusCode: 412, fallbackDescription: "The destination ETag changed.")
+            return (account.ncKitAccount, nil, nil, nil, 0, nil, error)
+        }
+
         var item: MockRemoteItem
-        if let existingItem = parent.children.first(where: { $0.remotePath == remotePath }) {
+        if let existingItem {
             item = existingItem
             item.data = itemData
             item.modificationDate = modificationDate ?? .init()
@@ -937,7 +949,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return item.modificationDate as NSDate
         }()
 
-        let identifier = item.identifier
+        let identifier = uploadResponseOcId ?? item.identifier
         let etag = omitUploadETag ? nil : uploadResponseETag ?? item.versionIdentifier
         let size = item.size
         await uploadCompletionHandler?()

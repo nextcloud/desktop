@@ -519,6 +519,41 @@ extension DatabaseTestSuites {
             }
         }
 
+        @Test func inFlightDownloadCannotOverwriteAnUpload() throws {
+            let (root, children, metadatas) = try makeDirectoryDownloadOperations()
+            defer {
+                for operation in [root] + children {
+                    _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
+                }
+            }
+            let child = try #require(children.first)
+            let cached = try #require(manager.itemMetadata(ocId: child.ocId))
+            var uploading = try #require(manager.setStatusForItemMetadata(cached, status: .uploading))
+            uploading.chunkUploadId = "pending-chunks"
+            manager.addItemMetadata(uploading)
+
+            expectError(NSFileProviderError(.cannotSynchronize)) {
+                try manager.finishDownload(child, status: .normal, downloaded: true)
+            }
+            #expect(manager.itemMetadata(ocId: child.ocId) == uploading)
+
+            manager.recordUploadFailure(
+                uploading,
+                errorDescription: "Precondition Failed",
+                staleLockToken: nil,
+                awaitingReconciliation: true
+            )
+            let pending = try #require(manager.itemMetadata(ocId: child.ocId))
+            #expect(pending.status == Status.uploadAwaitingReconciliation.rawValue)
+            expectError(NSFileProviderError(.cannotSynchronize)) {
+                try manager.finishDirectoryDownload(root, children: children, metadatas: metadatas)
+            }
+            expectError(NSFileProviderError(.cannotSynchronize)) {
+                try manager.finishDownload(child, status: .normal, downloaded: false)
+            }
+            #expect(manager.itemMetadata(ocId: child.ocId) == pending)
+        }
+
         @Test func directoryDownloadRejectsStaleListingBeforeChildStarts() throws {
             let account = DatabaseTestSuites.account
             var child = SendableItemMetadata(ocId: UUID().uuidString, fileName: "moved.txt", account: account)
