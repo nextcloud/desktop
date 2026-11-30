@@ -15,12 +15,21 @@ nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
 
 if(TARGET nextcloud AND BUILD_OWNCLOUD_OSX_BUNDLE)
-    add_test(NAME SparklePublicKeyTest
+    add_test(NAME SparkleInfoPlistKeysTest
         COMMAND ${CMAKE_COMMAND}
             "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"
-            "-DEXPECTED_PUBLIC_KEY=${APPLICATION_SPARKLE_PUBLIC_ED_KEY}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/checksparklepublickey.cmake"
+            "-DEXPECT_SPARKLE_KEYS=${BUILD_UPDATER}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/checksparklekeys.cmake"
     )
+
+    if(BUILD_UPDATER)
+        add_test(NAME SparklePublicKeyTest
+            COMMAND ${CMAKE_COMMAND}
+                "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"
+                "-DEXPECTED_PUBLIC_KEY=${APPLICATION_SPARKLE_PUBLIC_ED_KEY}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/checksparklepublickey.cmake"
+        )
+    endif()
 endif()
 
 if(SPARKLE_FOUND AND BUILD_UPDATER)

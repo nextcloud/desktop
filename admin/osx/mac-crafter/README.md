@@ -40,7 +40,7 @@ To see a full reference, run `mac-crafter --help` or `mac-crafter <subcommand> -
   ```
 
 - **Sparkle Auto-Updater:**
-  If enabled (default), the tool downloads and unpacks the Sparkle framework used for client auto-updates. This step is skipped if `--disable-autoupdater` is provided.
+  If enabled (default), the tool downloads and unpacks the Sparkle framework used for client auto-updates. With `--disable-auto-updater`, this step is skipped and the client is built with `BUILD_UPDATER=OFF`, so it contains no updater at all. The tool passes `BUILD_UPDATER` through the client blueprint's `args` option, which replaces any `args` set for that blueprint in Craft's settings.
 
 - **Notarisation:**
   For signing and notarisation on macOS, appropriate options for Apple ID and password can be provided.
