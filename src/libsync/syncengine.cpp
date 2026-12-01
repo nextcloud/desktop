@@ -541,6 +541,11 @@ void SyncEngine::recoverE2eeLocks()
                                                                        *_account->e2e(),
                                                                        encryptedToken);
     if (!folderToken) {
+        _journal->deleteE2EeLockedFolder(folderId);
+        if (_journal->e2EeLockedFolder(folderId).isEmpty()) {
+            recoverE2eeLocks();
+            return;
+        }
         _anotherSyncNeeded = DelayedFollowUp;
         Q_EMIT syncError(tr("Could not decrypt the encrypted folder lock token."), ErrorCategory::GenericError);
         finalize(false);

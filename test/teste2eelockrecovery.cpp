@@ -130,7 +130,7 @@ private Q_SLOTS:
         auto guardedJob = QPointer(job);
         job->start();
         QTRY_COMPARE(done.size(), 1);
-        const auto succeeded = status == 200 && networkError == QNetworkReply::NoError;
+        const auto succeeded = (status == 200 && networkError == QNetworkReply::NoError) || status == 404;
         QCOMPARE(success.size(), succeeded ? 1 : 0);
         QCOMPARE(error.size(), succeeded ? 0 : 1);
         if (!succeeded) {
@@ -150,7 +150,7 @@ private Q_SLOTS:
         QTest::addColumn<int>("unlockStatus");
         QTest::addColumn<int>("lockStatus");
         for (const auto apiVersion : {1.0, 2.0}) {
-            for (const auto status : {200, 403, 500}) {
+            for (const auto status : {200, 403, 404, 500}) {
                 const auto name = u"v%1-unlock%2"_s.arg(apiVersion).arg(status).toLatin1();
                 QTest::newRow(name.constData()) << apiVersion << status << 200;
             }
@@ -188,11 +188,11 @@ private Q_SLOTS:
         job->start();
         QTRY_COMPARE(success.size() + error.size(), 1);
         QTRY_VERIFY(guardedJob.isNull());
-        QCOMPARE(requests.size(), unlockStatus == 200 ? 2 : 1);
+        QCOMPARE(requests.size(), (unlockStatus == 200 || unlockStatus == 404) ? 2 : 1);
         QCOMPARE(operations.first(), QNetworkAccessManager::DeleteOperation);
         QCOMPARE(requests.first().rawHeader("e2e-token"), _token);
         QCOMPARE(QUrlQuery(requests.first().url()).queryItemValue(u"abort"_s), u"true"_s);
-        if (unlockStatus != 200) {
+        if (unlockStatus != 200 && unlockStatus != 404) {
             QCOMPARE(error.size(), 1);
             QCOMPARE(_folder->syncJournal().e2EeLockedFolder(_folderId), encrypted);
         } else {
@@ -215,28 +215,52 @@ private Q_SLOTS:
         }
     }
 
-    void testCorruptTokenTerminatesWithoutRequest()
+    void testCorruptTokenCanAcquireNewLock()
     {
-        const auto corruptToken = QByteArray("not-an-encrypted-token");
-        _folder->syncJournal().setE2EeLockedFolder(_folderId, corruptToken);
+        _folder->syncJournal().setE2EeLockedFolder(_folderId, "not-an-encrypted-token");
         auto requests = 0;
-        _folder->setServerOverride([&](auto op, const auto &request, QIODevice *) {
+        _folder->setServerOverride([&](auto op, const auto &request, QIODevice *) -> QNetworkReply * {
             ++requests;
-            return new FakeErrorReply(op, request, _folder->networkAccessManager(), 500);
+            if (op != QNetworkAccessManager::PostOperation) {
+                return new FakeErrorReply(op, request, _folder->networkAccessManager(), 500);
+            }
+            const auto body = QJsonDocument(QJsonObject{{u"ocs"_s, QJsonObject{{u"data"_s, QJsonObject{{u"e2e-token"_s, "replacement-token"}}}}}});
+            return new FakeJsonReply(op, request, _folder->networkAccessManager(), 200, body);
         });
         const auto job = newLockJob(this);
+        auto success = QSignalSpy(job, &LockEncryptFolderApiJob::success);
         auto error = QSignalSpy(job, &LockEncryptFolderApiJob::error);
-        auto guardedJob = QPointer(job);
         job->start();
-        QTRY_COMPARE(error.size(), 1);
-        QTRY_VERIFY(guardedJob.isNull());
-        auto finished = QSignalSpy(&_folder->syncEngine(), &SyncEngine::finished);
-        _folder->syncEngine().startSync();
-        QTRY_COMPARE(finished.size(), 1);
-        QVERIFY(!finished.first().first().toBool());
-        QVERIFY(!_folder->syncEngine().isSyncRunning());
-        QCOMPARE(requests, 0);
-        QCOMPARE(_folder->syncJournal().e2EeLockedFolder(_folderId), corruptToken);
+        QTRY_COMPARE(success.size(), 1);
+        QCOMPARE(error.size(), 0);
+        QCOMPARE(requests, 1);
+        const auto e2ee = _folder->account()->e2e();
+        const auto saved = EncryptionHelper::decryptStringAsymmetric(e2ee->getCertificateInformation(),
+                                                                     e2ee->paddingMode(),
+                                                                     *e2ee,
+                                                                     _folder->syncJournal().e2EeLockedFolder(_folderId));
+        QVERIFY(saved);
+        QCOMPARE(QByteArray::fromBase64(*saved), QByteArray("replacement-token"));
+    }
+
+    void testStartupDecodesSavedTokenAndContinuesPastCorruptToken()
+    {
+        const auto validId = QByteArray("startup-valid");
+        QVERIFY(!saveToken(validId).isEmpty());
+        _folder->syncJournal().setE2EeLockedFolder("startup-corrupt", "not-encrypted");
+        auto tokens = QList<QByteArray>{};
+        _folder->setServerOverride([&](auto op, const auto &request, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::DeleteOperation && request.url().path().contains(u"/lock/"_s)) {
+                tokens.append(request.rawHeader("e2e-token"));
+                return new FakeJsonReply(op, request, _folder->networkAccessManager(), 200);
+            }
+            return nullptr;
+        });
+        QVERIFY(_folder->syncOnce());
+        QTRY_COMPARE(tokens.size(), 1);
+        QCOMPARE(tokens.first(), _token);
+        QVERIFY(_folder->syncJournal().e2EeLockedFolder("startup-corrupt").isEmpty());
+        QTRY_VERIFY(_folder->syncJournal().e2EeLockedFolder(validId).isEmpty());
     }
 
     void testLocalDeleteFailureDoesNotRelock()
@@ -269,14 +293,13 @@ private Q_SLOTS:
         QCOMPARE(requests, 1);
         QCOMPARE(journal.e2EeLockedFolder(_folderId), encrypted);
     }
-
     void testSyncWaitsForRecovery_data()
     {
         QTest::addColumn<double>("apiVersion");
         QTest::addColumn<int>("unlockStatus");
         QTest::addColumn<int>("failureOnAttempt");
         for (const auto apiVersion : {1.0, 2.0}) {
-            for (const auto status : {200, 403, 500}) {
+            for (const auto status : {200, 403, 404, 500}) {
                 for (const auto attempt : {1, 2}) {
                     const auto name = u"v%1-http%2-attempt%3"_s.arg(apiVersion).arg(status).arg(attempt).toLatin1();
                     QTest::newRow(name.constData()) << apiVersion << status << attempt;
@@ -314,15 +337,15 @@ private Q_SLOTS:
         _folder->syncEngine().startSync();
         QCOMPARE(unlockRequests.size(), 1);
         QTRY_COMPARE(finished.size(), 1);
-        QCOMPARE(finished.first().first().toBool(), unlockStatus == 200);
+        QCOMPARE(finished.first().first().toBool(), (unlockStatus == 200 || unlockStatus == 404));
         QVERIFY(!_folder->syncEngine().isSyncRunning());
-        QCOMPARE(unlockRequests.size(), unlockStatus == 200 ? 2 : failureOnAttempt);
+        QCOMPARE(unlockRequests.size(), (unlockStatus == 200 || unlockStatus == 404) ? 2 : failureOnAttempt);
         QVERIFY(!discoveryBeforeRecovery);
         for (const auto &request : std::as_const(unlockRequests)) {
             QCOMPARE(request.rawHeader("e2e-token"), _token);
             QCOMPARE(QUrlQuery(request.url()).queryItemValue(u"abort"_s), u"true"_s);
         }
-        if (unlockStatus == 200) {
+        if ((unlockStatus == 200 || unlockStatus == 404)) {
             QVERIFY(_folder->syncJournal().e2EeLockedFolders().isEmpty());
         } else {
             QCOMPARE(_folder->syncJournal().e2EeLockedFolders().size(), 3 - failureOnAttempt);

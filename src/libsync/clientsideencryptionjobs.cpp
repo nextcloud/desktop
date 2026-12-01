@@ -253,7 +253,8 @@ bool UnlockEncryptFolderApiJob::finished()
 
     qCDebug(lcCseJob()) << "unlock folder finished with code" << retCode << " for:" << path() << " for fileId: " << _fileId;
 
-    if (retCode == 200 && reply()->error() == QNetworkReply::NoError) {
+    const auto lockGone = (retCode == 200 && reply()->error() == QNetworkReply::NoError) || retCode == 404;
+    if (lockGone) {
         _journalDb->deleteE2EeLockedFolder(_fileId);
         if (!_journalDb->e2EeLockedFolder(_fileId).isEmpty()) {
             Q_EMIT done();
@@ -264,7 +265,7 @@ bool UnlockEncryptFolderApiJob::finished()
 
     Q_EMIT done();
 
-    if (retCode != 200 || reply()->error() != QNetworkReply::NoError) {
+    if (!lockGone) {
         qCWarning(lcCseJob()) << "error unlocking file" << path() << errorString() << retCode << "Full Error Log" << reply()->readAll();
         Q_EMIT error(_fileId, retCode == 200 ? 0 : retCode, errorString());
         return true;
@@ -330,8 +331,13 @@ void LockEncryptFolderApiJob::start()
         const auto folderToken = EncryptionHelper::decryptStringAsymmetric(_account->e2e()->getCertificateInformation(), _account->e2e()->paddingMode(), *_account->e2e(), folderTokenEncrypted);
         if (!folderToken) {
             qCWarning(lcCseJob()) << "decrypt failed";
-            Q_EMIT error(_fileId, 0, tr("Could not decrypt the encrypted folder lock token."));
-            deleteLater();
+            _journalDb->deleteE2EeLockedFolder(_fileId);
+            if (!_journalDb->e2EeLockedFolder(_fileId).isEmpty()) {
+                Q_EMIT error(_fileId, 0, tr("Could not update the encrypted folder lock in the local database."));
+                deleteLater();
+                return;
+            }
+            start();
             return;
         }
         const auto unlockJob = new OCC::UnlockEncryptFolderApiJob(_account, _fileId, QByteArray::fromBase64(*folderToken), _journalDb, this);
