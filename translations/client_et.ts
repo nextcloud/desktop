@@ -1472,7 +1472,7 @@ Samuti katkevad kõik hetkel toimivad sünkroonimised.</translation>
         <location filename="../src/gui/accountsettings.cpp" line="1517"/>
         <source>%1 as %2</source>
         <extracomment>%1 is a link to the server. %2 is the user display name or username.</extracomment>
-        <translation>serveriga %1 kasutajana %2</translation>
+        <translation> %1 kasutajana %2</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1524"/>
@@ -1538,7 +1538,7 @@ Samuti katkevad kõik hetkel toimivad sünkroonimised.</translation>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="159"/>
         <source>Disconnected</source>
-        <translation>Lahti ühendatud</translation>
+        <translation>Ühendus on katkestatud</translation>
     </message>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="161"/>
@@ -3107,7 +3107,7 @@ Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
         <translation>Suur kogus faile sinu kohalikus „%1“ kasutas on kustutatud.
 Palun kinnita, et sa soovid jätta nad kustutatuks.
-Alternatiivina saad nad taasta serverist uuesti allalaadides.</translation>
+Alternatiivina saad nad taastada serverist uuesti allalaadides.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1820"/>
@@ -7190,7 +7190,7 @@ Veateade serveri päringuvastuses: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="508"/>
         <source>The address used to make the request is too long for the server to handle. Please try shortening the information you’re sending or contact your server administrator for assistance.</source>
-        <translation>Päringus kasutatud aadress on liiga pikk. Palun andmeid lühendada. Kui vajad abi, siis võta ühendust oma serveri haldajaga.</translation>
+        <translation>Päringus kasutatud aadress on serveri jaoks liiga pikk. Palun proovi edastatavate andmete mahtu vähendada. Kui vajad abi, siis võta ühendust oma serveri haldajaga või peakasutajaga.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="511"/>
@@ -7740,7 +7740,7 @@ Veateade serveri päringuvastuses: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="84"/>
         <source>Password required for new share</source>
-        <translation>Uus jaosmeedia eeldab salasõna lisamist</translation>
+        <translation>Uus jagamine eeldab salasõna lisamist</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="112"/>
