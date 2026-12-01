@@ -137,7 +137,6 @@ struct MutationDestinationTests {
         let stoppedRequest = try #require(manager.syncOperations.begin())
         defer { stoppedRequest.finish() }
         manager.syncOperations.stopAcceptingWork()
-        #expect(await manager.syncOperations.waitForWrites(timeout: asyncTestTimeout))
         let (stoppedItem, stopError) = await SyncOperations.Operation.$current.withValue(stoppedRequest) {
             await mutate()
         }

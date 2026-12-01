@@ -228,7 +228,9 @@ struct EnumeratorPersistenceTests {
         }
         #expect(remote.readOperationCount == 1)
 
-        #expect(await operations.waitForWrites(timeout: asyncTestTimeout))
+        operations.cancelReadsAndResumeWrites()
+        let drain = Task { await operations.waitForWrites() }
+        #expect(try await testTaskValue(of: drain))
         #expect(try await nextTestValue(from: networkCompletion) == NSURLErrorCancelled)
         let incomingAccount = Account(
             user: account.username,
