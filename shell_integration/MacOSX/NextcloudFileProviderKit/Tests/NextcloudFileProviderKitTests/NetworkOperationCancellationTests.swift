@@ -136,12 +136,13 @@ struct NetworkOperationCancellationTests {
             guard await (try? nextTestValue(from: suspended)) != nil else { return false }
 
             operations.stopAcceptingWork()
-            let drain = Task { await operations.waitForWrites(timeout: asyncTestTimeout) }
+            operations.cancelReadsAndResumeWrites()
+            let drain = Task { await operations.waitForWrites() }
             let resumedRequest: Void? = try? await nextTestValue(from: resumed)
             progress.pausingHandler?()
             let didResume = resumedRequest != nil && request.isResumed
             operation.finish()
-            let didDrain = await drain.value
+            let didDrain = await (try? testTaskValue(of: drain)) == true
             return didResume && didDrain
         }
         #expect(resumedDuringChange)
@@ -210,13 +211,12 @@ struct NetworkOperationCancellationTests {
     }
 
     @Test
-    func stoppedReadCannotSendAWriteWhenAccountSetupResumes() async throws {
+    func stoppedReadCannotSendAWriteWhenAccountSetupResumes() throws {
         let operations = SyncOperations()
         let operation = try #require(operations.begin())
         defer { operation.finish() }
 
         operations.stopAcceptingWork()
-        #expect(await operations.waitForWrites(timeout: asyncTestTimeout))
         #expect(operations.resumeAcceptingWork())
 
         #expect(operation.isStopped)

@@ -240,24 +240,13 @@ final class SyncOperations: @unchecked Sendable {
         }
     }
 
-    func waitForWrites(timeout: Duration? = nil) async -> Bool {
-        cancelReadsAndResumeWrites()
-        let (results, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    func waitForWrites() async -> Bool {
+        let (finished, continuation) = AsyncStream<Void>.makeStream()
         requestsFinishing.notify(queue: .global()) {
-            continuation.yield(true)
+            continuation.yield(())
             continuation.finish()
         }
-        let timer = timeout.map { timeout in
-            let deadline = ContinuousClock.now + timeout
-            return Task {
-                try? await ContinuousClock().sleep(until: deadline)
-                guard !Task.isCancelled else { return }
-                continuation.yield(false)
-                continuation.finish()
-            }
-        }
-        defer { timer?.cancel() }
-        var iterator = results.makeAsyncIterator()
-        return await iterator.next() ?? false
+        var iterator = finished.makeAsyncIterator()
+        return await iterator.next() != nil
     }
 }
