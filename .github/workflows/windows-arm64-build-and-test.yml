@@ -1,0 +1,447 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Native Windows 11 ARM64 (AA64) build, PE header audit, and unit test workflow.
+#
+# Dependency sources (Nextcloud's upstream Craft cache only hosts windows-msvc2022_64-cl):
+# - Qt 6.11.2 (win64_msvc2022_arm64): installed via aqtinstall from Qt's official windows_arm64 repo
+# - OpenSSL, zlib, SQLite3, pkgconf, cmocka: installed via vcpkg (arm64-windows triplet)
+# - ECM, KArchive, QtKeychain, KDSingleApplication, libp11: built natively for ARM64 against the above
+
+name: Windows ARM64 Build and Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_url:
+        description: 'Optional override for APPLICATION_UPDATE_URL'
+        required: false
+        default: ''
+  push:
+    branches:
+      - 'arm64-*'
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEPS_ROOT: C:\nc-arm64-deps
+  STAGE_DIR: C:\nc-arm64-stage
+  QT_VERSION: '6.11.2'
+  QT_ARCH: win64_msvc2022_arm64
+  ECM_VERSION: 'v6.32.0'
+  KARCHIVE_VERSION: 'v6.32.0'
+  QTKEYCHAIN_VERSION: '0.18.0'
+  KDSINGLEAPP_VERSION: 'v1.2.1'
+  LIBP11_VERSION: 'libp11-0.4.21'
+  VCPKG_TRIPLET: arm64-windows
+
+jobs:
+  build-and-test:
+    name: Windows 11 ARM64 Build & Test
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Verify native ARM64 runner and MSVC ARM64 toolchain
+        run: |
+          Write-Host "PROCESSOR_ARCHITECTURE = $env:PROCESSOR_ARCHITECTURE"
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') {
+              throw "Expected native ARM64 runner, got $env:PROCESSOR_ARCHITECTURE"
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+          if (-not $vsPath) {
+              throw "Visual Studio with MSVC ARM64 build tools not found."
+          }
+          Write-Host "Found Visual Studio at: $vsPath"
+          "VS_PATH=$vsPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache Qt ARM64
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS_ROOT }}\qt
+          key: win-arm64-qt-${{ env.QT_VERSION }}-${{ env.QT_ARCH }}-v1
+
+      - name: Install Qt ${{ env.QT_VERSION }} (${{ env.QT_ARCH }})
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --upgrade pip aqtinstall
+          New-Item -ItemType Directory -Force -Path "$env:DEPS_ROOT\qt" | Out-Null
+          python -m aqt install-qt windows_arm64 desktop $env:QT_VERSION $env:QT_ARCH `
+            -m qt5compat qtwebsockets qtshadertools qtimageformats qthttpserver `
+            -O "$env:DEPS_ROOT\qt"
+
+      - name: Resolve vcpkg root
+        run: |
+          $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $vcpkgRoot -or -not (Test-Path "$vcpkgRoot\vcpkg.exe")) {
+              $vcpkgRoot = "$env:DEPS_ROOT\vcpkg"
+              if (-not (Test-Path "$vcpkgRoot\vcpkg.exe")) {
+                  git clone --depth=1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
+                  & "$vcpkgRoot\bootstrap-vcpkg.bat" -disableMetrics
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+          }
+          $vcpkgCommit = git -C $vcpkgRoot rev-parse --short HEAD
+          Write-Host "Using vcpkg at $vcpkgRoot ($vcpkgCommit)"
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "VCPKG_COMMIT=$vcpkgCommit" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Cache vcpkg ARM64 dependencies
+        id: cache-vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS_ROOT }}\vcpkg_installed
+          key: win-arm64-vcpkg-${{ env.VCPKG_COMMIT }}-openssl-zlib-sqlite3-pkgconf-cmocka-v1
+
+      - name: Install vcpkg ARM64 dependencies
+        if: steps.cache-vcpkg.outputs.cache-hit != 'true'
+        run: |
+          $vcpkgInstalled = "$env:DEPS_ROOT\vcpkg_installed"
+          New-Item -ItemType Directory -Force -Path $vcpkgInstalled | Out-Null
+          & "$env:VCPKG_ROOT\vcpkg.exe" install `
+            openssl zlib sqlite3 pkgconf cmocka `
+            --triplet=$env:VCPKG_TRIPLET `
+            --x-install-root=$vcpkgInstalled
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache source-built ARM64 dependencies
+        id: cache-prefix
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS_ROOT }}\prefix
+          key: win-arm64-prefix-${{ env.QT_VERSION }}-${{ env.VCPKG_COMMIT }}-${{ env.ECM_VERSION }}-${{ env.KARCHIVE_VERSION }}-${{ env.QTKEYCHAIN_VERSION }}-${{ env.KDSINGLEAPP_VERSION }}-${{ env.LIBP11_VERSION }}-v1
+
+      - name: Build ECM, KArchive, QtKeychain, KDSingleApplication, and libp11 (ARM64)
+        if: steps.cache-prefix.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Helper to initialize native ARM64 MSVC tools and scrub x64 paths from PATH
+          function Enter-Arm64MsvcEnv {
+              $vcvars = "$env:VS_PATH\VC\Auxiliary\Build\vcvarsall.bat"
+              $envDump = cmd /c "`"$vcvars`" arm64 >nul && set"
+              if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat arm64 failed" }
+              foreach ($line in $envDump) {
+                  if ($line -match '^([^=]+)=(.*)$') {
+                      [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+                  }
+              }
+              $blocked = @(
+                  'Strawberry',
+                  'OpenSSL',
+                  'Inkscape',
+                  'mingw',
+                  'msys64',
+                  'Qt\\',
+                  'Git\\mingw',
+                  'Git\\usr\\bin'
+              )
+              $cleanPath = ($env:PATH -split ';') | Where-Object {
+                  $entry = $_
+                  if ([string]::IsNullOrWhiteSpace($entry)) { return $false }
+                  foreach ($b in $blocked) {
+                      if ($entry -match $b) { return $false }
+                  }
+                  return $true
+              }
+              $env:PATH = ($cleanPath -join ';')
+              if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+                  $vsNinja = "$env:VS_PATH\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
+                  if (Test-Path "$vsNinja\ninja.exe") {
+                      $env:PATH = "$vsNinja;$env:PATH"
+                  }
+              }
+          }
+
+          Enter-Arm64MsvcEnv
+
+          $qtDir = "$env:DEPS_ROOT\qt\$env:QT_VERSION\msvc2022_arm64"
+          $vcpkgDir = "$env:DEPS_ROOT\vcpkg_installed\$env:VCPKG_TRIPLET"
+          $prefixDir = "$env:DEPS_ROOT\prefix"
+          $srcDir = "$env:DEPS_ROOT\src"
+          New-Item -ItemType Directory -Force -Path $prefixDir, $srcDir | Out-Null
+
+          $env:PATH = "$qtDir\bin;$prefixDir\bin;$vcpkgDir\bin;$env:PATH"
+          $cmakePrefix = ($qtDir, $prefixDir, $vcpkgDir) -join ';'
+
+          function Build-CmakeDep($name, $repo, $tag, $extraArgs) {
+              Write-Host "=== Building $name ($tag) ==="
+              $dir = "$srcDir\$name"
+              git clone --depth=1 --branch $tag $repo $dir
+              if ($LASTEXITCODE -ne 0) { throw "Failed to clone $name" }
+              $bld = "$dir\build"
+              & cmake -S $dir -B $bld -G Ninja `
+                  -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+                  -DCMAKE_INSTALL_PREFIX="$prefixDir" `
+                  -DCMAKE_PREFIX_PATH="$cmakePrefix" `
+                  @extraArgs
+              if ($LASTEXITCODE -ne 0) { throw "CMake configure failed for $name" }
+              & cmake --build $bld --parallel
+              if ($LASTEXITCODE -ne 0) { throw "Build failed for $name" }
+              & cmake --install $bld
+              if ($LASTEXITCODE -ne 0) { throw "Install failed for $name" }
+          }
+
+          Build-CmakeDep "ecm" "https://github.com/KDE/extra-cmake-modules.git" $env:ECM_VERSION @(
+              "-DBUILD_TESTING=OFF",
+              "-DBUILD_HTML_DOCS=OFF",
+              "-DBUILD_MAN_DOCS=OFF",
+              "-DBUILD_QTHELP_DOCS=OFF"
+          )
+
+          Build-CmakeDep "karchive" "https://github.com/KDE/karchive.git" $env:KARCHIVE_VERSION @(
+              "-DBUILD_TESTING=OFF",
+              "-DWITH_BZIP2=OFF",
+              "-DWITH_LIBLZMA=OFF",
+              "-DWITH_LIBZSTD=OFF"
+          )
+
+          Build-CmakeDep "qtkeychain" "https://github.com/frankosterfeld/qtkeychain.git" $env:QTKEYCHAIN_VERSION @(
+              "-DBUILD_WITH_QT6=ON",
+              "-DBUILD_TRANSLATIONS=OFF",
+              "-DBUILD_TEST_APPLICATION=OFF"
+          )
+
+          Build-CmakeDep "kdsingleapplication" "https://github.com/KDAB/KDSingleApplication.git" $env:KDSINGLEAPP_VERSION @(
+              "-DKDSingleApplication_QT6=ON",
+              "-DKDSingleApplication_TESTS=OFF",
+              "-DKDSingleApplication_EXAMPLES=OFF"
+          )
+
+          Write-Host "=== Building libp11 ($env:LIBP11_VERSION) ==="
+          $libp11Dir = "$srcDir\libp11"
+          $libp11Tar = "$srcDir\libp11.tar.gz"
+          $libp11Url = "https://github.com/OpenSC/libp11/releases/download/$env:LIBP11_VERSION/$env:LIBP11_VERSION.tar.gz"
+          curl.exe -fsSL $libp11Url -o $libp11Tar
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download libp11" }
+          New-Item -ItemType Directory -Force -Path $libp11Dir | Out-Null
+          tar -xzf $libp11Tar --strip-components=1 -C $libp11Dir
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract libp11" }
+
+          Push-Location "$libp11Dir\src"
+          try {
+              & nmake /nologo /f Makefile.mak "OPENSSL_DIR=$vcpkgDir" "BUILD_FOR=WIN64" "MACHINE=/MACHINE:ARM64" all
+              if ($LASTEXITCODE -ne 0) { throw "nmake libp11 failed" }
+          } finally {
+              Pop-Location
+          }
+
+          New-Item -ItemType Directory -Force -Path "$prefixDir\bin", "$prefixDir\lib\pkgconfig", "$prefixDir\include" | Out-Null
+          Copy-Item "$libp11Dir\src\libp11.h", "$libp11Dir\src\p11_err.h", "$libp11Dir\src\p11_ver.h" "$prefixDir\include\" -Force
+          Copy-Item "$libp11Dir\src\libp11.dll", "$libp11Dir\src\pkcs11.dll", "$libp11Dir\src\pkcs11prov.dll" "$prefixDir\bin\" -Force
+          Copy-Item "$libp11Dir\src\libp11.lib", "$libp11Dir\src\pkcs11.lib", "$libp11Dir\src\pkcs11prov.lib" "$prefixDir\lib\" -Force
+
+          $pcPrefix = $prefixDir -replace '\\', '/'
+          $libp11VerNum = $env:LIBP11_VERSION -replace '^libp11-', ''
+          $pcContent = Get-Content "$libp11Dir\src\libp11.pc.in" -Raw
+          $pcContent = $pcContent.Replace('@prefix@', $pcPrefix)
+          $pcContent = $pcContent.Replace('@exec_prefix@', '${prefix}')
+          $pcContent = $pcContent.Replace('@libdir@', '${prefix}/lib')
+          $pcContent = $pcContent.Replace('@includedir@', '${prefix}/include')
+          $pcContent = $pcContent.Replace('@VERSION@', $libp11VerNum)
+          $pcContent = $pcContent.Replace('-lp11', '-llibp11')
+          Set-Content -Path "$prefixDir\lib\pkgconfig\libp11.pc" -Value $pcContent -Encoding utf8
+
+          # Fast-fail PE audit on all built dependency DLLs
+          $badDeps = Get-ChildItem -Path "$prefixDir\bin", "$vcpkgDir\bin" -Recurse -Include *.dll | ForEach-Object {
+              $hdr = & dumpbin /headers $_.FullName | Select-String "machine \("
+              if ($hdr -notmatch "AA64") { "$($_.FullName): $hdr" }
+          }
+          if ($badDeps) {
+              $badDeps
+              throw "Non-ARM64 dependency DLLs detected!"
+          }
+          Remove-Item -Recurse -Force $srcDir
+
+      - name: Install Inkscape (build-time SVG converter)
+        run: |
+          if (Get-Command choco -ErrorAction SilentlyContinue) {
+              choco install inkscape -y --no-progress
+          } else {
+              winget install --id Inkscape.Inkscape -e --silent --accept-package-agreements --accept-source-agreements
+          }
+          $inkscape = Get-Command inkscape.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $inkscape -and (Test-Path "C:\Program Files\Inkscape\bin\inkscape.exe")) {
+              $inkscape = "C:\Program Files\Inkscape\bin\inkscape.exe"
+          }
+          if (-not $inkscape) {
+              throw "Inkscape executable not found after installation."
+          }
+          Write-Host "Inkscape path: $inkscape"
+          "INKSCAPE_EXE=$inkscape" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Configure, build, and stage Nextcloud Desktop (ARM64)
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $vcvars = "$env:VS_PATH\VC\Auxiliary\Build\vcvarsall.bat"
+          $envDump = cmd /c "`"$vcvars`" arm64 >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat arm64 failed" }
+          foreach ($line in $envDump) {
+              if ($line -match '^([^=]+)=(.*)$') {
+                  [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+              }
+          }
+
+          # Strip preinstalled x64 tool/DLL directories from PATH to avoid x64 contamination
+          $blocked = @(
+              'Strawberry',
+              'OpenSSL',
+              'Inkscape',
+              'mingw',
+              'msys64',
+              'Qt\\',
+              'Git\\mingw',
+              'Git\\usr\\bin'
+          )
+          $cleanPath = ($env:PATH -split ';') | Where-Object {
+              $entry = $_
+              if ([string]::IsNullOrWhiteSpace($entry)) { return $false }
+              foreach ($b in $blocked) {
+                  if ($entry -match $b) { return $false }
+              }
+              return $true
+          }
+          $qtDir = "$env:DEPS_ROOT\qt\$env:QT_VERSION\msvc2022_arm64"
+          $vcpkgDir = "$env:DEPS_ROOT\vcpkg_installed\$env:VCPKG_TRIPLET"
+          $prefixDir = "$env:DEPS_ROOT\prefix"
+          $env:PATH = "$qtDir\bin;$prefixDir\bin;$vcpkgDir\bin;" + ($cleanPath -join ';')
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+              $vsNinja = "$env:VS_PATH\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
+              if (Test-Path "$vsNinja\ninja.exe") {
+                  $env:PATH = "$vsNinja;$env:PATH"
+              }
+          }
+          $env:PKG_CONFIG_PATH = "$prefixDir\lib\pkgconfig;$vcpkgDir\lib\pkgconfig"
+
+          $pkgconf = Get-ChildItem -Path "$vcpkgDir\tools\pkgconf" -Filter "pkgconf*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $pkgconf) {
+              $pkgconf = Get-ChildItem -Path "$vcpkgDir\tools\pkgconf" -Filter "pkg-config*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $pkgconf) {
+              throw "pkgconf executable not found in $vcpkgDir\tools\pkgconf"
+          }
+
+          $cmakeArgs = @(
+              "-S", $env:GITHUB_WORKSPACE,
+              "-B", "$env:GITHUB_WORKSPACE\build",
+              "-G", "Ninja",
+              "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+              "-DCMAKE_INSTALL_PREFIX=$env:STAGE_DIR",
+              "-DCMAKE_PREFIX_PATH=$qtDir;$prefixDir;$vcpkgDir",
+              "-DPKG_CONFIG_EXECUTABLE=$pkgconf",
+              "-DSVG_CONVERTER=$env:INKSCAPE_EXE",
+              "-DBUILD_TESTING=ON",
+              "-DBUILD_SHELL_INTEGRATION=ON",
+              "-DBUILD_WIN_TOOLS=ON"
+          )
+
+          $updateUrl = "${{ github.event.inputs.update_url }}"
+          if (-not [string]::IsNullOrWhiteSpace($updateUrl)) {
+              $cmakeArgs += "-DAPPLICATION_UPDATE_URL=$updateUrl"
+          }
+
+          & cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & cmake --build "$env:GITHUB_WORKSPACE\build" --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (Test-Path $env:STAGE_DIR) { Remove-Item -Recurse -Force $env:STAGE_DIR }
+          & cmake --install "$env:GITHUB_WORKSPACE\build"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Stage runtime ARM64 dependencies alongside installed binaries for PE verification
+          $stageBin = "$env:STAGE_DIR\bin"
+          if (-not (Test-Path $stageBin)) { $stageBin = $env:STAGE_DIR }
+          Copy-Item "$prefixDir\bin\*.dll" $stageBin -Force
+          Copy-Item "$vcpkgDir\bin\*.dll" $stageBin -Force
+          $nextcloudExe = Get-ChildItem -Path $env:STAGE_DIR -Recurse -Include "nextcloud.exe","nextclouddev.exe" | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $nextcloudExe) {
+              throw "Staged Nextcloud executable not found in $env:STAGE_DIR"
+          }
+          & "$qtDir\bin\windeployqt.exe" --release --no-translations --qmldir "$env:GITHUB_WORKSPACE\src\gui" $nextcloudExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verification Gate 1 - Zero x64/x86 Binary Leakage (PE Audit)
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $vcvars = "$env:VS_PATH\VC\Auxiliary\Build\vcvarsall.bat"
+          $envDump = cmd /c "`"$vcvars`" arm64 >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat arm64 failed" }
+          foreach ($line in $envDump) {
+              if ($line -match '^([^=]+)=(.*)$') {
+                  [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+              }
+          }
+
+          foreach ($dir in @("$env:GITHUB_WORKSPACE\build\bin", $env:STAGE_DIR)) {
+              Write-Host "Auditing PE headers under: $dir"
+              $files = Get-ChildItem -Path $dir -Recurse -Include *.exe,*.dll
+              Write-Host "Checking $($files.Count) PE binaries..."
+              if ($files.Count -eq 0) {
+                  throw "No binaries found to audit in $dir"
+              }
+              $bad = $files | ForEach-Object {
+                  $hdr = & dumpbin /headers $_.FullName | Select-String "machine \("
+                  if ($hdr -notmatch "AA64") { "$($_.FullName): $hdr" }
+              }
+              if ($bad) {
+                  $bad
+                  throw "Non-ARM64 binaries detected in $dir!"
+              }
+          }
+          Write-Host "PE audit passed: 100% AA64 binaries."
+
+      - name: Verification Gate 2 - Run Unit Tests (ctest)
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $ctestExe = Get-Command ctest.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $ctestExe) {
+              $ctestExe = "$env:VS_PATH\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\ctest.exe"
+          }
+          if (-not (Test-Path $ctestExe)) {
+              throw "ctest.exe not found."
+          }
+
+          $qtDir = "$env:DEPS_ROOT\qt\$env:QT_VERSION\msvc2022_arm64"
+          $vcpkgDir = "$env:DEPS_ROOT\vcpkg_installed\$env:VCPKG_TRIPLET"
+          $prefixDir = "$env:DEPS_ROOT\prefix"
+          $buildBin = "$env:GITHUB_WORKSPACE\build\bin"
+
+          $env:PATH = "$buildBin;$qtDir\bin;$prefixDir\bin;$vcpkgDir\bin;$env:SystemRoot\System32;$env:SystemRoot"
+
+          Push-Location "$env:GITHUB_WORKSPACE\build"
+          try {
+              & $ctestExe --output-on-failure --timeout 300
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+              Pop-Location
+          }
+
+      - name: Upload staged ARM64 binaries
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextcloud-desktop-windows-arm64-staged
+          path: ${{ env.STAGE_DIR }}
+          retention-days: 7
