@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
 import Alamofire
+import CryptoKit
 import Foundation
 import NextcloudCapabilitiesKit
 import NextcloudKit
@@ -298,9 +299,21 @@ private func performUpload(
         return (ocId, etag, date as? Date, size, remoteError)
     }
 
-    let chunkUploadId = chunkUploadIdentifier(
-        forItemWithIdentifier: itemIdentifier, fileSize: fileSize, modificationDate: modificationDate
+    let contentUploadId = chunkUploadIdentifier(
+        forItemWithIdentifier: itemIdentifier,
+        fileSize: fileSize,
+        modificationDate: modificationDate
     )
+    let chunkUploadId: String
+    if options.customHeader?["If-None-Match"] == "*" {
+        // Chunk sessions remember the destination supplied at creation.
+        let destinationHash = SHA256.hash(data: Data(remotePath.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        chunkUploadId = contentUploadId + "_create_" + destinationHash
+    } else {
+        chunkUploadId = contentUploadId
+    }
 
     uploadLogger.info(
         """

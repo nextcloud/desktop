@@ -77,7 +77,10 @@ extension FilesDatabaseManager {
                           canDownloadDeletedPackageMember(item)
                     else { return nil }
                 }
-                if item.status == Status.uploading.rawValue || item.status == Status.uploadAwaitingReconciliation.rawValue {
+                if item.status == Status.uploading.rawValue
+                    || item.status == Status.uploadAwaitingReconciliation.rawValue
+                    || item.isPendingConflictCopy
+                {
                     pendingUpload = true
                     return nil
                 }

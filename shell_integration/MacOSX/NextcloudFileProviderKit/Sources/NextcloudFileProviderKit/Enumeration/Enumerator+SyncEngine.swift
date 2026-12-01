@@ -240,11 +240,13 @@ extension Enumerator {
         }
 
         guard receivedFile.directory
-                || serverUrl == dbManager.account.davFilesUrl
-                || receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.")
-                || (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
+            || serverUrl == dbManager.account.davFilesUrl
+            || receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.")
+            || (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
         else {
-            if isWorkingSetScan { return RemoteReadResult(error: .staleRemoteRead) }
+            if isWorkingSetScan {
+                return RemoteReadResult(error: .staleRemoteRead)
+            }
             logger.debug("Read item is a file, converting.", [.url: serverUrl])
             return await finishTargetRead(receivedFile.toItemMetadata())
         }

@@ -51,7 +51,11 @@ extension ItemMetadataRecord {
                 || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
     }
 
-    static let uploadErrorStatuses = [Status.uploadError.rawValue, Status.uploadAwaitingReconciliation.rawValue]
+    static let uploadErrorStatuses = [
+        Status.uploadError.rawValue,
+        Status.uploadAwaitingReconciliation.rawValue,
+        Status.uploadConflictCopy.rawValue
+    ]
 
     /// Files whose download may be removed: downloaded, live and not pinned.
     static var isEvictableFile: SQLExpression {

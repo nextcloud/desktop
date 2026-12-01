@@ -266,8 +266,10 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     func testChunkUploadOptionsTagTheDestinationETag() throws {
         let destination = "https://example.invalid/remote.php/dav/files/id/a + b#.txt"
         let options = NKRequestOptions(customHeader: ["If-Match": "\"original\"", "X-Custom": "unchanged"])
-        let chunkOptions = try XCTUnwrap(options.forChunkedUpload(to: destination)).options
+        let target = try XCTUnwrap(options.forChunkedUpload(to: destination))
+        let chunkOptions = target.options
 
+        XCTAssertTrue(target.overwrite)
         XCTAssertNil(chunkOptions.customHeader?["If-Match"])
         XCTAssertEqual(chunkOptions.customHeader?["If"], "<https://example.invalid/remote.php/dav/files/id/a%20%2B%20b%23.txt> ([\"original\"])")
         XCTAssertEqual(chunkOptions.customHeader?["X-Custom"], "unchanged")
@@ -275,6 +277,17 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
 
         let malformed = NKRequestOptions(customHeader: ["If-Match": "\"unsafe]etag\""])
         XCTAssertNil(malformed.forChunkedUpload(to: destination))
+    }
+
+    func testCreateOnlyChunkUploadUsesNonOverwritingMove() throws {
+        let destination = "https://example.invalid/remote.php/dav/files/id/file.txt"
+        let options = NKRequestOptions(customHeader: ["If-None-Match": "*", "X-Custom": "unchanged"])
+        let target = try XCTUnwrap(options.forChunkedUpload(to: destination))
+
+        XCTAssertFalse(target.overwrite)
+        XCTAssertNil(target.options.customHeader?["If-None-Match"])
+        XCTAssertEqual(target.options.customHeader?["X-Custom"], "unchanged")
+        XCTAssertEqual(options.customHeader?["If-None-Match"], "*")
     }
 
     func testCancellationDuringUploadCancelsNetworkHandlesAndAllowsRetry() async throws {
