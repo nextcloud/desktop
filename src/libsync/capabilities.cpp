@@ -319,6 +319,36 @@ QColor Capabilities::serverTextColor() const
     return themingMap.contains("color-text") ? QColor(themingMap["color-text"].toString()) : QColor();
 }
 
+QString Capabilities::serverThemingName() const
+{
+    return serverThemingMap().value(u"name"_s).toString();
+}
+
+QString Capabilities::serverThemingProductName() const
+{
+    return serverThemingMap().value(u"productName"_s).toString();
+}
+
+QString Capabilities::serverThemingSlogan() const
+{
+    return serverThemingMap().value(u"slogan"_s).toString();
+}
+
+QString Capabilities::serverThemingUrl() const
+{
+    return serverThemingMap().value(u"url"_s).toString();
+}
+
+QString Capabilities::serverThemingImprintUrl() const
+{
+    return serverThemingMap().value(u"imprintUrl"_s).toString();
+}
+
+QString Capabilities::serverThemingPrivacyUrl() const
+{
+    return serverThemingMap().value(u"privacyUrl"_s).toString();
+}
+
 QMap<QString, QVariant> Capabilities::serverThemingMap() const
 {
     if (!_capabilities.contains("theming")) {

@@ -444,6 +444,72 @@ private Q_SLOTS:
         QCOMPARE(enterpriseChannel, defaultChannel);
     }
 
+    void testServerTheming_nameAndSloganAvailable_returnStrings()
+    {
+        QVariantMap themingMap;
+        themingMap["name"] = "Example Cloud";
+        themingMap["slogan"] = "Our files, our rules";
+
+        QVariantMap capabilitiesMap;
+        capabilitiesMap["theming"] = themingMap;
+
+        const OCC::Capabilities capabilities(capabilitiesMap);
+
+        QCOMPARE(capabilities.serverThemingName(), QStringLiteral("Example Cloud"));
+        QCOMPARE(capabilities.serverThemingSlogan(), QStringLiteral("Our files, our rules"));
+    }
+
+    void testServerTheming_themingNotInCapabilities_returnEmpty()
+    {
+        const OCC::Capabilities capabilities((QVariantMap()));
+
+        QVERIFY(capabilities.serverThemingName().isEmpty());
+        QVERIFY(capabilities.serverThemingSlogan().isEmpty());
+    }
+
+    void testServerTheming_sloganMissing_returnEmptySlogan()
+    {
+        QVariantMap themingMap;
+        themingMap["name"] = "Example Cloud";
+
+        QVariantMap capabilitiesMap;
+        capabilitiesMap["theming"] = themingMap;
+
+        const OCC::Capabilities capabilities(capabilitiesMap);
+
+        QCOMPARE(capabilities.serverThemingName(), QStringLiteral("Example Cloud"));
+        QVERIFY(capabilities.serverThemingSlogan().isEmpty());
+    }
+
+    void testServerTheming_productNameAndLinksAvailable_returnStrings()
+    {
+        QVariantMap themingMap;
+        themingMap["productName"] = "Example Cloud Suite";
+        themingMap["url"] = "https://example.com";
+        themingMap["imprintUrl"] = "https://example.com/imprint";
+        themingMap["privacyUrl"] = "https://example.com/privacy";
+
+        QVariantMap capabilitiesMap;
+        capabilitiesMap["theming"] = themingMap;
+
+        const OCC::Capabilities capabilities(capabilitiesMap);
+
+        QCOMPARE(capabilities.serverThemingProductName(), QStringLiteral("Example Cloud Suite"));
+        QCOMPARE(capabilities.serverThemingUrl(), QStringLiteral("https://example.com"));
+        QCOMPARE(capabilities.serverThemingImprintUrl(), QStringLiteral("https://example.com/imprint"));
+        QCOMPARE(capabilities.serverThemingPrivacyUrl(), QStringLiteral("https://example.com/privacy"));
+    }
+
+    void testServerTheming_productNameAndLinksMissing_returnEmpty()
+    {
+        const OCC::Capabilities capabilities((QVariantMap()));
+
+        QVERIFY(capabilities.serverThemingProductName().isEmpty());
+        QVERIFY(capabilities.serverThemingUrl().isEmpty());
+        QVERIFY(capabilities.serverThemingImprintUrl().isEmpty());
+        QVERIFY(capabilities.serverThemingPrivacyUrl().isEmpty());
+    }
+
     void testServerHasClientIntegration_returnTrue()
     {
         const auto &capabilities = OCC::Capabilities(QJsonDocument::fromJson(client_integration).object().toVariantMap());
