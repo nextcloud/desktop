@@ -1015,10 +1015,6 @@ import OSLog
     }
 
     /// Prefer the incoming account so Finder retries with the same server and credentials after a setup failure.
-    func storedAccountForAuthentication() -> Account? {
-        setupLock.withLock { storedAccountForAuthenticationWhileLocked() }
-    }
-
     private func storedAccountForAuthenticationWhileLocked() -> Account? {
         guard let identity = config.accountForSetupRetry ?? config.configuredDAVAccountIdentity,
               !identity.username.isEmpty,
@@ -1084,7 +1080,7 @@ import OSLog
         return keychain.deletePassword()
     }
 
-    /// Keep the current session available while checking replacement credentials.
+    /// Validate replacement credentials without disturbing the session used by sent writes.
     private func authenticateDAVAccount(
         _ account: Account,
         userAgent: String,
@@ -1123,21 +1119,6 @@ import OSLog
             try? await Task.sleep(nanoseconds: delay)
         }
         return nil
-    }
-
-    private func resumeDAVAccount(_ previousManager: FilesDatabaseManager, generation: Int, requestID: UUID) {
-        let resumed = setupLock.withLock {
-            guard generation == setupGeneration,
-                  pendingAccount?.id == requestID,
-                  publishedDatabaseManager === previousManager,
-                  previousManager.isForCurrentDAVAccount()
-            else { return false }
-            return previousManager.syncOperations.resumeAcceptingWork()
-        }
-        if resumed {
-            signalFileProviderToRetryUnreachableRequests()
-            refreshDeferredMaterializedItems()
-        }
     }
 
     private func replaceDAVAccount(
@@ -1183,11 +1164,15 @@ import OSLog
         userAgent: String,
         onDrainTimeout: (@Sendable () -> Void)?
     ) async -> NSError? {
-        let (activeManager, previousDatabaseManager) = setupLock.withLock {
-            (publishedDatabaseManager, publishedDatabaseManager ?? signedOutDatabaseManager)
+        let previousDatabaseManager: FilesDatabaseManager? = setupLock.withLock {
+            guard generation == setupGeneration, pendingAccount?.id == requestID else { return nil }
+            let previousManager = publishedDatabaseManager ?? signedOutDatabaseManager
+            previousManager?.syncOperations.stopAcceptingWork()
+            return previousManager
         }
-        guard activeManager != nil
-            || storeAccount(account, generation: generation, awaitingDatabaseSetup: true, requestID: requestID)
+        previousDatabaseManager?.syncOperations.cancelReadsAndResumeWrites()
+
+        guard storeAccount(account, generation: generation, awaitingDatabaseSetup: true, requestID: requestID)
         else { return NSError(.missingAccountInformation) }
 
         guard let authentication = await authenticateDAVAccount(
@@ -1196,35 +1181,20 @@ import OSLog
             validatingReplacement: previousDatabaseManager != nil
         ) else { return NSError(.missingAccountInformation) }
 
-        let authenticationError: NSError?
         switch authentication {
             case .authenticationError:
                 logger.error("Authentication failed due to bad credentials.")
-                authenticationError = NSError(.invalidCredentials)
+                return NSError(.invalidCredentials)
             case .connectionError:
                 logger.error("Authentication failed due to a connection error.")
-                authenticationError = NSError(.connection)
+                return NSError(.connection)
             case .success:
                 logger.info("Successfully authenticated.")
-                authenticationError = nil
-        }
-        if let authenticationError {
-            if let activeManager {
-                resumeDAVAccount(activeManager, generation: generation, requestID: requestID)
-            }
-            return authenticationError
         }
 
         let databaseManager: FilesDatabaseManager
         if let previousDatabaseManager {
             let operations = previousDatabaseManager.syncOperations
-            let canDrain = setupLock.withLock {
-                guard generation == setupGeneration, pendingAccount?.id == requestID else { return false }
-                operations.stopAcceptingWork()
-                return true
-            }
-            guard canDrain else { return NSError(.missingAccountInformation) }
-
             let deadline = ContinuousClock.now + accountSwitchDrainTimeout
             let timer = Task<Void, Never> {
                 try? await ContinuousClock().sleep(until: deadline)
@@ -1250,7 +1220,6 @@ import OSLog
                 }
                 databaseManager = replacement
             } catch {
-                resumeDAVAccount(previousDatabaseManager, generation: generation, requestID: requestID)
                 logger.fault("Could not update the metadata database for the incoming account.", [.error: error])
                 return NSError(.databaseUnavailable)
             }
