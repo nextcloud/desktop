@@ -953,6 +953,7 @@ public final class FilesDatabaseManager: Sendable {
     /// (in case of directory renames/moves, the changes are recursed down)
     ///
     /// Everything, including the renames of moved directories, happens in one transaction. The rows are server-derived, so the write is relaxed.
+    /// With `preserveDeletedTarget`, pending uploads must match their listed paths unless the listing confirms a failed upload's move.
     public func depth1ReadUpdateItemMetadatas(
         serverUrl: String,
         updatedMetadatas: [SendableItemMetadata],
