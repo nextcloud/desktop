@@ -76,6 +76,19 @@ Function RegistryCleanupCfApiShellExtensions()
 
 End Function
 
+Function RegistryCleanupStartupEntry()
+  Const ERROR_SUCCESS = 0
+  Const ERROR_FILE_NOT_FOUND = 2
+  Const ERROR_PATH_NOT_FOUND = 3
+  Dim objRegistry, result
+
+  Set objRegistry = GetObject("winmgmts:{impersonationLevel=impersonate}!\\.\root\default:StdRegProv")
+  result = objRegistry.DeleteValue(HKEY_CURRENT_USER, "Software\Microsoft\Windows\CurrentVersion\Run", "@APPLICATION_SHORTNAME@")
+  If result <> ERROR_SUCCESS And result <> ERROR_FILE_NOT_FOUND And result <> ERROR_PATH_NOT_FOUND Then
+    Err.Raise vbObjectError + 1, "RegistryCleanupStartupEntry", "Could not remove the startup entry. Windows error " & result
+  End If
+End Function
+
 Function RegistryCleanup()
   RegistryCleanupSyncRootManager()
   RegistryCleanupCfApiShellExtensions()

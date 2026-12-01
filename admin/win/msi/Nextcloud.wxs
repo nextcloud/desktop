@@ -79,6 +79,10 @@
 
         <!-- Uninstall: Cleanup the Registry -->
         <Custom Action="RegistryCleanupCustomAction" After="RemoveFiles">(NOT UPGRADINGPRODUCTCODE) AND (REMOVE="ALL")</Custom>
+
+        <!-- Windows Installer skips commit actions when rollback is disabled. -->
+        <Custom Action="RemoveStartupEntry" Before="InstallFinalize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT RollbackDisabled</Custom>
+        <Custom Action="RemoveStartupEntryWithoutRollback" After="RemoveStartupEntry">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND RollbackDisabled</Custom>
     </InstallExecuteSequence>
 
     <!-- "Add or Remove" Programs Entries -->
