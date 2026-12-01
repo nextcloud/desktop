@@ -156,9 +156,9 @@ extension Enumerator {
     }
 
     ///
-    /// A depth-1 listing as it is stored after the write, in the server's order.
+    /// A depth-1 listing with the local state stored after the write, in the server's order.
     ///
-    /// The write merges the local flags (`downloaded`, `keepDownloaded`, `visitedDirectory`, `lockToken`) into the rows it persists, while the fresh conversions carry the server defaults. The system must receive the stored state, otherwise it renders pinned or downloaded children as neither. A row which the write left alone, which is a tombstone, which waits at a holding path, or which cannot be read, is handed over as converted.
+    /// The fresh conversions carry the server defaults for the local-only fields, so the system would render pinned or downloaded children as neither. A stored row which already holds the listed state is handed over as it is. Any other listed item keeps its listed name and version and takes the local state from its stored row as the paged writer merges it, plus the stored transfer status: the write leaves a row with a pending or failed transfer as it was, and another write can change a row before it is read back. A child without a stored row in the listed folder, and an item whose row is a tombstone or waits at a holding path, is handed over as converted.
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
@@ -186,7 +186,27 @@ extension Enumerator {
                 return converted
             }
 
-            return stored
+            if stored.status == Status.normal.rawValue,
+               stored.hasSameLocation(as: converted),
+               stored.isInSameDatabaseStoreableRemoteState(converted)
+            {
+                return stored
+            }
+
+            let isDirectoryRead = converted.ocId == directory.ocId
+            var handedOver = stored.mergingRemoteMetadata(
+                converted,
+                preserveVisitedDirectory: !isDirectoryRead,
+                preserveDownloadState: true,
+                lock: .preserveLocal
+            )
+            handedOver.status = stored.status
+
+            if isDirectoryRead {
+                handedOver.keepPermissionsListedByParent(from: stored)
+            }
+
+            return handedOver
         }
     }
 

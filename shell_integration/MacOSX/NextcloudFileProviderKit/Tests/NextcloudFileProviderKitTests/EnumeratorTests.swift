@@ -974,6 +974,89 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(handedItemB.metadata, try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItemB.identifier)))
     }
 
+    ///
+    /// The depth-1 write leaves a row whose download failed as it was. When the server renamed the item since, the
+    /// system must still receive the listed name and version, with the stored local state.
+    ///
+    func testFolderEnumerationHandsOverTheListedNameOfAnItemWhoseDownloadFailed() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        var failedItemB = remoteItemB.toItemMetadata(account: Self.account)
+        failedItemB.apply(fileName: "itemB-before-rename")
+        failedItemB.etag = "STALE"
+        failedItemB.keepDownloaded = true
+        failedItemB.status = Status.downloadError.rawValue
+        Self.dbManager.addItemMetadata(failedItemB)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+        XCTAssertNil(observer.error)
+
+        let handedItemB = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteItemB.identifier }) as? Item)
+        XCTAssertEqual(handedItemB.metadata.fileName, remoteItemB.name)
+        XCTAssertEqual(handedItemB.metadata.etag, remoteItemB.versionIdentifier)
+        XCTAssertTrue(handedItemB.metadata.keepDownloaded)
+        XCTAssertEqual(handedItemB.metadata.status, Status.downloadError.rawValue)
+    }
+
+    ///
+    /// Another write can change the stored rows between the depth-1 write and the read-back. The listed names are
+    /// kept, so two items never reach the system under one name.
+    ///
+    func testStoredRowsKeepTheListedNamesWhenTheStoreChangedSinceTheWrite() {
+        let folder = remoteFolder.toItemMetadata(account: Self.account)
+        let listedA = remoteItemA.toItemMetadata(account: Self.account)
+        let listedB = remoteItemB.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(folder)
+
+        // A later write recorded that itemA was deleted and itemB took its name.
+        var deletedA = listedA
+        deletedA.deleted = true
+        Self.dbManager.addItemMetadata(deletedA)
+        var renamedB = listedB
+        renamedB.apply(fileName: listedA.fileName)
+        renamedB.keepDownloaded = true
+        Self.dbManager.addItemMetadata(renamedB)
+
+        let handedOver = Enumerator.storedRows(for: [folder, listedA, listedB], dbManager: Self.dbManager)
+
+        XCTAssertEqual(handedOver.map(\.fileName), [folder.fileName, listedA.fileName, listedB.fileName])
+        XCTAssertTrue(handedOver[2].keepDownloaded)
+    }
+
+    ///
+    /// The folder read keeps its listed name and version, takes the permissions its parent listed, and keeps its
+    /// stored local state, when the write left its row as it was.
+    ///
+    func testStoredRowsHandOverTheListedFolderWithThePermissionsItsParentListed() throws {
+        var listedFolder = remoteFolder.toItemMetadata(account: Self.account)
+        listedFolder.visitedDirectory = true
+
+        var storedFolder = listedFolder
+        storedFolder.apply(fileName: "folder-before-rename")
+        storedFolder.etag = "STALE"
+        storedFolder.permissions = "RGD"
+        storedFolder.keepDownloaded = true
+        storedFolder.status = Status.downloading.rawValue
+        Self.dbManager.addItemMetadata(storedFolder)
+
+        let handedFolder = try XCTUnwrap(Enumerator.storedRows(for: [listedFolder], dbManager: Self.dbManager).first)
+
+        XCTAssertEqual(handedFolder.fileName, listedFolder.fileName)
+        XCTAssertEqual(handedFolder.etag, listedFolder.etag)
+        XCTAssertEqual(handedFolder.permissions, "RGD")
+        XCTAssertTrue(handedFolder.keepDownloaded)
+        XCTAssertEqual(handedFolder.status, Status.downloading.rawValue)
+    }
+
     func testEnumerateFile() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
