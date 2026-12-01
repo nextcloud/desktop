@@ -366,9 +366,21 @@ extension NextcloudKit: RemoteInterface {
         options _: NKRequestOptions = .init(),
         taskHandler _: @escaping (_ task: URLSessionTask) -> Void = { _ in }
     ) async -> AuthenticationAttemptResultState {
-        // Test by trying to fetch user profile
-        let (_, _, _, error) =
-            await enumerate(remotePath: account.davFilesUrl + "/", depth: .target, account: account)
+        await tryAuthenticationAttempt(account: account, sessionKey: account.ncKitAccount)
+    }
+
+    func tryAuthenticationAttempt(
+        account: Account,
+        sessionKey: String,
+        options: NKRequestOptions = .init()
+    ) async -> AuthenticationAttemptResultState {
+        let (_, _, _, error) = await readFileOrFolderAsync(
+            serverUrlFileName: account.davFilesUrl + "/",
+            depth: EnumerateDepth.target.rawValue,
+            showHiddenFiles: false,
+            account: sessionKey,
+            options: options
+        )
 
         if error != .success {
             nkLog(error: "Error in auth check: \(error.errorDescription)")
