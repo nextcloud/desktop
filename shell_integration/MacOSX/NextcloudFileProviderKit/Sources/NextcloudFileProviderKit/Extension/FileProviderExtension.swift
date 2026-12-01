@@ -107,11 +107,15 @@ import OSLog
     var errorActions = Set<UUID>()
     var actionsLock = NSLock()
 
-    // Serialization state for `setupDomainAccount(…)`. See the method for details.
+    /// Serialization state for `setupDomainAccount(…)`. See the method for details.
     private let setupLock = NSLock()
-    private var publishedDatabaseManager: FilesDatabaseManager?
     /// Existing enumerators can resume after signing back into the same DAV account.
-    private var signedOutDatabaseManager: FilesDatabaseManager?
+    private var accountDatabase: (manager: FilesDatabaseManager, signedOut: Bool)?
+    private var publishedDatabaseManager: FilesDatabaseManager? {
+        guard let accountDatabase, !accountDatabase.signedOut else { return nil }
+        return accountDatabase.manager
+    }
+
     private var pendingAccount: (account: Account, id: UUID)?
     private var materializedItemsRefresh: SyncOperations.Operation?
     private var materializedItemsRefreshPending = false
@@ -1040,7 +1044,7 @@ import OSLog
             guard generation == setupGeneration,
                   requestID == nil || pendingAccount?.id == requestID
             else { return false }
-            publishedDatabaseManager = databaseManager
+            accountDatabase = (manager: databaseManager, signedOut: false)
             return true
         }
         if published {
@@ -1063,19 +1067,16 @@ import OSLog
         pendingAccount = nil
         setupChain.cancel()
         config.accountForSetupRetry = nil
-        if drainSyncOperations {
-            if let previousManager = publishedDatabaseManager {
-                previousManager.syncOperations.stopAcceptingWork()
-                signedOutDatabaseManager = previousManager
-                Task {
-                    previousManager.syncOperations.cancelReadsAndResumeWrites()
-                }
+        if !drainSyncOperations {
+            accountDatabase?.manager.invalidateForDAVAccountChange()
+            accountDatabase = nil
+        } else if let manager = publishedDatabaseManager {
+            manager.syncOperations.stopAcceptingWork()
+            accountDatabase?.signedOut = true
+            Task {
+                manager.syncOperations.cancelReadsAndResumeWrites()
             }
-        } else {
-            (publishedDatabaseManager ?? signedOutDatabaseManager)?.invalidateForDAVAccountChange()
-            signedOutDatabaseManager = nil
         }
-        publishedDatabaseManager = nil
 
         return keychain.deletePassword()
     }
@@ -1124,14 +1125,12 @@ import OSLog
     private func replaceDAVAccount(
         _ account: Account,
         previousManager: FilesDatabaseManager,
-        generation: Int,
         requestID: UUID,
         userAgent: String
     ) throws -> FilesDatabaseManager? {
         try setupLock.withLock {
-            guard generation == setupGeneration,
-                  pendingAccount?.id == requestID,
-                  (publishedDatabaseManager ?? signedOutDatabaseManager) === previousManager
+            guard pendingAccount?.id == requestID,
+                  accountDatabase?.manager === previousManager
             else { return nil }
 
             let manager = try previousManager.replacingDAVAccount(with: account)
@@ -1145,8 +1144,7 @@ import OSLog
             } else {
                 previousManager.invalidateForDAVAccountChange()
             }
-            signedOutDatabaseManager = nil
-            publishedDatabaseManager = manager
+            accountDatabase = (manager: manager, signedOut: false)
             return manager
         }
     }
@@ -1165,8 +1163,8 @@ import OSLog
         onDrainTimeout: (@Sendable () -> Void)?
     ) async -> NSError? {
         let previousDatabaseManager: FilesDatabaseManager? = setupLock.withLock {
-            guard generation == setupGeneration, pendingAccount?.id == requestID else { return nil }
-            let previousManager = publishedDatabaseManager ?? signedOutDatabaseManager
+            guard pendingAccount?.id == requestID else { return nil }
+            let previousManager = accountDatabase?.manager
             previousManager?.syncOperations.stopAcceptingWork()
             return previousManager
         }
@@ -1212,7 +1210,6 @@ import OSLog
                 guard let replacement = try replaceDAVAccount(
                     account,
                     previousManager: previousDatabaseManager,
-                    generation: generation,
                     requestID: requestID,
                     userAgent: userAgent
                 ) else {
