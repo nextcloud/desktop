@@ -102,11 +102,13 @@ extension Enumerator {
             return ([], [], true, [:])
         }
 
-        let trackedItems = storedItems.filter {
+        let eligibleItems = storedItems.filter {
             !$0.deleted && !$0.isTrashed && !isLockFileName($0.fileName)
         }
-        let pendingUploads = trackedItems.filter(\.hasPendingUpload)
+        let pendingUploads = eligibleItems.filter(\.hasPendingUpload)
+        let trackedItems = eligibleItems.filter { !$0.isAtHoldingPath }
         let trackedFolders = trackedItems.filter(\.directory)
+        let trackedFilesByParent = Dictionary(grouping: trackedItems.filter { !$0.directory }, by: \.serverUrl)
         let trackedFoldersByPath = Dictionary(
             trackedFolders.map { ($0.remotePath(), $0) },
             uniquingKeysWith: { first, _ in first }
@@ -117,27 +119,53 @@ extension Enumerator {
         }
 
         var sourceMetadataByPath = trackedFoldersByPath
-        for item in trackedItems where !item.directory {
-            if sourceMetadataByPath[item.serverUrl] == nil {
-                sourceMetadataByPath[item.serverUrl] = item
-            }
+        for (parent, files) in trackedFilesByParent where sourceMetadataByPath[parent] == nil {
+            sourceMetadataByPath[parent] = files.first
         }
         var queue = Dictionary(grouping: sourceMetadataByPath.keys, by: pathDepth)
 
-        var listings = [(serverUrl: String, metadatas: [SendableItemMetadata], readStartedAt: Date)]()
-        var missingFolders = [SendableItemMetadata]()
+        typealias Listing = (serverUrl: String, metadatas: [SendableItemMetadata], readStartedAt: Date)
+        var deferredListings = [Listing]()
+        var readPaths = Set<String>()
+        var missingItems = [SendableItemMetadata]()
         var observedIds = Set<String>()
         var failedPaths = Set<String>()
         var pinnedPaths = Set(trackedFolders.filter(\.keepDownloaded).map { $0.remotePath() })
+        var observedStoredFolders = Set<String>()
+        var savedChanges = [(parentOcId: String?, changes: ChangeSet)]()
+        var predecessors = [String: Set<String>]()
+
+        func saveListings(_ listings: [Listing]) async {
+            do {
+                let saved = try await dbManager.perform { [listings] manager in
+                    Result {
+                        try manager.saveWorkingSetListings(
+                            listings,
+                            isCancelled: { Task.isCancelled }
+                        )
+                    }
+                }.get()
+                savedChanges += zip(listings, saved.changes).map { listing, changes in
+                    (listing.metadatas.first?.ocId, changes)
+                }
+                failedPaths.formUnion(saved.blockedPaths)
+                predecessors.merge(saved.predecessors) { $0.union($1) }
+            } catch {
+                logger.error("Could not save the working-set folders.", [.error: error])
+                failedPaths.formUnion(listings.map(\.serverUrl))
+            }
+        }
 
         while let depth = queue.keys.min() {
             let wave = queue.removeValue(forKey: depth) ?? []
             let reads = wave.sorted().map { ($0, sourceMetadataByPath[$0]) }
+            var listings = [Listing]()
             await concurrentlyReadForWorkingSetScan(reads) { path, result in
                 if result.error?.errorCode == 404 {
                     if let folder = trackedFoldersByPath[path] {
-                        missingFolders.append(folder)
+                        missingItems.append(folder)
                     }
+                    missingItems += trackedFilesByParent[path] ?? []
                     return
                 }
 
@@ -155,13 +183,19 @@ extension Enumerator {
                 listings.append((path, items, readStartedAt))
                 observedIds.formUnion(items.map(\.ocId))
                 if let oldTarget = trackedFoldersByPath[path], oldTarget.ocId != target.ocId {
-                    missingFolders.append(oldTarget)
+                    missingItems.append(oldTarget)
+                }
+                if dbManager.itemMetadata(ocId: target.ocId) != nil {
+                    observedStoredFolders.insert(target.ocId)
                 }
 
                 let parentIsPinned = pinnedPaths.contains(path)
                 for child in items.dropFirst() where child.directory {
                     let childPath = child.remotePath()
                     let cachedChild = dbManager.itemMetadata(ocId: child.ocId)
+                    if cachedChild != nil {
+                        observedStoredFolders.insert(child.ocId)
+                    }
                     // A newly listed folder inherits its parent's pin when the batch is saved.
                     let childIsPinned = parentIsPinned || cachedChild?.keepDownloaded == true
                     if childIsPinned {
@@ -180,44 +214,71 @@ extension Enumerator {
                     }
                 }
             }
-        }
 
-        guard !Task.isCancelled else { return ([], [], true, [:]) }
-
-        let saved: (changes: [ChangeSet], blockedPaths: Set<String>, predecessors: [String: Set<String>])
-        do {
-            saved = try await dbManager.perform { [listings] dbManager in
-                Result { try dbManager.saveWorkingSetListings(listings, isCancelled: { Task.isCancelled }) }
-            }.get()
-        } catch {
-            logger.error("Could not save the working-set folders.", [.error: error])
-            return ([], [], true, [:])
-        }
-        failedPaths.formUnion(saved.blockedPaths)
-
-        var updated = [String: SendableItemMetadata]()
-        for changes in saved.changes {
-            for item in changes.createdAndUpdated {
-                updated[item.ocId] = item
+            guard !Task.isCancelled else { return ([], [], true, [:]) }
+            if pendingUploads.isEmpty {
+                // Later waves use the locations assigned by their parents. Pending uploads need
+                // all listings together to prove where a file moved before replacing its old name.
+                await saveListings(listings)
+                readPaths.formUnion(listings.map(\.serverUrl))
+            } else {
+                deferredListings += listings
             }
         }
 
+        if !deferredListings.isEmpty, !observedStoredFolders.isEmpty {
+            // A later read can outlive a folder that another enumeration removed after it was observed.
+            guard let stored = dbManager.itemMetadatas(ocIds: Array(observedStoredFolders)) else {
+                return ([], [], true, [:])
+            }
+            let removedFolders = observedStoredFolders.subtracting(stored.keys)
+            deferredListings = deferredListings.compactMap { listing in
+                let remaining = listing.metadatas.filter { !removedFolders.contains($0.ocId) }
+                if remaining.count != listing.metadatas.count {
+                    failedPaths.insert(listing.serverUrl)
+                }
+                guard remaining.first?.ocId == listing.metadatas.first?.ocId else { return nil }
+                return (listing.serverUrl, remaining, listing.readStartedAt)
+            }
+        }
+
+        if !deferredListings.isEmpty {
+            await saveListings(deferredListings)
+            readPaths.formUnion(deferredListings.map(\.serverUrl))
+        }
+
+        let updates = savedChanges.flatMap(\.changes.createdAndUpdated)
+        let deletions = savedChanges.flatMap { saved in
+            saved.changes.deleted.map { (item: $0, parentOcId: saved.parentOcId) }
+        }
+        let changedIds = Set(updates.map(\.ocId) + deletions.map(\.item.ocId))
+        guard let stored = dbManager.itemMetadatas(ocIds: Array(changedIds)) else {
+            return ([], [], true, [:])
+        }
+        for item in updates where stored[item.ocId] == nil {
+            failedPaths.insert(item.remotePath())
+        }
+        let updated = Set(updates.map(\.ocId)).compactMap { stored[$0] }.filter { !$0.deleted }
+
         var reportedDeletions = [SendableItemMetadata]()
         var checkedDeletions = Set<String>()
-        let readPaths = Set(listings.map(\.serverUrl))
         let hasUnreadUploadFolder = pendingUploads.contains { !readPaths.contains($0.serverUrl) }
         if hasUnreadUploadFolder {
-            failedPaths.formUnion(missingFolders.map { $0.remotePath() })
+            failedPaths.formUnion(missingItems.map { $0.remotePath() })
         }
-        let deletionCandidates = (hasUnreadUploadFolder ? [] : missingFolders) + saved.changes.flatMap(\.deleted)
-        for candidate in deletionCandidates where !observedIds.contains(candidate.ocId) && updated[candidate.ocId] == nil {
-            guard checkedDeletions.insert(candidate.ocId).inserted else { continue }
+        let deletionCandidates = deletions + (hasUnreadUploadFolder ? [] : missingItems.map { ($0, nil) })
+        for (original, parentOcId) in deletionCandidates {
+            let persistedDeletion = stored[original.ocId].flatMap { $0.deleted ? $0 : nil }
+            guard persistedDeletion != nil || !observedIds.contains(original.ocId),
+                  checkedDeletions.insert(original.ocId).inserted
+            else { continue }
+            let candidate = persistedDeletion ?? original
             if candidate.directory, pendingUploads.contains(where: { $0.isDescendant(of: candidate.remotePath()) }) {
                 failedPaths.insert(candidate.remotePath())
                 continue
             }
             do {
-                if let deleted = try dbManager.markWorkingSetDeletion(candidate) {
+                if let deleted = try dbManager.markWorkingSetDeletion(candidate, listedParentOcId: parentOcId) {
                     reportedDeletions.append(deleted)
                 }
             } catch {
@@ -226,7 +287,8 @@ extension Enumerator {
             }
         }
 
-        return (Array(updated.values), reportedDeletions, !failedPaths.isEmpty, saved.predecessors)
+        let reportedDeletionIds = Set(reportedDeletions.map(\.ocId))
+        return (updated.filter { !reportedDeletionIds.contains($0.ocId) }, reportedDeletions, !failedPaths.isEmpty, predecessors)
     }
 
     /// Read up to ``workingSetScanConcurrency`` folders at a time.

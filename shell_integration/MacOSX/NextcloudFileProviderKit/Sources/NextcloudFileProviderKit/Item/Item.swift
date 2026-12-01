@@ -50,7 +50,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
                 capabilities.insert(.allowsDeleting)
             }
 
-            if remoteSupportsTrash, !isLockFileName(filename) {
+            if remoteSupportsTrash, !metadata.isPendingConflictCopy, !isLockFileName(filename) {
                 capabilities.insert(.allowsTrashing)
             }
 
@@ -58,7 +58,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
                 capabilities.insert(.allowsWriting)
             }
 
-            if permissions.contains("NV") { // Renameable, moveable
+            if permissions.contains("NV"), !metadata.isPendingConflictCopy { // Renameable, moveable
                 capabilities.formUnion([.allowsRenaming, .allowsReparenting])
             }
 
@@ -99,6 +99,9 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // See nextcloud/desktop#10065.
         let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
+        if metadata.isPendingConflictCopy {
+            metadataVersionString += "|\(metadata.fileName)"
+        }
 
         // Reacquiring an existing lock can restore the local token without changing the etag.
         // Include the resulting capability state so File Provider re-reads the item as writable.

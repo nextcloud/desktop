@@ -94,9 +94,8 @@ extension Enumerator {
             defer { signposter.endInterval("EnumeratePageWork", pageWorkState) }
             let start = ContinuousClock().now
 
-            let result: RemoteReadResult
-            if enumeratedItemMetadata?.directory == false {
-                result = await Self.readServerUrl(
+            let result: RemoteReadResult = if enumeratedItemMetadata?.directory == false {
+                await Self.readServerUrl(
                     serverUrl,
                     account: account,
                     sourceMetadata: enumeratedItemMetadata,
@@ -105,7 +104,7 @@ extension Enumerator {
                     log: logger.log
                 )
             } else {
-                result = await Self.readCompleteDirectory(
+                await Self.readCompleteDirectory(
                     serverUrl,
                     account: account,
                     sourceMetadata: enumeratedItemMetadata,

@@ -70,6 +70,13 @@ public extension Item {
         dbManager: FilesDatabaseManager
     ) async -> (Item?, Error?) {
         let ocId = itemIdentifier.rawValue
+        guard let current = dbManager.itemMetadata(ocId: ocId),
+              !current.deleted,
+              current.hasSameLocation(as: metadata),
+              !current.isUpload,
+              !current.isPendingConflictCopy,
+              current.status != Status.uploadAwaitingReconciliation.rawValue
+        else { return (nil, CocoaError(.fileWriteUnknown)) }
         let oldRemotePath = metadata.serverUrl + "/" + filename
         let newRemotePath = newParentItemRemotePath + "/" + newFileName
         let registerTask: @Sendable (URLSessionTask) -> Void = { task in
@@ -284,9 +291,8 @@ public extension Item {
 
     private func modifyContents(
         contents newContents: URL?,
+        itemTarget: NSFileProviderItem,
         remotePath: String,
-        newCreationDate: Date?,
-        newContentModificationDate: Date?,
         baseVersion: Data,
         fallbackVersion: String,
         options: NSFileProviderModifyItemOptions,
@@ -297,6 +303,8 @@ public extension Item {
         appProxy: (any AppProtocol)? = nil
     ) async -> (Item?, Error?) {
         let ocId = itemIdentifier.rawValue
+        let newCreationDate = itemTarget.creationDate ?? creationDate
+        let newContentModificationDate = itemTarget.contentModificationDate ?? contentModificationDate
 
         guard let newContents else {
             logger.error("Cannot upload modified content because a nil URL was provided.", [.item: itemIdentifier])
@@ -316,12 +324,17 @@ public extension Item {
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
 
-        guard let uploadOptions = contentUploadOptions(
-            to: remotePath,
-            lockToken: metadata.lockToken,
-            baseVersion: baseVersion,
-            fallbackVersion: fallbackVersion
-        ) else {
+        let uploadOptions: NKRequestOptions? = if metadata.isPendingConflictCopy {
+            NKRequestOptions(customHeader: ["If-None-Match": "*"], queue: .global(qos: .utility))
+        } else {
+            contentUploadOptions(
+                to: remotePath,
+                lockToken: metadata.lockToken,
+                baseVersion: baseVersion,
+                fallbackVersion: fallbackVersion
+            )
+        }
+        guard let uploadOptions else {
             let error = NSFileProviderError(.cannotSynchronize)
             dbManager.recordUploadFailure(
                 metadata,
@@ -446,6 +459,15 @@ public extension Item {
             )
             return (nil, uploadReconciliationError(error, options: options, domain: domain))
         } catch {
+            if metadata.isPendingConflictCopy {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: error.localizedDescription,
+                    staleLockToken: nil
+                )
+                signalUploadReconciliation(for: domain)
+                return (nil, CocoaError(.fileWriteUnknown))
+            }
             logger.error("Could not record the completed upload.", [.item: ocId, .error: error])
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
@@ -538,6 +560,28 @@ public extension Item {
             )
         }
 
+        if metadata.isPendingConflictCopy {
+            guard itemTarget.itemIdentifier == itemIdentifier,
+                  !sourceIsExcluded,
+                  !metadata.isAtHoldingPath,
+                  changedFields.contains(.contents),
+                  let newContents
+            else { return (nil, CocoaError(.fileWriteUnknown)) }
+            return await modifyContents(
+                contents: newContents,
+                itemTarget: itemTarget,
+                remotePath: metadata.remotePath(),
+                baseVersion: baseVersion.contentVersion,
+                fallbackVersion: metadata.fileProviderContentVersion ?? metadata.etag,
+                options: options,
+                forcedChunkSize: forcedChunkSize,
+                domain: domain,
+                progress: progress,
+                dbManager: dbManager,
+                appProxy: appProxy
+            )
+        }
+
         guard !sourceIsExcluded else {
             logger.info("File is in the ignore list. Any follow-up provider deletion will have no remote effect.", [.item: modifiedItem.itemIdentifier, .name: modifiedItem.filename])
 
@@ -574,8 +618,8 @@ public extension Item {
 
         if changedFields.contains(.contents),
            changedFields.contains(.filename)
-               || changedFields.contains(.parentItemIdentifier)
-               || modifiedItem.metadata.status == Status.uploadAwaitingReconciliation.rawValue
+           || changedFields.contains(.parentItemIdentifier)
+           || modifiedItem.metadata.status == Status.uploadAwaitingReconciliation.rawValue
         {
             do {
                 try dbManager.checkMoveBeforeContentUpload(modifiedItem.metadata, baseVersion: baseVersion.contentVersion)
@@ -846,15 +890,10 @@ public extension Item {
         if changedFields.contains(.contents) {
             logger.debug("Item content modified.", [.item: modifiedItem])
 
-            let newCreationDate = itemTarget.creationDate ?? creationDate
-            let newContentModificationDate =
-                itemTarget.contentModificationDate ?? contentModificationDate
-
             let (contentModifiedItem, contentError) = await modifiedItem.modifyContents(
                 contents: newContents,
+                itemTarget: itemTarget,
                 remotePath: newServerUrlFileName,
-                newCreationDate: newCreationDate,
-                newContentModificationDate: newContentModificationDate,
                 baseVersion: baseVersion.contentVersion,
                 fallbackVersion: metadata.fileProviderContentVersion ?? metadata.etag,
                 options: options,

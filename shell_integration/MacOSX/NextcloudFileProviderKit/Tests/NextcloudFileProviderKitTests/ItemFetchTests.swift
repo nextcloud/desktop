@@ -88,7 +88,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         return (item, remoteInterface, remoteItem)
     }
 
-    func testFetchReturnsRetryableErrorWhileUploadOwnsMetadata() async throws {
+    func testFetchReturnsRetryableErrorWhileUploadOwnsMetadata() async {
         for status in [Status.uploading, .uploadAwaitingReconciliation] {
             let (item, remoteInterface, _) = makeFetchItem()
             defer { removeDownloadedContents(remoteInterface: remoteInterface) }

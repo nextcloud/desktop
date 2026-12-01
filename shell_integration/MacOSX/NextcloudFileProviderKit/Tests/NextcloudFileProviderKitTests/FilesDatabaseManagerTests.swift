@@ -2635,16 +2635,19 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(stored?.syncTime, later)
     }
 
-    func testSoftDeletedItemWithUnchangedRemoteStateIsRevived() throws {
+    func testTargetReadRevivesSoftDeletedItemWithUnchangedRemoteState() async throws {
         let ocId = "revived-\(name)"
         var original = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 1_000_000))
         original.deleted = true
         Self.dbManager.addItemMetadata(original)
 
-        let listing = try saveCompleteListing(
-            children: [seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))]
+        let received = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))
+        let (_, changes) = try await Self.dbManager.reconcileItemMetadataFromRemoteRead(
+            received,
+            readStartedAt: Date(),
+            isCancelled: { false }
         )
-        XCTAssertEqual(listing.changes.updated.map(\.ocId), [ocId])
+        XCTAssertEqual(changes.updated.map(\.ocId), [ocId])
 
         XCTAssertEqual(
             Self.dbManager.itemMetadata(ocId: ocId)?.deleted, false,

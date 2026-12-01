@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
 import Alamofire
+import CryptoKit
 import Foundation
 import NextcloudCapabilitiesKit
 import NextcloudKit
@@ -44,8 +45,12 @@ func contentUploadOptions(
 }
 
 extension NKRequestOptions {
-    func forChunkedUpload(to destination: String) -> NKRequestOptions? {
+    func forChunkedUpload(to destination: String) -> (options: NKRequestOptions, overwrite: Bool)? {
         var headers = customHeader ?? [:]
+        let overwrite = headers["If-None-Match"] != "*"
+        if !overwrite {
+            headers["If-None-Match"] = nil
+        }
         if let condition = headers.removeValue(forKey: "If-Match") {
             guard headers["If"] == nil, let path = destination.urlEncoded, let etag = etagForConditionalWrite(condition) else {
                 return nil
@@ -53,7 +58,7 @@ extension NKRequestOptions {
             // An untagged If-Match on MOVE applies to the chunk resource, not the destination.
             headers["If"] = "<\(path)> ([\"\(etag)\"])"
         }
-        return withUploadHeaders(headers)
+        return (withUploadHeaders(headers), overwrite)
     }
 
     func withUploadHeaders(_ headers: [String: String]) -> NKRequestOptions {
@@ -207,7 +212,8 @@ private func performUpload(
         let parentRemotePath = String(remotePath[..<lastSlash])
 
         if !parentRemotePath.isEmpty {
-            let headers = (options.customHeader ?? [:]).filter { $0.key != "If-Match" && $0.key != "If" }
+            let writeConditions = ["If-Match", "If-None-Match", "If"]
+            let headers = (options.customHeader ?? [:]).filter { !writeConditions.contains($0.key) }
             let (_, files, _, propfindError) = await remoteInterface.enumerate(
                 remotePath: parentRemotePath,
                 depth: .target,
@@ -285,9 +291,21 @@ private func performUpload(
         return (ocId, etag, date as? Date, size, remoteError)
     }
 
-    let chunkUploadId = chunkUploadIdentifier(
-        forItemWithIdentifier: itemIdentifier, fileSize: fileSize, modificationDate: modificationDate
+    let contentUploadId = chunkUploadIdentifier(
+        forItemWithIdentifier: itemIdentifier,
+        fileSize: fileSize,
+        modificationDate: modificationDate
     )
+    let chunkUploadId: String
+    if options.customHeader?["If-None-Match"] == "*" {
+        // Chunk sessions remember the destination supplied at creation.
+        let destinationHash = SHA256.hash(data: Data(remotePath.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        chunkUploadId = contentUploadId + "_create_" + destinationHash
+    } else {
+        chunkUploadId = contentUploadId
+    }
 
     uploadLogger.info(
         """

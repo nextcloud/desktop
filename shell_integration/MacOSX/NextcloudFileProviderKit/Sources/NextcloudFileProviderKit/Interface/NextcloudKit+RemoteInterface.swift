@@ -132,7 +132,7 @@ extension NextcloudKit: RemoteInterface {
         guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath) else {
             return ("", nil, nil, .urlError)
         }
-        guard let chunkOptions = options.forChunkedUpload(to: remotePath) else {
+        guard let chunkTarget = options.forChunkedUpload(to: remotePath) else {
             return (account.ncKitAccount, nil, nil, .invalidData)
         }
         let localUrl = URL(fileURLWithPath: localPath)
@@ -190,7 +190,8 @@ extension NextcloudKit: RemoteInterface {
                 filesChunk: fileChunks,
                 chunkSize: chunkSize,
                 account: account.ncKitAccount,
-                options: chunkOptions,
+                options: chunkTarget.options,
+                overwrite: chunkTarget.overwrite,
                 uploadStart: { processedChunks in
                     let chunks = RemoteFileChunk.fromNcKitChunks(processedChunks, remoteChunkStoreFolderName: remoteChunkStoreFolderName)
                     chunkUploadStartHandler(chunks)

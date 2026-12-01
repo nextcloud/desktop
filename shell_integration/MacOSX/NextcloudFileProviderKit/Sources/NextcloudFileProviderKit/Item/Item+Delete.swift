@@ -38,6 +38,27 @@ public extension Item {
         }
 
         let ocId = itemIdentifier.rawValue
+        guard let current = dbManager.itemMetadata(ocId: ocId) else {
+            return NSFileProviderError(.cannotSynchronize)
+        }
+        if current.deleted, !current.isAtHoldingPath {
+            return nil
+        }
+        if current.isPendingConflictCopy {
+            guard !trashing else { return CocoaError(.fileWriteUnknown) }
+            do {
+                try dbManager.discardPendingConflictCopy(ocId: ocId)
+                deletionCompleted = true
+                return nil
+            } catch {
+                return error
+            }
+        }
+        guard current.hasSameLocation(as: metadata),
+              !current.isUpload,
+              current.status != Status.uploadAwaitingReconciliation.rawValue
+        else { return CocoaError(.fileWriteUnknown) }
+
         let relativePath = account.filesRootRelativePath(for: metadata.remotePath())
         let isExcluded = relativePath.map { ignoredFiles?.isExcluded($0) ?? false } ?? false
 

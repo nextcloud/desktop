@@ -83,9 +83,13 @@ extension FilesDatabaseManager {
         var evicted: [String] = []
 
         for candidate in candidates where !preservingOcIds.contains(candidate.ocId) {
-            if rejectUnconfirmedEvictions { throw NKError.staleRemoteRead }
+            if rejectUnconfirmedEvictions {
+                throw NKError.staleRemoteRead
+            }
             if candidate.status != Status.normal.rawValue {
-                if rejectInFlightEvictions { throw NKError.staleRemoteRead }
+                if rejectInFlightEvictions {
+                    throw NKError.staleRemoteRead
+                }
                 logger.error("Skipping eviction of in-flight logical duplicate.", [
                     .item: candidate.ocId,
                     .name: candidate.fileName,
