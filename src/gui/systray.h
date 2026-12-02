@@ -181,6 +181,7 @@ public Q_SLOTS:
 
     void presentShareViewInTray(const QString &localPath);
     void presentFileActionsViewInSystray(const QString &localPath);
+    void showInFileManager(const QString &localPath);
 
 private Q_SLOTS:
     void slotUnpauseAllFolders();
