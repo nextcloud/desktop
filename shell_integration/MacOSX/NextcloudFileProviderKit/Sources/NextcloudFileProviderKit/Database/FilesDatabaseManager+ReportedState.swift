@@ -77,19 +77,19 @@ extension FilesDatabaseManager {
     }
 
     ///
-    /// The subset of `metadatas` which the system has not received newer state for.
+    /// The subset of `elements` which the system has not received newer state for.
     ///
-    /// Used right before a buffered change batch is handed over. A snapshot is dropped when its row is reported at its current revision and the snapshot does not deliver that stored state: the system has newer state, which the snapshot would overwrite. When the read fails, everything is kept.
+    /// Used right before a buffered change batch is handed over, on the actor which hands it over, so no mark can be written between the check and the hand-over. A snapshot is dropped when its row is reported at its current revision and the snapshot does not deliver that stored state: the system has newer state, which the snapshot would overwrite. When the read fails, everything is kept.
     ///
-    func notYetReported(_ metadatas: [SendableItemMetadata]) -> [SendableItemMetadata] {
-        guard !metadatas.isEmpty else {
-            return metadatas
+    func notYetReported<Element>(_ elements: [Element], metadata: KeyPath<Element, SendableItemMetadata>) -> [Element] {
+        guard !elements.isEmpty else {
+            return elements
         }
 
-        let reported: [String: ItemMetadataRecord]? = read("Could not read the reported item state.", [.name: "\(metadatas.count) item(s)"]) { db in
+        let reported: [String: ItemMetadataRecord]? = read("Could not read the reported item state.", [.name: "\(elements.count) item(s)"]) { db in
             var reported: [String: ItemMetadataRecord] = [:]
 
-            for chunk in metadatas.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
+            for chunk in elements.map({ $0[keyPath: metadata].ocId }).chunked(into: Self.inClauseChunkSize) {
                 let records = try ItemMetadataRecord
                     .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn)
                     .fetchRecords(db, logger: logger)
@@ -103,15 +103,17 @@ extension FilesDatabaseManager {
         }
 
         guard let reported else {
-            return metadatas
+            return elements
         }
 
-        return metadatas.filter { metadata in
-            guard let stored = reported[metadata.ocId] else {
+        return elements.filter { element in
+            let snapshot = element[keyPath: metadata]
+
+            guard let stored = reported[snapshot.ocId] else {
                 return true
             }
 
-            return metadata.deliversSameState(as: stored)
+            return snapshot.deliversSameState(as: stored)
         }
     }
 }

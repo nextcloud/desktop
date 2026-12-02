@@ -5,6 +5,7 @@
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
+import os
 @testable import TestInterface
 import XCTest
 
@@ -1269,6 +1270,53 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [remoteItemB.identifier])
         XCTAssertEqual(observer.finishes.count, 1)
         XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteItemA.identifier), "Delivery does not move the mark.")
+    }
+
+    ///
+    /// A page can deliver and mark newer state while a buffered batch is still being converted. The buffered
+    /// snapshot is checked against the reported state at the hand-over, so it does not overwrite the newer state.
+    ///
+    func testWorkingSetChangeDeliveryChecksTheReportedStateAtTheHandOver() async throws {
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: Self.dbManager.storeIdentity)
+        let anchorKey = try XCTUnwrap(String(data: anchor.rawValue, encoding: .utf8))
+        Self.dbManager.addItemMetadata(rootItem.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        var buffered = remoteItemA.toItemMetadata(account: Self.account)
+        buffered.downloaded = true
+        Self.dbManager.addItemMetadata(buffered)
+        Self.dbManager.markReported([buffered])
+        var newer = buffered
+        newer.etag = "NEWER"
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let dbManager = Self.dbManager
+        let pageDelivered = OSAllocatedUnfairLock(initialState: false)
+        remoteInterface.capabilitiesHandler = { [newer] _, _ in
+            pageDelivered.withLock { delivered in
+                guard !delivered else { return }
+                delivered = true
+                dbManager.addItemMetadata(newer)
+                dbManager.markReported([newer])
+            }
+        }
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        enumerator.changeBuffer.prime(key: anchorKey, finalAnchorRawValue: anchor.rawValue, updated: [buffered], deleted: [])
+
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges(from: anchor)
+
+        XCTAssertTrue(pageDelivered.withLock { $0 }, "The page must land while the batch is converted.")
+        XCTAssertNil(observer.error)
+        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [])
+        XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteItemA.identifier))
     }
 
     ///

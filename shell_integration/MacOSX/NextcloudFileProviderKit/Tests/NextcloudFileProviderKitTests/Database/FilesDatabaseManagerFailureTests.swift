@@ -84,12 +84,12 @@ extension DatabaseTestSuites {
             manager.markReported([row])
             var previous = row
             previous.etag = "previous"
-            #expect(manager.notYetReported([previous]).isEmpty)
+            #expect(manager.notYetReported([previous], metadata: \.self).isEmpty)
 
             try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
 
             #expect(!manager.markReported([row]), "A failed write is reported to the caller.")
-            #expect(manager.notYetReported([previous]).map(\.ocId) == ["row"], "A failed read delivers the batch unfiltered.")
+            #expect(manager.notYetReported([previous], metadata: \.self).map(\.ocId) == ["row"], "A failed read delivers the batch unfiltered.")
         }
 
         @Test func theAbandonedUploadDecisionIsNilWhenAnyOfItsQueriesFails() throws {

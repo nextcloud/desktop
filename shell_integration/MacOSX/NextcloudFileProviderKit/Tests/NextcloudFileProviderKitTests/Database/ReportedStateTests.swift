@@ -364,11 +364,11 @@ extension DatabaseTestSuites {
                 makeRow(ocId: "unmarked", syncTime: 500),
                 makeRow(ocId: "changed", syncTime: 500),
                 makeRow(ocId: "unknown", syncTime: 500)
-            ])
+            ], metadata: \.self)
 
             #expect(kept.map(\.ocId) == ["marked", "unmarked", "changed", "unknown"])
             #expect(kept.first?.etag == "uploaded", "The snapshot from before the upload is dropped although it carries the same stamp; the uploaded state is delivered whatever its stamp.")
-            #expect(manager.notYetReported([]).isEmpty)
+            #expect(manager.notYetReported([SendableItemMetadata](), metadata: \.self).isEmpty)
         }
 
         @Test func theDeliveryFilterHandlesMoreThanOneChunkOfIdentifiers() throws {
@@ -384,7 +384,7 @@ extension DatabaseTestSuites {
                 snapshots.append(row)
             }
 
-            let kept = manager.notYetReported(snapshots)
+            let kept = manager.notYetReported(snapshots, metadata: \.self)
 
             #expect(kept.count == count / 2, "Every even snapshot differs from its reported row, every odd one is kept.")
         }

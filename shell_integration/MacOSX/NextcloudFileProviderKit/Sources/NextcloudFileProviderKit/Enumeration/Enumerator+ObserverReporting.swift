@@ -201,8 +201,8 @@ extension Enumerator {
     /// If an update has a missing parent, recover the parent and retry once. Deletions are reported
     /// separately by ``completeChangesBatch``.
     ///
-    /// A buffered snapshot older than state the system received since is left out, so the newer state
-    /// is not overwritten. Batches are not marked as reported: the framework may ask again from the
+    /// A buffered snapshot which differs from state the system received since is left out, so the newer
+    /// state is not overwritten. Batches are not marked as reported: the framework may ask again from the
     /// anchor this batch started at, and the advancing anchor already keeps delivered rows out of the
     /// next derivation.
     ///
@@ -219,14 +219,15 @@ extension Enumerator {
     ) {
         Task { [updated] in
             do {
-                let pending = dbManager.notYetReported(updated)
-                if pending.count < updated.count {
-                    logger.debug("Leaving \(updated.count - pending.count) buffered update(s) out of the batch because the system received newer state since.", [.item: enumeratedItemIdentifier])
-                }
-
-                let updatedItems = try await pending.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
+                let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
 
                 Task { @MainActor in
+                    // Checked on the main actor right before the hand-over, so a page marked during the conversion is seen.
+                    let updatedItems = dbManager.notYetReported(convertedItems, metadata: \.metadata)
+                    if updatedItems.count < convertedItems.count {
+                        logger.debug("Leaving \(convertedItems.count - updatedItems.count) buffered update(s) out of the batch because the system received newer state since.", [.item: enumeratedItemIdentifier])
+                    }
+
                     if !updatedItems.isEmpty {
                         observer.didUpdate(updatedItems)
                     }
