@@ -144,7 +144,8 @@ QVariantMap ClientStatusReportingNetwork::prepareReport() const
         }
         report[statusReportCategorySyncConflicts] = *conflictReport;
         clearResolvedServerErrors(report);
-        return report == previousReport ? QVariantMap{} : report;
+        // Security Guard expires old reports, even when the same conflicts are still present.
+        return conflictReport->isEmpty() && report == previousReport ? QVariantMap{} : report;
     }
 
     QVariantMap report;
