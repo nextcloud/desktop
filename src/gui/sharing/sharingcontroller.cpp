@@ -174,8 +174,8 @@ void SharingController::createPublicLink(const QString &fileId)
         }
         startShareCreation(fileId, QString{RecipientTypeClasses::token}, recipientValue, {}, true);
     });
-    connect(generateJob, &GenerateSecretJob::ocsError, this, [this](int, const QString &message) {
-        failShareCreation(message.isEmpty() ? tr("Could not create the public link.") : message);
+    connect(generateJob, &GenerateSecretJob::ocsError, this, [this](int statusCode, const QString &message) {
+        failShareCreation(friendlyOcsError(statusCode, message, tr("Could not create the public link.")));
     });
     connect(generateJob, &GenerateSecretJob::networkError, this, [this](const QNetworkReply *reply) {
         failShareCreation(reply ? reply->errorString() : tr("Could not create the public link."));
@@ -268,8 +268,8 @@ void SharingController::startShareCreation(const QString &fileId,
                 _draftShare = std::move(share);
                 addSourceAfterCreation(shareId, fileId, recipientType, recipientValue, recipientInstance, activateAfterCreation);
             });
-    connect(job, &CreateShareJob::ocsError, this, [this](int, const QString &message) {
-        failShareCreation(message.isEmpty() ? tr("Could not create the share.") : message);
+    connect(job, &CreateShareJob::ocsError, this, [this](int statusCode, const QString &message) {
+        failShareCreation(friendlyOcsError(statusCode, message, tr("Could not create the share.")));
     });
     connect(job, &CreateShareJob::networkError, this, [this](const QNetworkReply *reply) {
         failShareCreation(reply ? reply->errorString() : tr("Could not create the share."));
@@ -316,8 +316,8 @@ void SharingController::destroyShare(Share *share)
         setDestroyingShare(false);
         Q_EMIT sharesChanged();
     });
-    connect(job, &DeleteShareJob::ocsError, this, [this](int, const QString &message) {
-        setShareDestructionError(message.isEmpty() ? tr("Could not delete the share.") : message);
+    connect(job, &DeleteShareJob::ocsError, this, [this](int statusCode, const QString &message) {
+        setShareDestructionError(friendlyOcsError(statusCode, message, tr("Could not delete the share.")));
         setDestroyingShare(false);
     });
     connect(job, &DeleteShareJob::networkError, this, [this](const QNetworkReply *reply) {
@@ -349,8 +349,8 @@ void SharingController::addRecipient(Share *share,
             Q_EMIT recipientAdded(updatedShare);
         }
     });
-    connect(job, &AddRecipientJob::ocsError, this, [this, shareId](int, const QString &message) {
-        Q_EMIT recipientAdditionFailed(shareById(shareId), message.isEmpty() ? tr("Could not add the recipient.") : message);
+    connect(job, &AddRecipientJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+        Q_EMIT recipientAdditionFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not add the recipient.")));
     });
     connect(job, &AddRecipientJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         Q_EMIT recipientAdditionFailed(shareById(shareId), reply ? reply->errorString() : tr("Could not add the recipient."));
@@ -380,8 +380,8 @@ void SharingController::removeRecipient(Share *share,
             Q_EMIT recipientRemoved(updatedShare);
         }
     });
-    connect(job, &RemoveRecipientJob::ocsError, this, [this, shareId](int, const QString &message) {
-        Q_EMIT recipientRemovalFailed(shareById(shareId), message.isEmpty() ? tr("Could not remove the recipient.") : message);
+    connect(job, &RemoveRecipientJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+        Q_EMIT recipientRemovalFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not remove the recipient.")));
     });
     connect(job, &RemoveRecipientJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         Q_EMIT recipientRemovalFailed(shareById(shareId), reply ? reply->errorString() : tr("Could not remove the recipient."));
@@ -419,16 +419,16 @@ void SharingController::updateRecipientSecret(Share *share,
                 Q_EMIT recipientSecretUpdated(updatedShare);
             }
         });
-        connect(updateJob, &SetRecipientSecretJob::ocsError, this, [this, shareId](int, const QString &message) {
-            Q_EMIT recipientSecretUpdateFailed(shareById(shareId), message.isEmpty() ? tr("Could not update the sharing link.") : message);
+        connect(updateJob, &SetRecipientSecretJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+            Q_EMIT recipientSecretUpdateFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not update the sharing link.")));
         });
         connect(updateJob, &SetRecipientSecretJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
             Q_EMIT recipientSecretUpdateFailed(shareById(shareId), reply ? reply->errorString() : tr("Could not update the sharing link."));
         });
         updateJob->start();
     });
-    connect(generateJob, &GenerateSecretJob::ocsError, this, [this, shareId](int, const QString &message) {
-        Q_EMIT recipientSecretUpdateFailed(shareById(shareId), message.isEmpty() ? tr("Could not generate a sharing link.") : message);
+    connect(generateJob, &GenerateSecretJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+        Q_EMIT recipientSecretUpdateFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not generate a sharing link.")));
     });
     connect(generateJob, &GenerateSecretJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         Q_EMIT recipientSecretUpdateFailed(shareById(shareId), reply ? reply->errorString() : tr("Could not generate a sharing link."));
@@ -455,13 +455,13 @@ void SharingController::setPermission(Share *share, const QString &permissionCla
     connect(job, &SetPermissionJob::shareUpdated, this, [this, shareId](const QJsonDocument &json) {
         updateShareFromJson(shareId, json);
     });
-    connect(job, &SetPermissionJob::ocsError, this, [this, shareId, permissionFailureReported](int, const QString &message) {
+    connect(job, &SetPermissionJob::ocsError, this, [this, shareId, permissionFailureReported](int statusCode, const QString &message) {
         if (*permissionFailureReported) {
             return;
         }
         *permissionFailureReported = true;
         markDraftUpdateFailed(shareId);
-        Q_EMIT permissionUpdateFailed(shareById(shareId), message.isEmpty() ? tr("Could not update the permissions.") : message);
+        Q_EMIT permissionUpdateFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not update the permissions.")));
     });
     connect(job, &SetPermissionJob::networkError, this, [this, shareId, permissionFailureReported](const QNetworkReply *reply) {
         if (*permissionFailureReported) {
@@ -519,13 +519,13 @@ void SharingController::setRecipientPermission(Share *share,
                     (*recipient)->setPermissionOverride(permissionClass, enabled);
                 }
             });
-    connect(job, &SetRecipientPermissionJob::ocsError, this, [this, shareId, permissionFailureReported](int, const QString &message) {
+    connect(job, &SetRecipientPermissionJob::ocsError, this, [this, shareId, permissionFailureReported](int statusCode, const QString &message) {
         if (*permissionFailureReported) {
             return;
         }
         *permissionFailureReported = true;
         markDraftUpdateFailed(shareId);
-        Q_EMIT recipientPermissionUpdateFailed(shareById(shareId), message.isEmpty() ? tr("Could not update the recipient permissions.") : message);
+        Q_EMIT recipientPermissionUpdateFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not update the recipient permissions.")));
     });
     connect(job, &SetRecipientPermissionJob::networkError, this, [this, shareId, permissionFailureReported](const QNetworkReply *reply) {
         if (*permissionFailureReported) {
@@ -562,13 +562,13 @@ void SharingController::setPermissionPreset(Share *share, const QString &permiss
     connect(job, &SetPermissionPresetJob::shareUpdated, this, [this, shareId](const QJsonDocument &json) {
         updateShareFromJson(shareId, json);
     });
-    connect(job, &SetPermissionPresetJob::ocsError, this, [this, shareId, permissionFailureReported](int, const QString &message) {
+    connect(job, &SetPermissionPresetJob::ocsError, this, [this, shareId, permissionFailureReported](int statusCode, const QString &message) {
         if (*permissionFailureReported) {
             return;
         }
         *permissionFailureReported = true;
         markDraftUpdateFailed(shareId);
-        Q_EMIT permissionUpdateFailed(shareById(shareId), message.isEmpty() ? tr("Could not update the permissions.") : message);
+        Q_EMIT permissionUpdateFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not update the permissions.")));
     });
     connect(job, &SetPermissionPresetJob::networkError, this, [this, shareId, permissionFailureReported](const QNetworkReply *reply) {
         if (*permissionFailureReported) {
@@ -607,9 +607,9 @@ void SharingController::setProperty(Share *share, const QString &propertyClass, 
             Q_EMIT propertyUpdated(updatedShare);
         }
     });
-    connect(job, &SetPropertyJob::ocsError, this, [this, shareId](int, const QString &message) {
+    connect(job, &SetPropertyJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
         markDraftUpdateFailed(shareId);
-        Q_EMIT propertyUpdateFailed(shareById(shareId), message.isEmpty() ? tr("Could not update the sharing setting.") : message);
+        Q_EMIT propertyUpdateFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not update the sharing setting.")));
     });
     connect(job, &SetPropertyJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         markDraftUpdateFailed(shareId);
@@ -665,8 +665,8 @@ void SharingController::startShareActivation(Share *share)
 
         Q_EMIT shareActivationFailed(shareById(shareId), tr("The server did not activate the share."));
     });
-    connect(job, &SetShareStateJob::ocsError, this, [this, shareId](int, const QString &message) {
-        Q_EMIT shareActivationFailed(shareById(shareId), message.isEmpty() ? tr("Could not send the share.") : message);
+    connect(job, &SetShareStateJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+        Q_EMIT shareActivationFailed(shareById(shareId), friendlyOcsError(statusCode, message, tr("Could not send the share.")));
     });
     connect(job, &SetShareStateJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         Q_EMIT shareActivationFailed(shareById(shareId), reply ? reply->errorString() : tr("Could not send the share."));
@@ -731,8 +731,8 @@ void SharingController::addSourceAfterCreation(const QString &shareId,
 
                 addRecipientAfterCreation(shareId, recipientType, recipientValue, recipientInstance, activateAfterCreation);
             });
-    connect(job, &AddSourceJob::ocsError, this, [this, shareId](int, const QString &message) {
-        failShareCreation(message.isEmpty() ? tr("Could not attach the item to the share.") : message, shareId);
+    connect(job, &AddSourceJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+        failShareCreation(friendlyOcsError(statusCode, message, tr("Could not attach the item to the share.")), shareId);
     });
     connect(job, &AddSourceJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         failShareCreation(reply ? reply->errorString() : tr("Could not attach the item to the share."), shareId);
@@ -759,8 +759,8 @@ void SharingController::addRecipientAfterCreation(const QString &shareId,
         }
         finishShareCreation(shareId, activateAfterCreation);
     });
-    connect(job, &AddRecipientJob::ocsError, this, [this, shareId](int, const QString &message) {
-        failShareCreation(message.isEmpty() ? tr("Could not add the recipient.") : message, shareId);
+    connect(job, &AddRecipientJob::ocsError, this, [this, shareId](int statusCode, const QString &message) {
+        failShareCreation(friendlyOcsError(statusCode, message, tr("Could not add the recipient.")), shareId);
     });
     connect(job, &AddRecipientJob::networkError, this, [this, shareId](const QNetworkReply *reply) {
         failShareCreation(reply ? reply->errorString() : tr("Could not add the recipient."), shareId);
@@ -783,6 +783,17 @@ void SharingController::finishShareCreation(const QString &shareId, bool activat
     if (activateAfterCreation) {
         startShareActivation(share);
     }
+}
+
+QString SharingController::friendlyOcsError(int statusCode, const QString &message, const QString &fallback)
+{
+    if (statusCode == 404) {
+        return tr("This file or folder no longer exists on the server. It may have been deleted or moved.");
+    }
+    if (statusCode >= 500) {
+        return tr("The server ran into a problem while sharing. Please try again later. If the problem continues, contact your server administrator.");
+    }
+    return message.isEmpty() ? fallback : message;
 }
 
 void SharingController::failShareCreation(const QString &error, const QString &shareId)

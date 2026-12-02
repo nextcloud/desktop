@@ -24,6 +24,18 @@ static const auto placeholderLinkShareId = QStringLiteral("__placeholderLinkShar
 static const auto internalLinkShareId = QStringLiteral("__internalLinkShareId__");
 static const auto secureFileDropPlaceholderLinkShareId = QStringLiteral("__secureFileDropPlaceholderLinkShareId__");
 
+QString friendlyServerError(int code, const QString &message)
+{
+    if (code == 404) {
+        return ShareModel::tr("This file or folder no longer exists on the server. It may have been deleted or moved.");
+    }
+    if (code >= 500) {
+        return ShareModel::tr("The server ran into a problem while sharing. Please try again later. "
+                              "If the problem continues, contact your server administrator.");
+    }
+    return message;
+}
+
 }
 
 namespace OCC
@@ -366,7 +378,7 @@ void ShareModel::initShareManager()
             }
 
             qCWarning(lcShareModel) << "Error from server from ShareManager class and initShareManager" << code << message;
-            Q_EMIT serverError(code, message);
+            Q_EMIT serverError(code, friendlyServerError(code, message));
         });
 
         _manager->fetchShares(_sharePath);
@@ -639,7 +651,7 @@ void ShareModel::slotAddShare(const SharePtr &share)
 
     connect(share.data(), &Share::serverError, this, [this] (int code, const QString &message) {
         qCWarning(lcShareModel) << "Error from server from Share class" << code << message;
-        Q_EMIT serverError(code, message);
+        Q_EMIT serverError(code, friendlyServerError(code, message));
     });
     connect(share.data(), &Share::passwordSetError, this, [this, shareId](const int code, const QString &message) {
         _shareIdRecentlySetPasswords.remove(shareId);

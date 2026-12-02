@@ -43,11 +43,7 @@ ColumnLayout {
         onSharesChanged: root.waitingForSharesToChange = false
 
         onServerError: {
-            if(errorBox.text === "") {
-                errorBox.text = message;
-            } else {
-                errorBox.text += "\n\n" + message
-            }
+            errorBox.text = message
 
             errorBox.visible = true;
             root.waitingForSharesToChange = false;
