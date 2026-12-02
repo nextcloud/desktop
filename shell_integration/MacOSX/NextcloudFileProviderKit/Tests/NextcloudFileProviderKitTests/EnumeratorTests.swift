@@ -1015,18 +1015,21 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     ///
     func testStoredRowsHandOverTheListedEncryption() {
         let storedFolder = remoteFolder.toItemMetadata(account: Self.account)
-        let storedA = remoteItemA.toItemMetadata(account: Self.account)
+        var storedA = remoteItemA.toItemMetadata(account: Self.account)
+        var listedA = storedA
+        listedA.e2eEncrypted = true
+        // A later read stored the item as unencrypted, with the same ETag and a newer stamp.
+        storedA.syncTime = listedA.syncTime.addingTimeInterval(60)
         Self.dbManager.addItemMetadata(storedFolder)
         Self.dbManager.addItemMetadata(storedA)
         var listedFolder = storedFolder
         listedFolder.e2eEncrypted = true
-        var listedA = storedA
-        listedA.e2eEncrypted = true
 
         let handedOver = Enumerator.storedRows(for: [listedFolder, listedA], dbManager: Self.dbManager)
 
         XCTAssertTrue(handedOver[0].e2eEncrypted)
         XCTAssertTrue(handedOver[1].e2eEncrypted)
+        XCTAssertEqual(handedOver[1].syncTime, listedA.syncTime, "The encrypted state the system skips does not take the stamp of the unencrypted one stored later.")
     }
 
     ///
