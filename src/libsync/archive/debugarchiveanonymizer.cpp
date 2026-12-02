@@ -46,16 +46,28 @@ bool isBinaryBlobValue(const QString &value)
     const auto trimmed = value.trimmed();
     return trimmed.contains(QLatin1String("@ByteArray(")) || trimmed.contains(QLatin1String("@Variant("));
 }
+// zlib reads a narrow path in the ANSI code page on Windows, which breaks for a non ASCII user name.
+gzFile openGzip(const QString &path, const char *mode)
+{
+#ifdef Q_OS_WIN
+    return gzopen_w(reinterpret_cast<const wchar_t *>(path.utf16()), mode);
+#else
+    return gzopen(path.toUtf8().constData(), mode);
+#endif
+}
+
 // Writes anonymized text as UTF-8, gzip compressed when the path ends in .gz.
 // Large logs stay small on disk this way, instead of piling up as plain text next to each other.
 class LogOutput
 {
 public:
     explicit LogOutput(const QString &path)
-        : _isGzip(path.endsWith(QStringLiteral(".gz")))
+        : _path(path)
+        , _isGzip(path.endsWith(QStringLiteral(".gz")))
     {
         if (_isGzip) {
-            _gzipFile = gzopen(path.toUtf8().constData(), "wb");
+            _gzipFile = openGzip(path, "wb");
+            _ownsGzipFile = _gzipFile != nullptr;
         } else {
             _plainFile.setFileName(path);
             _plainFileOpen = _plainFile.open(QIODevice::WriteOnly);
@@ -66,6 +78,10 @@ public:
     {
         if (_gzipFile) {
             gzclose(_gzipFile);
+        }
+        // A QSaveFile discards itself, a gzip file has to be removed or a partial log stays behind.
+        if (_ownsGzipFile && !_succeeded) {
+            QFile::remove(_path);
         }
     }
 
@@ -92,14 +108,18 @@ public:
         if (_isGzip) {
             const auto closeResult = gzclose(_gzipFile);
             _gzipFile = nullptr;
-            return closeResult == Z_OK && !_writeFailed;
+            _succeeded = closeResult == Z_OK && !_writeFailed;
+            return _succeeded;
         }
         return !_writeFailed && _plainFile.commit();
     }
 
 private:
+    QString _path;
     bool _isGzip = false;
     gzFile _gzipFile = nullptr;
+    bool _ownsGzipFile = false;
+    bool _succeeded = false;
     QSaveFile _plainFile;
     bool _plainFileOpen = false;
     bool _writeFailed = false;
@@ -120,7 +140,7 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
     }
 
     if (sourcePath.endsWith(QStringLiteral(".gz"))) {
-        const auto gzipFile = gzopen(sourcePath.toUtf8().constData(), "rb");
+        const auto gzipFile = openGzip(sourcePath, "rb");
         if (!gzipFile) {
             return false;
         }
