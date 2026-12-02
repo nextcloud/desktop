@@ -90,7 +90,7 @@ struct Build: AsyncParsableCommand {
     @Flag(help: "Build File Provider Module.")
     var buildFileProviderModule = false
 
-    @Flag(help: "Build without Sparkle auto-updater.")
+    @Flag(help: "Build without Sparkle and the updater (BUILD_UPDATER=OFF).")
     var disableAutoUpdater = false
     
     @Flag(help: "Run a full rebuild.")
@@ -116,6 +116,27 @@ struct Build: AsyncParsableCommand {
         return file
     }
     
+    ///
+    /// Craft options which build the client with or without the updater.
+    ///
+    /// `BUILD_UPDATER` is passed in both cases because an incremental build reuses the CMake cache of the previous build.
+    /// It is passed through the blueprint's `args` option, which replaces any `args` set for the blueprint in Craft's settings.
+    ///
+    /// - Parameters:
+    ///   - blueprintName: The name of the client blueprint the options apply to.
+    ///   - sparkleFrameworkPath: The unpacked `Sparkle.framework` to build the updater with, or `nil` to build without the updater.
+    ///
+    static func updaterCraftOptions(blueprintName: String, sparkleFrameworkPath: String?) -> [String] {
+        guard let sparkleFrameworkPath else {
+            return ["\(blueprintName).args=-DBUILD_UPDATER=OFF"]
+        }
+
+        return [
+            "\(blueprintName).args=-DBUILD_UPDATER=ON",
+            "\(blueprintName).sparkleLibPath=\(sparkleFrameworkPath)"
+        ]
+    }
+
     mutating func run() async throws {
         let stopwatch = Stopwatch()
 
@@ -215,6 +236,8 @@ struct Build: AsyncParsableCommand {
             appName += "Dev"
         }
         
+        var sparkleFrameworkPath: String?
+
         if disableAutoUpdater == false {
             Log.info("Configuring Sparkle auto-updater.")
             
@@ -229,8 +252,10 @@ struct Build: AsyncParsableCommand {
                 throw MacCrafterError.environmentError("Error unpacking sparkle.")
             }
             
-            craftOptions.append("\(craftBlueprintName).sparkleLibPath=\(buildPath)/Sparkle.framework")
+            sparkleFrameworkPath = "\(buildPath)/Sparkle.framework"
         }
+
+        craftOptions += Self.updaterCraftOptions(blueprintName: craftBlueprintName, sparkleFrameworkPath: sparkleFrameworkPath)
         
         let clientBuildURL = buildURL
             .appendingPathComponent(craftTarget)

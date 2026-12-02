@@ -700,6 +700,22 @@ else()
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "")
     endif()
 
+    # Only Sparkle reads these keys.
+    if(BUILD_UPDATER)
+        set(MACOSX_BUNDLE_SPARKLE_BLOCK
+            "<key>SUShowReleaseNotes</key>\n"
+            "    <false/>\n"
+            "    <key>SUPublicDSAKeyFile</key>\n"
+            "    <string>dsa_pub.pem</string>\n"
+            "    <key>SUPublicEDKey</key>\n"
+            "    <string>${APPLICATION_SPARKLE_PUBLIC_ED_KEY}</string>\n"
+            "    <key>SUEnableInstallerLauncherService</key>\n"
+            "    <true/>")
+        string(JOIN "" MACOSX_BUNDLE_SPARKLE_BLOCK ${MACOSX_BUNDLE_SPARKLE_BLOCK})
+    else()
+        set(MACOSX_BUNDLE_SPARKLE_BLOCK "")
+    endif()
+
     # we must add MACOSX_BUNDLE only if building a bundle
     add_executable(nextcloud WIN32 MACOSX_BUNDLE main.cpp ${APP_ICON})
 
