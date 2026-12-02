@@ -16,14 +16,12 @@ namespace OCC
 {
 
 class Anonymizer;
-class SyncJournalDb;
 
 /**
  * @brief File level anonymization steps for the debug archive.
  *
  * Each file function reads a source file and writes an anonymized copy to a
- * destination, returning false on I/O failure. Seeding lives in the caller,
- * except for the names read from a sync journal.
+ * destination, returning false on I/O failure. Seeding lives in the caller.
  * @ingroup libsync
  */
 namespace DebugArchiveAnonymizer
@@ -35,16 +33,7 @@ struct JournalName {
     bool isDirectory = false;
 };
 
-/**
- * Read the name of every file and folder in a sync journal.
- *
- * The journal is locked while it is read, so this only copies bytes. Seed the result afterwards
- * with seedJournalNames. Returns false when the journal could not be read completely, and
- * names holds what was read until then.
- */
-[[nodiscard]] OWNCLOUDSYNC_EXPORT bool readJournalNames(SyncJournalDb &journal, QList<JournalName> &names);
-
-/** Seed the names so that file and folder names in logs are replaced. */
+/** Seed the names, as read by JournalNameCollector, so that file and folder names in logs are replaced. */
 OWNCLOUDSYNC_EXPORT void seedJournalNames(Anonymizer &anonymizer, const QList<JournalName> &names);
 
 /**
