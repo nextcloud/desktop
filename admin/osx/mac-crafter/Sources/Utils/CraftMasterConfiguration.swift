@@ -11,7 +11,7 @@ struct CraftMasterConfiguration: Decodable {
     private let clientBlueprintsURL: String
     private let clientBlueprintsBranch: String?
     private let clientBlueprintsRevision: String?
-    let craftRoot: String
+    let buildType: String?
 
     var kdeBlueprintsRepository: String {
         craftBlueprintRepository(kdeBlueprintsURL, branch: kdeBlueprintsBranch, revision: kdeBlueprintsRevision)
@@ -24,7 +24,8 @@ struct CraftMasterConfiguration: Decodable {
     init(
         at file: URL,
         target: String,
-        craftMasterDirectory: URL
+        craftMasterDirectory: URL,
+        buildTypeVariable: String? = nil
     ) throws {
         guard let reader = Bundle.module.url(forResource: "read_craftmaster_config", withExtension: "py") else {
             throw MacCrafterError.craftError("CraftMaster configuration reader is missing from mac-crafter's resources.")
@@ -42,6 +43,7 @@ struct CraftMasterConfiguration: Decodable {
             file.path,
             target,
             craftMasterDirectory.path,
+            buildTypeVariable ?? "",
         ]
         task.standardOutput = output
         task.standardError = errors

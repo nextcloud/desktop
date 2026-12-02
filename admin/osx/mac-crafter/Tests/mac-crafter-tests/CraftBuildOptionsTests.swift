@@ -11,24 +11,13 @@ struct BuildOptionsTests {
 
         #expect(build.craftBuildTypeOptions.isEmpty)
         #expect(build.craftBuildTestsOptions.isEmpty)
-        #expect(build.developerBuildOptions.isEmpty)
     }
 
     @Test
-    func usesConfiguredDeveloperBuildTypeWhenRequested() throws {
-        let build = try Build.parse(["--dev"])
+    func forwardsExplicitBuildTypeToCraft() throws {
+        let build = try Build.parse(["--build-type", "Release"])
 
-        #expect(build.craftBuildTypeOptions.isEmpty)
-        #expect(build.developerBuildOptions == ["--variables", "BuildType=${Variables:DeveloperBuildType}"])
-    }
-
-    @Test(arguments: [[], ["--dev"]])
-    func explicitBuildTypeWinsInBothModes(_ mode: [String]) throws {
-        let build = try Build.parse(mode + ["--build-type", "Release"])
-        let expected = ["--buildtype", "Release", "--options", "nextcloud-client.buildType=Release"]
-
-        #expect(build.craftBuildTypeOptions == expected)
-        #expect(build.developerBuildOptions.isEmpty)
+        #expect(build.craftBuildTypeOptions == ["--buildtype", "Release"])
     }
 
     @Test(arguments: [("--build-tests", "True"), ("--no-build-tests", "False")])

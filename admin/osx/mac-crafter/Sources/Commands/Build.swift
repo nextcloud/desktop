@@ -95,7 +95,7 @@ struct Build: AsyncParsableCommand {
 
     var craftBuildTypeOptions: [String] {
         guard let buildType else { return [] }
-        return ["--buildtype", buildType, "--options", "\(craftBlueprintName).buildType=\(buildType)"]
+        return ["--buildtype", buildType]
     }
 
     var craftBuildTestsOptions: [String] {
@@ -103,9 +103,22 @@ struct Build: AsyncParsableCommand {
         return ["--options", "\(craftBlueprintName).buildTests=\(buildTests ? "True" : "False")"]
     }
 
-    var developerBuildOptions: [String] {
-        guard dev, buildType == nil else { return [] }
-        return ["--variables", "BuildType=${Variables:DeveloperBuildType}"]
+    func readBuildSettings(
+        at file: URL,
+        target: String,
+        craftMasterDirectory: URL
+    ) throws -> (configuration: CraftMasterConfiguration, buildType: String) {
+        let variable = dev ? "DeveloperBuildType" : "BuildType"
+        let configuration = try CraftMasterConfiguration(
+            at: file,
+            target: target,
+            craftMasterDirectory: craftMasterDirectory,
+            buildTypeVariable: buildType == nil ? variable : nil
+        )
+        guard let selectedBuildType = buildType ?? configuration.buildType else {
+            throw MacCrafterError.craftError("Set [Variables] \(variable) in \(file.path).")
+        }
+        return (configuration, selectedBuildType)
     }
     
     ///
@@ -192,7 +205,11 @@ struct Build: AsyncParsableCommand {
             }
         }
 
-        let settings = try CraftMasterConfiguration(at: craftMasterIni, target: craftTarget, craftMasterDirectory: craftMasterDir)
+        let (settings, selectedBuildType) = try readBuildSettings(
+            at: craftMasterIni,
+            target: craftTarget,
+            craftMasterDirectory: craftMasterDir
+        )
         let craftMasterArguments = [
             "python3",
             craftMasterPy.path,
@@ -200,11 +217,12 @@ struct Build: AsyncParsableCommand {
             craftMasterIni.path,
             "--target",
             craftTarget,
+            "-c",
         ]
         let offlineOptions = offline ? ["--offline"] : []
 
-        func craft(_ arguments: [String], masterOptions: [String] = []) async -> Int32 {
-            await mac_crafter.run("/usr/bin/env", craftMasterArguments + masterOptions + ["-c"] + offlineOptions + arguments)
+        func craft(_ arguments: [String]) async -> Int32 {
+            await mac_crafter.run("/usr/bin/env", craftMasterArguments + offlineOptions + arguments)
         }
 
         if configureCraft {
@@ -239,6 +257,7 @@ struct Build: AsyncParsableCommand {
         var craftOptions = [
             "\(craftBlueprintName).srcDir=\(repoRootURL.path)",
             "\(craftBlueprintName).osxArchs=\(arch)",
+            "\(craftBlueprintName).buildType=\(selectedBuildType)",
             "\(craftBlueprintName).buildMacOSBundle=\(disableAppBundle ? "False" : "True")",
             "\(craftBlueprintName).buildFileProviderModule=\(buildFileProviderModule ? "True" : "False")"
         ]
@@ -323,31 +342,15 @@ struct Build: AsyncParsableCommand {
         let options = craftOptions.flatMap { ["--options", $0] } + craftBuildTestsOptions
         let buildArguments = craftBuildTypeOptions + buildMode + options + [craftBlueprintName]
 
-        guard await craft(buildArguments, masterOptions: developerBuildOptions) == 0 else {
+        guard await craft(buildArguments) == 0 else {
             // Troubleshooting: This can happen because a CraftMaster repository was cloned which does not contain the commit defined in craftmaster.ini of this project due to use of customized forks.
             throw MacCrafterError.craftError("Error crafting Nextcloud Desktop Client.")
         }
 
         // MARK: Debug Symbols
 
-        let buildType: String
-        if let explicitBuildType = self.buildType {
-            buildType = explicitBuildType
-        } else {
-            // Ask the initialized checkout so CraftMaster does not regenerate its settings or re-clone it.
-            let bin = URL(fileURLWithPath: settings.craftRoot).appendingPathComponent("craft/bin")
-            let python = ["python3", "-X", "utf8", "-u"]
-            let setup = bin.appendingPathComponent("CraftSetupHelper.py").path
-            let ciMode = try await craftQuery(python + [setup, "--get", "ContinuousIntegration", "Enabled", "False"])
-            // Craft enables CI mode for --get. Keep the recipe in the same mode as the build.
-            let ciOptions = ["--options", "[ContinuousIntegration]Enabled=\(ciMode)"]
-            let craftScript = bin.appendingPathComponent("craft.py").path
-            let arguments = python + [craftScript] + offlineOptions + ciOptions + options
-            buildType = try await craftQuery(arguments + ["-q", "--get", "buildType", craftBlueprintName])
-        }
-
         let clientAppURL = clientBuildURL
-            .appendingPathComponent("image-\(buildType)-master")
+            .appendingPathComponent("image-\(selectedBuildType)-master")
             .appendingPathComponent("\(appName).app")
 
         // When building in dev mode, copy dSYM bundles into the build directory
@@ -365,7 +368,7 @@ struct Build: AsyncParsableCommand {
 
         if dev {
             let dSYM = clientBuildURL
-                .appendingPathComponent("image-\(buildType)-master-dbg")
+                .appendingPathComponent("image-\(selectedBuildType)-master-dbg")
                 .appendingPathComponent("\(appName).app.dSYM")
 
             let dSYMDestination = buildURL.appendingPathComponent("\(appName).app.dSYM")
@@ -393,7 +396,7 @@ struct Build: AsyncParsableCommand {
                 .appendingPathComponent("build")
                 .appendingPathComponent("shell_integration")
                 .appendingPathComponent("MacOSX")
-                .appendingPathComponent(buildType)
+                .appendingPathComponent(selectedBuildType)
 
             guard fm.fileExists(atPath: shellIntegrationBuildDir.path) else {
                 Log.info("Shell integration build directory not found, skipping extension dSYM copy: \(shellIntegrationBuildDir.path)")

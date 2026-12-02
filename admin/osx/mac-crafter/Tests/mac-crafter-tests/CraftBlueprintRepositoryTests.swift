@@ -23,18 +23,4 @@ struct CraftBlueprintRepositoryTests {
     func preservesExplicitPins(_ revision: String) {
         #expect(craftBlueprintRepository(repositoryURL, branch: nil, revision: revision) == "\(repositoryURL)||\(revision)")
     }
-
-    @Test
-    func readsLastLineOfCraftOutput() async throws {
-        let value = try await craftQuery(["/usr/bin/printf", "%s\n", "Generate Settings", "MinSizeRel"])
-
-        #expect(value == "MinSizeRel")
-    }
-
-    @Test(arguments: ["/usr/bin/false", "/usr/bin/true"])
-    func rejectsFailedOrEmptyQuery(_ command: String) async {
-        await #expect(throws: MacCrafterError.self) {
-            try await craftQuery([command])
-        }
-    }
 }

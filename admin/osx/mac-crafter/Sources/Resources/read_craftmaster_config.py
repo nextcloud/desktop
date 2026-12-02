@@ -3,13 +3,12 @@
 
 from contextlib import redirect_stdout
 import json
-import os
 import sys
 from pathlib import Path
 
 
 def main():
-    path, target, craftmaster_directory = sys.argv[1:]
+    path, target, craftmaster_directory, build_type_variable = sys.argv[1:]
     config_file = Path(craftmaster_directory).absolute() / "Config.py"
     if not config_file.is_file():
         raise FileNotFoundError(f"CraftMaster configuration module does not exist: {config_file}")
@@ -26,8 +25,7 @@ def main():
 
     config = ReadOnlyConfig([Path(path).absolute()], variables=None)
 
-    work_dir = Path(config.get("Variables", "Root", default=str(config_file.parent.parent)))
-    craft_root = Path(os.path.abspath(work_dir / config.get("Settings", "Root", default=target, target=target)))
+    build_type = config.get("Variables", build_type_variable, default=None) if build_type_variable else None
 
     def blueprint_value(key):
         return config.get("BlueprintSettings", key, default=None, target=target) or None
@@ -45,7 +43,7 @@ def main():
         "clientBlueprintsURL": blueprint_url("NextcloudBlueprintsURL"),
         "clientBlueprintsBranch": blueprint_value("craft/craft-blueprints-nextcloud.branch"),
         "clientBlueprintsRevision": blueprint_value("craft/craft-blueprints-nextcloud.revision"),
-        "craftRoot": str(craft_root),
+        "buildType": (build_type or "").strip() or None,
     }
 
 

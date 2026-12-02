@@ -88,26 +88,64 @@ struct CraftMasterConfigurationTests {
         }
     }
 
-    @Test
-    func resolvesConfiguredTargetRoot() throws {
-        let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("mac-crafter work \(UUID())")
+    @Test(arguments: [
+        ([], "RelWithDebInfo"),
+        (["--dev"], "Debug"),
+        (["--build-type", "Release"], "Release"),
+        (["--dev", "--build-type", "Release"], "Release"),
+    ])
+    func selectsClientBuildType(_ arguments: [String], expected: String) throws {
+        let fixtureEnvironment = """
+
+        import os
+        os.environ["MAC_CRAFTER_TEST_BUILD_TYPE"] = " RelWithDebInfo "
+
+        """
         let contents = """
         \(repositoryVariables)
-        Root = \(workRoot.path)
-        TargetFolder = selected target
+        BuildType = ${Env:MAC_CRAFTER_TEST_BUILD_TYPE}
+        DeveloperBuildType = Debug
+        """
 
-        [Settings]
-        Root = default target
+        try withConfiguration(contents, fixtureSuffix: fixtureEnvironment) { file, craftMasterDirectory in
+            let build = try Build.parse(arguments)
+            let settings = try build.readBuildSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-        [\(target)-Settings]
-        Root = ${Variables:TargetFolder}
+            #expect(settings.buildType == expected)
+        }
+    }
+
+    @Test(arguments: [
+        ([], "BuildType"),
+        (["--dev"], "DeveloperBuildType"),
+    ])
+    func rejectsMissingSelectedBuildType(_ arguments: [String], variable: String) throws {
+        try withConfiguration(repositoryVariables) { file, craftMasterDirectory in
+            let build = try Build.parse(arguments)
+            let error = #expect(throws: MacCrafterError.self) {
+                try build.readBuildSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            }
+
+            #expect(error?.description.contains("[Variables] \(variable)") == true)
+        }
+    }
+
+    @Test
+    func leavesUnusedDeveloperBuildTypeUnresolved() throws {
+        let contents = """
+        \(repositoryVariables)
+        BuildType = RelWithDebInfo
+        DeveloperBuildType = ${Variables:MissingDeveloperType}
         """
 
         try withConfiguration(contents) { file, craftMasterDirectory in
-            let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
-            let expectedPath = workRoot.appendingPathComponent("selected target").path
+            let ordinary = try Build.parse([])
+            let explicit = try Build.parse(["--dev", "--build-type", "Release"])
+            let ordinarySettings = try ordinary.readBuildSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
+            let explicitSettings = try explicit.readBuildSettings(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
-            #expect(settings.craftRoot == expectedPath)
+            #expect(ordinarySettings.buildType == "RelWithDebInfo")
+            #expect(explicitSettings.buildType == "Release")
         }
     }
 
