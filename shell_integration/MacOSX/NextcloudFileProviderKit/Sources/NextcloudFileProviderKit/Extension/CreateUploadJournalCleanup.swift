@@ -72,7 +72,7 @@ final class CreateUploadJournalCleanup: Sendable {
                 guard state.barrierID == snapshot.id, let database = state.database else { return false }
                 state.barrierID = nil
                 guard error == nil else { return false }
-                // A create can start using a snapshotted attempt while the barrier is outstanding.
+                // A create can load an attempt or restore its original token while the barrier is outstanding.
                 guard state.createRevision == snapshot.revision else { return true }
                 database.discardPendingCreateUploads(attemptIdentifiers: snapshot.attempts)
                 return false

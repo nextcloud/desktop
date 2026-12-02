@@ -63,6 +63,9 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     private static let uploadedModificationDate = Date(timeIntervalSince1970: 1_700_000_000)
     private static let differentContents = Data("edited contents".utf8)
     private static let differentChecksum = "SHA256:9369c08d1eda93053bb7eb7762af624349d64dd00a876230f5c524b7925b9281"
+    private static let replacementContents = Data("edited contents v2".utf8)
+    private static let replacementChecksum = "SHA256:d37a589c1b8e2237e61d8e1adf913933f4abec870df45f092fa8007d0fb738b2"
+    private static let editedRetryChunkSizes: [Int?] = [nil, 4]
 
     var rootItem: MockRemoteItem!
     static let dbManager = try! FilesDatabaseManager(account: account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("test"), log: FileProviderLogMock())
@@ -484,7 +487,6 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         remoteContents: Data = ItemCreateTests.attemptedContents,
         remoteModificationDate: Date = ItemCreateTests.uploadedModificationDate,
         remoteListsModificationDate: Bool = true,
-        retryContents: Data = ItemCreateTests.attemptedContents,
         modificationDate: Date? = ItemCreateTests.uploadedModificationDate.addingTimeInterval(0.5),
         firstFailure: (remoteError: NKError, fileProviderCode: NSFileProviderError.Code)? = (
             NKError(error: URLError(.networkConnectionLost)),
@@ -669,7 +671,6 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
                     : nil
             }
         }
-        try retryContents.write(to: contents)
         let dbManager = try openDatabase()
         let (item, error) = await create(using: dbManager)
 
@@ -678,19 +679,18 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(rootItem.children.count, 1)
         XCTAssertEqual(remoteItem.data, remoteContents)
         XCTAssertNil(dbManager.itemMetadata(ocId: templateMetadata.ocId))
-        let hasMatchingPriorAttempt = committedBeforeReply && retryContents == Self.attemptedContents
         XCTAssertEqual(
             dbManager.pendingCreateUpload(itemIdentifier: templateMetadata.ocId)?.checksum,
-            hasMatchingPriorAttempt && !shouldRecover ? Self.attemptedChecksum : nil
+            committedBeforeReply && !shouldRecover ? Self.attemptedChecksum : nil
         )
-        if hasMatchingPriorAttempt {
+        if committedBeforeReply {
             XCTAssertEqual(retryTargetReads, destinationInitiallyAbsent ? 2 : 1)
             if forcedChunkSize == nil {
                 XCTAssertEqual(remoteInterface.uploadOperationCount, destinationInitiallyAbsent ? 2 : 1)
             }
         }
         if forcedChunkSize != nil {
-            let skippedChunkUpload = collidedOnAssembly || (hasMatchingPriorAttempt && !destinationInitiallyAbsent)
+            let skippedChunkUpload = collidedOnAssembly || (committedBeforeReply && !destinationInitiallyAbsent)
             XCTAssertEqual(remoteInterface.chunkUploadOperationCount, skippedChunkUpload ? 1 : 2)
         }
         if shouldRecover {
@@ -791,11 +791,245 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testCreateKeepsCollisionAfterLostResponseWhenLocalContentsChanged() async throws {
-        try await assertCreateChecksumRecovery(
-            remoteChecksum: Self.attemptedChecksum,
-            retryContents: Self.differentContents
+    private enum EditedCreateRetryResult {
+        case updated
+        case missingChecksum
+        case differentChecksum
+        case destinationChanged
+        case replyLost
+        case writeNotApplied
+    }
+
+    private func assertEditedCreateRetry(chunkSize: Int?, result: EditedCreateRetryResult) async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        setUpDatabase(dbManager)
+        let filename = "edited-retry.txt"
+        let destination = account.davFilesUrl + "/" + filename
+        let previousEtag = "earlier-etag"
+        let remoteContents = result == .differentChecksum ? Self.differentContents : Self.attemptedContents
+        let file = MockRemoteItem(
+            identifier: "earlier-upload-id",
+            versionIdentifier: previousEtag,
+            name: filename,
+            remotePath: destination,
+            modificationDate: Self.uploadedModificationDate,
+            data: remoteContents,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
         )
+        file.parent = rootItem
+        rootItem.children = [file]
+
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
+        remoteInterface.targetChecksumsByPath[destination] = switch result {
+            case .updated, .destinationChanged, .replyLost, .writeNotApplied: Self.attemptedChecksum
+            case .missingChecksum: nil
+            case .differentChecksum: Self.differentChecksum
+        }
+        if result == .destinationChanged {
+            remoteInterface.uploadHandler = { [weak remoteInterface] in
+                guard let remoteInterface, let destinationItem = remoteInterface.rootItem?.children.first else { return }
+                destinationItem.data = Self.differentContents
+                destinationItem.versionIdentifier = "newer-etag"
+                remoteInterface.targetChecksumsByPath[destination] = Self.differentChecksum
+            }
+        }
+        if result == .replyLost {
+            remoteInterface.uploadReplyError = NKError(error: URLError(.networkConnectionLost))
+        } else if result == .writeNotApplied {
+            remoteInterface.uploadError = NKError(error: URLError(.networkConnectionLost))
+        }
+
+        let updatedContents = result == .missingChecksum ? Self.differentContents : Self.replacementContents
+        let localURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try updatedContents.write(to: localURL)
+        defer { try? FileManager.default.removeItem(at: localURL) }
+        var metadata = SendableItemMetadata(ocId: "local-create-id", fileName: filename, account: account)
+        metadata.classFile = NKTypeClassFile.document.rawValue
+        metadata.date = Self.uploadedModificationDate
+        XCTAssertTrue(dbManager.recordPendingCreateUpload(.init(
+            account: account.ncKitAccount,
+            itemIdentifier: metadata.ocId,
+            remotePath: destination,
+            checksum: Self.attemptedChecksum
+        )))
+        let template = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+        func create() async -> (Item?, Error?) {
+            await Item.create(
+                basedOn: template,
+                contents: localURL,
+                account: account,
+                remoteInterface: remoteInterface,
+                forcedChunkSize: chunkSize,
+                progress: Progress(),
+                dbManager: dbManager,
+                log: FileProviderLogMock()
+            )
+        }
+
+        if result == .replyLost || result == .writeNotApplied {
+            let (created, error) = await create()
+
+            XCTAssertNil(created)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+            XCTAssertEqual(file.data, result == .replyLost ? updatedContents : remoteContents)
+            let pendingReplacement = dbManager.pendingCreateUpload(itemIdentifier: metadata.ocId)
+            XCTAssertEqual(pendingReplacement?.checksum, Self.replacementChecksum)
+            XCTAssertEqual(pendingReplacement?.baseOcId, file.identifier)
+            XCTAssertEqual(pendingReplacement?.baseEtag, previousEtag)
+            XCTAssertNil(dbManager.itemMetadata(ocId: file.identifier))
+
+            remoteInterface.uploadReplyError = nil
+            remoteInterface.uploadError = nil
+            if result == .replyLost {
+                file.versionIdentifier = "replacement-etag"
+                remoteInterface.targetChecksumsByPath[destination] = Self.replacementChecksum
+            } else {
+                remoteInterface.targetChecksumsByPath[destination] = nil
+            }
+        }
+
+        let (created, error) = await create()
+
+        XCTAssertEqual(rootItem.children.map(\.identifier), [file.identifier])
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+        switch result {
+            case .updated, .replyLost, .writeNotApplied:
+                XCTAssertNil(error)
+                XCTAssertEqual(created?.itemIdentifier.rawValue, file.identifier)
+                XCTAssertEqual(created?.metadata.etag, file.versionIdentifier)
+                XCTAssertEqual(file.data, updatedContents)
+                XCTAssertEqual(dbManager.itemMetadata(ocId: file.identifier)?.size, Int64(updatedContents.count))
+                XCTAssertNil(dbManager.pendingCreateUpload(itemIdentifier: metadata.ocId))
+                if chunkSize == nil {
+                    XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(previousEtag)\"")
+                    XCTAssertNil(remoteInterface.lastUploadIfNoneMatchHeader)
+                    XCTAssertEqual(remoteInterface.lastUploadChecksumHeader, Self.replacementChecksum)
+                } else {
+                    XCTAssertEqual(remoteInterface.chunkUploadOperationCount, result == .writeNotApplied ? 2 : 1)
+                    XCTAssertEqual(remoteInterface.lastChunkedUploadOverwrite, true)
+                    XCTAssertEqual(remoteInterface.lastChunkedUploadDestinationEtag, previousEtag)
+                    XCTAssertEqual(remoteInterface.lastChunkAssemblyChecksum, Self.replacementChecksum)
+                }
+                XCTAssertEqual(remoteInterface.uploadOperationCount, result == .writeNotApplied ? 2 : 1)
+            case .missingChecksum, .differentChecksum:
+                XCTAssertNil(created)
+                XCTAssertEqual((error as? NSFileProviderError)?.code, .filenameCollision)
+                XCTAssertEqual(file.data, remoteContents)
+                XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+                XCTAssertEqual(remoteInterface.chunkUploadOperationCount, 0)
+            case .destinationChanged:
+                XCTAssertNil(created)
+                XCTAssertEqual((error as? NSFileProviderError)?.code, .filenameCollision)
+                XCTAssertEqual(file.data, Self.differentContents)
+                XCTAssertEqual(file.versionIdentifier, "newer-etag")
+                XCTAssertNil(dbManager.itemMetadata(ocId: file.identifier))
+                XCTAssertEqual(dbManager.pendingCreateUpload(itemIdentifier: metadata.ocId)?.checksum, Self.attemptedChecksum)
+                XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        }
+    }
+
+    func testCreateUpdatesEarlierUploadAfterLocalEdit() async throws {
+        for chunkSize in Self.editedRetryChunkSizes {
+            try await assertEditedCreateRetry(chunkSize: chunkSize, result: .updated)
+        }
+    }
+
+    func testCreateDoesNotUpdateEarlierUploadWithoutMatchingRemoteChecksum() async throws {
+        for chunkSize in Self.editedRetryChunkSizes {
+            try await assertEditedCreateRetry(chunkSize: chunkSize, result: .missingChecksum)
+            try await assertEditedCreateRetry(chunkSize: chunkSize, result: .differentChecksum)
+        }
+    }
+
+    func testCreateKeepsNewerDestinationAfterEarlierUploadIsRecognized() async throws {
+        for chunkSize in Self.editedRetryChunkSizes {
+            try await assertEditedCreateRetry(chunkSize: chunkSize, result: .destinationChanged)
+        }
+    }
+
+    func testCreateRecoversUpdatedContentsAfterReplacementReplyIsLost() async throws {
+        for chunkSize in Self.editedRetryChunkSizes {
+            try await assertEditedCreateRetry(chunkSize: chunkSize, result: .replyLost)
+        }
+    }
+
+    func testCreateRetriesReplacementWhenTheOriginalServerVersionRemains() async throws {
+        for chunkSize in Self.editedRetryChunkSizes {
+            try await assertEditedCreateRetry(chunkSize: chunkSize, result: .writeNotApplied)
+        }
+    }
+
+    func testConcurrentCreateForSameItemReturnsRetryableError() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
+        let (uploadStarted, started) = AsyncStream<Bool>.makeStream()
+        let (uploadCanFinish, release) = AsyncStream<Void>.makeStream()
+        remoteInterface.uploadHandler = {
+            started.yield(true)
+            var iterator = uploadCanFinish.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        let filename = "concurrent-create.txt"
+        let localURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Self.attemptedContents.write(to: localURL)
+        defer { try? FileManager.default.removeItem(at: localURL) }
+        var metadata = SendableItemMetadata(ocId: "same-local-id", fileName: filename, account: account)
+        metadata.classFile = NKTypeClassFile.document.rawValue
+        let template = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+        let create: @Sendable () async -> (Item?, Error?) = {
+            await Item.create(
+                basedOn: template,
+                contents: localURL,
+                account: account,
+                remoteInterface: remoteInterface,
+                progress: Progress(),
+                dbManager: dbManager,
+                log: FileProviderLogMock()
+            )
+        }
+
+        let first = Task { await create() }
+        defer {
+            release.finish()
+            started.finish()
+            first.cancel()
+        }
+        let didStartUpload = try await nextTestValue(from: uploadStarted)
+        XCTAssertEqual(didStartUpload, true)
+
+        let second = Task { await create() }
+        defer { second.cancel() }
+        let (simultaneousItem, simultaneousError) = try await testTaskValue(of: second)
+        XCTAssertNil(simultaneousItem)
+        XCTAssertEqual((simultaneousError as? NSFileProviderError)?.code, .serverUnreachable)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+
+        release.finish()
+        let (created, error) = try await testTaskValue(of: first)
+        XCTAssertNil(error)
+        let createdIdentifier = try XCTUnwrap(created?.itemIdentifier.rawValue)
+        XCTAssertEqual(rootItem.children.map(\.identifier), [createdIdentifier])
+        XCTAssertEqual(dbManager.itemMetadata(ocId: createdIdentifier)?.uploaded, true)
+        XCTAssertNil(dbManager.pendingCreateUpload(itemIdentifier: metadata.ocId))
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
     }
 
     func testCreateKeepsCollisionForMatchingChecksumWithNoPriorAttempt() async throws {

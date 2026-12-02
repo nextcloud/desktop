@@ -5,9 +5,12 @@
 import Foundation
 import NextcloudFileProviderXPC
 import NextcloudKit
+import os
 import UniformTypeIdentifiers
 
 public extension Item {
+    private static let activeFileCreates = OSAllocatedUnfairLock(initialState: [String: Set<NSFileProviderItemIdentifier>]())
+
     ///
     /// Create a new folder on the server.
     ///
@@ -146,7 +149,23 @@ public extension Item {
         log: any FileProviderLogging
     ) async -> (Item?, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
-        let taskHandler: @Sendable (URLSessionTask) -> Void = { [itemIdentifier = itemTemplate.itemIdentifier] task in
+        let itemIdentifier = itemTemplate.itemIdentifier
+        let admitted = activeFileCreates.withLock {
+            $0[account.ncKitAccount, default: []].insert(itemIdentifier).inserted
+        }
+        guard admitted else {
+            return (nil, NSFileProviderError(.serverUnreachable))
+        }
+        defer {
+            activeFileCreates.withLock { creates in
+                creates[account.ncKitAccount]?.remove(itemIdentifier)
+                if creates[account.ncKitAccount]?.isEmpty == true {
+                    creates.removeValue(forKey: account.ncKitAccount)
+                }
+            }
+        }
+
+        let taskHandler: @Sendable (URLSessionTask) -> Void = { task in
             if let domain {
                 NSFileProviderManager(for: domain)?.register(
                     task,
@@ -162,7 +181,7 @@ public extension Item {
             usingRemoteInterface: remoteInterface,
             withAccount: account,
             inChunksSized: forcedChunkSize,
-            forItemWithIdentifier: itemTemplate.itemIdentifier.rawValue,
+            forItemWithIdentifier: itemIdentifier.rawValue,
             dbManager: dbManager,
             progress: progress,
             creationDate: itemTemplate.creationDate as? Date,

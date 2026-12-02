@@ -49,7 +49,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "3c354ee7197939ef46b8318fc9b165002ec1d62f963ba2d41c32a8a024b52e09", "Schema:\n\(schema)")
+            #expect(digest == "b165bf19eef507128bb9d0ef3b9954c59dd09daa7af2a67fbcaf39095340e9f8", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -70,14 +70,46 @@ extension DatabaseTestSuites {
             #expect(version == StoreVersion.current)
         }
 
-        @Test func initialSchemaIncludesTheCreateUploadJournal() throws {
+        @Test(arguments: [false, true])
+        func migratingV1PreservesAnyCreateUploadJournal(legacyJournalExists: Bool) throws {
             let database = try DatabaseQueue()
             try DatabaseSchema.migrator.migrate(database, upTo: "v1_initial")
+            #expect(try database.read { db in try !db.tableExists(PendingCreateUploadRecord.databaseTableName) })
 
-            #expect(try database.read { db in try db.tableExists(PendingCreateUploadRecord.databaseTableName) })
+            if legacyJournalExists {
+                try database.write { db in
+                    try db.execute(sql: """
+                    CREATE TABLE pendingCreateUpload (
+                        account TEXT NOT NULL,
+                        itemIdentifier TEXT NOT NULL,
+                        remotePath TEXT NOT NULL,
+                        checksum TEXT NOT NULL,
+                        attemptIdentifier TEXT NOT NULL UNIQUE,
+                        startedAt DOUBLE NOT NULL,
+                        PRIMARY KEY(account, itemIdentifier)
+                    )
+                    """)
+                    try db.execute(sql: """
+                    INSERT INTO pendingCreateUpload VALUES ('account', 'template', '/file.txt', 'checksum', 'attempt', 100)
+                    """)
+                }
+            }
+
+            try DatabaseSchema.migrator.migrate(database)
+            let rows = try database.read { db in
+                try PendingCreateUploadRecord.fetchAll(db)
+            }
+            #expect(rows.count == (legacyJournalExists ? 1 : 0))
+            if legacyJournalExists {
+                let row = try #require(rows.first)
+                #expect(row.checksum == "checksum")
+                #expect(row.attemptIdentifier == "attempt")
+                #expect(row.baseOcId == nil)
+                #expect(row.baseEtag == nil)
+            }
         }
 
-        @Test func oldPendingCreateUploadSurvivesReopeningAndStaleCleanupKeepsTheNewAttempt() throws {
+        @Test func oldPendingCreateUploadSurvivesReopeningAndRejectsStaleChanges() throws {
             let account = DatabaseTestSuites.account
             let attempt = PendingCreateUploadRecord(
                 account: account.ncKitAccount,
@@ -110,14 +142,26 @@ extension DatabaseTestSuites {
                 account: account.ncKitAccount,
                 itemIdentifier: attempt.itemIdentifier,
                 remotePath: account.davFilesUrl + "/renamed.txt",
-                checksum: attempt.checksum
+                checksum: "SHA256:" + String(repeating: "b", count: 64),
+                baseOcId: "original",
+                baseEtag: "original-etag"
             )
-            try #require(reopened.recordPendingCreateUpload(newer))
+            #expect(!reopened.recordPendingCreateUpload(newer))
+            try #require(reopened.recordPendingCreateUpload(newer, replacing: attempt))
+            let newerPersisted = try #require(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier))
+            #expect(newerPersisted.checksum == newer.checksum)
+            #expect(newerPersisted.baseOcId == "original")
+            #expect(newerPersisted.baseEtag == "original-etag")
+            #expect(!manager.recordPendingCreateUpload(newer, replacing: attempt))
+            try #require(manager.recordPendingCreateUpload(attempt, replacing: newer))
+            #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+            try #require(reopened.recordPendingCreateUpload(newer, replacing: attempt))
             manager.discardPendingCreateUpload(attempt)
             #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == newer.attemptIdentifier)
 
             let originalFile = DatabaseTestSuites.makeFile(ocId: "original", fileName: "file.txt")
-            #expect(manager.saveCreatedFile(originalFile, attempt: attempt))
+            #expect(!manager.saveCreatedFile(originalFile, attempt: attempt))
+            #expect(manager.itemMetadata(ocId: originalFile.ocId) == nil)
             #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == newer.attemptIdentifier)
 
             let renamedFile = DatabaseTestSuites.makeFile(ocId: "renamed", fileName: "renamed.txt")
@@ -147,7 +191,7 @@ extension DatabaseTestSuites {
             let completeBarrier = try #require(barriers.withLock { $0.first })
 
             let editedAttempt = makePendingCreateAttempt(for: oldAttempt.itemIdentifier)
-            try #require(manager.recordPendingCreateUpload(editedAttempt))
+            try #require(manager.recordPendingCreateUpload(editedAttempt, replacing: oldAttempt))
             let newAttempt = makePendingCreateAttempt(for: "new-item")
             try #require(manager.recordPendingCreateUpload(newAttempt))
             completeBarrier(fails ? URLError(.notConnectedToInternet) : nil)
@@ -237,6 +281,22 @@ extension DatabaseTestSuites {
                     arguments: [attempt.attemptIdentifier]
                 )
             }
+        }
+
+        @Test func failedCreateMetadataWriteKeepsTheJournal() throws {
+            let account = DatabaseTestSuites.account
+            let attempt = PendingCreateUploadRecord(
+                account: account.ncKitAccount,
+                itemIdentifier: "template-id",
+                remotePath: account.davFilesUrl + "/file.txt",
+                checksum: "SHA256:" + String(repeating: "a", count: 64)
+            )
+            try #require(manager.recordPendingCreateUpload(attempt))
+            try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
+
+            let file = DatabaseTestSuites.makeFile(ocId: "file-id", fileName: "file.txt")
+            #expect(!manager.saveCreatedFile(file, attempt: attempt))
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
         }
 
         @Test func aCorruptDatabaseFileIsSetAsideAndReplaced() throws {

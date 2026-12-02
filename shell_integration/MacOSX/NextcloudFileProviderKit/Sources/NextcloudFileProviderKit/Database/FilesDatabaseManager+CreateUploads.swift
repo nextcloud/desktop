@@ -32,8 +32,17 @@ extension FilesDatabaseManager {
         }
     }
 
-    func recordPendingCreateUpload(_ attempt: PendingCreateUploadRecord) -> Bool {
+    func recordPendingCreateUpload(
+        _ attempt: PendingCreateUploadRecord,
+        replacing previous: PendingCreateUploadRecord? = nil
+    ) -> Bool {
         write("Could not record the pending create upload.", [.item: attempt.itemIdentifier]) { db in
+            let current = try PendingCreateUploadRecord
+                .filter(sql: "account = ? AND itemIdentifier = ?", arguments: [attempt.account, attempt.itemIdentifier])
+                .fetchOne(db)
+            guard current?.attemptIdentifier == previous?.attemptIdentifier else {
+                return false
+            }
             try attempt.upsert(db)
             return true
         } ?? false
@@ -47,10 +56,13 @@ extension FilesDatabaseManager {
 
     func saveCreatedFile(_ metadata: SendableItemMetadata, attempt: PendingCreateUploadRecord?) -> Bool {
         write("Could not save the created file.", [.item: metadata.ocId]) { db in
-            try insertItemMetadata(metadata, in: db)
             if let attempt {
-                _ = try PendingCreateUploadRecord.filter(Column("attemptIdentifier") == attempt.attemptIdentifier).deleteAll(db)
+                let removed = try PendingCreateUploadRecord
+                    .filter(Column("attemptIdentifier") == attempt.attemptIdentifier)
+                    .deleteAll(db)
+                guard removed == 1 else { return false }
             }
+            try insertItemMetadata(metadata, in: db)
             return true
         } ?? false
     }

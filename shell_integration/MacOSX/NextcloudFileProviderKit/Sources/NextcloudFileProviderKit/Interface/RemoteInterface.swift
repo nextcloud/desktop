@@ -52,6 +52,7 @@ public protocol RemoteInterface: Sendable {
         creationDate: Date?,
         modificationDate: Date?,
         overwrite: Bool,
+        destinationEtag: String?,
         account: Account,
         options: NKRequestOptions,
         currentNumChunksUpdateHandler: @escaping (_ num: Int) -> Void,

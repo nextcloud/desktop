@@ -58,6 +58,7 @@ public struct TestableRemoteInterface: RemoteInterface, @unchecked Sendable {
         creationDate _: Date?,
         modificationDate _: Date?,
         overwrite _: Bool,
+        destinationEtag _: String?,
         account _: Account,
         options _: NKRequestOptions,
         currentNumChunksUpdateHandler _: @escaping (Int) -> Void,
