@@ -32,6 +32,8 @@ Download and install the client:
 - [All releases](https://github.com/nextcloud-releases/desktop/releases)<br>
 - [Daily builds](https://download.nextcloud.com/desktop/daily)
 
+On Linux, the releases above are AppImages. See [Using the official AppImage](doc/appimage.md) for how to run one and what it can and cannot do.
+
 ## Reporting issues 🐛
 If you find any bugs or have any suggestion for improvement, please
 [open an issue in this repository](https://github.com/nextcloud/desktop/issues).
