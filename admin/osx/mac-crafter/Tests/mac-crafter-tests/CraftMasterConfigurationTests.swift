@@ -72,10 +72,16 @@ struct CraftMasterConfigurationTests {
 
     @Test
     func readsSettingsWhenCraftMasterWritesDiagnostics() throws {
-        let diagnostic = "\nimport sys\nprint('CraftMaster fixture diagnostic', file=sys.stderr)\n"
+        let diagnostics = """
+
+        import sys
+        print("CraftMaster fixture stdout diagnostic")
+        print("CraftMaster fixture stderr diagnostic", file=sys.stderr)
+
+        """
 
         let contents = "\(repositoryVariables)\n[BlueprintSettings]\ncraft/craft-blueprints-kde.branch = testing\n"
-        try withConfiguration(contents, fixtureSuffix: diagnostic) { file, craftMasterDirectory in
+        try withConfiguration(contents, fixtureSuffix: diagnostics) { file, craftMasterDirectory in
             let settings = try CraftMasterConfiguration(at: file, target: target, craftMasterDirectory: craftMasterDirectory)
 
             #expect(settings.kdeBlueprintsRepository == "\(kdeBlueprints)|testing|")
