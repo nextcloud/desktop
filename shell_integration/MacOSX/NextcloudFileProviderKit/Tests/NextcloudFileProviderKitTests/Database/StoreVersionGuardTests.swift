@@ -130,6 +130,44 @@ struct StoreVersionGuardTests {
         #expect(domainDefaults.latestSeenDatabaseVersion == StoreVersion.current)
     }
 
+    ///
+    /// A development build which applied an earlier form of `v1_initial` records that migration, so the migrator
+    /// skips the current one. Whether the file was stamped or not, it lacks the reported state columns.
+    ///
+    @Test(arguments: [0, StoreVersion.current])
+    func aFileMissingTheReportedStateColumnsIsSetUpFromScratch(recordedVersion: Int) throws {
+        let identity: String = try autoreleasepool {
+            let queue = try DatabaseQueue(path: databaseURL.path)
+            try DatabaseSchema.migrator.migrate(queue)
+            return try queue.write { db in
+                try db.execute(sql: """
+                DROP TRIGGER itemMetadata_revision;
+                ALTER TABLE itemMetadata DROP COLUMN revision;
+                ALTER TABLE itemMetadata DROP COLUMN reportedRevision;
+                ALTER TABLE itemMetadata ADD COLUMN reportedSyncTime REAL;
+                PRAGMA user_version = \(recordedVersion);
+                """)
+                try ItemMetadataRecord(DatabaseTestSuites.makeFile(ocId: "dropped", fileName: "dropped.txt")).upsertRow(db)
+                return try StoreIdentityRecord.ensure(in: db)
+            }
+        }
+        if recordedVersion > 0 {
+            var marker = domainDefaults
+            marker.latestSeenDatabaseVersion = recordedVersion
+        }
+
+        let manager = openManager()
+
+        let columns = try manager.writer.read { db in try db.columns(in: ItemMetadataRecord.databaseTableName).map(\.name) }
+        #expect(columns.contains("revision"))
+        #expect(columns.contains("reportedRevision"))
+        #expect(!columns.contains("reportedSyncTime"))
+        #expect(manager.itemMetadata(ocId: "dropped") == nil)
+        #expect(manager.storeIdentity != identity, "Anchors the system holds for the old file must expire.")
+        #expect(manager.pendingWorkingSetChanges(since: .distantPast) != nil, "The working-set query runs on the new file.")
+        #expect(StoreVersionGuard.recordedVersion(at: databaseURL) == StoreVersion.current)
+    }
+
     @Test func unknownMigrationsInTheFileCountAsNewer() throws {
         let earlier = openManager()
         earlier.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "dropped", fileName: "dropped.txt"))

@@ -168,7 +168,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     private static func openDatabase(at url: URL, label: String, logger: FileProviderLogger) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         do {
-            return try openPool(at: url, label: label)
+            return try openPool(at: url, label: label, logger: logger)
         } catch {
             guard isCorruptionError(error) else {
                 logger.fault("Could not open the metadata database.", [.url: url.path, .error: error])
@@ -181,7 +181,7 @@ public final class FilesDatabaseManager: Sendable {
         setAsideUnreadableDatabase(at: url, logger: logger)
 
         do {
-            return try openPool(at: url, label: label)
+            return try openPool(at: url, label: label, logger: logger)
         } catch {
             logger.fault("Could not open a fresh metadata database.", [.url: url.path, .error: error])
             throw OpenError.openFailed(url, underlying: error)
@@ -196,9 +196,26 @@ public final class FilesDatabaseManager: Sendable {
         return [ResultCode.SQLITE_CORRUPT, .SQLITE_NOTADB].contains(databaseError.resultCode.primaryResultCode)
     }
 
-    private static func openPool(at url: URL, label: String) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
-        let pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
+    /// Open and migrate the pool, then stamp the file with this build's store version.
+    ///
+    /// The migrator skips a migration whose identifier the file records, so a file from a development build which applied an earlier form of `v1_initial` but was never stamped, or was stamped with a version it does not match, lacks columns this build needs. Such a file is set up from scratch before it is stamped current.
+    ///
+    private static func openPool(at url: URL, label: String, logger: FileProviderLogger) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+        var pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
         try DatabaseSchema.migrator.migrate(pool)
+
+        let columns = try pool.read { db in
+            try Set(db.columns(in: ItemMetadataRecord.databaseTableName).map(\.name))
+        }
+
+        if !columns.isSuperset(of: [ItemMetadataRecord.revisionColumn.name, ItemMetadataRecord.reportedRevisionColumn.name]) {
+            logger.info("The metadata database lacks the reported state columns. Setting it up from scratch.", [.url: url.path])
+            try pool.close()
+            try StoreVersionGuard.resetStore(at: url, logger: logger)
+            pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
+            try DatabaseSchema.migrator.migrate(pool)
+        }
+
         let storeIdentity = try pool.write { db in
             try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
             return try StoreIdentityRecord.ensure(in: db)
