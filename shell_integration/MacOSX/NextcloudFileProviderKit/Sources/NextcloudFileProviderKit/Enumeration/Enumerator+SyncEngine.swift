@@ -5,98 +5,22 @@
 import NextcloudKit
 
 extension Enumerator {
-    static func handlePagedReadResults(
-        files: [NKFile],
-        pageIndex: Int,
-        dbManager: FilesDatabaseManager,
-        readStartedAt: Date? = nil,
-        log: any FileProviderLogging
-    ) -> (metadatas: [SendableItemMetadata]?, error: NKError?) {
-        let isFirstPage = pageIndex == 0
-        guard !isFirstPage || !files.isEmpty else {
-            return (nil, .invalidResponseError)
-        }
-
-        let signposter = EnumerationSignposter.signposter
-        let convAndPersistState = signposter.beginInterval(
-            "ConvertAndPersistPage",
-            id: signposter.makeSignpostID(),
-            "pageIndex=\(pageIndex) files=\(files.count)"
-        )
-        var itemCount = 0
-        defer { signposter.endInterval("ConvertAndPersistPage", convAndPersistState, "items=\(itemCount)") }
-
-        let clock = ContinuousClock()
-        let conversionStart = clock.now
-        var target: SendableItemMetadata?
-        if isFirstPage {
-            // The initial response includes the target. Persist its visit with the page and report only children.
-            var metadata = files[0].toItemMetadata()
-            if metadata.directory {
-                metadata.visitedDirectory = true
-            }
-            target = metadata
-        }
-
-        let children = files.dropFirst(isFirstPage ? 1 : 0).map { $0.toItemMetadata() }
-        let dbStart = clock.now
-        guard let metadatas = dbManager.persistPaginatedMetadata(
-            target: target,
-            children: children,
-            readStartedAt: readStartedAt
-        ) else {
-            return (nil, .metadataDatabaseWriteFailed)
-        }
-
-        itemCount = metadatas.count
-        let convAccum = dbStart - conversionStart
-        let dbSeconds = (clock.now - dbStart).fpSeconds
-        let dbRate = dbSeconds > 0 ? Double(itemCount) / dbSeconds : 0
-        FileProviderLogger(category: "Enumerator", log: log).performance(
-            "PERF ConvertAndPersistPage pageIndex=\(pageIndex) items=\(itemCount) conv_s=\(convAccum.fpSeconds) db_s=\(dbSeconds) db_items_per_s=\(dbRate)"
-        )
-
-        return (metadatas, nil)
-    }
-
-    /// With paginated requests, you do not have a way to know what has changed remotely when
-    /// handling the result of an individual PROPFIND request. When handling a paginated read this
-    /// therefore only returns the acquired metadatas.
-    static func handleDepth1ReadFileOrFolder(
+    private static func handleDepth1ReadFileOrFolder(
         serverUrl: String,
         account: Account,
         dbManager: FilesDatabaseManager,
         files: [NKFile],
-        pageIndex: Int?,
         preserveDeletedTarget: Bool,
+        isWorkingSetScan: Bool,
+        persistDirectoryDeletions: Bool,
         readStartedAt: Date,
+        isCancelled: @Sendable @escaping () -> Bool,
         log: any FileProviderLogging
-    ) async -> (
-        metadatas: [SendableItemMetadata]?,
-        changes: ChangeSet?,
-        readError: NKError?
-    ) {
+    ) async -> RemoteReadResult {
         let logger = FileProviderLogger(category: "Enumerator", log: log)
 
         logger.debug("Starting async conversion of NKFiles for serverUrl: \(serverUrl) for user: \(account.ncKitAccount)")
 
-        if let pageIndex {
-            // Persist off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
-            let (metadatas, error) = await dbManager.perform { dbManager in
-                handlePagedReadResults(
-                    files: files,
-                    pageIndex: pageIndex,
-                    dbManager: dbManager,
-                    readStartedAt: readStartedAt,
-                    log: log
-                )
-            }
-            return (metadatas, nil, error)
-        }
-
-        // Non-paginated path (older servers / change enumeration): conversion is parallelized and the
-        // persist is a single batched transaction. Signpost each so its cost is comparable, in a trace,
-        // against the paginated path.
         let signposter = EnumerationSignposter.signposter
         let convDirState = signposter.beginInterval(
             "ConvertDirectoryMetadata",
@@ -108,13 +32,17 @@ extension Enumerator {
 
         guard var (directory, _, files) = convertedDirectory else {
             logger.error("Failed to convert array of NKFile to directory and files metadata objects!")
-            return (nil, nil, .invalidData)
+            return RemoteReadResult(error: .invalidData)
         }
 
         // STORE DATA FOR CURRENTLY SCANNED DIRECTORY
         guard directory.directory else {
             logger.error("Expected directory metadata but received file metadata!", [.url: serverUrl])
-            return (nil, nil, .invalidData)
+            return RemoteReadResult(error: .invalidData)
+        }
+
+        if isWorkingSetScan {
+            return RemoteReadResult(metadatas: [directory] + files, readStartedAt: readStartedAt)
         }
 
         // Both database calls run off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
@@ -128,8 +56,8 @@ extension Enumerator {
 
         files.insert(directory, at: 0)
 
-        guard !Task.isCancelled else { return (nil, nil, .cancelled) }
-        let (changes, batchElapsed) = await dbManager.perform { [files] dbManager in
+        guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
+        let (listing, batchElapsed) = await dbManager.perform { [files] dbManager in
             let batchClock = ContinuousClock()
             let batchStart = batchClock.now
             let batchWriteState = signposter.beginInterval(
@@ -137,54 +65,67 @@ extension Enumerator {
                 id: signposter.makeSignpostID(),
                 "serverUrl=\(serverUrl, privacy: .public) items=\(files.count)"
             )
-            let changes = dbManager.depth1ReadUpdateItemMetadatas(
-                account: account.ncKitAccount,
-                serverUrl: serverUrl,
-                updatedMetadatas: files,
-                keepExistingDownloadState: true,
-                preserveDeletedTarget: preserveDeletedTarget,
-                readStartedAt: readStartedAt
-            )
+            let listing = Result {
+                try dbManager.saveDepth1Listing(
+                    account: account.ncKitAccount,
+                    serverUrl: serverUrl,
+                    updatedMetadatas: files,
+                    keepExistingDownloadState: true,
+                    preserveDeletedTarget: preserveDeletedTarget,
+                    persistDeletions: persistDirectoryDeletions,
+                    readStartedAt: readStartedAt,
+                    isCancelled: isCancelled
+                )
+            }
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
-            return (changes, batchClock.now - batchStart)
+            return (listing, batchClock.now - batchStart)
         }
 
-        // The non-paginated depth-1 write (change / working-set full-folder re-read) is the measured
-        // enumeration bottleneck: its per-item logical-dedup scans are O(N²) over a flat folder. Log its
-        // wall-clock + items/sec so the effect of the normalizedFileName index is visible in the JSONL
-        // (the `Depth1BatchWrite` signpost shows the same in Instruments).
         let batchRate = batchElapsed.fpSeconds > 0 ? Double(files.count) / batchElapsed.fpSeconds : 0
         logger.performance(
             "PERF Depth1BatchWrite items=\(files.count) write_s=\(batchElapsed.fpSeconds) items_per_s=\(batchRate)",
             [.url: serverUrl]
         )
 
-        guard let changes else {
-            logger.error("Could not persist directory metadata.", [.url: serverUrl])
-            return (nil, nil, .metadataDatabaseWriteFailed)
+        do {
+            let listing = try listing.get()
+            return RemoteReadResult(metadatas: listing.metadatas, changes: listing.changes)
+        } catch is CancellationError {
+            return RemoteReadResult(error: .cancelled)
+        } catch let error as NKError {
+            return RemoteReadResult(error: error)
+        } catch {
+            logger.error("Could not persist directory metadata.", [.url: serverUrl, .error: error])
+            return RemoteReadResult(error: .metadataDatabaseWriteFailed)
         }
-
-        return (files, changes, nil)
     }
 
-    /// READ THIS CAREFULLY.
-    ///
-    /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.
-    /// Paginated reads is used by enumerateItems, non-paginated reads is used by enumerateChanges.
-    /// Pass the source row for stored URLs so a parser-normalized base can be checked against the row's account.
-    ///
-    /// Paginated reads WILL NOT HANDLE REMOVAL OF REMOTELY DELETED ITEMS FROM THE LOCAL DATABASE.
-    /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
-    /// This means that if you decide to use this method to implement change enumeration, you will
-    /// have to collect the full results of all the pages before proceeding with discovering what
-    /// has changed relative to the state of the local database -- manually!
-    ///
-    /// Non-paginated reads will update the database with all of the discovered files and folders
-    /// that have been found to be created, updated, and deleted. No extra work required.
+    static func readCompleteDirectory(
+        _ serverUrl: String,
+        account: Account,
+        sourceMetadata: SendableItemMetadata? = nil,
+        remoteInterface: RemoteInterface,
+        dbManager: FilesDatabaseManager,
+        expectedDirectoryOcId: String? = nil,
+        log: any FileProviderLogging
+    ) async -> RemoteReadResult {
+        await readServerUrl(
+            serverUrl,
+            account: account,
+            sourceMetadata: sourceMetadata,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            expectedDirectoryOcId: expectedDirectoryOcId,
+            persistDirectoryDeletions: false,
+            log: log
+        )
+    }
+
+    /// Read and reconcile the target or a complete directory listing.
+    /// Working-set scans defer reconciliation until all folders have been read.
     static func readServerUrl(
         _ serverUrl: String,
-        pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
         account: Account,
         sourceMetadata: SendableItemMetadata? = nil,
         remoteInterface: RemoteInterface,
@@ -193,6 +134,8 @@ extension Enumerator {
         enumeratedItemIdentifier: NSFileProviderItemIdentifier? = nil,
         expectedDirectoryOcId: String? = nil,
         depth: EnumerateDepth = .targetAndDirectChildren,
+        isWorkingSetScan: Bool = false,
+        persistDirectoryDeletions: Bool = true,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         log: any FileProviderLogging
@@ -212,27 +155,12 @@ extension Enumerator {
 
         logger.debug("Starting to read server URL.", [.url: serverUrl])
 
-        let options: NKRequestOptions = if let pageSettings {
-            .init(
-                page: pageSettings.page,
-                offset: pageSettings.index * pageSettings.size,
-                count: pageSettings.size
-            )
-        } else {
-            .init()
-        }
-
-        // Signpost + wall-clock the network read in isolation so a trace (or the JSONL PERF line) can
-        // attribute enumeration latency to the paginated PROPFIND (server-bound) versus the local
-        // conversion + database persistence (CPU-bound). begin/end stay in this one function scope so the
-        // non-Sendable interval state never crosses the `await`'s potential thread hop.
-        let pageIndexForLog = pageSettings?.index ?? 0
         let signposter = EnumerationSignposter.signposter
         let propfindSignpostID = signposter.makeSignpostID()
         let propfindState = signposter.beginInterval(
             "PROPFIND",
             id: propfindSignpostID,
-            "serverUrl=\(serverUrl, privacy: .public) index=\(pageIndexForLog) depth=\(depth.rawValue, privacy: .public)"
+            "serverUrl=\(serverUrl, privacy: .public) depth=\(depth.rawValue, privacy: .public)"
         )
         let networkClock = ContinuousClock()
         let networkStart = networkClock.now
@@ -256,7 +184,7 @@ extension Enumerator {
             includeHiddenFiles: [],
             requestBody: nil,
             account: account,
-            options: options,
+            options: .init(),
             taskHandler: registeringTaskHandler
         )
 
@@ -264,7 +192,7 @@ extension Enumerator {
         let networkElapsed = networkClock.now - networkStart
         signposter.endInterval("PROPFIND", propfindState, "files=\(files.count)")
         logger.performance(
-            "PERF PROPFIND index=\(pageIndexForLog) net_s=\(networkElapsed.fpSeconds) files=\(files.count) depth=\(depth.rawValue)",
+            "PERF PROPFIND net_s=\(networkElapsed.fpSeconds) files=\(files.count) depth=\(depth.rawValue)",
             [.url: serverUrl]
         )
 
@@ -273,9 +201,9 @@ extension Enumerator {
             return RemoteReadResult(error: error)
         }
 
-        guard let data else {
+        guard data != nil else {
             logger.error("\(depth.rawValue) depth read of url \(serverUrl) did not return data.")
-            return RemoteReadResult(error: error)
+            return RemoteReadResult(error: .invalidData)
         }
 
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -283,20 +211,14 @@ extension Enumerator {
             // A path may now refer to a different item from the one this download owns.
             let target = files.first { files.isDirectoryToRead($0, directoryToRead: serverUrl) }?.toItemMetadata()
             guard let target, target.directory, target.ocId == expectedDirectoryOcId, target.account == account.ncKitAccount else {
-                logger.error("Read directory no longer matches the download's item.", [.item: expectedDirectoryOcId, .url: serverUrl])
+                logger.error("The server returned a different directory.", [.item: expectedDirectoryOcId, .url: serverUrl])
                 return RemoteReadResult(error: .invalidData)
             }
         }
 
-        // This will be nil if the page settings were also nil, as the server will not give us the
-        // pagination-related headers.
-        let nextPage = EnumeratorPageResponse(nkResponseData: data, index: (pageSettings?.index ?? 0) + 1, log: log)
-
         guard let receivedFile = files.first else {
             logger.error("Received no items.", [.url: serverUrl])
-            // This is technically possible when doing a paginated request with the index too high.
-            // It's technically not an error reply.
-            return RemoteReadResult(metadatas: [], nextPage: nextPage)
+            return RemoteReadResult(error: .invalidData)
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
@@ -306,7 +228,7 @@ extension Enumerator {
                     readStartedAt: readStartedAt,
                     isCancelled: isCancelled
                 )
-                return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
+                return RemoteReadResult(metadatas: [metadata], changes: changes)
             } catch is CancellationError {
                 return RemoteReadResult(error: .cancelled)
             } catch let error as NKError {
@@ -317,22 +239,20 @@ extension Enumerator {
             }
         }
 
-        // Generally speaking a PROPFIND will provide the target of the PROPFIND as the first result
-        // That is NOT the case for paginated results with offsets
-        let isFollowUpPaginatedRequest = (pageSettings?.page != nil && pageSettings?.index ?? 0 > 0)
-        if !isFollowUpPaginatedRequest {
-            guard receivedFile.directory ||
-                serverUrl == dbManager.account.davFilesUrl ||
-                receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.") ||
-                (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
-            else {
-                logger.debug("Read item is a file, converting.", [.url: serverUrl])
-                return await finishTargetRead(receivedFile.toItemMetadata())
+        guard receivedFile.directory
+            || serverUrl == dbManager.account.davFilesUrl
+            || receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.")
+            || (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
+        else {
+            if isWorkingSetScan {
+                return RemoteReadResult(error: .staleRemoteRead)
             }
+            logger.debug("Read item is a file, converting.", [.url: serverUrl])
+            return await finishTargetRead(receivedFile.toItemMetadata())
         }
 
         // A listed folder stored at another path was either moved here or is a second mount of the same folder, which shares its identifier (#10106).
-        let listsTarget = depth != .target && !isFollowUpPaginatedRequest
+        let listsTarget = depth != .target
         guard let secondMounts = await secondMountedDirectories(
             among: listsTarget ? Array(files.dropFirst()) : files,
             account: account,
@@ -348,39 +268,24 @@ extension Enumerator {
 
         if depth == .target {
             if let storedMetadata = secondMounts[receivedFile.ocId] {
-                return RemoteReadResult(metadatas: [storedMetadata], changes: ChangeSet(), nextPage: nextPage)
+                return RemoteReadResult(metadatas: [storedMetadata], changes: ChangeSet())
             }
 
             return await finishTargetRead(receivedFile.toItemMetadata())
         } else if depth == .targetAndDirectChildren {
-            let depth1Read = await handleDepth1ReadFileOrFolder(
+            return await handleDepth1ReadFileOrFolder(
                 serverUrl: serverUrl,
                 account: account,
                 dbManager: dbManager,
                 files: files,
-                pageIndex: pageSettings?.index,
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
+                isWorkingSetScan: isWorkingSetScan,
+                persistDirectoryDeletions: persistDirectoryDeletions,
                 readStartedAt: readStartedAt,
+                isCancelled: isCancelled,
                 log: logger.log
             )
-
-            return RemoteReadResult(
-                metadatas: depth1Read.metadatas,
-                changes: depth1Read.changes,
-                nextPage: nextPage,
-                error: depth1Read.readError
-            )
-        } else if let pageIndex = pageSettings?.index {
-            let (metadatas, error) = handlePagedReadResults(
-                files: files,
-                pageIndex: pageIndex,
-                dbManager: dbManager,
-                readStartedAt: readStartedAt,
-                log: log
-            )
-            return RemoteReadResult(metadatas: metadatas, nextPage: nextPage, error: error)
         } else {
-            // Infinite depth unpaged reads are a bad idea
             logger.error("Infinite depth read requested.")
             return RemoteReadResult(error: .cancelled)
         }

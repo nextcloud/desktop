@@ -17,6 +17,8 @@ public enum Status: Int {
     case inUpload = 2
     case uploading = 3
     case uploadError = 4
+    case uploadAwaitingReconciliation = 5
+    case uploadConflictCopy = 6
 }
 
 ///
@@ -125,8 +127,7 @@ public extension ItemMetadata {
     }
 
     var isDownloadUpload: Bool {
-        status == Status.inDownload.rawValue || status == Status.downloading.rawValue
-            || status == Status.inUpload.rawValue || status == Status.uploading.rawValue
+        isDownload || isUpload
     }
 
     var isDownload: Bool {
@@ -134,11 +135,23 @@ public extension ItemMetadata {
     }
 
     var isUpload: Bool {
-        status == Status.inUpload.rawValue || status == Status.uploading.rawValue
+        status == Status.inUpload.rawValue
+            || status == Status.uploading.rawValue
+            || (isPendingConflictCopy && session?.isEmpty == false)
+    }
+
+    internal var isPendingConflictCopy: Bool {
+        status == Status.uploadConflictCopy.rawValue
     }
 
     internal var hasPendingUpload: Bool {
-        !deleted && (isUpload || (!uploaded && status == Status.uploadError.rawValue))
+        !deleted && (isUpload || (!uploaded && hasUploadError))
+    }
+
+    internal var hasUploadError: Bool {
+        status == Status.uploadError.rawValue
+            || status == Status.uploadAwaitingReconciliation.rawValue
+            || (isPendingConflictCopy && !isUpload)
     }
 
     var isTrashed: Bool {

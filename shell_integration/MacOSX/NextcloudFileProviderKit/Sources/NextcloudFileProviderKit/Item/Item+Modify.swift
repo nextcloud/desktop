@@ -70,6 +70,13 @@ public extension Item {
         dbManager: FilesDatabaseManager
     ) async -> (Item?, Error?) {
         let ocId = itemIdentifier.rawValue
+        guard let current = dbManager.itemMetadata(ocId: ocId),
+              !current.deleted,
+              current.hasSameLocation(as: metadata),
+              !current.isUpload,
+              !current.isPendingConflictCopy,
+              current.status != Status.uploadAwaitingReconciliation.rawValue
+        else { return (nil, CocoaError(.fileWriteUnknown)) }
         let oldRemotePath = metadata.serverUrl + "/" + filename
         let newRemotePath = newParentItemRemotePath + "/" + newFileName
         let registerTask: @Sendable (URLSessionTask) -> Void = { task in
@@ -157,6 +164,7 @@ public extension Item {
             newMetadata = storedMetadata
         }
 
+        signalUploadReconciliation(for: domain)
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: newMetadata.contentType)
 
         let modifiedItem = await Item(
@@ -260,12 +268,33 @@ public extension Item {
         }
     }
 
+    private func signalUploadReconciliation(for domain: NSFileProviderDomain?) {
+        if let domain, let manager = NSFileProviderManager(for: domain) {
+            Task {
+                try? await manager.signalEnumerator(for: .workingSet)
+            }
+        }
+    }
+
+    private func uploadReconciliationError(
+        _ error: FilesDatabaseManager.UploadReconciliationError,
+        options: NSFileProviderModifyItemOptions,
+        domain: NSFileProviderDomain?
+    ) -> Error {
+        if error == .awaitingListing {
+            signalUploadReconciliation(for: domain)
+        } else if #available(macOS 26.0, *), options.contains(.failOnConflict) {
+            return NSFileProviderError(.localVersionConflictingWithServer)
+        }
+        return CocoaError(.fileWriteUnknown)
+    }
+
     private func modifyContents(
         contents newContents: URL?,
+        itemTarget: NSFileProviderItem,
         remotePath: String,
-        newCreationDate: Date?,
-        newContentModificationDate: Date?,
-        baseVersion: NSFileProviderItemVersion,
+        baseVersion: Data,
+        fallbackVersion: String,
         options: NSFileProviderModifyItemOptions,
         forcedChunkSize: Int?,
         domain: NSFileProviderDomain?,
@@ -274,75 +303,47 @@ public extension Item {
         appProxy: (any AppProtocol)? = nil
     ) async -> (Item?, Error?) {
         let ocId = itemIdentifier.rawValue
+        let newCreationDate = itemTarget.creationDate ?? creationDate
+        let newContentModificationDate = itemTarget.contentModificationDate ?? contentModificationDate
 
         guard let newContents else {
             logger.error("Cannot upload modified content because a nil URL was provided.", [.item: itemIdentifier])
             return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
         }
 
-        guard var metadata = dbManager.itemMetadata(ocId: ocId) else {
-            logger.error("Could not acquire metadata of item.", [.item: itemIdentifier])
-            return (
-                nil,
-                NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier)
+        let metadata: SendableItemMetadata
+        do {
+            guard let started = try dbManager.beginContentUpload(ocId: ocId, destinationURL: remotePath, baseVersion: baseVersion) else {
+                return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
+            }
+            metadata = started
+        } catch let error as FilesDatabaseManager.UploadReconciliationError {
+            return (nil, uploadReconciliationError(error, options: options, domain: domain))
+        } catch {
+            logger.error("Could not start content upload.", [.item: itemIdentifier, .error: error])
+            return (nil, NSFileProviderError(.cannotSynchronize))
+        }
+
+        let uploadOptions: NKRequestOptions? = if metadata.isPendingConflictCopy {
+            NKRequestOptions(customHeader: ["If-None-Match": "*"], queue: .global(qos: .utility))
+        } else {
+            contentUploadOptions(
+                to: remotePath,
+                lockToken: metadata.lockToken,
+                baseVersion: baseVersion,
+                fallbackVersion: fallbackVersion
             )
         }
-
-        guard let updatedMetadata = dbManager.setStatusForItemMetadata(metadata, status: .uploading) else {
-            logger.info("Could not acquire updated metadata of item. Unable to update item status to uploading.", [.item: itemIdentifier])
-            return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
+        guard let uploadOptions else {
+            let error = NSFileProviderError(.cannotSynchronize)
+            dbManager.recordUploadFailure(
+                metadata,
+                errorDescription: error.localizedDescription,
+                staleLockToken: nil,
+                awaitingReconciliation: true
+            )
+            return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain))
         }
-        metadata = updatedMetadata
-
-        var headers = [String: String]()
-        if let token = metadata.lockToken {
-            headers["If"] = "<\(remotePath)> (<opaquelocktoken:\(token)>)"
-        }
-
-        // Optimistic-concurrency guard. Without a precondition the PUT is
-        // unconditional and silently overwrites a server copy that changed since
-        // we last synced (another client, or Adobe's rapid multi-step re-saves) —
-        // last-writer-wins. Send `If-Match: <baseEtag>` so the server rejects a
-        // conflicting write with 412 instead of clobbering. `baseVersion` carries
-        // the version the local edit was based on (its `contentVersion` is the
-        // etag bytes — see Item.swift); fall back to our stored etag.
-        let baseEtag: String? = {
-            if let s = String(data: baseVersion.contentVersion, encoding: .utf8), !s.isEmpty {
-                return s
-            }
-            return metadata.etag.isEmpty ? nil : metadata.etag
-        }()
-
-        // macOS 26+ has a real conflict-resolution contract: when the system asks
-        // for it via `.failOnConflict`, we fail the upload with
-        // `.localVersionConflictingWithServer` and the system creates a conflict
-        // copy so both versions survive. That option/error is macOS 26.0+ only,
-        // but the extension deploys back to macOS 13, so on older systems we apply
-        // a best-effort heuristic: always send `If-Match` and, on 412, fail
-        // transiently + re-enumerate to stop the silent overwrite.
-        var shouldSendIfMatch = false
-        var nativeFailOnConflict = false
-        if #available(macOS 26.0, *) {
-            if options.contains(.failOnConflict) {
-                shouldSendIfMatch = true
-                nativeFailOnConflict = true
-            }
-        } else {
-            shouldSendIfMatch = true
-        }
-
-        // A lock token is already an exclusive write precondition. Its acquisition also changes
-        // the server etag, while File Provider's base version intentionally remains the version the
-        // document was opened from. Do not combine that pre-lock etag with the current lock token.
-        // Without a lock token, keep using the etag as the optimistic-concurrency guard.
-        let sentIfMatch = shouldSendIfMatch && baseEtag != nil && metadata.lockToken == nil
-        if sentIfMatch, let baseEtag {
-            // Our stored etag is normalized (unquoted); Sabre/DAV compares If-Match
-            // against the quoted resource ETag, so re-add the quotes.
-            headers["If-Match"] = "\"\(baseEtag)\""
-        }
-
-        let uploadOptions = NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
 
         let (uploadedOcId, etag, date, size, error) = await upload(
             fileLocatedAt: newContents.path,
@@ -380,53 +381,19 @@ public extension Item {
             )
 
             let shouldClearLockToken = error.isPreconditionFailedError || error.isLockedError || error.isNotFoundError
-            let serverVersionConflict = sentIfMatch && error.isPreconditionFailedError
+            let awaitingReconciliation = error.isPreconditionFailedError || error == .errorChunkCreateFolder
             dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: error.errorDescription,
                 staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
-                serverVersionConflict: serverVersionConflict
+                awaitingReconciliation: awaitingReconciliation
             )
 
-            // We sent `If-Match`, so a 412 here means the server copy diverged
-            // from the version this edit was based on — a genuine content conflict,
-            // not merely a stale lock. Do NOT commit the rejected upload. Clear any
-            // lock token, drop the row into an error state, and re-enumerate so the
-            // server's newer version is fetched.
-            if serverVersionConflict {
-                logger.error("Upload rejected: server version changed since last sync (If-Match precondition failed).", [.item: itemIdentifier, .name: filename])
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
-                }
-
-                // macOS 26+: hand the system the dedicated conflict error so it
-                // creates a conflict copy and both versions survive.
-                if nativeFailOnConflict, #available(macOS 26.0, *) {
-                    return (nil, NSFileProviderError(.localVersionConflictingWithServer))
-                }
-
-                // Older systems have no conflict-copy contract. Return a transient
-                // error (NSCocoaErrorDomain, outside the resolvable NSFileProviderError
-                // set) so the system re-drives the modification after the
-                // re-enumeration above has refreshed our base etag — turning a silent
-                // overwrite into a visible sync round-trip.
-                return (nil, NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError, userInfo: [
-                    NSLocalizedDescriptionKey: "Upload rejected: the file changed on the server since it was last synced."
-                ]))
+            if awaitingReconciliation {
+                return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain))
             }
-
-            if error.isPreconditionFailedError || error.isLockedError {
-                logger.info("Upload failed with a lock or precondition error.", [.item: itemIdentifier])
-                // Signal re-enumeration: if the parent was also renamed (causing the
-                // precondition failure), the working set check will update the path
-                // before the system retries.
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
-                }
+            if shouldClearLockToken || error.matchesCollisionError {
+                signalUploadReconciliation(for: domain)
             }
 
             // Remote path gone — parent renamed on another client while the file was
@@ -435,11 +402,6 @@ public extension Item {
             // cannotSynchronize rather than noSuchItem: the file still exists on the
             // server at a different location.
             if error.isNotFoundError {
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
-                }
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
@@ -454,9 +416,7 @@ public extension Item {
                 await InsufficientQuotaReporter.reportSummary(domainIdentifier: domain?.identifier, appProxy: appProxy, log: logger.log)
             }
 
-            // Moving should be done before uploading and should catch collisions already, but,
-            // it is painless to check here too just in case
-            return await (nil, error.fileProviderError(handlingCollisionAgainstItemInRemotePath: remotePath, dbManager: dbManager, remoteInterface: remoteInterface, log: logger.log))
+            return (nil, error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier))
         }
 
         // Re-arm the per-domain dedup so a future quota event can surface a fresh summary.
@@ -469,14 +429,13 @@ public extension Item {
             """
         )
 
-        guard let etag, !etag.isEmpty, !etag.hasPrefix("W/"), let size else {
+        guard let etag, let size else {
             let error = NSFileProviderError(.cannotSynchronize)
             logger.error("Completed upload response lacked a usable ETag or file size.", [.item: ocId])
             dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: error.localizedDescription,
-                staleLockToken: nil,
-                serverVersionConflict: false
+                staleLockToken: nil
             )
             return (nil, error)
         }
@@ -491,7 +450,24 @@ public extension Item {
                 modificationDate: newContentModificationDate ?? date ?? metadata.date,
                 size: size
             )
+        } catch let error as FilesDatabaseManager.UploadReconciliationError {
+            dbManager.recordUploadFailure(
+                metadata,
+                errorDescription: error.localizedDescription,
+                staleLockToken: nil,
+                awaitingReconciliation: true
+            )
+            return (nil, uploadReconciliationError(error, options: options, domain: domain))
         } catch {
+            if metadata.isPendingConflictCopy {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: error.localizedDescription,
+                    staleLockToken: nil
+                )
+                signalUploadReconciliation(for: domain)
+                return (nil, CocoaError(.fileWriteUnknown))
+            }
             logger.error("Could not record the completed upload.", [.item: ocId, .error: error])
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
@@ -584,6 +560,28 @@ public extension Item {
             )
         }
 
+        if metadata.isPendingConflictCopy {
+            guard itemTarget.itemIdentifier == itemIdentifier,
+                  !sourceIsExcluded,
+                  !metadata.isAtHoldingPath,
+                  changedFields.contains(.contents),
+                  let newContents
+            else { return (nil, CocoaError(.fileWriteUnknown)) }
+            return await modifyContents(
+                contents: newContents,
+                itemTarget: itemTarget,
+                remotePath: metadata.remotePath(),
+                baseVersion: baseVersion.contentVersion,
+                fallbackVersion: metadata.fileProviderContentVersion ?? metadata.etag,
+                options: options,
+                forcedChunkSize: forcedChunkSize,
+                domain: domain,
+                progress: progress,
+                dbManager: dbManager,
+                appProxy: appProxy
+            )
+        }
+
         guard !sourceIsExcluded else {
             logger.info("File is in the ignore list. Any follow-up provider deletion will have no remote effect.", [.item: modifiedItem.itemIdentifier, .name: modifiedItem.filename])
 
@@ -616,6 +614,20 @@ public extension Item {
             logger.error("Could not modify item, different identifier to the item the modification was targeting (\(itemTarget.itemIdentifier.rawValue)).", [.item: modifiedItem])
 
             return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
+        }
+
+        if changedFields.contains(.contents),
+           changedFields.contains(.filename)
+           || changedFields.contains(.parentItemIdentifier)
+           || modifiedItem.metadata.status == Status.uploadAwaitingReconciliation.rawValue
+        {
+            do {
+                try dbManager.checkMoveBeforeContentUpload(modifiedItem.metadata, baseVersion: baseVersion.contentVersion)
+            } catch let error as FilesDatabaseManager.UploadReconciliationError {
+                return (nil, uploadReconciliationError(error, options: options, domain: domain))
+            } catch {
+                return (nil, NSFileProviderError(.cannotSynchronize))
+            }
         }
 
         // A retry may still carry the item snapshot from before a server-side rename.
@@ -878,16 +890,12 @@ public extension Item {
         if changedFields.contains(.contents) {
             logger.debug("Item content modified.", [.item: modifiedItem])
 
-            let newCreationDate = itemTarget.creationDate ?? creationDate
-            let newContentModificationDate =
-                itemTarget.contentModificationDate ?? contentModificationDate
-
             let (contentModifiedItem, contentError) = await modifiedItem.modifyContents(
                 contents: newContents,
+                itemTarget: itemTarget,
                 remotePath: newServerUrlFileName,
-                newCreationDate: newCreationDate,
-                newContentModificationDate: newContentModificationDate,
-                baseVersion: baseVersion,
+                baseVersion: baseVersion.contentVersion,
+                fallbackVersion: metadata.fileProviderContentVersion ?? metadata.etag,
                 options: options,
                 forcedChunkSize: forcedChunkSize,
                 domain: domain,

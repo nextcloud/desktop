@@ -115,14 +115,14 @@ extension NKError {
             return fileProviderError as Error?
         }
         guard let collidingItemMetadata = dbManager.itemMetadata(
-            account: dbManager.account.ncKitAccount, locatedAtRemoteUrl: problemRemotePath
-        ), let collidingItem = await Item.storedItem(
-            identifier: .init(collidingItemMetadata.ocId),
+            account: dbManager.account.ncKitAccount,
+            locatedAtRemoteUrl: problemRemotePath
+        ), let collidingItem = try? await [collidingItemMetadata].toFileProviderItems(
             account: dbManager.account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             log: log
-        ) else {
+        ).first else {
             return NSFileProviderError(.filenameCollision)
         }
         return NSError.fileProviderErrorForCollision(with: collidingItem)

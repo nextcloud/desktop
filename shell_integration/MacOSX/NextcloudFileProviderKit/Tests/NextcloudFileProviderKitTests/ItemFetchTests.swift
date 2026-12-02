@@ -88,6 +88,26 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         return (item, remoteInterface, remoteItem)
     }
 
+    func testFetchReturnsRetryableErrorWhileUploadOwnsMetadata() async {
+        for status in [Status.uploading, .uploadAwaitingReconciliation] {
+            let (item, remoteInterface, _) = makeFetchItem()
+            defer { removeDownloadedContents(remoteInterface: remoteInterface) }
+            var pending = item.metadata
+            pending.status = status.rawValue
+            pending.uploaded = false
+            pending.chunkUploadId = "pending-chunks"
+            Self.dbManager.addItemMetadata(pending)
+
+            let (url, fetched, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+            XCTAssertNil(url)
+            XCTAssertNil(fetched)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+            XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+            XCTAssertEqual(Self.dbManager.itemMetadata(ocId: pending.ocId), pending)
+        }
+    }
+
     private func makePackageFetchItem(contentType: UTType = .bundle) -> (Item, MockRemoteInterface, MockRemoteItem) {
         let (_, remoteInterface, directory) = makeFetchItem(directory: true)
         directory.name += ".bundle"
@@ -1935,7 +1955,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testFetchRejectsOlderBytesAfterPaginatedEnumerationUpdatesVersion() async throws {
+    func testFetchRejectsOlderBytesAfterCompleteListingUpdatesVersion() async throws {
         let (item, remoteInterface, remoteItem) = makeFetchItem()
         let dbManager = Self.dbManager
         let oldContents = try XCTUnwrap(remoteItem.data)
@@ -1973,10 +1993,8 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
 
         remoteItem.data = newContents
         remoteItem.versionIdentifier = newVersion
-        remoteInterface.pagination = true
-        let listing = await Enumerator.readServerUrl(
+        let listing = await Enumerator.readCompleteDirectory(
             Self.account.davFilesUrl,
-            pageSettings: (page: nil, index: 0, size: 5),
             account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,

@@ -62,10 +62,12 @@ extension FilesDatabaseManager {
     func beginDownload(
         _ operation: DownloadOperation,
         listedMetadata: SendableItemMetadata? = nil,
-        allowsDeletedPackageMember: Bool = false
+        allowsDeletedPackageMember: Bool = false,
+        onPendingUpload: () -> Void = {}
     ) -> SendableItemMetadata? {
         let ocId = operation.ocId
-        let (metadata, supersededOperation): (SendableItemMetadata?, DownloadOperation?) = Self.downloadOperations.withLock { operations in
+        let (metadata, supersededOperation, pendingUpload): (SendableItemMetadata?, DownloadOperation?, Bool) = Self.downloadOperations.withLock { operations in
+            var pendingUpload = false
             let metadata = write("Could not start download in database.", [.item: ocId]) { db -> SendableItemMetadata? in
                 guard var item = try itemMetadata(ocId: ocId, in: db) else { return nil }
                 if item.deleted {
@@ -74,6 +76,13 @@ extension FilesDatabaseManager {
                           operations[storeIdentity]?[ocId] == nil,
                           canDownloadDeletedPackageMember(item)
                     else { return nil }
+                }
+                if item.status == Status.uploading.rawValue
+                    || item.status == Status.uploadAwaitingReconciliation.rawValue
+                    || item.isPendingConflictCopy
+                {
+                    pendingUpload = true
+                    return nil
                 }
                 if let listedMetadata {
                     // A sibling's transfer may have given another listing time to update this row.
@@ -96,10 +105,13 @@ extension FilesDatabaseManager {
                 }
                 return item.metadata
             } ?? nil
-            guard let metadata else { return (nil, nil) }
+            guard let metadata else { return (nil, nil, pendingUpload) }
             let supersededOperation = operations[storeIdentity]?[ocId]?.operation
             operations[storeIdentity, default: [:]][ocId] = (operation, metadata.etag, metadata.remotePath(), metadata.deleted)
-            return (metadata, supersededOperation)
+            return (metadata, supersededOperation, false)
+        }
+        if pendingUpload {
+            onPendingUpload()
         }
         // Cancellation resumes the old fetch, which may need the ownership lock for cleanup.
         if let supersededOperation, supersededOperation.identifier != operation.identifier {
@@ -118,7 +130,8 @@ extension FilesDatabaseManager {
             }
             try writer.read { db in
                 guard let item = try itemMetadata(ocId: operation.ocId, in: db),
-                      item.deleted == started.wasDeleted
+                      item.deleted == started.wasDeleted,
+                      item.deleted || item.status == Status.downloading.rawValue
                 else {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
@@ -157,6 +170,7 @@ extension FilesDatabaseManager {
                         }
                         guard let listed = metadatas[download.ocId],
                               listed.account == item.account,
+                              item.deleted || item.status == Status.downloading.rawValue,
                               !started.wasDeleted || canDownloadDeletedPackageMember(item)
                         else {
                             throw NSFileProviderError(.cannotSynchronize)
@@ -270,6 +284,9 @@ extension FilesDatabaseManager {
                         // Only folder completion can publish a deleted package member.
                         guard !downloaded else { throw NSFileProviderError(.cannotSynchronize) }
                         return item.metadata
+                    }
+                    guard item.status == Status.downloading.rawValue else {
+                        throw NSFileProviderError(.cannotSynchronize)
                     }
                     // A listing can report a newer version while we download, leaving the bytes stale.
                     // A move can leave the fetch with the old parent identifier even if the ETag matches.

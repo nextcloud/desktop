@@ -629,6 +629,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// exercising the locally-known-mtime fallback in the production code.
     public var uploadReturnsNilDate: Bool = false
 
+    public var uploadResponseOcId: String?
+    public var enforceUploadIfMatch = false
+
     /// When set, every upload call returns this error immediately without touching the mock tree.
     /// Use this to simulate server-side upload rejections (e.g. 404 path gone, 507 quota).
     public var uploadError: NKError?
@@ -658,6 +661,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// Lets tests assert the optimistic-concurrency precondition was sent, and with
     /// which etag. Captured before any injected `uploadError` short-circuit.
     public var lastUploadIfMatchHeader: String?
+    public var lastUploadIfNoneMatchHeader: String?
 
     /// Records the WebDAV `If` header the most recent upload call carried (nil if none).
     public var lastUploadIfHeader: String?
@@ -855,6 +859,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     ) {
         uploadOperationCount += 1
         lastUploadIfMatchHeader = options.customHeader?["If-Match"]
+        lastUploadIfNoneMatchHeader = options.customHeader?["If-None-Match"]
         lastUploadIfHeader = options.customHeader?["If"]
 
         if let uploadRequest {
@@ -896,8 +901,21 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
         debugPrint("Parent is:", parent.remotePath)
 
+        let existingItem = parent.children.first { $0.remotePath == remotePath }
+        if options.customHeader?["If-None-Match"] == "*", existingItem != nil {
+            let error = NKError(statusCode: 412, fallbackDescription: "The destination already exists.")
+            return (account.ncKitAccount, nil, nil, nil, 0, nil, error)
+        }
+        if enforceUploadIfMatch,
+           let condition = options.customHeader?["If-Match"],
+           existingItem.map({ "\"\($0.versionIdentifier)\"" }) != condition
+        {
+            let error = NKError(statusCode: 412, fallbackDescription: "The destination ETag changed.")
+            return (account.ncKitAccount, nil, nil, nil, 0, nil, error)
+        }
+
         var item: MockRemoteItem
-        if let existingItem = parent.children.first(where: { $0.remotePath == remotePath }) {
+        if let existingItem {
             item = existingItem
             item.data = itemData
             item.modificationDate = modificationDate ?? .init()
@@ -933,7 +951,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return item.modificationDate as NSDate
         }()
 
-        let identifier = item.identifier
+        let identifier = uploadResponseOcId ?? item.identifier
         let etag = omitUploadETag ? nil : item.versionIdentifier
         let size = item.size
         await uploadCompletionHandler?()

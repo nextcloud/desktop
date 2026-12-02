@@ -1538,7 +1538,29 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(dbChild.keepDownloaded, "Inherited keepDownloaded should be persisted to the database")
     }
 
-    func testPaginatedMetadataInheritsPinnedParentForNewItem() throws {
+    private func saveCompleteListing(
+        account: Account = FilesDatabaseManagerTests.account,
+        target: SendableItemMetadata? = nil,
+        children: [SendableItemMetadata] = []
+    ) throws -> (metadatas: [SendableItemMetadata], changes: ChangeSet) {
+        var directory = target ?? SendableItemMetadata(
+            ocId: NSFileProviderItemIdentifier.rootContainer.rawValue,
+            fileName: "/",
+            account: account
+        )
+        directory.directory = true
+        directory.uploaded = true
+        return try Self.dbManager.saveDepth1Listing(
+            account: account.ncKitAccount,
+            serverUrl: directory.remotePath(),
+            updatedMetadatas: [directory] + children,
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            readStartedAt: Date()
+        )
+    }
+
+    func testCompleteListingInheritsPinnedParentForNewItem() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
         // Pinned parent folder.
@@ -1555,9 +1577,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         freshChild.serverUrl = account.davFilesUrl + "/pinned"
         freshChild.keepDownloaded = false
 
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [freshChild]))
-        XCTAssertEqual(page.count, 1)
-        let written = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(account: account, target: parentFolder, children: [freshChild])
+        let written = try XCTUnwrap(listing.metadatas.first { $0.ocId == freshChild.ocId })
 
         XCTAssertTrue(written.keepDownloaded, "keepDownloaded should be inherited from pinned parent on first insert")
 
@@ -1565,7 +1586,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(dbChild.keepDownloaded, "Inherited keepDownloaded should be persisted to the database")
     }
 
-    func testPaginatedMetadataDoesNotInheritFromUnpinnedParent() throws {
+    func testCompleteListingDoesNotInheritFromUnpinnedParent() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
         // Unpinned parent folder.
@@ -1580,9 +1601,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         freshChild.serverUrl = account.davFilesUrl + "/regular"
         freshChild.keepDownloaded = false
 
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [freshChild]))
-        XCTAssertEqual(page.count, 1)
-        let written = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(account: account, target: parentFolder, children: [freshChild])
+        let written = try XCTUnwrap(listing.metadatas.first { $0.ocId == freshChild.ocId })
 
         XCTAssertFalse(written.keepDownloaded, "keepDownloaded should remain false when parent is not pinned")
 
@@ -2070,7 +2090,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(storedFresh.deleted, "Fresh ocId row should be persisted")
     }
 
-    func testDepth1ReadDoesNotEvictInFlightSibling() throws {
+    func testDepth1ReadRollsBackTheWholeFolderDuringTransfer() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
         var rootMetadata = SendableItemMetadata(ocId: "root", fileName: "", account: account)
@@ -2082,25 +2102,30 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         inFlightRow.account = account.ncKitAccount
         inFlightRow.serverUrl = account.davFilesUrl
         inFlightRow.fileName = "upload-in-progress.bin"
-        inFlightRow.uploaded = false
-        inFlightRow.status = Status.uploading.rawValue
-        try Self.dbManager.insertForTesting(inFlightRow)
-
         var fresh = SendableItemMetadata(ocId: "freshOcId", fileName: "upload-in-progress.bin", account: account)
         fresh.uploaded = true
+        var newSibling = SendableItemMetadata(ocId: "new-sibling", fileName: "new-sibling.txt", account: account)
+        newSibling.uploaded = true
 
-        _ = Self.dbManager.depth1ReadUpdateItemMetadatas(
-            account: account.ncKitAccount,
-            serverUrl: account.davFilesUrl,
-            updatedMetadatas: [rootMetadata, fresh],
-            keepExistingDownloadState: true
-        )
+        for status in [Status.uploading, .downloading] {
+            inFlightRow.uploaded = status == .downloading
+            inFlightRow.status = status.rawValue
+            Self.dbManager.addItemMetadata(inFlightRow)
 
-        let storedInFlight = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "uploading"))
-        XCTAssertFalse(storedInFlight.deleted, "In-flight sibling should not be soft-deleted")
+            let updates = Self.dbManager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: account.davFilesUrl,
+                updatedMetadatas: [rootMetadata, newSibling, fresh],
+                keepExistingDownloadState: true
+            )
 
-        let storedFresh = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "freshOcId"))
-        XCTAssertFalse(storedFresh.deleted, "Fresh row should be inserted alongside the in-flight one")
+            let storedInFlight = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: inFlightRow.ocId))
+            XCTAssertFalse(storedInFlight.deleted)
+            XCTAssertEqual(storedInFlight.status, status.rawValue)
+            XCTAssertNil(updates)
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: newSibling.ocId))
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: fresh.ocId))
+        }
     }
 
     func testStartupCleanupDeduplicatesSeededDuplicate() throws {
@@ -2351,10 +2376,11 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testPaginatedMetadataFallsBackOnOcIdRotation() throws {
+    func testCompleteListingFallsBackOnOcIdRotation() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
         var original = SendableItemMetadata(ocId: "originalOcId", fileName: "rotated.txt", account: account)
+        original.uploaded = true
         original.keepDownloaded = true
         original.downloaded = true
         Self.dbManager.addItemMetadata(original)
@@ -2363,9 +2389,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         rotated.keepDownloaded = false // fresh from server, no local state
         rotated.downloaded = false
 
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [rotated]))
-        XCTAssertEqual(page.count, 1)
-        let merged = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(account: account, children: [rotated])
+        let merged = try XCTUnwrap(listing.metadatas.first { $0.ocId == rotated.ocId })
 
         XCTAssertTrue(merged.keepDownloaded, "Should carry over keepDownloaded across the ocId rotation")
         XCTAssertTrue(merged.downloaded, "Should carry over downloaded across the ocId rotation")
@@ -2379,13 +2404,14 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(storedRotated.downloaded)
     }
 
-    func testPaginatedMetadataStoresMergedMetadataForBothIdentityLookups() throws {
+    func testCompleteListingStoresMergedMetadataForBothIdentityLookups() throws {
         for rotatesIdentifier in [false, true] {
-            for preserveVisitedDirectory in [false, true] {
+            for isListedChild in [false, true] {
                 for unchangedEtag in [false, true] {
-                    let suffix = "\(rotatesIdentifier)-\(preserveVisitedDirectory)-\(unchangedEtag)"
+                    let suffix = "\(rotatesIdentifier)-\(isListedChild)-\(unchangedEtag)"
                     var original = SendableItemMetadata(ocId: "original-\(suffix)", fileName: "\(suffix).txt", account: Self.account)
                     original.directory = true
+                    original.uploaded = true
                     original.downloaded = true
                     original.keepDownloaded = false
                     original.visitedDirectory = false
@@ -2405,21 +2431,20 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     incoming.etag = unchangedEtag ? original.etag : "new-etag"
                     incoming.fileProviderContentVersion = "incoming-content-version"
                     incoming.size = 1024
-                    incoming.status = Status.uploadError.rawValue
-                    incoming.chunkUploadId = "incoming-upload"
 
-                    let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(
-                        target: preserveVisitedDirectory ? nil : incoming,
-                        children: preserveVisitedDirectory ? [incoming] : []
-                    ))
+                    let listing = try saveCompleteListing(
+                        target: isListedChild ? nil : incoming,
+                        children: isListedChild ? [incoming] : []
+                    )
+                    let reported = try XCTUnwrap(listing.metadatas.first { $0.ocId == incoming.ocId })
 
                     var expected = incoming
                     expected.downloaded = true
                     expected.keepDownloaded = false
-                    expected.visitedDirectory = !preserveVisitedDirectory
-                    expected.lockToken = original.lockToken
+                    expected.visitedDirectory = !isListedChild
+                    expected.lockToken = isListedChild || rotatesIdentifier ? original.lockToken : incoming.lockToken
                     expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
-                    XCTAssertEqual(page, preserveVisitedDirectory ? [expected] : [], "Unexpected page for \(suffix)")
+                    XCTAssertEqual(reported, expected, "Unexpected listing for \(suffix)")
                     XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")
                     if rotatesIdentifier {
                         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId)?.deleted, true)
@@ -2429,20 +2454,22 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testPaginatedMetadataKeepsContentVersionForSameEtag() throws {
+    func testCompleteListingKeepsContentVersionForSameEtag() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
         var original = SendableItemMetadata(ocId: "item", fileName: "locked.txt", account: account)
+        original.uploaded = true
         original.etag = "etag-after-lock"
         original.fileProviderContentVersion = "etag-before-lock"
         Self.dbManager.addItemMetadata(original)
 
         var refreshed = SendableItemMetadata(ocId: "item", fileName: "locked.txt", account: account)
         refreshed.etag = "etag-after-lock"
+        refreshed.uploaded = true
+        refreshed.lock = true
 
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [refreshed]))
-        XCTAssertEqual(page.count, 1)
-        let merged = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(account: account, children: [refreshed])
+        let merged = try XCTUnwrap(listing.metadatas.first { $0.ocId == refreshed.ocId })
 
         XCTAssertEqual(merged.fileProviderContentVersion, "etag-before-lock")
         XCTAssertEqual(
@@ -2451,7 +2478,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testPaginatedMetadataFallbackDoesNotMergeWhenAlreadyDuplicated() throws {
+    func testCompleteListingFallbackDoesNotMergeWhenAlreadyDuplicated() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
         let fileName = "duped.txt"
 
@@ -2461,6 +2488,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         a1.fileName = fileName
         a1.keepDownloaded = true
         a1.downloaded = true
+        a1.uploaded = true
         a1.syncTime = Date(timeIntervalSince1970: 1000)
         try Self.dbManager.insertForTesting(a1)
 
@@ -2470,6 +2498,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         a2.fileName = fileName
         a2.keepDownloaded = true
         a2.downloaded = true
+        a2.uploaded = true
         a2.syncTime = Date(timeIntervalSince1970: 2000)
         try Self.dbManager.insertForTesting(a2)
 
@@ -2477,9 +2506,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         fresh.keepDownloaded = false
         fresh.downloaded = false
 
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [fresh]))
-        XCTAssertEqual(page.count, 1)
-        let merged = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(account: account, children: [fresh])
+        let merged = try XCTUnwrap(listing.metadatas.first { $0.ocId == fresh.ocId })
 
         XCTAssertFalse(merged.keepDownloaded, "Should not merge state when the database is already duplicated")
         XCTAssertFalse(merged.downloaded, "Should not merge state when the database is already duplicated")
@@ -2503,6 +2531,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     private func seedRow(ocId: String, etag: String, syncTime: Date, visited: Bool = false) -> SendableItemMetadata {
         var metadata = SendableItemMetadata(ocId: ocId, fileName: "doc.txt", account: Self.account)
         metadata.etag = etag
+        metadata.uploaded = true
         metadata.syncTime = syncTime
         metadata.visitedDirectory = visited
         // The convenience initializer stamps `Date()`, and `date` is part of the remote-state
@@ -2520,9 +2549,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(stored)
 
         let rescanned = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [rescanned]))
-        XCTAssertEqual(page.count, 1)
-        let returned = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(children: [rescanned])
+        let returned = try XCTUnwrap(listing.metadatas.first { $0.ocId == ocId })
 
         XCTAssertEqual(
             Self.dbManager.itemMetadata(ocId: ocId)?.syncTime, firstSeen,
@@ -2530,7 +2558,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
         XCTAssertEqual(returned.ocId, ocId, "The merged metadata must still be returned to the caller.")
         XCTAssertEqual(returned.etag, "v1")
-        XCTAssertEqual(returned.syncTime, rescanned.syncTime)
+        XCTAssertEqual(returned.syncTime, firstSeen)
         XCTAssertTrue(returned.keepDownloaded)
     }
 
@@ -2539,11 +2567,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 1_000_000)))
 
         let later = Date(timeIntervalSince1970: 2_000_000)
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(
-            target: nil,
-            children: [seedRow(ocId: ocId, etag: "v2", syncTime: later)]
-        ))
-        XCTAssertEqual(page.map(\.ocId), [ocId])
+        let listing = try saveCompleteListing(children: [seedRow(ocId: ocId, etag: "v2", syncTime: later)])
+        XCTAssertEqual(listing.changes.updated.map(\.ocId), [ocId])
 
         let stored = Self.dbManager.itemMetadata(ocId: ocId)
         XCTAssertEqual(stored?.etag, "v2", "A real remote change must still be persisted.")
@@ -2554,6 +2579,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let ocId = "upload-error-\(name)"
         var failedUpload = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 1_000_000))
         failedUpload.status = Status.uploadError.rawValue
+        failedUpload.uploaded = false
         failedUpload.sessionError = "Upload cancelled"
         failedUpload.chunkUploadId = "pending-chunk-upload"
         Self.dbManager.addItemMetadata(failedUpload)
@@ -2561,9 +2587,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
 
         var rescanned = seedRow(ocId: ocId, etag: "v2", syncTime: Date(timeIntervalSince1970: 2_000_000))
         rescanned.uploaded = true
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [rescanned]))
-        XCTAssertEqual(page.count, 1)
-        let reported = try XCTUnwrap(page.first)
+        let listing = try saveCompleteListing(children: [rescanned])
+        let reported = try XCTUnwrap(listing.metadatas.first { $0.ocId == ocId })
 
         XCTAssertEqual(reported, pending)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: ocId), pending)
@@ -2579,14 +2604,15 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
 
         var visited = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000), visited: true)
         visited.directory = true
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: visited, children: []))
-        XCTAssertTrue(page.isEmpty)
+        let listing = try saveCompleteListing(target: visited)
+        XCTAssertEqual(listing.metadatas.first?.visitedDirectory, true)
+        XCTAssertTrue(listing.changes.isEmpty)
 
         XCTAssertEqual(
             Self.dbManager.itemMetadata(ocId: ocId)?.visitedDirectory, true,
             "Recording a directory visit must be written even when the remote state is unchanged."
         )
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: ocId)?.syncTime, visited.syncTime)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: ocId)?.syncTime, directory.syncTime)
     }
 
     /// A server-side move keeps the item's ETag, date and size, so the row found by `ocId` must
@@ -2600,25 +2626,28 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let later = Date(timeIntervalSince1970: 2_000_000)
         var moved = seedRow(ocId: ocId, etag: "v1", syncTime: later)
         moved.serverUrl = Self.account.davFilesUrl + "/B"
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [moved]))
-        XCTAssertEqual(page.map(\.ocId), [ocId])
+        let destination = SendableItemMetadata(ocId: "destination", fileName: "B", account: Self.account)
+        let listing = try saveCompleteListing(target: destination, children: [moved])
+        XCTAssertEqual(listing.changes.updated.map(\.ocId), [ocId])
 
         let stored = Self.dbManager.itemMetadata(ocId: ocId)
         XCTAssertEqual(stored?.serverUrl, Self.account.davFilesUrl + "/B", "A moved item must be stored at its new location.")
         XCTAssertEqual(stored?.syncTime, later)
     }
 
-    func testSoftDeletedItemWithUnchangedRemoteStateIsRevived() throws {
+    func testTargetReadRevivesSoftDeletedItemWithUnchangedRemoteState() async throws {
         let ocId = "revived-\(name)"
         var original = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 1_000_000))
         original.deleted = true
         Self.dbManager.addItemMetadata(original)
 
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(
-            target: nil,
-            children: [seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))]
-        ))
-        XCTAssertEqual(page.map(\.ocId), [ocId])
+        let received = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))
+        let (_, changes) = try await Self.dbManager.reconcileItemMetadataFromRemoteRead(
+            received,
+            readStartedAt: Date(),
+            isCancelled: { false }
+        )
+        XCTAssertEqual(changes.updated.map(\.ocId), [ocId])
 
         XCTAssertEqual(
             Self.dbManager.itemMetadata(ocId: ocId)?.deleted, false,
@@ -2638,8 +2667,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         var extended = seedRow(ocId: ocId, etag: "v1", syncTime: Date(timeIntervalSince1970: 2_000_000))
         extended.lock = true
         extended.lockTimeOut = extendedTimeout
-        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [extended]))
-        XCTAssertEqual(page.map(\.ocId), [ocId])
+        let listing = try saveCompleteListing(children: [extended])
+        XCTAssertEqual(listing.changes.updated.map(\.ocId), [ocId])
 
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: ocId)?.lockTimeOut, extendedTimeout)
     }
