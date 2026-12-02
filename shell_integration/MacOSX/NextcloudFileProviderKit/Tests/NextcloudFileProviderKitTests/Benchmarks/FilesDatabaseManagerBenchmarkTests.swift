@@ -100,8 +100,8 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
             let clock = ContinuousClock()
             startMeasuring()
             let start = clock.now
-            let coldChangeSet = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: cold, keepExistingDownloadState: true)
-            let warmChangeSet = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: warm, keepExistingDownloadState: true)
+            let coldChangeSet = manager.depth1ReadUpdateItemMetadatas(serverUrl: folderUrl, updatedMetadatas: cold, keepExistingDownloadState: true)
+            let warmChangeSet = manager.depth1ReadUpdateItemMetadatas(serverUrl: folderUrl, updatedMetadatas: warm, keepExistingDownloadState: true)
             durations.append(clock.now - start)
             stopMeasuring()
 
@@ -110,6 +110,47 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
         }
 
         report("Depth1BatchWriteFlatFolder", items: 2 * (Self.flatFolderChildCount + 1), durations: durations)
+    }
+
+    /// Measure Files root lookups against a populated database.
+    func testBenchmarkFilesRootLookup() {
+        let manager = makeManager()
+        let rootURL = Self.account.davFilesUrl
+        let root = makeDirectory(
+            ocId: "files-root",
+            fileName: SendableItemMetadata.filesRootPlaceholderName,
+            parentUrl: rootURL,
+            etag: "v1"
+        )
+        manager.addItemMetadata(root)
+        let folderURL = rootURL + "/Bench"
+        let folder = makeDirectory(ocId: "bench-folder", fileName: "Bench", parentUrl: rootURL, etag: "v1")
+        let children = (0 ..< Self.workingSetRowCount).map { makeFile(index: $0, parentUrl: folderURL, etag: "v1") }
+        let changes = manager.depth1ReadUpdateItemMetadatas(
+            serverUrl: folderURL,
+            updatedMetadatas: [folder] + children,
+            keepExistingDownloadState: true
+        )
+        XCTAssertEqual(changes?.created.count, Self.workingSetRowCount + 1)
+
+        var durations: [Duration] = []
+        measure(metrics: [XCTClockMetric()], options: measureOptions) {
+            let clock = ContinuousClock()
+            var matchingRoots = 0
+            startMeasuring()
+            let start = clock.now
+            for _ in 0 ..< Self.flatFolderChildCount {
+                if manager.itemMetadata(locatedAtRemoteUrl: rootURL)?.ocId == root.ocId {
+                    matchingRoots += 1
+                }
+            }
+            durations.append(clock.now - start)
+            stopMeasuring()
+
+            XCTAssertEqual(matchingRoots, Self.flatFolderChildCount)
+        }
+
+        report("FilesRootLookup", items: Self.flatFolderChildCount, durations: durations)
     }
 
     ///

@@ -3,6 +3,7 @@
 
 import Foundation
 @testable import NextcloudFileProviderKit
+import Testing
 import XCTest
 
 final class AccountTests: NextcloudFileProviderKitTestCase {
@@ -53,6 +54,7 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
             account?.trashRestoreUrl, "https://example.com/remote.php/dav/trashbin/user/restore"
         )
         XCTAssertEqual(account?.fileName, "userId_example_com")
+        XCTAssertEqual(account?.dictionary(), dictionary)
     }
 
     func testInitializationFromIncompleteDictionary() {
@@ -115,14 +117,14 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         var trashedFile = file
         trashedFile.serverUrl = trashRoot
 
-        XCTAssertTrue(account.ownsDAVReadURL(account.davFilesUrl))
-        XCTAssertTrue(account.ownsDAVReadURL(account.trashUrl + "/Folder"))
-        XCTAssertTrue(account.ownsDAVReadURL(file.remotePath(), sourceMetadata: file))
-        XCTAssertTrue(account.ownsDAVReadURL(trashedFile.remotePath(), sourceMetadata: trashedFile))
-        XCTAssertFalse(account.ownsDAVReadURL(file.remotePath()))
-        XCTAssertFalse(account.ownsDAVReadURL(trashedFile.remotePath()))
-        XCTAssertFalse(account.ownsDAVReadURL(filesRoot + "-old/Folder", sourceMetadata: file))
-        XCTAssertFalse(account.ownsDAVReadURL(trashRoot + "-old/Folder", sourceMetadata: trashedFile))
+        XCTAssertEqual(account.davReadPath(for: account.davFilesUrl), DAVPath(root: .files, path: ""))
+        XCTAssertEqual(account.davReadPath(for: account.trashUrl + "/Folder"), DAVPath(root: .trash, path: "/Folder"))
+        XCTAssertEqual(account.davReadPath(for: file.remotePath(), sourceMetadata: file), DAVPath(root: .files, path: "/File"))
+        XCTAssertEqual(account.davReadPath(for: trashedFile.remotePath(), sourceMetadata: trashedFile), DAVPath(root: .trash, path: "/File"))
+        XCTAssertNil(account.davReadPath(for: file.remotePath()))
+        XCTAssertNil(account.davReadPath(for: trashedFile.remotePath()))
+        XCTAssertNil(account.davReadPath(for: filesRoot + "-old/Folder", sourceMetadata: file))
+        XCTAssertNil(account.davReadPath(for: trashRoot + "-old/Folder", sourceMetadata: trashedFile))
     }
 
     func testDAVResponseRootRequiresByteExactBaseAndUserProvenance() {
@@ -131,16 +133,67 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         file.serverUrl = "https://example.com/caf\u{00E9}" + Account.webDavFilesUrlSuffix + account.id
         let url = file.remotePath()
 
-        XCTAssertTrue(account.ownsDAVReadURL(url, sourceMetadata: file))
+        XCTAssertEqual(account.davReadPath(for: url, sourceMetadata: file), DAVPath(root: .files, path: "/File"))
 
         var differentBase = file
         differentBase.urlBase = "https://example.com/cafe\u{0301}/"
         XCTAssertEqual(differentBase.urlBase, account.serverUrl)
-        XCTAssertFalse(account.ownsDAVReadURL(url, sourceMetadata: differentBase))
+        XCTAssertNil(account.davReadPath(for: url, sourceMetadata: differentBase))
 
         var differentUser = file
         differentUser.userId = "use\u{0301}r"
         XCTAssertEqual(differentUser.userId, account.id)
-        XCTAssertFalse(account.ownsDAVReadURL(url, sourceMetadata: differentUser))
+        XCTAssertNil(account.davReadPath(for: url, sourceMetadata: differentUser))
     }
+}
+
+@Test func accountEqualityAndDatabaseMatchingUseDifferentUnicodeRules() {
+    let precomposed = Account(user: "caf\u{00E9}", id: "backend-id", serverUrl: "https://example.com", password: "password")
+    let decomposed = Account(user: "cafe\u{0301}", id: "backend-id", serverUrl: "https://example.com", password: "password")
+
+    #expect(precomposed == decomposed)
+    #expect(!precomposed.davAccountIdentity.matchesByteForByte(decomposed.davAccountIdentity))
+}
+
+@Test func recognizesDecodedDAVResponseRoots() {
+    let account = Account(
+        user: "login",
+        id: "backend-id",
+        serverUrl: "https://example.com:8443//web%20root/staging/../",
+        password: "password"
+    )
+    let filesRoot = "https://example.com:8443/web root/remote.php/dav/files/backend-id"
+    let trashRoot = "https://example.com:8443/web root/remote.php/dav/trashbin/backend-id/trash"
+
+    let metadata = SendableItemMetadata(ocId: "item", fileName: "File", account: account)
+
+    #expect(account.davReadPath(for: filesRoot, sourceMetadata: metadata) == DAVPath(root: .files, path: ""))
+    #expect(account.davReadPath(for: trashRoot + "/folder", sourceMetadata: metadata) == DAVPath(root: .trash, path: "/folder"))
+    #expect(account.davReadPath(for: filesRoot) == nil)
+    #expect(account.davReadPath(for: filesRoot + "-old/folder", sourceMetadata: metadata) == nil)
+    #expect(account.davReadPath(for: filesRoot + "/../old/folder", sourceMetadata: metadata) == nil)
+    #expect(account.davReadPath(for: account.davFilesUrl + "/../old/folder") == nil)
+    #expect(account.davReadPath(for: filesRoot.replacingOccurrences(of: ":8443", with: ""), sourceMetadata: metadata) == nil)
+    #expect(account.davReadPath(for: "files:/folder", sourceMetadata: metadata) == nil)
+    #expect(account.filesRootRelativePath(for: filesRoot + "/100% #1?") == "100% #1?")
+    #expect(account.filesRootRelativePath(for: trashRoot + "/folder") == nil)
+}
+
+@Test func sameDAVPathAcceptsEquivalentWebrootsWithinTheAccount() {
+    let account = Account(
+        user: "login",
+        id: "backend-id",
+        serverUrl: "https://example.com:8443/N%C3%A9xt",
+        password: "password"
+    )
+    let request = account.davFilesUrl + "/Docs"
+    let response = "https://example.com:8443/Ne\u{0301}xt/remote.php/dav/files/backend-id/Docs"
+
+    #expect(account.hasSameDAVPath(request, response))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: "https:", with: "http:")))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: "example.com", with: "other.example.com")))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: ":8443", with: ":8444")))
+    #expect(!account.hasSameDAVPath(request, response.replacingOccurrences(of: "backend-id", with: "backend-id2")))
+    #expect(!account.hasSameDAVPath(request, response + "/Sub"))
+    #expect(!account.hasSameDAVPath(request, account.trashUrl + "/Docs"))
 }

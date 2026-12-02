@@ -59,16 +59,16 @@ extension FilesDatabaseManager {
     /// Register `operation` as the item's download owner and mark the item as downloading.
     /// For a folder child, first check `listedMetadata` from the parent listing against the current row.
     /// A listed package member can be staged while its row is still marked deleted.
+    /// Return nil if the item is missing or the cached metadata prevents the download.
+    /// Throw if an upload is pending or the database write fails.
     func beginDownload(
         _ operation: DownloadOperation,
         listedMetadata: SendableItemMetadata? = nil,
-        allowsDeletedPackageMember: Bool = false,
-        onPendingUpload: () -> Void = {}
-    ) -> SendableItemMetadata? {
+        allowsDeletedPackageMember: Bool = false
+    ) throws -> SendableItemMetadata? {
         let ocId = operation.ocId
-        let (metadata, supersededOperation, pendingUpload): (SendableItemMetadata?, DownloadOperation?, Bool) = Self.downloadOperations.withLock { operations in
-            var pendingUpload = false
-            let metadata = write("Could not start download in database.", [.item: ocId]) { db -> SendableItemMetadata? in
+        let (metadata, supersededOperation): (SendableItemMetadata?, DownloadOperation?) = try Self.downloadOperations.withLock { operations in
+            let metadata = try write(durability: .full) { db -> SendableItemMetadata? in
                 guard var item = try itemMetadata(ocId: ocId, in: db) else { return nil }
                 if item.deleted {
                     guard allowsDeletedPackageMember,
@@ -77,12 +77,12 @@ extension FilesDatabaseManager {
                           canDownloadDeletedPackageMember(item)
                     else { return nil }
                 }
-                if item.status == Status.uploading.rawValue
-                    || item.status == Status.uploadAwaitingReconciliation.rawValue
-                    || item.isPendingConflictCopy
-                {
-                    pendingUpload = true
-                    return nil
+                // Pending edits and conflict copies retain ownership of their local contents.
+                guard !item.hasUnfinishedUpload,
+                      item.status != Status.uploadAwaitingReconciliation.rawValue,
+                      !item.isPendingConflictCopy
+                else {
+                    throw NSFileProviderError(.cannotSynchronize)
                 }
                 if let listedMetadata {
                     // A sibling's transfer may have given another listing time to update this row.
@@ -104,14 +104,11 @@ extension FilesDatabaseManager {
                     try item.upsertRow(db)
                 }
                 return item.metadata
-            } ?? nil
-            guard let metadata else { return (nil, nil, pendingUpload) }
+            }
+            guard let metadata else { return (nil, nil) }
             let supersededOperation = operations[storeIdentity]?[ocId]?.operation
             operations[storeIdentity, default: [:]][ocId] = (operation, metadata.etag, metadata.remotePath(), metadata.deleted)
-            return (metadata, supersededOperation, false)
-        }
-        if pendingUpload {
-            onPendingUpload()
+            return (metadata, supersededOperation)
         }
         // Cancellation resumes the old fetch, which may need the ownership lock for cleanup.
         if let supersededOperation, supersededOperation.identifier != operation.identifier {
@@ -169,8 +166,8 @@ extension FilesDatabaseManager {
                             throw NSFileProviderError(.cannotSynchronize)
                         }
                         guard let listed = metadatas[download.ocId],
-                              listed.account == item.account,
                               item.deleted || item.status == Status.downloading.rawValue,
+                              !item.hasUnfinishedUpload,
                               !started.wasDeleted || canDownloadDeletedPackageMember(item)
                         else {
                             throw NSFileProviderError(.cannotSynchronize)
@@ -200,7 +197,6 @@ extension FilesDatabaseManager {
                         metadata.fileNameView = listed.fileNameView
                         metadata.name = listed.name
                         metadata.serverUrl = listed.serverUrl
-                        metadata.path = listed.path
                         metadata.status = Status.normal.rawValue
                         metadata.deleted = false
                         metadata.downloaded = true
@@ -211,15 +207,15 @@ extension FilesDatabaseManager {
                     for metadata in items {
                         // Enumeration can leave an in-flight row at an address now occupied by another item.
                         let addressAvailable = try ItemMetadataRecord
-                            .filter(ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName))
-                            .filter(ItemMetadataRecord.Columns.account == metadata.account && ItemMetadataRecord.Columns.ocId != metadata.ocId)
+                            .filter(matchesParentURLAndFileName(parentURL: metadata.serverUrl, fileName: metadata.fileName))
+                            .filter(ItemMetadataRecord.Columns.ocId != metadata.ocId)
                             .filter(ItemMetadataRecord.Columns.deleted == false && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
                             .isEmpty(db)
                         guard addressAvailable else {
                             throw NSFileProviderError(.cannotSynchronize)
                         }
                         // Rebuild the row so its indexed location keys follow the listed path.
-                        try ItemMetadataRecord(metadata).upsertRow(db)
+                        try ItemMetadataRecord(metadata, domainAccount: self.account).upsertRow(db)
                     }
                     try operation.cancellation.checkCancellation()
                     // Register before commit so reconciliation protects these rows until File Provider confirms them.
@@ -280,6 +276,8 @@ extension FilesDatabaseManager {
                     else {
                         throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: NSFileProviderItemIdentifier(ocId))
                     }
+                    // Preserve the transfer status if an upload started during this download.
+                    guard !item.hasUnfinishedUpload else { throw NSFileProviderError(.cannotSynchronize) }
                     if started.wasDeleted {
                         // Only folder completion can publish a deleted package member.
                         guard !downloaded else { throw NSFileProviderError(.cannotSynchronize) }

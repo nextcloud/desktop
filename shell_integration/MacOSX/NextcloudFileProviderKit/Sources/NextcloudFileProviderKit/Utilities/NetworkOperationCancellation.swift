@@ -10,6 +10,7 @@ final class NetworkOperationCancellation: @unchecked Sendable {
     private let logger: FileProviderLogger
     private let lock = NSLock()
     private var cancelled = false
+    private var cancelledForAccountChange = false
     private var finished = false
     private var progress: Progress?
     private var taskCancellation: (@Sendable () -> Void)?
@@ -29,13 +30,21 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         return wasCancelled || activeProgress?.isCancelled == true
     }
 
+    var wasCancelledForAccountChange: Bool {
+        lock.withLock { cancelledForAccountChange }
+    }
+
     func checkCancellation() throws {
         guard !isCancelled else { throw CocoaError(.userCancelled) }
     }
 
-    func cancel() {
+    func cancel(forAccountChange: Bool = false) {
+        let alreadyCancelled = forAccountChange && isCancelled
         lock.lock()
         let shouldLog = !cancelled && !finished
+        if shouldLog, forAccountChange, !alreadyCancelled {
+            cancelledForAccountChange = true
+        }
         cancelled = true
         let taskCancellation = taskCancellation
         let request = request
@@ -49,11 +58,21 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         sessionTask?.cancel()
     }
 
-    func register(request: Request) {
+    func register(
+        request: Request,
+        canPause: @escaping @Sendable () -> Bool = { true }
+    ) {
         lock.lock()
         if !finished {
             self.request = request
-            progress?.pausingHandler = { request.suspend() }
+            progress?.pausingHandler = {
+                guard canPause() else { return }
+                request.suspend()
+                // Setup may have resumed the upload while this pause callback was running.
+                if !canPause() {
+                    request.resume()
+                }
+            }
             progress?.resumingHandler = { request.resume() }
         }
         let cancelled = cancelled || finished

@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+@preconcurrency import FileProvider
 import Foundation
 import GRDB
 import RealmSwift
@@ -86,9 +87,16 @@ enum RealmStoreImporter {
 
     ///
     /// Import the Realm file at `realmURL` into a new SQLite database at `sqliteURL`, if the Realm file exists.
+    /// Strip the DAV root from each eligible item's parent before moving the SQLite file into place.
     ///
     @discardableResult
-    static func importIfNeeded(realmURL: URL, sqliteURL: URL, logger: FileProviderLogger) -> Outcome {
+    static func importIfNeeded(
+        realmURL: URL,
+        sqliteURL: URL,
+        account: Account,
+        previouslyConfiguredAccount: DAVAccountIdentity?,
+        logger: FileProviderLogger
+    ) -> Outcome {
         let fileManager = FileManager.default
 
         guard fileManager.fileExists(atPath: realmURL.path) else {
@@ -122,7 +130,13 @@ enum RealmStoreImporter {
             }
 
             do {
-                let rows = try copy(realm, to: stagingURL)
+                let rows = try copy(
+                    realm,
+                    to: stagingURL,
+                    account: account,
+                    previouslyConfiguredAccount: previouslyConfiguredAccount,
+                    logger: logger
+                )
                 return .imported(rows: rows)
             } catch {
                 logger.fault("Could not write the imported metadata database. The import is retried on the next start.", [.url: stagingURL.path, .error: error])
@@ -160,26 +174,67 @@ enum RealmStoreImporter {
         return outcome
     }
 
-    /// Copy every table into a fresh database at `stagingURL` in one transaction and return the number of rows written.
-    private static func copy(_ realm: Realm, to stagingURL: URL) throws -> Int {
+    /// Copy durable rows and strip eligible items' DAV roots in one transaction.
+    private static func copy(
+        _ realm: Realm,
+        to stagingURL: URL,
+        account: Account,
+        previouslyConfiguredAccount: DAVAccountIdentity?,
+        logger: FileProviderLogger
+    ) throws -> Int {
         var configuration = Configuration()
         configuration.label = "RealmStoreImporter"
 
         let queue = try DatabaseQueue(path: stagingURL.path, configuration: configuration)
         try DatabaseSchema.migrator.migrate(queue)
 
-        return try queue.write { db in
+        let counts = try queue.write { db in
             var rows = 0
+            var skippedItems = 0
+            let currentAccount = account.davAccountIdentity
+            let previousAccount = previouslyConfiguredAccount.flatMap {
+                $0.matchesByteForByte(currentAccount) ? nil : $0
+            }
 
             for row in realm.objects(LegacyRealmItemMetadata.self) {
-                try autoreleasepool {
-                    var record = ItemMetadataRecord(row)
-                    // The keys are copied as stored so the startup repair treats them exactly as it treated the Realm rows.
-                    record.normalizedServerUrl = row.normalizedServerUrl
-                    record.normalizedFileName = row.normalizedFileName
+                let imported = try autoreleasepool {
+                    guard let source = sourceForImportedItem(
+                              row,
+                              currentAccount: currentAccount,
+                              previousAccount: previousAccount
+                          ),
+                          !source.account.serverBaseURL.isEmpty
+                          || recoverServerBaseAndUserIDForLegacyContainer(
+                              ocId: row.ocId,
+                              account: source.account.accountKey,
+                              parentURL: row.serverUrl
+                          ) != nil
+                    else {
+                        logSkippedItem(
+                            row,
+                            message: "Skipping a Realm item whose DAV root could not be associated with the domain account.",
+                            logger: logger
+                        )
+                        return false
+                    }
+
+                    let usesPreviousRoot = !source.account.matchesByteForByte(currentAccount)
+                    guard let record = recordForImportedItem(
+                        row,
+                        domainAccount: account,
+                        resolvedDAVParent: source.location,
+                        usesPreviousRoot: usesPreviousRoot,
+                        preserveLockToken: source.account.matchesUser(currentAccount),
+                        logger: logger
+                    ) else { return false }
                     try record.upsertRow(db)
+                    return true
                 }
-                rows += 1
+                if imported {
+                    rows += 1
+                } else {
+                    skippedItems += 1
+                }
             }
 
             for row in realm.objects(LegacyRealmExcludedFromSyncItem.self) {
@@ -197,38 +252,157 @@ enum RealmStoreImporter {
                 rows += 1
             }
 
-            for row in realm.objects(LegacyRealmChangeDeliverySession.self) {
-                try ChangeDeliverySessionRecord(
-                    sessionId: row.sessionId,
-                    containerKey: row.containerKey,
-                    currentAnchorKey: row.currentAnchorKey,
-                    nextSequence: row.nextSequence,
-                    finalAnchorRawValue: row.finalAnchorRawValue,
-                    incomplete: row.incomplete,
-                    completed: row.completed,
-                    pendingEndSequence: row.pendingEndSequence,
-                    pendingAnchorKey: row.pendingAnchorKey,
-                    pendingMoreComing: row.pendingMoreComing,
-                    pendingReported: row.pendingReported,
-                    hardRemoveDeleted: row.hardRemoveDeleted
-                ).insert(db)
-                rows += 1
-            }
-
-            for row in realm.objects(LegacyRealmChangeDeliveryItem.self) {
-                try ChangeDeliveryItemRecord(
-                    sessionId: row.sessionId,
-                    sequence: row.sequence,
-                    metadataData: row.metadataData,
-                    deleted: row.deleted
-                ).insert(db, onConflict: .ignore)
-                rows += 1
-            }
-
+            // A new store identity expires Realm anchors so Finder enumerates the imported items afresh.
+            _ = try StoreIdentityRecord.updateDatabaseForCurrentDAVAccount(account, in: db)
             try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
 
-            return rows
+            return (imported: rows, skipped: skippedItems)
         }
+
+        if counts.skipped > 0 {
+            logger.info("Skipped item metadata rows while importing the Realm database.", [.skippedCount: counts.skipped])
+        }
+        return counts.imported
+    }
+
+    /// Validate the resolved parent and normalize transfer state before saving an imported row.
+    private static func recordForImportedItem(
+        _ row: LegacyRealmItemMetadata,
+        domainAccount: Account,
+        resolvedDAVParent: (parent: DAVPath, isFilesRoot: Bool),
+        usesPreviousRoot: Bool,
+        preserveLockToken: Bool,
+        logger: FileProviderLogger
+    ) -> ItemMetadataRecord? {
+        var record = ItemMetadataRecord(row, domainAccount: domainAccount, resolvedDAVParent: resolvedDAVParent)
+
+        let parent = record.storedDAVParent
+        guard !parent.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
+            logSkippedItem(row, message: "Skipping a Realm item with an invalid DAV parent path.", logger: logger)
+            return nil
+        }
+
+        let isFilesRoot = record.directory
+            && record.fileName == SendableItemMetadata.filesRootPlaceholderName
+            && parent.isFilesRoot
+        let isValidFileName = !["", ".", ".."].contains(record.fileName) && !record.fileName.contains("/")
+        guard isFilesRoot || isValidFileName else {
+            logSkippedItem(row, message: "Skipping a Realm item with an invalid file name.", logger: logger)
+            return nil
+        }
+
+        if usesPreviousRoot {
+            if !preserveLockToken {
+                record.lockToken = nil
+            }
+            if record.isDownload {
+                record.status = Status.normal.rawValue
+            } else if record.status == Status.uploading.rawValue {
+                record.status = Status.uploadError.rawValue
+                record.session = ""
+            }
+        }
+        return record
+    }
+
+    private static func logSkippedItem(
+        _ row: LegacyRealmItemMetadata,
+        message: String,
+        logger: FileProviderLogger
+    ) {
+        let details: [FileProviderLogDetailKey: (any Sendable)?] = [.item: row.ocId]
+        if row.hasUnfinishedUpload {
+            logger.fault(message, details)
+        } else {
+            logger.error(message, details)
+        }
+    }
+
+    /// Use the current or previous domain settings to fill in missing Realm fields.
+    /// Rows with the current login can also identify an earlier DAV root from their own fields.
+    private static func sourceForImportedItem(
+        _ row: LegacyRealmItemMetadata,
+        currentAccount: DAVAccountIdentity,
+        previousAccount: DAVAccountIdentity?
+    ) -> (account: DAVAccountIdentity, location: (parent: DAVPath, isFilesRoot: Bool))? {
+        func matchingLocation(_ account: DAVAccountIdentity) -> (parent: DAVPath, isFilesRoot: Bool)? {
+            let matchesAccount = row.account.isEmpty || row.account.utf8.elementsEqual(account.accountKey.utf8)
+            let matchesLogin = row.user.isEmpty || row.user.utf8.elementsEqual(account.username.utf8)
+            let matchesServer = row.urlBase.isEmpty || row.urlBase.utf8.elementsEqual(account.serverBaseURL.utf8)
+            let matchesBackendID = row.userId.isEmpty || row.userId.utf8.elementsEqual(account.backendUserID.utf8)
+            guard matchesAccount, matchesLogin, matchesServer, matchesBackendID else { return nil }
+            return Account.normalizedDAVParent(
+                parentURL: row.serverUrl,
+                fileName: row.fileName,
+                accountBaseURL: account.serverBaseURL,
+                backendUserID: account.backendUserID
+            )
+        }
+
+        if let location = matchingLocation(currentAccount) {
+            return (currentAccount, location)
+        }
+        if let previousAccount, let location = matchingLocation(previousAccount) {
+            return (previousAccount, location)
+        }
+
+        let recordedRoot = if row.urlBase.isEmpty || row.userId.isEmpty {
+            recoverServerBaseAndUserIDForLegacyContainer(ocId: row.ocId, account: row.account, parentURL: row.serverUrl)
+        } else {
+            (serverBaseURL: row.urlBase, backendUserID: row.userId)
+        }
+        guard let root = recordedRoot,
+              let server = URLComponents(string: root.serverBaseURL),
+              let scheme = server.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              server.host?.isEmpty == false,
+              server.query == nil,
+              server.fragment == nil,
+              !["", ".", ".."].contains(root.backendUserID),
+              !root.backendUserID.contains("/")
+        else { return nil }
+
+        let recordedAccount = DAVAccountIdentity(
+            username: currentAccount.username,
+            serverBaseURL: root.serverBaseURL,
+            backendUserID: root.backendUserID
+        )
+        // A row with no recorded login can still identify it in its NextcloudKit account key.
+        guard !row.user.isEmpty || !row.account.isEmpty,
+              let location = matchingLocation(recordedAccount)
+        else { return nil }
+        return (recordedAccount, location)
+    }
+
+    /// Older synthetic root and trash rows omitted these fields. Read the base from the account string and the user ID from the DAV URL.
+    private static func recoverServerBaseAndUserIDForLegacyContainer(
+        ocId: String,
+        account: String,
+        parentURL: String
+    ) -> (serverBaseURL: String, backendUserID: String)? {
+        let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
+        guard isRoot || ocId == NSFileProviderItemIdentifier.trashContainer.rawValue else { return nil }
+        let schemeStart = account.range(of: "://")?.lowerBound ?? account.endIndex
+        guard let accountSeparator = account[..<schemeStart].lastIndex(of: " ") else { return nil }
+
+        let serverBaseURL = String(account[account.index(after: accountSeparator)...])
+        let suffix = isRoot ? Account.webDavFilesUrlSuffix : Account.webDavTrashUrlSuffix
+        guard let davPrefixRange = parentURL.range(of: suffix, options: .backwards) else { return nil }
+
+        var backendUserID = parentURL[davPrefixRange.upperBound...]
+        if !isRoot {
+            guard backendUserID.hasSuffix("/trash") else { return nil }
+            backendUserID = backendUserID.dropLast("/trash".count)
+        }
+        guard !backendUserID.isEmpty, !backendUserID.contains("/") else { return nil }
+
+        let parent = Account.davPath(
+            forURL: parentURL,
+            accountBaseURL: serverBaseURL,
+            backendUserID: String(backendUserID)
+        )
+        guard parent?.root == (isRoot ? .files : .trash), parent?.path == "" else { return nil }
+        return (serverBaseURL, String(backendUserID))
     }
 
     /// Whether a Realm open error names a condition which can pass, such as file access, permissions, a held file or a full disk, rather than an unusable file. The open can write, because the legacy configuration upgrades an older file in place.

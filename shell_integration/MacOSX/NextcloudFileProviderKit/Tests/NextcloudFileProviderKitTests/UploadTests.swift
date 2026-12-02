@@ -615,7 +615,6 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             let read = Task {
                 await Enumerator.readServerUrl(
                     url.absoluteString,
-                    account: account,
                     remoteInterface: kit,
                     dbManager: manager,
                     depth: includingChildren ? .targetAndDirectChildren : .target,

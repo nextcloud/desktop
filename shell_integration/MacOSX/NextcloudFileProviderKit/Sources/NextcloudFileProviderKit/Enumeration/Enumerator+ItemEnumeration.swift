@@ -11,8 +11,7 @@ import NextcloudKit
 ///
 extension Enumerator {
     ///
-    /// Enumerate the working set: the items the system keeps track of, i.e. visited folders and
-    /// downloaded files, read straight from the local database.
+    /// Return the working-set snapshot of visited folders and downloaded files from the database.
     ///
     func enumerateWorkingSetItems(
         for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage
@@ -24,14 +23,13 @@ extension Enumerator {
         // Sort by a stable key (ocId) so the offset cursor stays consistent across the paginated
         // re-invocations the framework drives; the read itself is non-destructive, so re-reading and
         // slicing on each page needs no cross-call buffer.
-        guard let storedMaterialisedItems = dbManager.materialisedItemMetadatas(account: account.ncKitAccount) else {
-            // Reporting nothing would tell the framework the working set is empty; the framework asks again later.
-            logger.error("Could not read the materialized items. Finishing the enumeration with an error.", [.account: account.ncKitAccount])
+        guard let workingSet = dbManager.materialisedItemMetadatas() else {
+            logger.error("Could not read a complete working set. Finishing the enumeration with an error.", [.account: account.ncKitAccount])
             observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
             return
         }
 
-        let materialisedItems = storedMaterialisedItems
+        let materialisedItems = workingSet
             .filter { !$0.deleted }
             .sorted { $0.ocId < $1.ocId }
 
@@ -84,12 +82,17 @@ extension Enumerator {
 
         let id = UUID()
         containerItemSnapshot.withLock { $0 = (id, []) }
-        Task {
+        runEnumerationTask { [self, serverUrl] in
+            if let error = enumerationErrorIfStopped(staleAccountError: .cannotSynchronize) {
+                observer.finishEnumeratingWithError(error)
+                return
+            }
+
             let signposter = EnumerationSignposter.signposter
             let pageWorkState = signposter.beginInterval(
                 "EnumeratePageWork",
                 id: signposter.makeSignpostID(),
-                "serverUrl=\(self.serverUrl, privacy: .public)"
+                "serverUrl=\(serverUrl, privacy: .public)"
             )
             defer { signposter.endInterval("EnumeratePageWork", pageWorkState) }
             let start = ContinuousClock().now
@@ -97,7 +100,6 @@ extension Enumerator {
             let result: RemoteReadResult = if enumeratedItemMetadata?.directory == false {
                 await Self.readServerUrl(
                     serverUrl,
-                    account: account,
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
                     dbManager: dbManager,
@@ -106,7 +108,6 @@ extension Enumerator {
             } else {
                 await Self.readCompleteDirectory(
                     serverUrl,
-                    account: account,
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
                     dbManager: dbManager,
@@ -115,6 +116,10 @@ extension Enumerator {
                 )
             }
 
+            if let error = enumerationErrorIfStopped(staleAccountError: .cannotSynchronize) {
+                observer.finishEnumeratingWithError(error)
+                return
+            }
             guard result.error == nil, let items = result.metadatas else {
                 if result.error == .staleRemoteRead,
                    let directory = enumeratedItemMetadata,

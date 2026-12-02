@@ -22,6 +22,11 @@ extension NKError {
     /// A newer local write made the remote snapshot unsafe to apply. Maps to `cannotSynchronize` so the caller can retry.
     static let staleRemoteRead = NKError(errorCode: NSFileProviderError.cannotSynchronize.rawValue, errorDescription: "The item changed while its remote metadata was being read.")
 
+    static let davAccountChanged = NKError(
+        errorCode: NSFileProviderError.cannotSynchronize.rawValue,
+        errorDescription: "The database no longer belongs to the WebDAV account used for this request."
+    )
+
     var isCancelledError: Bool {
         errorCode == NSURLErrorCancelled
     }
@@ -114,15 +119,14 @@ extension NKError {
         guard fileProviderError?.code == .filenameCollision else {
             return fileProviderError as Error?
         }
-        guard let collidingItemMetadata = dbManager.itemMetadata(
-            account: dbManager.account.ncKitAccount,
-            locatedAtRemoteUrl: problemRemotePath
-        ), let collidingItem = try? await [collidingItemMetadata].toFileProviderItems(
-            account: dbManager.account,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager,
-            log: log
-        ).first else {
+        guard let collidingItemMetadata = dbManager.itemMetadata(locatedAtRemoteUrl: problemRemotePath),
+              let collidingItem = try? await [collidingItemMetadata].toFileProviderItems(
+                  account: dbManager.account,
+                  remoteInterface: remoteInterface,
+                  dbManager: dbManager,
+                  log: log
+              ).first
+        else {
             return NSFileProviderError(.filenameCollision)
         }
         return NSError.fileProviderErrorForCollision(with: collidingItem)

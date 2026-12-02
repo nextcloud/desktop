@@ -345,37 +345,33 @@ extension NextcloudKit: RemoteInterface {
         }
     }
 
-    public func tryAuthenticationAttempt(
-        account: Account,
-        options _: NKRequestOptions = .init(),
-        taskHandler _: @escaping (_ task: URLSessionTask) -> Void = { _ in }
-    ) async -> AuthenticationAttemptResultState {
-        await tryAuthenticationAttempt(account: account, sessionKey: account.ncKitAccount)
-    }
-
-    func tryAuthenticationAttempt(
+    func validateDAVCredentials(
         account: Account,
         sessionKey: String,
-        options: NKRequestOptions = .init()
+        options: NKRequestOptions,
+        taskHandler: @escaping (_ task: URLSessionTask) -> Void = { _ in }
     ) async -> AuthenticationAttemptResultState {
-        let (_, _, _, error) = await readFileOrFolderAsync(
+        let (_, _, response, error) = await readFileOrFolderAsync(
             serverUrlFileName: account.davFilesUrl + "/",
             depth: EnumerateDepth.target.rawValue,
             showHiddenFiles: false,
             account: sessionKey,
-            options: options
+            options: options,
+            taskHandler: taskHandler
         )
 
-        if error != .success {
+        guard error == .success else {
             nkLog(error: "Error in auth check: \(error.errorDescription)")
+            let statusCode = response?.response?.statusCode ?? error.errorCode
+            let clientErrorStatusCodes = 400 ..< 500
+            let retryableClientErrorStatusCodes = [408, 429]
+            let isDefinitiveClientError = clientErrorStatusCodes.contains(statusCode) && !retryableClientErrorStatusCodes.contains(statusCode)
+            if error.isUnauthenticatedError || isDefinitiveClientError {
+                return .authenticationError
+            }
+            return .connectionError
         }
 
-        if error == .success {
-            return .success
-        } else if error.isCouldntConnectError {
-            return .connectionError
-        } else {
-            return .authenticationError
-        }
+        return .success
     }
 }

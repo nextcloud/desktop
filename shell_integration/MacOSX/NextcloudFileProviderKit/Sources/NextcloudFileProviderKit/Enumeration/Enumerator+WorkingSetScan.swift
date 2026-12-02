@@ -31,7 +31,7 @@ extension Enumerator {
 
         let anchorKey = String(data: anchor.rawValue, encoding: .utf8) ?? ""
 
-        Task {
+        runEnumerationTask { [self] in
             // The scan saves the changes once. Use the buffer to report any remaining batches.
             let isPrimed = readDeliveryState(reportingTo: observer) {
                 try changeBuffer.isPrimed(forKey: anchorKey)
@@ -48,6 +48,10 @@ extension Enumerator {
                 logger.debug("Working-set change buffer not primed for anchor \(anchorKey); deriving changes.", [.account: account])
 
                 let serverChanges = await scanMaterialisedItemsForRemoteChanges()
+                if let error = enumerationErrorIfStopped(staleAccountError: .syncAnchorExpired) {
+                    observer.finishEnumeratingWithError(error)
+                    return
+                }
                 // A failed local read is treated like a failed server scan: the incoming anchor is kept so the changes are retried on the next signal.
                 let localChanges = dbManager.pendingWorkingSetChanges(since: date)
                 let pendingLocalChanges = localChanges ?? ([], [])
@@ -91,7 +95,7 @@ extension Enumerator {
         }
     }
 
-    /// Read the folders in the working set before applying any of their changes.
+    /// Scan tracked folders and save the complete listings that can be reconciled.
     func scanMaterialisedItemsForRemoteChanges() async -> (
         updated: [SendableItemMetadata],
         deleted: [SendableItemMetadata],
@@ -135,13 +139,16 @@ extension Enumerator {
         var savedChanges = [(parentOcId: String?, changes: ChangeSet)]()
         var predecessors = [String: Set<String>]()
 
+        let operation = SyncOperations.Operation.current
+        let isCancelled: @Sendable () -> Bool = { Task.isCancelled || operation?.isStopped == true }
+
         func saveListings(_ listings: [Listing]) async {
             do {
                 let saved = try await dbManager.perform { [listings] manager in
                     Result {
                         try manager.saveWorkingSetListings(
                             listings,
-                            isCancelled: { Task.isCancelled }
+                            isCancelled: isCancelled
                         )
                     }
                 }.get()
@@ -156,7 +163,7 @@ extension Enumerator {
             }
         }
 
-        while let depth = queue.keys.min() {
+        while !isCancelled(), let depth = queue.keys.min() {
             let wave = queue.removeValue(forKey: depth) ?? []
             let reads = wave.sorted().map { ($0, sourceMetadataByPath[$0]) }
             var listings = [Listing]()
@@ -215,7 +222,7 @@ extension Enumerator {
                 }
             }
 
-            guard !Task.isCancelled else { return ([], [], true, [:]) }
+            guard !isCancelled() else { return ([], [], true, [:]) }
             if pendingUploads.isEmpty {
                 // Later waves use the locations assigned by their parents. Pending uploads need
                 // all listings together to prove where a file moved before replacing its old name.
@@ -226,6 +233,7 @@ extension Enumerator {
             }
         }
 
+        guard !isCancelled() else { return ([], [], true, [:]) }
         if !deferredListings.isEmpty, !observedStoredFolders.isEmpty {
             // A later read can outlive a folder that another enumeration removed after it was observed.
             guard let stored = dbManager.itemMetadatas(ocIds: Array(observedStoredFolders)) else {
@@ -247,6 +255,7 @@ extension Enumerator {
             readPaths.formUnion(deferredListings.map(\.serverUrl))
         }
 
+        guard !isCancelled() else { return ([], [], true, [:]) }
         let updates = savedChanges.flatMap(\.changes.createdAndUpdated)
         let deletions = savedChanges.flatMap { saved in
             saved.changes.deleted.map { (item: $0, parentOcId: saved.parentOcId) }
@@ -301,10 +310,9 @@ extension Enumerator {
                 if index >= workingSetScanConcurrency, let (readPath, result) = await group.next() {
                     merge(readPath, result)
                 }
-                group.addTask {
+                _ = group.addTaskUnlessCancelled {
                     let result = await Enumerator.readServerUrl(
                         read.path,
-                        account: self.account,
                         sourceMetadata: read.sourceMetadata,
                         remoteInterface: self.remoteInterface,
                         dbManager: self.dbManager,

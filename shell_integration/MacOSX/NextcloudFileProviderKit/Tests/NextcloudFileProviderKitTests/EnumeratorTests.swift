@@ -129,7 +129,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .rootContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -208,7 +207,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -259,7 +257,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -297,7 +294,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         func saveListing() throws {
             _ = try manager.saveDepth1Listing(
-                account: Self.account.ncKitAccount,
                 serverUrl: folder.remotePath(),
                 updatedMetadatas: [folder, child],
                 keepExistingDownloadState: true,
@@ -322,7 +318,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         for value in permissions {
             root.permissions = value
             _ = try manager.saveDepth1Listing(
-                account: Self.account.ncKitAccount,
                 serverUrl: Self.account.davFilesUrl,
                 updatedMetadatas: [root],
                 keepExistingDownloadState: true,
@@ -400,7 +395,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -481,7 +475,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 2. Act: Enumerate changes for the working set
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -534,7 +527,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -589,7 +581,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteItemA.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -622,7 +613,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: remoteItemB.identifier))
         let enumerator2 = try Enumerator(
             enumeratedItemIdentifier: .init(remoteItemB.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -667,7 +657,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -783,7 +772,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .rootContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -872,7 +860,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -948,7 +935,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .rootContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -981,7 +967,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .trashContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1004,7 +989,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .trashContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1040,7 +1024,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .trashContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1072,7 +1055,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1117,8 +1099,10 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                 let previousReadCount = remote.readOperationCount
 
                 let result = await Enumerator.readServerUrl(
-                    remoteItemA.remotePath, account: Self.account, remoteInterface: remote,
-                    dbManager: Self.dbManager, log: FileProviderLogMock()
+                    remoteItemA.remotePath,
+                    remoteInterface: remote,
+                    dbManager: Self.dbManager,
+                    log: FileProviderLogMock()
                 )
 
                 XCTAssertNil(result.error)
@@ -1133,7 +1117,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                 XCTAssertEqual(metadata.downloaded, storedValue)
                 XCTAssertEqual(metadata.keepDownloaded, storedValue)
                 XCTAssertFalse(metadata.visitedDirectory)
-                XCTAssertEqual(metadata.lockToken, existing.lockToken)
+                XCTAssertNil(metadata.lockToken)
                 XCTAssertEqual(metadata.fileProviderContentVersion, unchangedEtag ? storedVersion : nil)
                 XCTAssertEqual(metadata.etag, remoteItemA.versionIdentifier)
                 XCTAssertEqual(metadata.remotePath(), remoteItemA.remotePath)
@@ -1152,8 +1136,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             try Self.dbManager.insertForTesting(parent)
 
             let result = await Enumerator.readServerUrl(
-                remoteItemA.remotePath, account: Self.account, remoteInterface: remote,
-                dbManager: Self.dbManager, depth: .target, log: FileProviderLogMock()
+                remoteItemA.remotePath,
+                remoteInterface: remote,
+                dbManager: Self.dbManager,
+                depth: .target,
+                log: FileProviderLogMock()
             )
 
             XCTAssertNil(result.error)
@@ -1206,8 +1193,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             let previousReadCount = remote.readOperationCount
 
             let result = await Enumerator.readServerUrl(
-                remoteFolder.remotePath, account: Self.account, remoteInterface: remote,
-                dbManager: Self.dbManager, depth: .target, log: FileProviderLogMock()
+                remoteFolder.remotePath,
+                remoteInterface: remote,
+                dbManager: Self.dbManager,
+                depth: .target,
+                log: FileProviderLogMock()
             )
 
             XCTAssertNil(result.error)
@@ -1249,8 +1239,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             let previousReadCount = remote.readOperationCount
 
             let result = await Enumerator.readServerUrl(
-                remoteFolder.remotePath, account: Self.account, remoteInterface: remote,
-                dbManager: Self.dbManager, depth: .target, log: FileProviderLogMock()
+                remoteFolder.remotePath,
+                remoteInterface: remote,
+                dbManager: Self.dbManager,
+                depth: .target,
+                log: FileProviderLogMock()
             )
 
             XCTAssertNil(result.error)
@@ -1283,7 +1276,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .trashContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1317,7 +1309,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .rootContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1344,7 +1335,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteItemA.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1425,7 +1415,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             pageSize: 5,
@@ -1467,7 +1456,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             pageSize: 1,
@@ -1496,7 +1484,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(original)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(original.ocId),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1532,7 +1519,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 2. Create enumerator for the empty folder with a specific pageSize.
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: NSFileProviderItemIdentifier(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             pageSize: 5, // Page size can be anything, as the folder is empty
@@ -1597,7 +1583,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 2. Create enumerator with pageSize > number of children.
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: NSFileProviderItemIdentifier(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             pageSize: 5,
@@ -1664,7 +1649,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 2. Act: Enumerate the folder, which will trigger an update
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1704,7 +1688,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 2. Act: Enumerate the folder (depth-1 read)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1753,7 +1736,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 2. Act: Enumerate working set
         let workingSetEnumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1786,7 +1768,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let folderEnumerator = try Enumerator(
             enumeratedItemIdentifier: .init(notVisitedFolder.ocId),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1802,7 +1783,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 6. Act: Enumerate working set again
         let workingSetEnumerator2 = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -1844,7 +1824,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             pageSize: 5,
@@ -1881,7 +1860,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             fileNameView: "file.txt",
             ownerId: "",
             ownerDisplayName: "",
-            path: "",
             serverUrl: Self.account.davFilesUrl,
             size: 0,
             urlBase: Self.account.serverUrl,
@@ -1929,7 +1907,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let readResult = await Enumerator.readServerUrl(
             Self.account.davFilesUrl + "/lockTokenTestFile.txt",
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             depth: .target,
@@ -1944,6 +1921,40 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             "local-lock-token-123",
             "lockToken must be preserved across target-depth reads"
         )
+    }
+
+    func testTargetReadRejectsAResponseWithAParentOutsideTheAccountDAVRoots() async throws {
+        let oldMetadata = remoteItemA.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(oldMetadata)
+        let unexpectedParent = MockRemoteItem(
+            identifier: "unexpected-parent",
+            name: "elsewhere",
+            remotePath: Self.account.serverUrl + "/elsewhere",
+            directory: true,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        // The mock uses remotePath to find the requested item and parent to build the response URL.
+        remoteItemA.parent = unexpectedParent
+        remoteItemA.versionIdentifier = "unexpected-version"
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+
+        let result = await Enumerator.readServerUrl(
+            oldMetadata.remotePath(),
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertEqual(remote.readOperationCount, 1)
+        XCTAssertEqual(result.error, .invalidData)
+        XCTAssertNil(result.metadatas)
+        let saved = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: oldMetadata.ocId))
+        XCTAssertEqual(saved.remotePath(), oldMetadata.remotePath())
+        XCTAssertEqual(saved.etag, oldMetadata.etag)
     }
 
     func testNewFileInheritsItsParentsPinDuringTargetDepthRead() async {
@@ -1979,7 +1990,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let readResult = await Enumerator.readServerUrl(
             remoteFile.remotePath,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             depth: .target,
@@ -2043,7 +2053,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2092,7 +2101,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     private func enumerateWorkingSetChanges(from anchor: NSFileProviderSyncAnchor, remoteInterface: MockRemoteInterface, batchSize: Int = 2) async throws -> MockChangeObserver {
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2203,7 +2211,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let firstEnumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2232,7 +2239,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         while moreComing, batchCount < 10 {
             let nextEnumerator = try Enumerator(
                 enumeratedItemIdentifier: .workingSet,
-                account: Self.account,
                 remoteInterface: remoteInterface,
                 dbManager: Self.dbManager,
                 log: FileProviderLogMock()
@@ -2282,7 +2288,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2304,7 +2309,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2329,7 +2333,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2378,7 +2381,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .init(remoteFolder.identifier),
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2440,7 +2442,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2481,7 +2482,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     func testEffectiveBatchSizeClampsAndFallsBack() throws {
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: Self.account,
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
@@ -2524,7 +2524,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .trashContainer,
-            account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
