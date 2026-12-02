@@ -49,6 +49,7 @@ static constexpr char showMainDialogAsNormalWindowC[] = "showMainDialogAsNormalW
 static constexpr char showConfigBackupWarningC[] = "showConfigBackupWarning";
 static constexpr char remotePollIntervalC[] = "remotePollInterval";
 static constexpr char forceSyncIntervalC[] = "forceSyncInterval";
+static constexpr char startupSyncDelayC[] = "startupSyncDelay";
 static constexpr char fullLocalDiscoveryIntervalC[] = "fullLocalDiscoveryInterval";
 static constexpr char notificationRefreshIntervalC[] = "notificationRefreshInterval";
 static constexpr char deleteFilesThresholdC[] = "deleteFilesThreshold";
@@ -624,6 +625,30 @@ chrono::milliseconds ConfigFile::forceSyncInterval(const QString &connectionGrou
         interval = pollInterval;
     }
     return interval;
+}
+
+chrono::milliseconds ConfigFile::startupSyncDelay(const QString &connectionGroupName) const
+{
+    const auto groupName = connectionGroupName.isEmpty() ? defaultConnectionGroupName() : connectionGroupName;
+    QSettings settings(configFile(), QSettings::IniFormat);
+    settings.beginGroup(groupName);
+    auto delay = millisecondsValue(settings, startupSyncDelayC, chrono::milliseconds(0));
+    if (delay < chrono::milliseconds(0)) {
+        delay = chrono::milliseconds(0);
+    }
+    return delay;
+}
+
+void ConfigFile::setStartupSyncDelay(chrono::milliseconds delay, const QString &connectionGroupName)
+{
+    const auto groupName = connectionGroupName.isEmpty() ? defaultConnectionGroupName() : connectionGroupName;
+    if (delay < chrono::milliseconds(0)) {
+        delay = chrono::milliseconds(0);
+    }
+    QSettings settings(configFile(), QSettings::IniFormat);
+    settings.beginGroup(groupName);
+    settings.setValue(QLatin1String(startupSyncDelayC), qlonglong(delay.count()));
+    settings.sync();
 }
 
 chrono::milliseconds OCC::ConfigFile::fullLocalDiscoveryInterval() const

@@ -38,6 +38,7 @@ private Q_SLOTS:
     void slotCreateDebugArchive();
     void loadMiscSettings();
     void slotRemotePollIntervalChanged(int seconds);
+    void slotStartupSyncDelayChanged(int seconds);
     void updatePollIntervalVisibility();
 
 private:

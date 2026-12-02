@@ -92,6 +92,9 @@ public:
     /* Force sync interval, in milliseconds */
     [[nodiscard]] std::chrono::milliseconds forceSyncInterval(const QString &connectionGroup = QString()) const;
 
+    [[nodiscard]] std::chrono::milliseconds startupSyncDelay(const QString &connectionGroup = QString()) const;
+    void setStartupSyncDelay(std::chrono::milliseconds delay, const QString &connectionGroup = QString());
+
     /**
      * Interval in milliseconds within which full local discovery is required
      *
