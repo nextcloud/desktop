@@ -18,6 +18,12 @@ struct WorkingSetScanState {
     /// Whether the pass stopped starting listings at its deadline, with directories left to list.
     var stoppedAtDeadline = false
 
+    /// The directories the previous pass did not start at its deadline. They are walked before their siblings, so every pass moves on.
+    var listFirst: Set<String> = []
+
+    /// The directories this pass did not start at its deadline.
+    var postponed: Set<String> = []
+
     /// The directories whose listings tombstoned something, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and the next pass decides.
     var tombstoningChains: Set<String> = []
 

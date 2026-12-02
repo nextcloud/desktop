@@ -785,6 +785,35 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
     }
 
+    @Test func aListingWhichOutlastsTheBudgetEveryPassDoesNotKeepItsSiblingWaiting() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let d = makeFolder("d", in: p)
+        makeFile("f", in: d)
+        let q = makeFolder("q", in: rootItem)
+        seedTree()
+        let warmAnchor = try await warmUp()
+        // d moves from p to q on the server, and p's listing outlasts the budget on every pass.
+        d.move(to: q)
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero), log: FileProviderLogMock()
+        )
+
+        recorder.reset()
+        let cut = MockChangeObserver(enumerator: enumerator)
+        try await cut.enumerateChanges(from: warmAnchor)
+        #expect(recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") } == ["", "/p"])
+
+        recorder.reset()
+        let resumed = MockChangeObserver(enumerator: enumerator)
+        try await resumed.enumerateChanges(from: #require(cut.finishes.last?.anchor))
+
+        #expect(recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") }.prefix(2) == ["", "/q"], "q, which the first pass did not start, is listed first.")
+        #expect(resumed.deletedItemIdentifiers.isEmpty, "d was met alive under q.")
+        #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
+    }
+
     @Test func thePassAsksForTheNextOneOnlyAfterItsLastBatch() async throws {
         let a = makeFolder("a", in: rootItem)
         let c = makeFolder("c", in: rootItem)

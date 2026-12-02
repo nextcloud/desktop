@@ -198,7 +198,10 @@ deletions, because it cannot tell a deletion from a move into a part it did
 not reach: it revives the tombstones it wrote and forgets the directories
 which wrote them, and the next pass decides. The directories on the
 unfinished chains keep no reconciled state, so the next pass resumes there
-and skips what the previous one completed. Once the last batch of the pass
+and skips what the previous one completed. The directories the pass did not
+start are walked before their siblings by the next pass on the same
+enumerator, so a listing which outlasts the budget every time does not keep
+them waiting. Once the last batch of the pass
 is acknowledged, the extension signals the working set itself after a delay
 (5 seconds), so the folder enumerations the framework queued meanwhile get
 their turn first. An enumerator replaced while its batches are still being
