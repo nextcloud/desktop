@@ -1192,6 +1192,7 @@ void Folder::startSync(const QStringList &pathList)
     }
 
     _timeSinceLastSyncStart.start();
+    _fullLocalDiscoveryRequestedDuringSync = false;
     _syncResult.setStatus(SyncResult::SyncPrepare);
     Q_EMIT syncStateChange();
 
@@ -1388,7 +1389,7 @@ void Folder::slotSyncFinished(bool success)
     if ((_syncResult.status() == SyncResult::Success
             || _syncResult.status() == SyncResult::Problem)
         && success) {
-        if (_engine->lastLocalDiscoveryStyle() == LocalDiscoveryStyle::FilesystemOnly) {
+        if (_engine->lastLocalDiscoveryStyle() == LocalDiscoveryStyle::FilesystemOnly && !_fullLocalDiscoveryRequestedDuringSync) {
             _timeSinceLastFullLocalDiscovery.start();
         }
     }
@@ -1607,6 +1608,7 @@ void Folder::slotScheduleThisFolder()
 void Folder::slotNextSyncFullLocalDiscovery()
 {
     _timeSinceLastFullLocalDiscovery.invalidate();
+    _fullLocalDiscoveryRequestedDuringSync = true;
 }
 
 void Folder::slotWatcherLostChanges()

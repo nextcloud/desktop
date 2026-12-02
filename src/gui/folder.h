@@ -588,6 +588,10 @@ private:
     QElapsedTimer _timeSinceLastSyncDone;
     QElapsedTimer _timeSinceLastSyncStart;
     QElapsedTimer _timeSinceLastFullLocalDiscovery;
+    /// A full local discovery was requested after the current sync started.
+    /// The sync may have discovered the affected paths before the request,
+    /// so finishing it must not count as a full local discovery.
+    bool _fullLocalDiscoveryRequestedDuringSync = false;
     std::chrono::milliseconds _lastSyncDuration;
 
     /// The number of syncs that failed in a row.
