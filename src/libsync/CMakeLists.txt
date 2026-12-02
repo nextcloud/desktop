@@ -66,6 +66,8 @@ set(libsync_SRCS
     archive/anonymizer.cpp
     archive/debugarchiveanonymizer.h
     archive/debugarchiveanonymizer.cpp
+    archive/journalnamecollector.h
+    archive/journalnamecollector.cpp
     accessmanager.h
     accessmanager.cpp
     configfile.h

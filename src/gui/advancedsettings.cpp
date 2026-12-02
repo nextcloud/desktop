@@ -24,6 +24,7 @@
 
 #include "archive/anonymizer.h"
 #include "archive/debugarchiveanonymizer.h"
+#include "archive/journalnamecollector.h"
 #include "version.h"
 
 #ifdef Q_OS_MACOS
@@ -65,6 +66,11 @@ struct ZipEntry {
     QString localFilename;
     QString zipFilename;
 };
+
+QString lookupFilePath(const QString &archivePath)
+{
+    return QStringLiteral("%1-lookup.txt").arg(archivePath);
+}
 
 void seedAnonymizer(OCC::Anonymizer &anonymizer)
 {
@@ -109,14 +115,18 @@ void seedAnonymizer(OCC::Anonymizer &anonymizer)
         }
     }
 
+    const OCC::ConfigFile configFile;
+    anonymizer.seedServer(configFile.proxyHostName());
+    anonymizer.seedUser(configFile.proxyUser());
+
     anonymizer.seedUser(QFileInfo(QDir::homePath()).fileName());
 
+    const auto homePrefix = QDir::homePath() + QLatin1Char('/');
     const auto folders = OCC::FolderMan::instance()->map().values();
     for (const auto folder : folders) {
         anonymizer.seedPath(folder->path());
         anonymizer.seedPath(folder->remotePath());
         // Logs also print the sync root relative to the home folder, e.g. "Documents/Nextcloud".
-        const QString homePrefix = QDir::homePath() + QLatin1Char('/');
         if (folder->path().startsWith(homePrefix)) {
             anonymizer.seedPath(folder->path().mid(homePrefix.size()));
         }
@@ -140,28 +150,10 @@ QList<QPointer<OCC::SyncJournalDb>> folderJournals()
     return journals;
 }
 
-// Runs on the worker thread: the journal locks itself, and a large account would stall the GUI.
-void seedNamesFromJournals(OCC::Anonymizer &anonymizer, const QList<QPointer<OCC::SyncJournalDb>> &journals)
-{
-    for (const auto &journal : journals) {
-        if (!journal) {
-            continue;
-        }
-
-        QList<OCC::DebugArchiveAnonymizer::JournalName> journalNames;
-        if (!OCC::DebugArchiveAnonymizer::readJournalNames(*journal, journalNames)) {
-            qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journal for the debug archive.";
-        }
-        OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
-    }
-}
-
 bool addAnonymizedText(OCC::Anonymizer &anonymizer, KZip &zip, const QString &content, const QString &zipName)
 {
     const auto anonymized = anonymizer.anonymizeText(content).toUtf8();
-    zip.prepareWriting(zipName, {}, {}, anonymized.size());
-    zip.writeData(anonymized, anonymized.size());
-    return zip.finishWriting(anonymized.size());
+    return zip.prepareWriting(zipName, {}, {}, anonymized.size()) && zip.writeData(anonymized, anonymized.size()) && zip.finishWriting(anonymized.size());
 }
 
 struct DebugArchiveResult {
@@ -202,6 +194,16 @@ DebugArchiveResult createDebugArchive(const QString &filename, OCC::Anonymizer &
         QString zipName = QStringLiteral("logs/") + logInfo.fileName();
         if (!zipName.endsWith(QStringLiteral(".gz"))) {
             zipName.append(QStringLiteral(".gz"));
+        }
+        // "a.log" and "a.log.gz" both map to "a.log.gz", so the later one gets a counter instead of being dropped.
+        const auto isStaged = [&entries](const QString &name) {
+            return std::any_of(entries.cbegin(), entries.cend(), [&name](const ZipEntry &entry) {
+                return entry.zipFilename == name;
+            });
+        };
+        const auto zipBaseName = zipName.chopped(QStringLiteral(".gz").size());
+        for (auto counter = 2; isStaged(zipName); ++counter) {
+            zipName = QStringLiteral("%1-%2.gz").arg(zipBaseName).arg(counter);
         }
         const auto staged = stagingDir.filePath(zipName);
         if (QDir().mkpath(QFileInfo(staged).absolutePath()) && OCC::DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, logInfo.absoluteFilePath(), staged)) {
@@ -259,7 +261,7 @@ DebugArchiveResult createDebugArchive(const QString &filename, OCC::Anonymizer &
         return {false, QObject::tr("Could not move debug archive to selected location!")};
     }
 
-    const auto lookupFile = QStringLiteral("%1-lookup.txt").arg(filename);
+    const auto lookupFile = lookupFilePath(filename);
     const auto lookupFileWritten = OCC::DebugArchiveAnonymizer::writeLookupTable(anonymizer, lookupFile);
     if (!lookupFileWritten) {
         qWarning() << "Failed to write anonymization lookup table to" << lookupFile;
@@ -514,9 +516,7 @@ void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString
     // Accounts and folders belong to the GUI thread, so seed them here and hand the result to the worker.
     OCC::Anonymizer anonymizer;
     seedAnonymizer(anonymizer);
-    const auto journals = folderJournals();
 
-    // Archiving reads and compresses every log, so run it off the GUI thread to avoid freezing.
     _ui->debugArchiveButton->setEnabled(false);
 
     auto watcher = new QFutureWatcher<DebugArchiveResult>(this);
@@ -532,7 +532,7 @@ void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString
         }
 
         const auto archiveInfo = QFileInfo(archiveLocalFile);
-        const auto lookupInfo = QFileInfo(QStringLiteral("%1-lookup.txt").arg(archiveLocalFile));
+        const auto lookupInfo = QFileInfo(lookupFilePath(archiveLocalFile));
 
         QStringList messageLines;
         //: %1 is the archive file name, %2 the folder it was saved in.
@@ -558,10 +558,23 @@ void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString
         QMessageBox::information(this, tr("Debug Archive Created"), messageLines.join(QLatin1Char('\n')));
     });
 
-    watcher->setFuture(QtConcurrent::run([archiveLocalFile, accessKeepAlive, anonymizer = std::move(anonymizer), journals]() mutable {
-        seedNamesFromJournals(anonymizer, journals);
-        return createDebugArchive(archiveLocalFile, anonymizer);
-    }));
+    // The journals are read here in short slices, because the folders that own them live on this thread.
+    auto journalNameCollector = new OCC::JournalNameCollector(folderJournals(), OCC::JournalNameCollector::defaultSliceBudget, this);
+    connect(journalNameCollector,
+            &OCC::JournalNameCollector::finished,
+            this,
+            [watcher, journalNameCollector, archiveLocalFile, accessKeepAlive, anonymizer = std::move(anonymizer)]() mutable {
+                if (!journalNameCollector->isComplete()) {
+                    qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
+                }
+                watcher->setFuture(QtConcurrent::run(
+                    [archiveLocalFile, accessKeepAlive, anonymizer = std::move(anonymizer), journalNames = journalNameCollector->names()]() mutable {
+                        OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
+                        return createDebugArchive(archiveLocalFile, anonymizer);
+                    }));
+                journalNameCollector->deleteLater();
+            });
+    journalNameCollector->start();
 }
 
 void AdvancedSettings::slotRemotePollIntervalChanged(int seconds)
