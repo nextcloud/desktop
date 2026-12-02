@@ -107,7 +107,7 @@ void FolderStatusModel::setAccountState(const AccountState *accountState)
 
 Qt::ItemFlags FolderStatusModel::flags(const QModelIndex &index) const
 {
-    if (!_accountState) {
+    if (!_accountState || !index.isValid()) {
         return {};
     }
 
@@ -150,7 +150,7 @@ QVariant FolderStatusModel::data(const QModelIndex &index, int role) const
         if (role == FolderStatusDelegate::AddButton) {
             return true;
         } else if (role == Qt::ToolTipRole) {
-            if (!_accountState->isConnected()) {
+            if (!_accountState || !_accountState->isConnected()) {
                 return tr("You need to be connected to add a folder");
             }
             return tr("Click this button to add a folder to synchronize.");
@@ -335,6 +335,9 @@ bool FolderStatusModel::setData(const QModelIndex &index, const QVariant &value,
 {
     if (role == Qt::CheckStateRole) {
         const auto info = infoForIndex(index);
+        if (!info) {
+            return false;
+        }
         Q_ASSERT(info->_folder && info->_folder->supportsSelectiveSync());
         const auto checked = static_cast<Qt::CheckState>(value.toInt());
 
@@ -425,6 +428,9 @@ int FolderStatusModel::rowCount(const QModelIndex &parent) const
 
 FolderStatusModel::ItemType FolderStatusModel::classify(const QModelIndex &index) const
 {
+    if (!index.isValid()) {
+        return AddButton;
+    }
     if (const auto sub = static_cast<SubFolderInfo *>(index.internalPointer())) {
         if (sub->hasLabel()) {
             return FetchLabel;
@@ -465,7 +471,7 @@ bool FolderStatusModel::isAnyAncestorEncrypted(const QModelIndex &index) const
     auto parentIndex = parent(index);
     while (parentIndex.isValid()) {
         const auto info = infoForIndex(parentIndex);
-        if (info->isEncrypted()) {
+        if (info && info->isEncrypted()) {
             return true;
         }
         parentIndex = parent(parentIndex);
@@ -660,6 +666,9 @@ void FolderStatusModel::fetchMore(const QModelIndex &parent)
 void FolderStatusModel::resetAndFetch(const QModelIndex &parent)
 {
     const auto info = infoForIndex(parent);
+    if (!info) {
+        return;
+    }
     info->resetSubs(this, parent);
     fetchMore(parent);
 }
