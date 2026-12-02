@@ -14,12 +14,11 @@
 
 #include "archive/anonymizer.h"
 #include "archive/debugarchiveanonymizer.h"
+#include "archive/journalnamecollector.h"
 #include "common/syncjournaldb.h"
 #include "common/syncjournalfilerecord.h"
 
-#include <algorithm>
 #include <array>
-#include <limits>
 #include <memory>
 
 using namespace OCC;
@@ -33,14 +32,7 @@ constexpr auto benchmarkFolderCount = 10;
 constexpr auto benchmarkSubfolderCount = 10;
 constexpr auto benchmarkFilesPerSubfolder = 20;
 constexpr auto benchmarkLogLineCount = 2000;
-constexpr auto lockedReadRepeats = 7; // the shortest of several runs is the least disturbed by other work
-constexpr auto maxLockedReadRatio = 0.9; // release builds measure about 0.6, debug builds about 0.2
-
-enum class JournalStep {
-    SeedInCallback, // what the debug archive did before: seed names while the journal is locked
-    CopyBytesInCallback, // the locked part today: copy the names only
-    SeedAfterRead, // the part that now runs after the lock is released
-};
+constexpr auto collectorTimeoutMilliseconds = 10000;
 
 enum class SeedLevel {
     Nothing,
@@ -113,6 +105,22 @@ bool fillBenchmarkJournal(SyncJournalDb &journal)
         }
     }
     return true;
+}
+
+bool runCollector(JournalNameCollector &collector)
+{
+    QSignalSpy finishedSpy(&collector, &JournalNameCollector::finished);
+    collector.start();
+    return finishedSpy.wait(collectorTimeoutMilliseconds);
+}
+
+QMap<QByteArray, bool> collectedNames(const JournalNameCollector &collector)
+{
+    QMap<QByteArray, bool> isDirectoryByName;
+    for (const auto &journalName : collector.names()) {
+        isDirectoryByName.insert(journalName.name, journalName.isDirectory);
+    }
+    return isDirectoryByName;
 }
 
 bool writeText(const QString &path, const QString &content)
@@ -414,7 +422,7 @@ private Q_SLOTS:
                                                           temporaryDir.filePath(QStringLiteral("out.log"))));
     }
 
-    void testReadJournalNames()
+    void testCollectorReadsNamesOfNestedJournal()
     {
         QTemporaryDir temporaryDir;
         QVERIFY(temporaryDir.isValid());
@@ -425,27 +433,26 @@ private Q_SLOTS:
         QVERIFY(addJournalRecord(journal, "docs/sub/deep.png", false, 4));
         QVERIFY(addJournalRecord(journal, "top.txt", false, 5));
 
-        QList<DebugArchiveAnonymizer::JournalName> journalNames;
-        QVERIFY(DebugArchiveAnonymizer::readJournalNames(journal, journalNames));
+        JournalNameCollector collector({&journal});
+        QVERIFY(runCollector(collector));
 
-        QMap<QByteArray, bool> isDirectoryByName;
-        for (const auto &journalName : journalNames) {
-            isDirectoryByName.insert(journalName.name, journalName.isDirectory);
-        }
         const QMap<QByteArray, bool> expectedNames{{"docs", true}, {"report.txt", false}, {"sub", true}, {"deep.png", false}, {"top.txt", false}};
-        QCOMPARE(journalNames.size(), expectedNames.size());
-        QCOMPARE(isDirectoryByName, expectedNames);
+        QVERIFY(collector.isComplete());
+        QCOMPARE(collector.names().size(), expectedNames.size());
+        QCOMPARE(collectedNames(collector), expectedNames);
     }
 
-    void testReadJournalNamesFromEmptyJournal()
+    void testCollectorReadsEmptyJournal()
     {
         QTemporaryDir temporaryDir;
         QVERIFY(temporaryDir.isValid());
         SyncJournalDb journal(temporaryDir.filePath(u"sync.db"_s));
 
-        QList<DebugArchiveAnonymizer::JournalName> journalNames;
-        QVERIFY(DebugArchiveAnonymizer::readJournalNames(journal, journalNames));
-        QVERIFY(journalNames.isEmpty());
+        JournalNameCollector collector({&journal});
+        QVERIFY(runCollector(collector));
+
+        QVERIFY(collector.isComplete());
+        QVERIFY(collector.names().isEmpty());
     }
 
     void testSeedJournalNames()
@@ -471,102 +478,65 @@ private Q_SLOTS:
         QVERIFY(addJournalRecord(journal, "Projects", true, 1));
         QVERIFY(addJournalRecord(journal, "Projects/plan.docx", false, 2));
 
-        QList<DebugArchiveAnonymizer::JournalName> journalNames;
-        QVERIFY(DebugArchiveAnonymizer::readJournalNames(journal, journalNames));
+        JournalNameCollector collector({&journal});
+        QVERIFY(runCollector(collector));
         Anonymizer anonymizer;
-        DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
+        DebugArchiveAnonymizer::seedJournalNames(anonymizer, collector.names());
 
         QCOMPARE(anonymizer.anonymizeText(u"sync Projects/plan.docx done"_s), u"sync dir_1/file_1.docx done"_s);
     }
 
-    // Guards the change that keeps the journal locked only while bytes are copied. It compares two runs
-    // of the same process, so it holds in debug and release builds without a fixed time limit.
-    void testJournalReadLocksShorterThanSeedingInCallback()
+    // A zero budget ends every slice after one folder, so a big journal needs many event loop turns.
+    void testCollectorReadsLargeJournalInSlices()
     {
+        constexpr auto expectedNameCount = benchmarkFolderCount * (1 + benchmarkSubfolderCount * (1 + benchmarkFilesPerSubfolder));
         QTemporaryDir temporaryDir;
         QVERIFY(temporaryDir.isValid());
         SyncJournalDb journal(temporaryDir.filePath(u"sync.db"_s));
         QVERIFY(fillBenchmarkJournal(journal));
 
-        const auto shortestRunNanoseconds = [](const auto &step) {
-            auto shortestNanoseconds = std::numeric_limits<qint64>::max();
-            for (auto repeat = 0; repeat < lockedReadRepeats; ++repeat) {
-                QElapsedTimer timer;
-                timer.start();
-                step();
-                shortestNanoseconds = std::min(shortestNanoseconds, timer.nsecsElapsed());
-            }
-            return shortestNanoseconds;
-        };
+        JournalNameCollector collector({&journal}, std::chrono::milliseconds::zero());
+        QVERIFY(runCollector(collector));
 
-        auto readsSucceeded = true;
-        const auto seedInCallbackNanoseconds = shortestRunNanoseconds([&journal, &readsSucceeded]() {
-            Anonymizer anonymizer;
-            readsSucceeded = journal.getFilesBelowPath({}, [&anonymizer](const SyncJournalFileRecord &record) {
-                const auto path = QString::fromUtf8(record._path);
-                anonymizer.seedName(path.mid(path.lastIndexOf(u'/') + 1), record.isDirectory());
-            }) && readsSucceeded;
-        });
-        const auto copyOnlyNanoseconds = shortestRunNanoseconds([&journal, &readsSucceeded]() {
-            QList<DebugArchiveAnonymizer::JournalName> journalNames;
-            readsSucceeded = DebugArchiveAnonymizer::readJournalNames(journal, journalNames) && readsSucceeded;
-        });
-        QVERIFY(readsSucceeded);
-
-        QVERIFY2(static_cast<double>(copyOnlyNanoseconds) < static_cast<double>(seedInCallbackNanoseconds) * maxLockedReadRatio,
-                 qPrintable(
-                     u"locked read took %1 ns when copying and %2 ns when seeding in the callback"_s.arg(copyOnlyNanoseconds).arg(seedInCallbackNanoseconds)));
+        QVERIFY(collector.isComplete());
+        QVERIFY(collector.sliceCount() > 1);
+        QCOMPARE(static_cast<int>(collector.names().size()), expectedNameCount);
     }
 
-    // Measures how long the journal stays locked. Run with `-vb` or read the "msecs per iteration" lines.
-    void benchmarkJournalNames_data()
+    void testCollectorReadsEveryJournal()
     {
-        QTest::addColumn<int>("step");
-        QTest::newRow("locked, before: seed names in the callback") << static_cast<int>(JournalStep::SeedInCallback);
-        QTest::newRow("locked, now: copy names in the callback") << static_cast<int>(JournalStep::CopyBytesInCallback);
-        QTest::newRow("not locked, now: seed the copied names") << static_cast<int>(JournalStep::SeedAfterRead);
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        SyncJournalDb firstJournal(temporaryDir.filePath(u"first.db"_s));
+        SyncJournalDb secondJournal(temporaryDir.filePath(u"second.db"_s));
+        QVERIFY(addJournalRecord(firstJournal, "first.txt", false, 1));
+        QVERIFY(addJournalRecord(secondJournal, "second.txt", false, 1));
+
+        JournalNameCollector collector({&firstJournal, &secondJournal});
+        QVERIFY(runCollector(collector));
+
+        QVERIFY(collector.isComplete());
+        QCOMPARE(collectedNames(collector), (QMap<QByteArray, bool>{{"first.txt", false}, {"second.txt", false}}));
     }
 
-    void benchmarkJournalNames()
+    // A folder removed while the collector waits for its turn must not crash it and must be reported.
+    void testCollectorSurvivesRemovedJournal()
     {
-        QFETCH(int, step);
-        constexpr auto expectedNameCount = benchmarkFolderCount * (1 + benchmarkSubfolderCount * (1 + benchmarkFilesPerSubfolder));
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        auto removedJournal = std::make_unique<SyncJournalDb>(temporaryDir.filePath(u"removed.db"_s));
+        SyncJournalDb keptJournal(temporaryDir.filePath(u"kept.db"_s));
+        QVERIFY(addJournalRecord(*removedJournal, "removed.txt", false, 1));
+        QVERIFY(addJournalRecord(keptJournal, "kept.txt", false, 1));
 
-        if (!_benchmarkJournal) {
-            QVERIFY(_benchmarkJournalDirectory.isValid());
-            _benchmarkJournal = std::make_unique<SyncJournalDb>(_benchmarkJournalDirectory.filePath(u"benchmark.db"_s));
-            QVERIFY(fillBenchmarkJournal(*_benchmarkJournal));
-        }
+        JournalNameCollector collector({removedJournal.get(), &keptJournal});
+        QSignalSpy finishedSpy(&collector, &JournalNameCollector::finished);
+        collector.start();
+        removedJournal.reset();
+        QVERIFY(finishedSpy.wait(collectorTimeoutMilliseconds));
 
-        QList<DebugArchiveAnonymizer::JournalName> journalNames;
-        QVERIFY(DebugArchiveAnonymizer::readJournalNames(*_benchmarkJournal, journalNames));
-        QCOMPARE(static_cast<int>(journalNames.size()), expectedNameCount);
-
-        auto stepSucceeded = true;
-        switch (static_cast<JournalStep>(step)) {
-        case JournalStep::SeedInCallback:
-            QBENCHMARK {
-                Anonymizer anonymizer;
-                stepSucceeded = _benchmarkJournal->getFilesBelowPath({}, [&anonymizer](const SyncJournalFileRecord &record) {
-                    const auto path = QString::fromUtf8(record._path);
-                    anonymizer.seedName(path.mid(path.lastIndexOf(u'/') + 1), record.isDirectory());
-                });
-            }
-            break;
-        case JournalStep::CopyBytesInCallback:
-            QBENCHMARK {
-                QList<DebugArchiveAnonymizer::JournalName> copiedNames;
-                stepSucceeded = DebugArchiveAnonymizer::readJournalNames(*_benchmarkJournal, copiedNames);
-            }
-            break;
-        case JournalStep::SeedAfterRead:
-            QBENCHMARK {
-                Anonymizer anonymizer;
-                DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
-            }
-            break;
-        }
-        QVERIFY(stepSucceeded);
+        QVERIFY(!collector.isComplete());
+        QCOMPARE(collectedNames(collector), (QMap<QByteArray, bool>{{"kept.txt", false}}));
     }
 
     // Measures where the time goes when a log is anonymized. The rows add one cost at a time:
@@ -620,10 +590,6 @@ private Q_SLOTS:
         }
         QVERIFY(anonymizedLength > 0);
     }
-
-private:
-    QTemporaryDir _benchmarkJournalDirectory;
-    std::unique_ptr<SyncJournalDb> _benchmarkJournal;
 };
 
 QTEST_GUILESS_MAIN(TestDebugArchiveAnonymizer)
