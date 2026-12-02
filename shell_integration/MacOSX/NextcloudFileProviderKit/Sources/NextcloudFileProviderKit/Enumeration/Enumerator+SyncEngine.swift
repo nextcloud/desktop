@@ -443,7 +443,8 @@ extension Enumerator {
                 metadatas: depth1Read.metadatas,
                 changes: depth1Read.changes,
                 nextPage: nextPage,
-                error: depth1Read.readError
+                error: depth1Read.readError,
+                entriesListed: pageSettings == nil ? nil : enumeratedFiles.count
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(

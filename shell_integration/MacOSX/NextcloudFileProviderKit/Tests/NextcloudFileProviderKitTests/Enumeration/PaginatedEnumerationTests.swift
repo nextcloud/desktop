@@ -133,6 +133,38 @@ struct PaginatedEnumerationTests {
         )
     }
 
+    @Test func aTruncatedPageWithASecondMountConcludesNothing() async throws {
+        // The listing ends with a first page which carries no pagination headers. One of its entries is a second mount of a folder stored at the root, which the read leaves out, so the page holds fewer items than the server sent.
+        remoteInterface.paginationPageLimit = 1
+        let mountedHere = MockRemoteItem(
+            identifier: "shared", name: "shared", remotePath: folder.remotePath + "/shared", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        mountedHere.parent = folder
+        folder.children.insert(mountedHere, at: 0)
+        let mountedAtRoot = MockRemoteItem(
+            identifier: "shared", name: "shared", remotePath: rootItem.remotePath + "/shared", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        rootItem.addChild(mountedAtRoot)
+        var storedMount = mountedAtRoot.toItemMetadata(account: account)
+        storedMount.visitedDirectory = true
+        seed(storedMount)
+        _ = seedStaleChildren()
+        for child in folder.children where child.identifier != "shared" {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.observedPages.count == 1)
+        for ocId in ["f1", "f2", "f3", "f4", "f5", "f6", "gone"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A full page cut without headers concludes no deletion, whatever the read left out of it.")
+        }
+        #expect(manager.itemMetadata(ocId: "shared")?.serverUrl == rootItem.remotePath, "The second mount stays where it is stored.")
+    }
+
     @Test func aListingWhoseCachedPagesOmitTheTokenReachesTheEnd() async throws {
         // The server answers follow-up pages from its pagination cache without a token or total header.
         remoteInterface.omitsTokenOnFollowUpPages = true

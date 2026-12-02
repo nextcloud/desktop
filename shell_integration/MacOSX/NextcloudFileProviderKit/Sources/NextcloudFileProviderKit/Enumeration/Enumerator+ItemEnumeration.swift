@@ -169,8 +169,8 @@ extension Enumerator {
             // Cached follow-up pages omit X-NC-Paginate-Total; keep it so the stop check below still fires.
             nextPage?.total = serverItemTotal
 
-            // The target itself comes back on the first page only, so that page holds one child fewer than it holds entries.
-            let entriesReturned = items.count + (cursor.index == 0 ? 1 : 0)
+            // Counted as the server sent them: a second mount the read leaves out still filled the page. The target comes back on the first page only.
+            let entriesReturned = readResult.entriesListed ?? items.count + (cursor.index == 0 ? 1 : 0)
 
             // A page the server did not fill is its own end-of-listing marker, and counting up to the total it reported
             // says the same thing. Absent either, a missing next page says only that this response carried no pagination

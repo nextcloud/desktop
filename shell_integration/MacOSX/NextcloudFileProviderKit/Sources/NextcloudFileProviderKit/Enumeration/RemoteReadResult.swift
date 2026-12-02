@@ -37,15 +37,22 @@ struct RemoteReadResult {
     ///
     var error: NKError?
 
+    ///
+    /// How many entries the server's response held, before any was left out of ``metadatas``. Set for paginated reads, where it decides whether a page was full.
+    ///
+    var entriesListed: Int?
+
     init(
         metadatas: [SendableItemMetadata]? = nil,
         changes: ChangeSet? = nil,
         nextPage: EnumeratorPageResponse? = nil,
-        error: NKError? = nil
+        error: NKError? = nil,
+        entriesListed: Int? = nil
     ) {
         self.metadatas = metadatas
         self.changes = changes
         self.nextPage = nextPage
         self.error = error
+        self.entriesListed = entriesListed
     }
 }
