@@ -9,7 +9,7 @@ import GRDB
 ///
 /// Every row carries the `syncTime` of the state last handed to the File Provider framework in `reportedSyncTime`. The working-set derivation reports a row only while its `syncTime` is newer than that mark, so state the system received through an item enumeration page or an action reply is not reported again as a working-set change.
 ///
-/// A mark is the handed state's own `syncTime`, never the clock: a write which lands between reading the state and marking it stamps a newer `syncTime` and stays pending. It never exceeds the row's stored `syncTime`, because `syncTime` is stamped when a value is built and some writers store a value built earlier. It is only ever raised, so hand-overs may race in any order.
+/// A mark is the handed state's own `syncTime`, never the clock: a write which lands between reading the state and marking it stamps a newer `syncTime` and stays pending. It never exceeds the row's stored `syncTime`, because `syncTime` is stamped when a value is built and some writers store a value built earlier. An action reply only ever raises it. An item page sets it to the state the page delivered, in the order the pages reach the system, so a page with an older state delivered after a newer one leaves the newer state pending.
 ///
 extension FilesDatabaseManager {
     /// Raises the mark of one row to the handed `syncTime`, capped at the row's stored `syncTime`.
@@ -19,22 +19,37 @@ extension FilesDatabaseManager {
     WHERE ocId = ? AND (reportedSyncTime IS NULL OR reportedSyncTime < MIN(?, syncTime))
     """
 
+    /// Sets the mark of one row to the handed `syncTime`, capped at the row's stored `syncTime`.
+    static let markDeliveredSQL = """
+    UPDATE \(ItemMetadataRecord.databaseTableName)
+    SET reportedSyncTime = MIN(?, syncTime)
+    WHERE ocId = ?
+    """
+
     ///
     /// Record that the system received the state carried by `metadatas`.
     ///
-    /// Rows which are unknown, or already marked at or after the handed state, are left alone. The write is relaxed: a mark lost to a crash costs one redundant report, never state.
+    /// Rows which are unknown are left alone. By default a row already marked at or after the handed state is left alone too. With `raisingOnly` false the mark is set to the handed state even when that lowers it, because the system holds the state it received last; callers must then mark in the order the states reached the system. The write is relaxed: a mark lost to a crash costs one redundant report, never state.
     ///
-    public func markReported(_ metadatas: [SendableItemMetadata]) {
+    public func markReported(_ metadatas: [SendableItemMetadata], raisingOnly: Bool = true) {
         guard !metadatas.isEmpty else {
             return
         }
 
         write("Could not record the reported item state.", [.name: "\(metadatas.count) item(s)"], durability: .relaxed) { db in
-            try markReported(metadatas, in: db)
+            try markReported(metadatas, raisingOnly: raisingOnly, in: db)
         }
     }
 
-    func markReported(_ metadatas: [SendableItemMetadata], in db: Database) throws {
+    func markReported(_ metadatas: [SendableItemMetadata], raisingOnly: Bool = true, in db: Database) throws {
+        guard raisingOnly else {
+            let statement = try db.cachedStatement(sql: Self.markDeliveredSQL)
+            for metadata in metadatas {
+                try statement.execute(arguments: [metadata.syncTime.timeIntervalSinceReferenceDate, metadata.ocId])
+            }
+            return
+        }
+
         let statement = try db.cachedStatement(sql: Self.markReportedSQL)
 
         for metadata in metadatas {

@@ -56,6 +56,20 @@ extension DatabaseTestSuites {
             #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1200))
         }
 
+        @Test func aPageDeliveredAfterANewerStateLeavesTheNewerStatePending() throws {
+            let newer = makeRow(syncTime: 1000)
+            try manager.insertForTesting(newer)
+            manager.markReported([newer])
+
+            manager.markReported([makeRow(syncTime: 500)], raisingOnly: false)
+
+            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 500))
+            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"], "The system holds the older state it received last.")
+
+            manager.markReported([makeRow(syncTime: 2000)], raisingOnly: false)
+            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1000), "The mark never exceeds the stored state.")
+        }
+
         @Test func markingAnUnknownItemOrNothingWritesNothing() throws {
             manager.addItemMetadata(makeRow(ocId: "known", syncTime: 1000))
             #expect(try synchronousLevel() == 2)

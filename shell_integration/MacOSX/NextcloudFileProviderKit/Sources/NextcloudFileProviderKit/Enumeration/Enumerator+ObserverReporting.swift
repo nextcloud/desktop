@@ -50,14 +50,15 @@ extension Enumerator {
                     logger.info("Did enumerate \(items.count) items. Next page is nil: \(nextPage == nil)")
                     observer.finishEnumerating(upTo: nextPage)
                     signposter.endInterval("ObserverReport", reportState)
-                }
 
-                guard !invalidation.isSet else {
-                    logger.debug("Not marking the page as reported because the enumerator was invalidated.", [.item: enumeratedItemIdentifier])
-                    return
-                }
+                    guard !invalidation.isSet else {
+                        logger.debug("Not marking the page as reported because the enumerator was invalidated.", [.item: enumeratedItemIdentifier])
+                        return
+                    }
 
-                dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId })
+                    // Marked on the main actor right after the hand-over, so the marks follow the order in which pages reach the system.
+                    dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, raisingOnly: false)
+                }
             } catch let error as NSError { // This error can only mean a missing parent item identifier
                 signposter.endInterval("ToFileProviderItems", toItemsState)
                 guard handleInvalidParent else {
