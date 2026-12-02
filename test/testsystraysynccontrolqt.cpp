@@ -17,12 +17,14 @@
 #include <QMenu>
 #include <QPalette>
 #include <QSize>
+#include <QStyle>
 
 #include "systray.h"
 
 #include "systraysynccontroltesthelper.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestSystraySyncControlQt : public QObject
 {
@@ -41,9 +43,35 @@ class TestSystraySyncControlQt : public QObject
         return menu.findChild<QAction *>(QStringLiteral("trayResumeSyncAction"));
     }
 
-    static QByteArray iconAlphaMask(const QIcon &icon)
+    static QPalette opaqueMenuPalette()
     {
-        const auto image = icon.pixmap(QSize(16, 16), QIcon::Normal, QIcon::Off).toImage().convertToFormat(QImage::Format_ARGB32);
+        auto palette = QPalette{};
+        palette.setColor(QPalette::Text, Qt::black);
+        palette.setColor(QPalette::WindowText, Qt::black);
+        return palette;
+    }
+
+    static QSize expectedMenuIconSize(const QMenu &menu)
+    {
+        static constexpr auto fallbackIconSize = 16;
+        auto iconSize = fallbackIconSize;
+        if (menu.style()) {
+            const auto styleIconSize = menu.style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, &menu);
+            if (styleIconSize > 0) {
+                iconSize = styleIconSize;
+            }
+        }
+        return QSize(iconSize, iconSize);
+    }
+
+    static QImage renderIconImage(const QIcon &icon, const QSize &iconSize)
+    {
+        static constexpr auto devicePixelRatio = 1.0;
+        return icon.pixmap(iconSize, devicePixelRatio, QIcon::Normal, QIcon::Off).toImage().convertToFormat(QImage::Format_ARGB32);
+    }
+
+    static QByteArray iconAlphaMask(const QImage &image)
+    {
         auto alphaMask = QByteArray{};
         alphaMask.reserve(image.width() * image.height());
         for (auto y = 0; y < image.height(); ++y) {
@@ -54,14 +82,23 @@ class TestSystraySyncControlQt : public QObject
         return alphaMask;
     }
 
-    static void verifyIconShape(const QAction *action, const QString &expectedIconPath)
+    static void verifyIconShape(const QAction *action, const QString &expectedIconPath, const QMenu &menu)
     {
         QVERIFY(action);
         QVERIFY(!action->icon().isNull());
 
         const auto expectedIcon = QIcon{expectedIconPath};
         QVERIFY(!expectedIcon.isNull());
-        QCOMPARE(iconAlphaMask(action->icon()), iconAlphaMask(expectedIcon));
+
+        const auto iconSize = expectedMenuIconSize(menu);
+        const auto actualImage = renderIconImage(action->icon(), iconSize);
+        const auto expectedImage = renderIconImage(expectedIcon, iconSize);
+        QCOMPARE(actualImage.size(), expectedImage.size());
+
+        const auto actualMask = iconAlphaMask(actualImage);
+        const auto expectedMask = iconAlphaMask(expectedImage);
+        QVERIFY(actualMask.count('\0') < actualMask.size());
+        QCOMPARE(actualMask, expectedMask);
     }
 
 private Q_SLOTS:
@@ -143,18 +180,20 @@ private Q_SLOTS:
         QVERIFY(systray->syncControlState() == Systray::SyncControlState::Pause);
 
         auto pauseMenu = QMenu{};
+        pauseMenu.setPalette(opaqueMenuPalette());
         const auto pauseAction = pauseSyncAction(pauseMenu, systray);
         QVERIFY(pauseAction);
-        verifyIconShape(pauseAction, QStringLiteral(":/client/theme/pause.svg"));
+        verifyIconShape(pauseAction, ":/client/theme/pause.svg"_L1, pauseMenu);
         pauseAction->trigger();
 
         QVERIFY(systray->syncControlState() == Systray::SyncControlState::Resume);
         auto resumeMenu = QMenu{};
+        resumeMenu.setPalette(opaqueMenuPalette());
         setupQtTrayContextMenu(&resumeMenu, systray);
         QVERIFY(!resumeMenu.findChild<QAction *>(QStringLiteral("trayPauseSyncAction")));
         const auto actualResumeAction = resumeSyncAction(resumeMenu);
         QVERIFY(actualResumeAction);
-        verifyIconShape(actualResumeAction, QStringLiteral(":/client/theme/play.svg"));
+        verifyIconShape(actualResumeAction, ":/client/theme/play.svg"_L1, resumeMenu);
         actualResumeAction->trigger();
 
         QVERIFY(systray->syncControlState() == Systray::SyncControlState::Pause);
