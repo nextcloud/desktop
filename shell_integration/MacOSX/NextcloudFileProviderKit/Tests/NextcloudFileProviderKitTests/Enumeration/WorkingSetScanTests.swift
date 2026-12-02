@@ -405,12 +405,13 @@ struct WorkingSetScanTests {
 
     // MARK: - Policies
 
-    @Test func anExternalStorageDirectoryIsListedOnEveryPass() async throws {
+    @Test(arguments: ["external", "external-session"])
+    func anExternalStorageDirectoryIsListedOnEveryPass(mountType: String) async throws {
         let mount = makeFolder("mount", in: rootItem)
         let inside = makeFolder("inside", in: mount)
         let other = makeFolder("other", in: rootItem)
         seed(rootItem, visited: true)
-        seed(mount, visited: true, mountType: Enumerator.externalMountType)
+        seed(mount, visited: true, mountType: mountType)
         seed(inside, visited: true)
         seed(other, visited: true)
         let warmAnchor = try await warmUp()

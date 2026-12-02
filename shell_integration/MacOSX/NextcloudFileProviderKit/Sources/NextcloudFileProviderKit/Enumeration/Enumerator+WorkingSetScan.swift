@@ -151,7 +151,7 @@ extension Enumerator {
         var state = WorkingSetScanState(
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             alwaysListedPrefixes: materialisedItems
-                .filter { $0.directory && $0.mountType == Self.externalMountType }
+                .filter { $0.directory && Self.externalMountTypes.contains($0.mountType) }
                 .map { $0.remotePath().precomposedStringWithCanonicalMapping }
         )
 
@@ -209,8 +209,8 @@ extension Enumerator {
         return (updated: discoveredUpdates, deleted: deletions, storeUnreadable: storeUnreadable, failedListingCount: state.failedCount)
     }
 
-    /// The mount type the server reports for a directory on an external storage.
-    static let externalMountType = "external"
+    /// The mount types the server reports for a directory on an external storage; one whose credentials are kept in the session reports `external-session`.
+    static let externalMountTypes: Set<String> = ["external", "external-session"]
 
     ///
     /// List one directory, descend into the changed directories below it which hold something
