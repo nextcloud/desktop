@@ -32,6 +32,9 @@ struct Build: AsyncParsableCommand {
     
     @Option(name: [.long], help: "Nextcloud Desktop Client craft blueprint name.")
     var craftBlueprintName = "nextcloud-client"
+
+    @Option(name: [.long], help: "Override the build type from craftmaster.ini.")
+    var buildType: String?
     
     @Option(name: [.long], help: "The application's branded name.")
     var appName = "Nextcloud"
@@ -65,6 +68,9 @@ struct Build: AsyncParsableCommand {
     
     @Flag(help: "Run build offline (i.e. do not update craft)")
     var offline = false
+
+    @Flag(inversion: .prefixedNo, help: "Override whether to build the test suite from craftmaster.ini.")
+    var buildTests: Bool?
     
     @Flag(name: [.long], help: "Do not build App Bundle.")
     var disableAppBundle = false
@@ -84,8 +90,23 @@ struct Build: AsyncParsableCommand {
     @Flag(help: "Create an installer package.")
     var package = false
     
-    @Flag(help: "Build in developer mode.")
+    @Flag(help: "Build in developer mode using DeveloperBuildType from craftmaster.ini by default.")
     var dev = false
+
+    var craftBuildTypeOptions: [String] {
+        guard let buildType else { return [] }
+        return ["--buildtype", buildType, "--options", "\(craftBlueprintName).buildType=\(buildType)"]
+    }
+
+    var craftBuildTestsOptions: [String] {
+        guard let buildTests else { return [] }
+        return ["--options", "\(craftBlueprintName).buildTests=\(buildTests ? "True" : "False")"]
+    }
+
+    var developerBuildOptions: [String] {
+        guard dev, buildType == nil else { return [] }
+        return ["--variables", "BuildType=${Variables:DeveloperBuildType}"]
+    }
     
     ///
     /// Download the Sparkle framework archive with URLSession.
@@ -208,7 +229,7 @@ struct Build: AsyncParsableCommand {
             Log.info("Crafting Nextcloud Desktop Client dependencies...")
             stopwatch.record("Nextcloud Client Dependencies Crafting")
 
-            guard await craft(["--install-deps", craftBlueprintName]) == 0 else {
+            guard await craft(["--install-deps"] + craftBuildTestsOptions + [craftBlueprintName]) == 0 else {
                 throw MacCrafterError.craftError("Error installing dependencies.")
             }
         } else {
@@ -299,9 +320,8 @@ struct Build: AsyncParsableCommand {
         }
         
         let buildMode = fullRebuild ? ["-i"] : disableAppBundle ? ["--compile"] : ["--compile", "--install"]
-        let options = craftOptions.flatMap { ["--options", $0] }
-        let buildArguments = buildMode + options + [craftBlueprintName]
-        let developerBuildOptions = dev ? ["--variables", "BuildType=${Variables:DeveloperBuildType}"] : []
+        let options = craftOptions.flatMap { ["--options", $0] } + craftBuildTestsOptions
+        let buildArguments = craftBuildTypeOptions + buildMode + options + [craftBlueprintName]
 
         guard await craft(buildArguments, masterOptions: developerBuildOptions) == 0 else {
             // Troubleshooting: This can happen because a CraftMaster repository was cloned which does not contain the commit defined in craftmaster.ini of this project due to use of customized forks.
@@ -310,16 +330,21 @@ struct Build: AsyncParsableCommand {
 
         // MARK: Debug Symbols
 
-        // Ask the initialized checkout so CraftMaster does not regenerate its settings or re-clone it.
-        let bin = URL(fileURLWithPath: settings.craftRoot).appendingPathComponent("craft/bin")
-        let python = ["python3", "-X", "utf8", "-u"]
-        let setup = bin.appendingPathComponent("CraftSetupHelper.py").path
-        let ciMode = try await craftQuery(python + [setup, "--get", "ContinuousIntegration", "Enabled", "False"])
-        // Craft enables CI mode for --get. Keep the recipe in the same mode as the build.
-        let ciOptions = ["--options", "[ContinuousIntegration]Enabled=\(ciMode)"]
-        let craftScript = bin.appendingPathComponent("craft.py").path
-        let arguments = python + [craftScript] + offlineOptions + ciOptions + options
-        let buildType = try await craftQuery(arguments + ["-q", "--get", "buildType", craftBlueprintName])
+        let buildType: String
+        if let explicitBuildType = self.buildType {
+            buildType = explicitBuildType
+        } else {
+            // Ask the initialized checkout so CraftMaster does not regenerate its settings or re-clone it.
+            let bin = URL(fileURLWithPath: settings.craftRoot).appendingPathComponent("craft/bin")
+            let python = ["python3", "-X", "utf8", "-u"]
+            let setup = bin.appendingPathComponent("CraftSetupHelper.py").path
+            let ciMode = try await craftQuery(python + [setup, "--get", "ContinuousIntegration", "Enabled", "False"])
+            // Craft enables CI mode for --get. Keep the recipe in the same mode as the build.
+            let ciOptions = ["--options", "[ContinuousIntegration]Enabled=\(ciMode)"]
+            let craftScript = bin.appendingPathComponent("craft.py").path
+            let arguments = python + [craftScript] + offlineOptions + ciOptions + options
+            buildType = try await craftQuery(arguments + ["-q", "--get", "buildType", craftBlueprintName])
+        }
 
         let clientAppURL = clientBuildURL
             .appendingPathComponent("image-\(buildType)-master")

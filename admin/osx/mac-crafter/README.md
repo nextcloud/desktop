@@ -35,7 +35,8 @@ Set `KDEBlueprintsURL` and `NextcloudBlueprintsURL` in `[Variables]` in `craftma
 In `[BlueprintSettings]`, set `.branch` or a bare `.revision` name to follow a branch.
 Use `refs/tags/<name>` or a full commit ID as the `.revision` to pin a checkout.
 Set `BuildType` and `DeveloperBuildType` in `[Variables]` and `nextcloud-client.buildTests` in `[BlueprintSettings]`.
-The `--dev` build uses `DeveloperBuildType` for the client.
+The `--dev` build uses `DeveloperBuildType` for the client by default.
+Use `--build-type` to override the build type and `--build-tests` or `--no-build-tests` to override whether to build tests.
 
 ## Additional Information
 
