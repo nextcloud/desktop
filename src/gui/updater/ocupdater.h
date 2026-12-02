@@ -8,6 +8,7 @@
 #define OCUPDATER_H
 
 #include <QObject>
+#include <QPointer>
 #include <QUrl>
 #include <QTemporaryFile>
 #include <QTimer>
@@ -134,6 +135,7 @@ private:
     int _state = Unknown;
     QNetworkAccessManager *_accessManager;
     QTimer *_timeoutWatchdog; /** Timer to guard the timeout of an individual network request */
+    QPointer<QNetworkReply> _versionCheckReply;
     UpdateInfo _updateInfo;
 };
 
