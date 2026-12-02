@@ -49,18 +49,29 @@ extension FilesDatabaseManager {
     }
 
     ///
-    /// The `syncTime` of the row state last handed to the system, or `nil` when the row is unknown or was never handed over.
+    /// The revision of a row and the revision of its state last handed to the system, or `nil` when the row is unknown.
     ///
-    func reportedSyncTimeForTesting(ocId: String) -> Date? {
-        let mark = try? writer.read { db in
-            try Double.fetchOne(db, sql: "SELECT reportedSyncTime FROM itemMetadata WHERE ocId = ?", arguments: [ocId])
+    func revisionsForTesting(ocId: String) -> (current: Int64, reported: Int64?)? {
+        let row = try? writer.read { db in
+            try Row.fetchOne(db, sql: "SELECT revision, reportedRevision FROM itemMetadata WHERE ocId = ?", arguments: [ocId])
         }
 
-        guard let mark = mark ?? nil else {
+        guard let row = row ?? nil else {
             return nil
         }
 
-        return Date(timeIntervalSinceReferenceDate: mark)
+        return (row["revision"], row["reportedRevision"])
+    }
+
+    ///
+    /// Whether the system has received the current state of a row.
+    ///
+    func isReportedForTesting(ocId: String) -> Bool {
+        guard let revisions = revisionsForTesting(ocId: ocId) else {
+            return false
+        }
+
+        return revisions.reported == revisions.current
     }
 
     ///
@@ -110,6 +121,18 @@ extension FilesDatabaseManager {
                     try db.execute(sql: "DROP TRIGGER IF EXISTS \(trigger)")
                 }
             }
+        }
+    }
+
+    /// Reject every write of the reported state while keeping all other writes available.
+    func refuseReportedStateWritesForTesting() throws {
+        try writer.write { db in
+            try db.execute(sql: """
+            CREATE TRIGGER refuse_reported_state BEFORE UPDATE OF reportedRevision ON itemMetadata
+            BEGIN
+                SELECT RAISE(ABORT, 'Injected reported state write failure');
+            END
+            """)
         }
     }
 

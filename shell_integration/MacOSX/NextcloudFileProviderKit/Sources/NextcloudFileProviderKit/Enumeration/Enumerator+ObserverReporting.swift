@@ -17,9 +17,10 @@ extension Enumerator {
     /// already-encoded `nextPage` to continue from (`nil` ends the enumeration). Keeping each page under
     /// the framework's per-page limit is the caller's responsibility — see ``effectiveBatchSize(suggested:)``.
     ///
-    /// Once the observer has taken the page, every item of it is marked as reported, including the rows
+    /// Right before the observer takes the page, every item of it is marked as reported, including the rows
     /// the conversion leaves out on purpose, which are never handed over at all. A parent recovered for
-    /// the page is not marked: it is not a child of the enumerated container.
+    /// the page is not marked: it is not a child of the enumerated container. When the mark cannot be
+    /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`.
     ///
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
@@ -42,6 +43,15 @@ extension Enumerator {
                 signposter.endInterval("ToFileProviderItems", toItemsState)
 
                 await MainActor.run {
+                    // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
+                    if invalidation.isSet {
+                        logger.debug("Not marking the page as reported because the enumerator was invalidated.", [.item: enumeratedItemIdentifier])
+                    } else if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }) {
+                        logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
+                        observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
+                        return
+                    }
+
                     // Begin/end stay in this MainActor scope; both observer calls are synchronous.
                     let reportState = signposter.beginInterval(
                         "ObserverReport", id: signposter.makeSignpostID(), "items=\(items.count)"
@@ -50,14 +60,6 @@ extension Enumerator {
                     logger.info("Did enumerate \(items.count) items. Next page is nil: \(nextPage == nil)")
                     observer.finishEnumerating(upTo: nextPage)
                     signposter.endInterval("ObserverReport", reportState)
-
-                    guard !invalidation.isSet else {
-                        logger.debug("Not marking the page as reported because the enumerator was invalidated.", [.item: enumeratedItemIdentifier])
-                        return
-                    }
-
-                    // Marked on the main actor right after the hand-over, so the marks follow the order in which pages reach the system.
-                    dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, raisingOnly: false)
                 }
             } catch let error as NSError { // This error can only mean a missing parent item identifier
                 signposter.endInterval("ToFileProviderItems", toItemsState)

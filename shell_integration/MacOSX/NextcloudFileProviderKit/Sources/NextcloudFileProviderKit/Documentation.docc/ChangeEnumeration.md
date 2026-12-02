@@ -83,29 +83,41 @@ the live database before the next batch is requested.
 
 ### Reported state
 
-Every item row keeps the `syncTime` of the state last handed to the framework,
-`reportedSyncTime`. An item enumeration page marks every row of the page once
-the observer took it, and a successful `createItem` or `modifyItem` reply marks
-the returned item. Change batches do not mark anything: the framework may ask
-again from the anchor a batch started at, and the advancing anchor already
-keeps delivered rows out of the next derivation.
+Every item row carries a `revision`, which a trigger raises on every write of
+a record column, and the revision of the state last handed to the framework,
+`reportedRevision`. An item enumeration page marks every row of the page right
+before the observer takes it, and a successful `createItem` or `modifyItem`
+reply marks the returned item together with the reply. Both run on the main
+actor, so the marks follow the order in which the framework receives the
+states. Change batches do not mark anything: the framework may ask again from
+the anchor a batch started at, and the advancing anchor already keeps
+delivered rows out of the next derivation.
+
+A hand-over is compared with the stored row rather than trusted by its stamp,
+because `syncTime` is stamped when a value is built, and some writers store a
+value built earlier. When the handed state is the stored state, the row is
+marked at its current revision. Otherwise the framework holds something else
+than the database, so the mark is cleared and the row is stamped with the
+current time, which brings it past every anchor taken before. When the mark of
+a page cannot be written, the page is not handed over and the enumeration
+fails with `cannotSynchronize`.
 
 The working-set derivation reports a materialised row changed after the anchor
-only while its `syncTime` is newer than its mark, and the direct children of
+only while its `revision` is newer than its mark, and the direct children of
 every such directory under the same rule. Without this, every item a folder
 listing just handed to the framework came back as a working-set change, and
 the framework ingests change batches far more slowly than item pages.
-Deletions are reported whether the row was marked or not, because a soft
-delete does not stamp a new `syncTime`. A listing which changed nothing the
-framework sees carries the mark along with the rewritten `syncTime`. The root
-container row is never reported, the framework synthesises that item.
+Deletions are reported whether the row was marked or not. A listing which
+changed nothing the framework sees carries the mark along with the rewrite.
+The root container row is never reported, the framework synthesises that item.
 
-Right before a batch is handed over, a buffered snapshot older than state the
-framework received since is left out, so the newer state is not overwritten.
+Right before a batch is handed over, a buffered snapshot is left out when the
+framework received the row's current state and the snapshot differs from it,
+so the newer state is not overwritten.
 
 A write which changes state the framework must learn about through
-enumeration therefore either stamps a fresh `syncTime`, as the lock state does,
-or is followed by a hand-over which marks the row.
+enumeration therefore stamps a `syncTime` after the anchor, as the lock state
+does, or is followed by a hand-over which marks the row.
 
 ## Batches
 

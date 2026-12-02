@@ -26,61 +26,165 @@ extension DatabaseTestSuites {
             try manager.writer.writeWithoutTransaction { db in try Int.fetchOne(db, sql: "PRAGMA synchronous") }
         }
 
-        @Test func markingRecordsTheHandedOverSyncTime() throws {
-            let row = makeRow(syncTime: 1000.5)
+        @Test func markingRecordsTheCurrentRevision() throws {
+            let row = makeRow(syncTime: 1000)
             try manager.insertForTesting(row)
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == nil)
+            #expect(manager.revisionsForTesting(ocId: "row")?.reported == nil)
 
+            #expect(manager.markReported([row]))
+
+            #expect(manager.isReportedForTesting(ocId: "row"))
+            #expect(manager.itemMetadata(ocId: "row")?.syncTime == row.syncTime, "Marking the stored state does not stamp the row.")
+        }
+
+        @Test func aHandOverOfOtherStateClearsTheMarkAndStampsTheRow() throws {
+            let row = makeRow(syncTime: 1000)
+            try manager.insertForTesting(row)
+            manager.markReported([row])
+            var other = row
+            other.etag = "other"
+            let before = Date()
+
+            manager.markReported([other])
+
+            #expect(manager.revisionsForTesting(ocId: "row")?.reported == nil)
+            #expect(try #require(manager.itemMetadata(ocId: "row")).syncTime >= before, "The stamp brings the row past every anchor taken before the hand-over.")
+            #expect(manager.itemMetadata(ocId: "row")?.etag == row.etag, "Only the mark and the stamp change.")
+        }
+
+        @Test func everyWriteOfARecordColumnRaisesTheRevision() throws {
+            let row = makeRow(syncTime: 1000)
+            manager.addItemMetadata(row)
+            var revision = try #require(manager.revisionsForTesting(ocId: "row")?.current)
+
+            func expectRaised(_ comment: Comment) throws {
+                let raised = try #require(manager.revisionsForTesting(ocId: "row")?.current)
+                #expect(raised > revision, comment)
+                revision = raised
+            }
+
+            manager.addItemMetadata(row)
+            try expectRaised("The upsert, even of the same state.")
+
+            try manager.insertForTesting(row)
+            try expectRaised("The cached upsert statement.")
+
+            _ = manager.setStatusForItemMetadata(row, status: .uploading)
+            try expectRaised("A status write.")
+
+            manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
+            try expectRaised("A rename.")
+
+            let lock = NKLock(owner: "alice", ownerEditor: "text", ownerType: .app, ownerDisplayName: "Alice", time: Date(), timeOut: nil, token: "token")
+            #expect(try manager.applyLock(lock, rawServerUrl: row.serverUrl, rawFileName: "renamed.txt"))
+            try expectRaised("A lock.")
+
+            _ = try manager.set(keepDownloaded: true, for: row)
+            try expectRaised("A pin.")
+
+            manager.deleteItemMetadata(ocId: "row")
+            try expectRaised("A partial update of one column.")
+
+            try manager.markReported([#require(manager.itemMetadata(ocId: "row"))])
+            #expect(manager.revisionsForTesting(ocId: "row")?.current == revision, "Marking does not raise the revision.")
+            #expect(manager.isReportedForTesting(ocId: "row"))
+        }
+
+        @Test func everyRowRewriteKeepsTheMark() throws {
+            let row = makeRow(syncTime: 1000)
+            manager.addItemMetadata(row)
+            manager.markReported([row])
+            let mark = try #require(manager.revisionsForTesting(ocId: "row")?.reported)
+
+            var changed = row
+            changed.etag = "changed"
+            manager.addItemMetadata(changed)
+            #expect(manager.revisionsForTesting(ocId: "row")?.reported == mark, "The full-row upsert leaves the column alone.")
+
+            manager.renameItemMetadata(ocId: "row", newServerUrl: changed.serverUrl, newFileName: "renamed.txt")
+            #expect(manager.revisionsForTesting(ocId: "row")?.reported == mark)
+
+            manager.deleteItemMetadata(ocId: "row")
+            #expect(manager.revisionsForTesting(ocId: "row")?.reported == mark)
+        }
+
+        ///
+        /// A rename keeps the row's `syncTime`, and so can an upload which stores a value built before it. Both are
+        /// new revisions, so a mark set before them no longer covers the row.
+        ///
+        @Test func aRenameOrAnUploadAfterTheReportIsPendingAgain() throws {
+            let row = makeRow(syncTime: 1000)
+            manager.addItemMetadata(row)
             manager.markReported([row])
 
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == row.syncTime)
+            manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
+
+            #expect(manager.itemMetadata(ocId: "row")?.syncTime == row.syncTime)
+            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
+
+            let renamed = try #require(manager.itemMetadata(ocId: "row"))
+            manager.markReported([renamed])
+            var uploaded = renamed
+            uploaded.etag = "uploaded"
+            uploaded.uploaded = true
+            manager.addItemMetadata(uploaded)
+
+            #expect(manager.itemMetadata(ocId: "row")?.syncTime == row.syncTime)
+            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
         }
 
-        @Test func markingNeverExceedsTheStoredSyncTime() throws {
-            try manager.insertForTesting(makeRow(syncTime: 1000))
+        ///
+        /// A paginated read of an unchanged row hands over a value with a fresh stamp which it never stored. When
+        /// another write commits different state before the hand-over is marked, that state is not covered.
+        ///
+        @Test func anUnchangedPagedReadDoesNotMarkStateAnotherWriteCommitted() throws {
+            let row = makeRow(syncTime: 1000)
+            manager.addItemMetadata(row)
+            var relisted = row
+            relisted.syncTime = Date(timeIntervalSinceReferenceDate: 1100)
+            let handed = try #require(manager.persistPaginatedMetadata(target: nil, children: [relisted])?.first)
+            #expect(handed.syncTime == relisted.syncTime)
 
-            manager.markReported([makeRow(syncTime: 1200)])
+            var overlapping = row
+            overlapping.etag = "overlapping"
+            overlapping.syncTime = Date(timeIntervalSinceReferenceDate: 1050)
+            manager.addItemMetadata(overlapping)
 
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1000), "A value built before the row was stored must not mark state the system never received.")
+            manager.markReported([handed])
+
+            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
         }
 
-        @Test func markingOnlyRaisesTheMark() throws {
-            try manager.insertForTesting(makeRow(syncTime: 1000))
-            manager.markReported([makeRow(syncTime: 1000)])
-
-            manager.markReported([makeRow(syncTime: 500)])
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1000))
-
-            try manager.insertForTesting(makeRow(syncTime: 1200))
-            manager.markReported([makeRow(syncTime: 1200)])
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1200))
-        }
-
-        @Test func aPageDeliveredAfterANewerStateLeavesTheNewerStatePending() throws {
-            let newer = makeRow(syncTime: 1000)
-            try manager.insertForTesting(newer)
+        ///
+        /// A page delivered after a newer state replaces it in the system. The newer state is reported again even
+        /// when a working-set derivation already moved its anchor past it.
+        ///
+        @Test func aLatePageWithAnOlderStateLeavesTheNewerStatePendingPastTheAnchor() throws {
+            let older = makeRow(syncTime: 1000)
+            var newer = older
+            newer.etag = "newer"
+            newer.syncTime = Date(timeIntervalSinceReferenceDate: 1200)
+            manager.addItemMetadata(newer)
             manager.markReported([newer])
+            let passedAnchor = Date(timeIntervalSinceReferenceDate: 1300)
+            #expect(try #require(manager.pendingWorkingSetChanges(since: passedAnchor)).updated.isEmpty)
 
-            manager.markReported([makeRow(syncTime: 500)], raisingOnly: false)
+            manager.markReported([older])
 
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 500))
-            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"], "The system holds the older state it received last.")
-
-            manager.markReported([makeRow(syncTime: 2000)], raisingOnly: false)
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1000), "The mark never exceeds the stored state.")
+            #expect(manager.pendingWorkingSetChanges(since: passedAnchor)?.updated.map(\.ocId) == ["row"])
+            #expect(manager.itemMetadata(ocId: "row")?.etag == "newer")
         }
 
         @Test func markingAnUnknownItemOrNothingWritesNothing() throws {
             manager.addItemMetadata(makeRow(ocId: "known", syncTime: 1000))
             #expect(try synchronousLevel() == 2)
 
-            manager.markReported([])
+            #expect(manager.markReported([]))
             #expect(try synchronousLevel() == 2, "An empty list opens no transaction.")
 
-            manager.markReported([makeRow(ocId: "unknown", syncTime: 1000)])
+            #expect(manager.markReported([makeRow(ocId: "unknown", syncTime: 1000)]))
 
             #expect(manager.itemMetadata(ocId: "unknown") == nil)
-            #expect(manager.reportedSyncTimeForTesting(ocId: "unknown") == nil)
             #expect(manager.allItemMetadatasForTesting().count == 1)
         }
 
@@ -92,35 +196,6 @@ extension DatabaseTestSuites {
             manager.markReported([row])
 
             #expect(try synchronousLevel() == 1, "A lost mark costs one redundant report, so the write is relaxed.")
-        }
-
-        @Test func everyRowRewriteKeepsTheMark() throws {
-            let row = makeRow(syncTime: 1000)
-            manager.addItemMetadata(row)
-            manager.markReported([row])
-            let mark = Date(timeIntervalSinceReferenceDate: 1000)
-
-            var changed = row
-            changed.etag = "changed"
-            changed.syncTime = Date(timeIntervalSinceReferenceDate: 1100)
-            manager.addItemMetadata(changed)
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == mark, "The full-row upsert leaves the column alone.")
-
-            _ = manager.persistPaginatedMetadata(target: nil, children: [changed])
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == mark)
-
-            manager.renameItemMetadata(ocId: "row", newServerUrl: changed.serverUrl, newFileName: "renamed.txt")
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == mark)
-
-            let lock = NKLock(owner: "alice", ownerEditor: "text", ownerType: .app, ownerDisplayName: "Alice", time: Date(), timeOut: nil, token: "token")
-            #expect(try manager.applyLock(lock, rawServerUrl: changed.serverUrl, rawFileName: "renamed.txt"))
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == mark)
-
-            _ = try manager.set(keepDownloaded: true, for: changed)
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == mark)
-
-            manager.deleteItemMetadata(ocId: "row")
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == mark)
         }
 
         // MARK: - Derivation
@@ -165,16 +240,6 @@ extension DatabaseTestSuites {
 
             manager.markReported([changed])
             #expect(try #require(manager.pendingWorkingSetChanges(since: anchor)).updated.isEmpty)
-        }
-
-        @Test func aRewriteCarryingAnOlderStampStaysPending() throws {
-            try manager.insertForTesting(makeRow(syncTime: 1000))
-            try manager.insertForTesting(makeRow(syncTime: 1200))
-
-            manager.markReported([makeRow(syncTime: 1000)])
-
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == Date(timeIntervalSinceReferenceDate: 1000))
-            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
         }
 
         @Test func aMarkedDirectoryIsStillExpanded() throws {
@@ -225,7 +290,7 @@ extension DatabaseTestSuites {
             relisted.syncTime = Date(timeIntervalSinceReferenceDate: 1100)
             _ = manager.persistPaginatedMetadata(target: nil, children: [relisted])
 
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == row.syncTime, "A listing which changes nothing does not rewrite the row, so the mark still covers it.")
+            #expect(manager.isReportedForTesting(ocId: "row"), "A listing which changes nothing does not rewrite the row, so the mark still covers it.")
             #expect(try #require(manager.pendingWorkingSetChanges(since: anchor)).updated.isEmpty)
 
             var changed = relisted
@@ -233,7 +298,7 @@ extension DatabaseTestSuites {
             changed.syncTime = Date(timeIntervalSinceReferenceDate: 1200)
             _ = manager.persistPaginatedMetadata(target: nil, children: [changed])
 
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == row.syncTime, "A remote change keeps the previous mark.")
+            #expect(!manager.isReportedForTesting(ocId: "row"), "A remote change is a revision the system has not received.")
             #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
         }
 
@@ -256,7 +321,7 @@ extension DatabaseTestSuites {
             _ = manager.persistPaginatedMetadata(target: visited, children: [])
 
             #expect(manager.itemMetadata(ocId: "row")?.visitedDirectory == true)
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == visited.syncTime, "The mark follows the rewrite because the system has this remote state.")
+            #expect(manager.isReportedForTesting(ocId: "row"), "The mark follows the rewrite because the system has this remote state.")
             #expect(try #require(manager.pendingWorkingSetChanges(since: anchor)).updated.isEmpty)
         }
 
@@ -268,39 +333,60 @@ extension DatabaseTestSuites {
             relisted.syncTime = Date(timeIntervalSinceReferenceDate: 1100)
             _ = manager.persistPaginatedMetadata(target: nil, children: [relisted])
 
-            #expect(manager.reportedSyncTimeForTesting(ocId: "row") == nil)
+            #expect(manager.revisionsForTesting(ocId: "row")?.reported == nil)
             #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
         }
 
-        @Test func theDeliveryFilterDropsSnapshotsOlderThanTheMark() throws {
-            try manager.insertForTesting(makeRow(ocId: "marked", syncTime: 1000))
-            manager.markReported([makeRow(ocId: "marked", syncTime: 1000)])
-            try manager.insertForTesting(makeRow(ocId: "unmarked", syncTime: 1000))
+        ///
+        /// A buffered snapshot is dropped only when the system received the row's current state and the snapshot
+        /// would replace it with something else. Its stamp does not matter: some writers store values built earlier.
+        ///
+        @Test func theDeliveryFilterDropsOnlySnapshotsWhichDifferFromAReportedRow() {
+            let marked = makeRow(ocId: "marked", syncTime: 1000)
+            manager.addItemMetadata(marked)
+            manager.markReported([marked])
+            var uploaded = marked
+            uploaded.etag = "uploaded"
+            manager.addItemMetadata(uploaded)
+            manager.markReported([uploaded])
+            manager.addItemMetadata(makeRow(ocId: "unmarked", syncTime: 1000))
+            var changedSinceItsReport = makeRow(ocId: "changed", syncTime: 1000)
+            manager.addItemMetadata(changedSinceItsReport)
+            manager.markReported([changedSinceItsReport])
+            changedSinceItsReport.etag = "changed"
+            manager.addItemMetadata(changedSinceItsReport)
 
+            var restamped = uploaded
+            restamped.syncTime = Date(timeIntervalSinceReferenceDate: 500)
             let kept = manager.notYetReported([
-                makeRow(ocId: "marked", syncTime: 500),
-                makeRow(ocId: "marked", syncTime: 1000),
-                makeRow(ocId: "marked", syncTime: 1100),
+                marked,
+                restamped,
                 makeRow(ocId: "unmarked", syncTime: 500),
+                makeRow(ocId: "changed", syncTime: 500),
                 makeRow(ocId: "unknown", syncTime: 500)
             ])
 
-            #expect(kept.map(\.ocId) == ["marked", "marked", "unmarked", "unknown"])
-            #expect(kept.map(\.syncTime.timeIntervalSinceReferenceDate) == [1000, 1100, 500, 500], "Only the snapshot older than the mark is dropped; an equal stamp is delivered.")
+            #expect(kept.map(\.ocId) == ["marked", "unmarked", "changed", "unknown"])
+            #expect(kept.first?.etag == "uploaded", "The snapshot from before the upload is dropped although it carries the same stamp; the uploaded state is delivered whatever its stamp.")
             #expect(manager.notYetReported([]).isEmpty)
         }
 
         @Test func theDeliveryFilterHandlesMoreThanOneChunkOfIdentifiers() throws {
             let count = FilesDatabaseManager.inClauseChunkSize + 7
+            var snapshots: [SendableItemMetadata] = []
             for index in 0 ..< count {
-                let row = makeRow(ocId: "row-\(index)", syncTime: 1000)
+                var row = makeRow(ocId: "row-\(index)", syncTime: 1000)
                 try manager.insertForTesting(row)
                 manager.markReported([row])
+                if index.isMultiple(of: 2) {
+                    row.etag = "previous"
+                }
+                snapshots.append(row)
             }
 
-            let kept = manager.notYetReported((0 ..< count).map { makeRow(ocId: "row-\($0)", syncTime: $0 % 2 == 0 ? 999 : 1000) })
+            let kept = manager.notYetReported(snapshots)
 
-            #expect(kept.count == count / 2, "Every even row carries an older stamp than its mark.")
+            #expect(kept.count == count / 2, "Every even snapshot differs from its reported row, every odd one is kept.")
         }
     }
 }

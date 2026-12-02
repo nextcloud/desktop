@@ -39,14 +39,18 @@ extension DatabaseTestSuites {
                     }
                 }
 
+                for trigger in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name") {
+                    lines.append("trigger \(trigger["name"] as String): \(trigger["sql"] as String)")
+                }
+
                 return lines.joined(separator: "\n")
             }
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest. Raise StoreVersion.current with it and, as StoreVersion describes, StoreVersion.oldestMigratable too; then update all three expectations.
-            #expect(digest == "80859b3aee2988f234c07e0c003e0e8535cb8c11bc422800d8eaf795a94bc309", "Schema:\n\(schema)")
-            #expect(StoreVersion.current == 2)
-            #expect(StoreVersion.oldestMigratable == 2)
+            #expect(digest == "2c47862325099c167f89bc51828af8c5e73026c5c7c85d990acf8145125f2e8e", "Schema:\n\(schema)")
+            #expect(StoreVersion.current == 3)
+            #expect(StoreVersion.oldestMigratable == 3)
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -108,26 +112,39 @@ extension DatabaseTestSuites {
             #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("readonly.sqlite").path) == false)
         }
 
-        @Test func theReportedSyncTimeColumnIsNullableAndOutsideTheRecord() throws {
-            let column = try manager.writer.read { db in
-                try db.columns(in: ItemMetadataRecord.databaseTableName).first { $0.name == "reportedSyncTime" }
+        @Test func theRevisionColumnsAreOutsideTheRecord() throws {
+            let columns = try manager.writer.read { db in
+                try db.columns(in: ItemMetadataRecord.databaseTableName).filter { ["revision", "reportedRevision"].contains($0.name) }
             }
 
-            #expect(try #require(column).type == "REAL")
-            #expect(try #require(column).isNotNull == false)
-            #expect(!ItemMetadataRecord.Columns.allCases.map(\.rawValue).contains("reportedSyncTime"), "The record's upsert must not reset the mark.")
+            #expect(columns.map(\.name) == ["revision", "reportedRevision"])
+            #expect(columns.map(\.type) == ["INTEGER", "INTEGER"])
+            #expect(columns.map(\.isNotNull) == [true, false])
+            #expect(!ItemMetadataRecord.Columns.allCases.map(\.rawValue).contains { ["revision", "reportedRevision"].contains($0) }, "The record's upsert must not reset either.")
+        }
+
+        @Test func theRevisionTriggerWatchesEveryRecordColumn() throws {
+            let sql = try #require(try manager.writer.read { db in
+                try String.fetchOne(db, sql: "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'itemMetadata_revision'")
+            })
+
+            #expect(sql.contains("AFTER UPDATE OF " + ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ") + " ON"), "SQL: \(sql)")
         }
 
         @Test func markingUsesThePrimaryKey() throws {
-            let plan = try manager.writer.read { db in
-                try Row
-                    .fetchAll(db, sql: "EXPLAIN QUERY PLAN " + FilesDatabaseManager.markReportedSQL, arguments: [1.0, "x", 1.0])
-                    .map { $0["detail"] as String }
-                    .joined(separator: " | ")
+            let plans = try manager.writer.read { db in
+                try [FilesDatabaseManager.storedStateSQL, FilesDatabaseManager.markReportedSQL, FilesDatabaseManager.markUnreportedSQL].map { sql in
+                    try Row
+                        .fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: StatementArguments(sql.filter { $0 == "?" }.map { _ in "x" }))
+                        .map { $0["detail"] as String }
+                        .joined(separator: " | ")
+                }
             }
 
-            #expect(plan.contains("sqlite_autoindex_itemMetadata_1"), "Plan: \(plan)")
-            #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
+            for plan in plans {
+                #expect(plan.contains("sqlite_autoindex_itemMetadata_1"), "Plan: \(plan)")
+                #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
+            }
         }
 
         @Test func fileIdLookupsUseTheFileIdIndex() throws {

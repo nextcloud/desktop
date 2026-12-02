@@ -981,7 +981,7 @@ public final class FilesDatabaseManager: Sendable {
         in db: Database
     ) throws -> SendableItemMetadata {
         var toWrite = metadata
-        var unchangedSince: Date?
+        var unchangedSince: Int64?
 
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
             let hasFailedUpload = !existing.uploaded && existing.status == Status.uploadError.rawValue
@@ -1009,8 +1009,6 @@ public final class FilesDatabaseManager: Sendable {
                 && existing.isInSameDatabaseStoreableRemoteState(toWrite)
 
             if remoteStateUnchanged {
-                unchangedSince = existing.syncTime
-
                 // An ocId lookup can find a moved or deleted row, so check location and deletion state.
                 // Compare visitedDirectory separately because it is local-only.
                 // Writing other non-normal rows resets their state.
@@ -1018,6 +1016,8 @@ public final class FilesDatabaseManager: Sendable {
                     logger.debug("Skipping item metadata write; database already holds this remote state.", [.item: toWrite.ocId, .name: toWrite.fileName])
                     return toWrite
                 }
+
+                unchangedSince = try revision(ocId: existing.ocId, in: db)
             }
         } else {
             // The ocId lookup missed. Before falling back to defaults from the
@@ -1060,9 +1060,9 @@ public final class FilesDatabaseManager: Sendable {
         _ = try placeDirectory(toWrite, in: db)
         try insertItemMetadata(toWrite, in: db)
 
-        // The rewrite stamps a new `syncTime` although nothing the system sees changed: the remote state is the same and the local flags were carried over. A row the system already had therefore stays reported. The container of a paginated listing depends on this, it is rewritten on every visit but never handed over.
+        // The rewrite raises the revision although nothing the system sees changed: the remote state is the same and the local flags were carried over. A row the system already had therefore stays reported. The container of a paginated listing depends on this, it is rewritten on every visit but never handed over.
         if let unchangedSince {
-            try carryReportedMark(of: toWrite, unchangedSince: unchangedSince, in: db)
+            try carryReportedMark(ocId: toWrite.ocId, unchangedSince: unchangedSince, in: db)
         }
 
         return toWrite
@@ -1236,7 +1236,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// Look up the not yet synchronized changes and deletions in the materialized items since the last given synchronization time.
     ///
-    /// A materialized row changed after `date` is reported as updated only while the system has not received its current state, that is while its `syncTime` is newer than the mark `markReported(_:)` keeps; the direct children of every such directory are reported under the same rule. Deletions are reported regardless of the mark, because a soft delete does not stamp a new `syncTime`. A write which changes state the system must learn about through enumeration therefore either stamps a fresh `syncTime` or is followed by a hand-over which marks the row.
+    /// A materialized row changed after `date` is reported as updated only while the system has not received its current state, that is while its `revision` is newer than the mark `markReported(_:)` keeps; the direct children of every such directory are reported under the same rule. Deletions are reported regardless of the mark. A write which changes state the system must learn about through enumeration therefore stamps a `syncTime` after `date`, or is followed by a hand-over which marks the row.
     ///
     /// - Parameters:
     ///     - date: All items with a synchronization time later than this are considered.

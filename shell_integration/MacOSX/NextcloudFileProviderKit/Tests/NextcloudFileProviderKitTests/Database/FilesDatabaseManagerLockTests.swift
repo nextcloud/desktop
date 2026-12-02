@@ -104,7 +104,7 @@ extension DatabaseTestSuites {
             #expect(stored.lockTimeOut == nil)
             #expect(stored.lockToken == nil)
             #expect(stored.syncTime > locked.syncTime, "The unlock reaches the system only through the working-set derivation, so it must look newer than the reported state.")
-            #expect(manager.reportedSyncTimeForTesting(ocId: "doc") == locked.syncTime)
+            #expect(!manager.isReportedForTesting(ocId: "doc"))
         }
 
         @Test func clearingALockAtAnUnknownLocationReportsFalse() throws {

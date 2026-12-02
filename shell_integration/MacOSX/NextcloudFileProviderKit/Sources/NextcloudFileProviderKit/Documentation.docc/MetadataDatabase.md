@@ -23,7 +23,7 @@ Rows leave the database as ``SendableItemMetadata`` and the other value types; t
 - Array fields are stored as JSON text. Booleans are integers.
 - Recorded upload chunks are keyed by upload identifier and chunk number and returned in chunk order.
 - The `fileId` column is indexed for the push-notification lookup, which asks for thousands of identifiers at once.
-- `itemMetadata.reportedSyncTime`, the `syncTime` of the row state last handed to the framework, is the one column outside its record type. The record's upsert assigns every record column on conflict, and the mark has to survive every rewrite of a row, so only `markReported(_:)` writes it. See <doc:ChangeEnumeration> for what it is for.
+- `itemMetadata.revision` and `itemMetadata.reportedRevision` are the two columns outside their record type. The record's upsert assigns every record column on conflict, and both have to survive every rewrite of a row. The trigger `itemMetadata_revision` raises `revision` on every write of a record column, whichever statement makes it; `reportedRevision`, the revision of the row state last handed to the framework, is written only by `markReported(_:)` and by the carry of the mark across a rewrite which changed nothing the framework sees. See <doc:ChangeEnumeration> for what they are for.
 
 ## Durability
 

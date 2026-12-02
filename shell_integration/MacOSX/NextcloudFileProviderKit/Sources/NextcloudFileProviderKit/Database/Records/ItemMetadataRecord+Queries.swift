@@ -38,12 +38,15 @@ extension ItemMetadataRecord {
         Columns.syncTime > date.timeIntervalSinceReferenceDate
     }
 
-    /// The `syncTime` of the row state last handed to the system. Not part of the record, see `FilesDatabaseManager.markReported(_:)`.
-    static let reportedSyncTimeColumn = Column("reportedSyncTime")
+    /// The revision of the row's current state, raised by a trigger on every write of a record column. Not part of the record.
+    static let revisionColumn = Column("revision")
+
+    /// The revision of the row state last handed to the system. Not part of the record, see `FilesDatabaseManager.markReported(_:)`.
+    static let reportedRevisionColumn = Column("reportedRevision")
 
     /// Rows whose current state the system has not received yet.
     static var hasUnreportedState: SQLExpression {
-        reportedSyncTimeColumn == nil || Columns.syncTime > reportedSyncTimeColumn
+        reportedRevisionColumn == nil || revisionColumn > reportedRevisionColumn
     }
 
     /// Rows which the file provider has materialized: visited directories and downloaded files.

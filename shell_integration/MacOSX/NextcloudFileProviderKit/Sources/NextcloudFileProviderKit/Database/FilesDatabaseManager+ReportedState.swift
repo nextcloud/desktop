@@ -7,116 +7,125 @@ import GRDB
 ///
 /// Which row state the system has already received.
 ///
-/// Every row carries the `syncTime` of the state last handed to the File Provider framework in `reportedSyncTime`. The working-set derivation reports a row only while its `syncTime` is newer than that mark, so state the system received through an item enumeration page or an action reply is not reported again as a working-set change.
+/// Every row carries a `revision`, which a trigger raises on every write of a record column, and the revision of the state last handed to the File Provider framework in `reportedRevision`. The working-set derivation reports a row only while its `revision` is newer than that mark, so state the system received through an item enumeration page or an action reply is not reported again as a working-set change.
 ///
-/// A mark is the handed state's own `syncTime`, never the clock: a write which lands between reading the state and marking it stamps a newer `syncTime` and stays pending. It never exceeds the row's stored `syncTime`, because `syncTime` is stamped when a value is built and some writers store a value built earlier. An action reply only ever raises it. An item page sets it to the state the page delivered, in the order the pages reach the system, so a page with an older state delivered after a newer one leaves the newer state pending.
+/// A hand-over is compared with the stored row instead of trusting its own stamp, because `syncTime` is stamped when a value is built and some writers store a value built earlier. When the handed state is the stored state, the mark is the row's current revision. Otherwise the system holds something else than the database, so the mark is cleared and the row is stamped with the current time, which every later working-set derivation sees whatever its anchor.
 ///
 extension FilesDatabaseManager {
-    /// Raises the mark of one row to the handed `syncTime`, capped at the row's stored `syncTime`.
-    static let markReportedSQL = """
-    UPDATE \(ItemMetadataRecord.databaseTableName)
-    SET reportedSyncTime = MIN(?, syncTime)
-    WHERE ocId = ? AND (reportedSyncTime IS NULL OR reportedSyncTime < MIN(?, syncTime))
-    """
+    /// The stored state of one row together with its revision.
+    static let storedStateSQL = "SELECT * FROM \(ItemMetadataRecord.databaseTableName) WHERE ocId = ?"
 
-    /// Sets the mark of one row to the handed `syncTime`, capped at the row's stored `syncTime`.
-    static let markDeliveredSQL = """
-    UPDATE \(ItemMetadataRecord.databaseTableName)
-    SET reportedSyncTime = MIN(?, syncTime)
-    WHERE ocId = ?
-    """
+    /// Marks one row as reported at the given revision.
+    static let markReportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ? WHERE ocId = ?"
+
+    /// Clears the mark of one row and stamps it no earlier than the given time.
+    static let markUnreportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = NULL, syncTime = MAX(syncTime, ?) WHERE ocId = ?"
 
     ///
     /// Record that the system received the state carried by `metadatas`.
     ///
-    /// Rows which are unknown are left alone. By default a row already marked at or after the handed state is left alone too. With `raisingOnly` false the mark is set to the handed state even when that lowers it, because the system holds the state it received last; callers must then mark in the order the states reached the system. The write is relaxed: a mark lost to a crash costs one redundant report, never state.
+    /// Callers mark in the order the states reach the system, because the system holds the state it received last. Rows which are unknown are left alone. The write is relaxed: a mark lost to a crash costs one redundant report, never state.
     ///
-    public func markReported(_ metadatas: [SendableItemMetadata], raisingOnly: Bool = true) {
+    /// - Returns: `false` when the write failed, so no row is known to be marked or repaired.
+    ///
+    @discardableResult
+    public func markReported(_ metadatas: [SendableItemMetadata]) -> Bool {
         guard !metadatas.isEmpty else {
-            return
+            return true
         }
 
-        write("Could not record the reported item state.", [.name: "\(metadatas.count) item(s)"], durability: .relaxed) { db in
-            try markReported(metadatas, raisingOnly: raisingOnly, in: db)
-        }
-    }
+        let marked: Void? = write("Could not record the reported item state.", [.name: "\(metadatas.count) item(s)"], durability: .relaxed) { db in
+            let now = Date().timeIntervalSinceReferenceDate
 
-    func markReported(_ metadatas: [SendableItemMetadata], raisingOnly: Bool = true, in db: Database) throws {
-        guard raisingOnly else {
-            let statement = try db.cachedStatement(sql: Self.markDeliveredSQL)
             for metadata in metadatas {
-                try statement.execute(arguments: [metadata.syncTime.timeIntervalSinceReferenceDate, metadata.ocId])
+                guard let row = try Row.fetchOne(db, sql: Self.storedStateSQL, arguments: [metadata.ocId]),
+                      let stored = ItemMetadataRecord.decode(row, logger: logger)
+                else {
+                    continue
+                }
+
+                if metadata.deliversSameState(as: stored) {
+                    try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [row["revision"] as Int64, metadata.ocId])
+                } else {
+                    try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [now, metadata.ocId])
+                }
             }
-            return
         }
 
-        let statement = try db.cachedStatement(sql: Self.markReportedSQL)
-
-        for metadata in metadatas {
-            let syncTime = metadata.syncTime.timeIntervalSinceReferenceDate
-            try statement.execute(arguments: [syncTime, metadata.ocId, syncTime])
-        }
+        return marked != nil
     }
 
-    /// Moves a mark which covered the row's previous state up to the rewritten state. Only rows marked at or after `unchangedSince` qualify.
+    /// Moves a mark which covered the row's previous revision up to the current one.
     private static let carryReportedMarkSQL = """
     UPDATE \(ItemMetadataRecord.databaseTableName)
-    SET reportedSyncTime = MIN(?, syncTime)
-    WHERE ocId = ? AND reportedSyncTime >= ?
+    SET reportedRevision = revision
+    WHERE ocId = ? AND reportedRevision = ?
     """
+
+    /// The current revision of one row.
+    func revision(ocId: String, in db: Database) throws -> Int64? {
+        try Int64.fetchOne(db, sql: "SELECT revision FROM \(ItemMetadataRecord.databaseTableName) WHERE ocId = ?", arguments: [ocId])
+    }
 
     ///
     /// Keep a row reported across a rewrite which changed nothing the system sees.
     ///
-    /// `unchangedSince` is the `syncTime` of the previous row state. When the system had that state, it has the rewritten one too, so the mark follows the new `syncTime`. A row the system never had, or had only in an older state, stays pending.
+    /// `unchangedSince` is the revision of the previous row state. When the system had that state, it has the rewritten one too, so the mark follows the new revision. A row the system never had, or had only in an older state, stays pending.
     ///
-    func carryReportedMark(of metadata: SendableItemMetadata, unchangedSince: Date, in db: Database) throws {
-        try db.cachedStatement(sql: Self.carryReportedMarkSQL).execute(arguments: [
-            metadata.syncTime.timeIntervalSinceReferenceDate,
-            metadata.ocId,
-            unchangedSince.timeIntervalSinceReferenceDate
-        ])
+    func carryReportedMark(ocId: String, unchangedSince: Int64, in db: Database) throws {
+        try db.cachedStatement(sql: Self.carryReportedMarkSQL).execute(arguments: [ocId, unchangedSince])
     }
 
     ///
-    /// The subset of `metadatas` whose row does not carry a mark newer than the item's own `syncTime`.
+    /// The subset of `metadatas` which the system has not received newer state for.
     ///
-    /// Used right before a buffered change batch is handed over, so a snapshot older than state the system received since is dropped and the newer state is not overwritten. Equal stamps are kept. When the read fails, everything is kept.
+    /// Used right before a buffered change batch is handed over. A snapshot is dropped when its row is reported at its current revision and the snapshot does not deliver that stored state: the system has newer state, which the snapshot would overwrite. When the read fails, everything is kept.
     ///
     func notYetReported(_ metadatas: [SendableItemMetadata]) -> [SendableItemMetadata] {
         guard !metadatas.isEmpty else {
             return metadatas
         }
 
-        let marks: [String: Double]? = read("Could not read the reported item state.", [.name: "\(metadatas.count) item(s)"]) { db in
-            var marks: [String: Double] = [:]
+        let reported: [String: ItemMetadataRecord]? = read("Could not read the reported item state.", [.name: "\(metadatas.count) item(s)"]) { db in
+            var reported: [String: ItemMetadataRecord] = [:]
 
             for chunk in metadatas.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
-                let rows = try Row.fetchAll(
-                    db,
-                    ItemMetadataRecord
-                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedSyncTimeColumn != nil)
-                        .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.reportedSyncTimeColumn)
-                )
+                let records = try ItemMetadataRecord
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn)
+                    .fetchRecords(db, logger: logger)
 
-                for row in rows {
-                    marks[row[0]] = row[1]
+                for record in records {
+                    reported[record.ocId] = record
                 }
             }
 
-            return marks
+            return reported
         }
 
-        guard let marks else {
+        guard let reported else {
             return metadatas
         }
 
         return metadatas.filter { metadata in
-            guard let mark = marks[metadata.ocId] else {
+            guard let stored = reported[metadata.ocId] else {
                 return true
             }
 
-            return mark <= metadata.syncTime.timeIntervalSinceReferenceDate
+            return metadata.deliversSameState(as: stored)
         }
+    }
+}
+
+extension ItemMetadata {
+    /// Whether handing this value to the system delivers the state of `stored`, as far as the system can see it.
+    func deliversSameState(as stored: any ItemMetadata) -> Bool {
+        hasSameLocation(as: stored)
+            && isInSameDatabaseStoreableRemoteState(stored)
+            && e2eEncrypted == stored.e2eEncrypted
+            && downloaded == stored.downloaded
+            && keepDownloaded == stored.keepDownloaded
+            && lockToken == stored.lockToken
+            && status == stored.status
+            && uploaded == stored.uploaded
     }
 }

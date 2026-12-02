@@ -82,14 +82,14 @@ extension DatabaseTestSuites {
             let row = DatabaseTestSuites.makeFile(ocId: "row", fileName: "row.txt")
             manager.addItemMetadata(row)
             manager.markReported([row])
-            var newer = row
-            newer.syncTime = row.syncTime.addingTimeInterval(-10)
-            #expect(manager.notYetReported([newer]).isEmpty)
+            var previous = row
+            previous.etag = "previous"
+            #expect(manager.notYetReported([previous]).isEmpty)
 
             try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
 
-            manager.markReported([row])
-            #expect(manager.notYetReported([newer]).map(\.ocId) == ["row"], "A failed read delivers the batch unfiltered.")
+            #expect(!manager.markReported([row]), "A failed write is reported to the caller.")
+            #expect(manager.notYetReported([previous]).map(\.ocId) == ["row"], "A failed read delivers the batch unfiltered.")
         }
 
         @Test func theAbandonedUploadDecisionIsNilWhenAnyOfItsQueriesFails() throws {
