@@ -6,8 +6,6 @@
 #include "archive/debugarchiveanonymizer.h"
 
 #include "archive/anonymizer.h"
-#include "common/syncjournaldb.h"
-#include "common/syncjournalfilerecord.h"
 
 #include <zlib.h>
 
@@ -39,8 +37,7 @@ bool isCredentialKey(const QString &key)
     return false;
 }
 
-// QSettings serialises binary values as @ByteArray(...) or @Variant(...). Their bytes can embed real
-// paths, volume names and identifiers that string based anonymization cannot reach, so they are dropped.
+// QSettings writes binary values as @ByteArray(...) or @Variant(...), which can embed real paths that text scrubbing cannot reach.
 bool isBinaryBlobValue(const QString &value)
 {
     const auto trimmed = value.trimmed();
@@ -56,8 +53,7 @@ gzFile openGzip(const QString &path, const char *mode)
 #endif
 }
 
-// Writes anonymized text as UTF-8, gzip compressed when the path ends in .gz.
-// Large logs stay small on disk this way, instead of piling up as plain text next to each other.
+// Writes UTF-8 text, gzip compressed when the path ends in .gz, so many large logs stay small on disk.
 class LogOutput
 {
 public:
@@ -200,7 +196,7 @@ bool anonymizeConfigFile(Anonymizer &anonymizer, const QString &sourcePath, cons
             continue;
         }
         if (isBinaryBlobValue(line.mid(separatorIndex + 1))) {
-            continue; // binary blobs (e.g. macOS bookmarks) embed real paths that text scrubbing cannot reach
+            continue;
         }
         destinationStream << anonymizer.anonymizeText(line) << '\n';
     }
@@ -227,15 +223,6 @@ bool writeLookupTable(const Anonymizer &anonymizer, const QString &destinationPa
     }
     destinationStream.flush();
     return destinationFile.commit();
-}
-
-bool readJournalNames(SyncJournalDb &journal, QList<JournalName> &names)
-{
-    // The journal stays locked while the callback runs, so copy bytes only and decode later.
-    return journal.getFilesBelowPath({}, [&names](const SyncJournalFileRecord &record) {
-        const auto separatorIndex = record._path.lastIndexOf('/');
-        names.append({record._path.mid(separatorIndex + 1), record.isDirectory()});
-    });
 }
 
 void seedJournalNames(Anonymizer &anonymizer, const QList<JournalName> &names)
