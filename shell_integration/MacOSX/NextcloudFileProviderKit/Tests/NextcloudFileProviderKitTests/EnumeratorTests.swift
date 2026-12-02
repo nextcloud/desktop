@@ -965,7 +965,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(handedItemA.metadata.keepDownloaded)
         XCTAssertTrue(handedItemA.isDownloaded)
         XCTAssertEqual(handedItemA.metadata.lockToken, "token-a")
-        XCTAssertEqual(handedItemA.metadata, try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier)))
 
         let handedItemB = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteItemB.identifier }) as? Item)
         XCTAssertEqual(handedItemB.metadata.etag, remoteItemB.versionIdentifier)
@@ -986,6 +985,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         failedItemB.apply(fileName: "itemB-before-rename")
         failedItemB.etag = "STALE"
         failedItemB.keepDownloaded = true
+        failedItemB.lockToken = "token-b"
         failedItemB.status = Status.downloadError.rawValue
         Self.dbManager.addItemMetadata(failedItemB)
 
@@ -1004,7 +1004,74 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(handedItemB.metadata.fileName, remoteItemB.name)
         XCTAssertEqual(handedItemB.metadata.etag, remoteItemB.versionIdentifier)
         XCTAssertTrue(handedItemB.metadata.keepDownloaded)
+        XCTAssertNil(handedItemB.metadata.lockToken, "A token held at the old path does not follow the rename.")
         XCTAssertEqual(handedItemB.metadata.status, Status.downloadError.rawValue)
+    }
+
+    ///
+    /// The depth-1 write leaves a row alone when the state it compares is unchanged, so a stored row can lag behind
+    /// the listing in other fields. An item the server marked as encrypted without a new ETag is handed over as
+    /// listed, so the enumeration leaves it out.
+    ///
+    func testStoredRowsHandOverTheListedEncryption() {
+        let storedFolder = remoteFolder.toItemMetadata(account: Self.account)
+        let storedA = remoteItemA.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(storedFolder)
+        Self.dbManager.addItemMetadata(storedA)
+        var listedFolder = storedFolder
+        listedFolder.e2eEncrypted = true
+        var listedA = storedA
+        listedA.e2eEncrypted = true
+
+        let handedOver = Enumerator.storedRows(for: [listedFolder, listedA], dbManager: Self.dbManager)
+
+        XCTAssertTrue(handedOver[0].e2eEncrypted)
+        XCTAssertTrue(handedOver[1].e2eEncrypted)
+    }
+
+    ///
+    /// An upload which starts between the depth-1 write and the read-back is handed over with its status and its
+    /// upload flag together, never as in transit and complete at once.
+    ///
+    func testStoredRowsHandOverTheTransferStatusWithItsUploadFlag() {
+        let folder = remoteFolder.toItemMetadata(account: Self.account)
+        var listedB = remoteItemB.toItemMetadata(account: Self.account)
+        listedB.uploaded = true
+        Self.dbManager.addItemMetadata(folder)
+        var uploadingB = listedB
+        uploadingB.status = Status.uploading.rawValue
+        uploadingB.uploaded = false
+        Self.dbManager.addItemMetadata(uploadingB)
+
+        let handedOver = Enumerator.storedRows(for: [folder, listedB], dbManager: Self.dbManager)
+
+        XCTAssertEqual(handedOver[1].status, Status.uploading.rawValue)
+        XCTAssertFalse(handedOver[1].uploaded)
+    }
+
+    ///
+    /// A row at the listed location in the same stored remote state, stamped after the listing was converted, keeps its
+    /// stamp, so the state handed over is not taken for older than the store holds. An older row takes the listing's stamp.
+    ///
+    func testStoredRowsKeepTheNewerStampOfARowInTheListedState() {
+        let folder = remoteFolder.toItemMetadata(account: Self.account)
+        var listedA = remoteItemA.toItemMetadata(account: Self.account)
+        var listedB = remoteItemB.toItemMetadata(account: Self.account)
+        let listingTime = Date()
+        listedA.syncTime = listingTime
+        listedB.syncTime = listingTime
+        Self.dbManager.addItemMetadata(folder)
+        var stampedLaterA = listedA
+        stampedLaterA.syncTime = listingTime.addingTimeInterval(60)
+        Self.dbManager.addItemMetadata(stampedLaterA)
+        var stampedEarlierB = listedB
+        stampedEarlierB.syncTime = listingTime.addingTimeInterval(-60)
+        Self.dbManager.addItemMetadata(stampedEarlierB)
+
+        let handedOver = Enumerator.storedRows(for: [folder, listedA, listedB], dbManager: Self.dbManager)
+
+        XCTAssertEqual(handedOver[1].syncTime, try XCTUnwrap(Self.dbManager.itemMetadata(ocId: listedA.ocId)).syncTime)
+        XCTAssertEqual(handedOver[2].syncTime, listingTime)
     }
 
     ///
@@ -1024,12 +1091,14 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         var renamedB = listedB
         renamedB.apply(fileName: listedA.fileName)
         renamedB.keepDownloaded = true
+        renamedB.syncTime = listedB.syncTime.addingTimeInterval(60)
         Self.dbManager.addItemMetadata(renamedB)
 
         let handedOver = Enumerator.storedRows(for: [folder, listedA, listedB], dbManager: Self.dbManager)
 
         XCTAssertEqual(handedOver.map(\.fileName), [folder.fileName, listedA.fileName, listedB.fileName])
         XCTAssertTrue(handedOver[2].keepDownloaded)
+        XCTAssertEqual(handedOver[2].syncTime, listedB.syncTime, "The listed name goes over with the listing's stamp, not the later write's.")
     }
 
     ///

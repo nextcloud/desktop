@@ -158,7 +158,7 @@ extension Enumerator {
     ///
     /// A depth-1 listing with the local state stored after the write, in the server's order.
     ///
-    /// The fresh conversions carry the server defaults for the local-only fields, so the system would render pinned or downloaded children as neither. A stored row which already holds the listed state is handed over as it is. Any other listed item keeps its listed name and version and takes the local state from its stored row as the paged writer merges it, plus the stored transfer status: the write leaves a row with a pending or failed transfer as it was, and another write can change a row before it is read back. A child without a stored row in the listed folder, and an item whose row is a tombstone or waits at a holding path, is handed over as converted.
+    /// The fresh conversions carry the server defaults for the local-only fields, so the system would render pinned or downloaded children as neither. Each listed item keeps the listed state, its name, version and encryption included, and takes the local state from its stored row as the paged writer merges it, plus the stored transfer status with its upload flag: the write leaves a row with a pending or failed transfer as it was, and another write can change a row before it is read back. A lock token is kept only while the item stays where it is stored, as the depth-1 write does for the children it rewrites. A row at the listed location in the same stored remote state keeps its stamp when that is newer than the listing's. A child without a stored row in the listed folder, and an item whose row is a tombstone or waits at a holding path, is handed over as converted.
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
@@ -186,21 +186,19 @@ extension Enumerator {
                 return converted
             }
 
-            if stored.status == Status.normal.rawValue,
-               stored.hasSameLocation(as: converted),
-               stored.isInSameDatabaseStoreableRemoteState(converted)
-            {
-                return stored
-            }
-
             let isDirectoryRead = converted.ocId == directory.ocId
             var handedOver = stored.mergingRemoteMetadata(
                 converted,
                 preserveVisitedDirectory: !isDirectoryRead,
                 preserveDownloadState: true,
-                lock: .preserveLocal
+                lock: stored.hasSameLocation(as: converted) ? .preserveLocal : .clear
             )
             handedOver.status = stored.status
+            handedOver.uploaded = stored.uploaded
+            // A row a later write moved or changed in its remote state keeps the listing's stamp, so that state is not dated as handed over.
+            if stored.hasSameLocation(as: converted), stored.isInSameDatabaseStoreableRemoteState(converted) {
+                handedOver.syncTime = max(converted.syncTime, stored.syncTime)
+            }
 
             if isDirectoryRead {
                 handedOver.keepPermissionsListedByParent(from: stored)
