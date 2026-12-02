@@ -275,6 +275,49 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(stamp(a) == nil)
     }
 
+    @Test func aListingWhoseCleanupFailedReconcilesNothing() async throws {
+        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let folder = makeFolder("folder", in: rootItem)
+        for index in 0 ..< 4 {
+            makeFile("f\(index)", in: folder)
+        }
+        let rootEnumerator = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer, account: account, remoteInterface: paginating, dbManager: manager, log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: rootEnumerator).enumerateItems()
+        var gone = DatabaseTestSuites.makeFile(ocId: "gone", fileName: "gone.txt", serverUrl: folder.remotePath, account: account)
+        gone.downloaded = true
+        gone.uploaded = true
+        gone.syncTime = Date(timeIntervalSinceNow: -600)
+        manager.addItemMetadata(gone)
+        try manager.setItemMetadataWriteFailureForTesting(true, ocId: "gone")
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: paginating,
+            dbManager: manager, pageSize: 3, log: FileProviderLogMock()
+        )
+
+        try await MockEnumerationObserver(enumerator: enumerator).enumerateItems()
+
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == false, "The tombstone could not be written.")
+        #expect(stamp(folder) == nil, "A listing whose stale children are still stored leaves the directory to the scan.")
+    }
+
+    @Test func aDirectoryWhoseRowDoesNotHoldTheListedEtagIsLeftToTheScan() async throws {
+        let a = makeFolder("a", in: rootItem)
+        makeFile("f", in: a)
+        try await enumerate(rootItem)
+        // The listing's write leaves a row with a transfer in progress as it is, so the store does not hold the state the listing saw.
+        var stored = try #require(manager.itemMetadata(ocId: a.identifier))
+        stored.etag = "a-local"
+        stored.status = Status.downloading.rawValue
+        manager.addItemMetadata(stored)
+
+        try await enumerate(a)
+
+        #expect(stamp(a) == nil)
+    }
+
     @Test func theRootContainerIsNeverReconciledByItsEnumeration() async throws {
         makeFolder("a", in: rootItem)
 

@@ -203,9 +203,9 @@ extension Enumerator {
                 return
             }
 
-            // The state the pages come from: the row the first page wrote, or what the token carried.
+            // The state the pages come from: the row the first page wrote while it still holds the ETag that page listed, or what the token carried.
             let listingState = cursor.index == 0
-                ? dbManager.itemMetadata(enumeratedItemIdentifier).map(FilesDatabaseManager.scanRemoteState)
+                ? dbManager.itemMetadata(enumeratedItemIdentifier).flatMap { $0.etag == readResult.listedEtag ? FilesDatabaseManager.scanRemoteState(of: $0) : nil }
                 : cursor.remoteState
             nextPage?.startedAt = listingStart
             nextPage?.remoteState = listingState
@@ -247,8 +247,9 @@ extension Enumerator {
                     // reconciles the directory, because recording it would leave the scan skipping a directory whose
                     // tail no listing has seen.
                     if listingReachedTheEnd {
-                        dropChildrenNotListed(since: listingStart)
-                        reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                        if dropChildrenNotListed(since: listingStart) {
+                            reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                        }
                     } else {
                         logger.error(
                             "Concluding no deletion: the listing stopped before the end the server reported.",
@@ -378,14 +379,17 @@ extension Enumerator {
     ///
     /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
     ///
-    private func dropChildrenNotListed(since listingStart: Date) {
+    /// - Returns: Whether the stale children were tombstoned; `false` when the write failed.
+    private func dropChildrenNotListed(since listingStart: Date) -> Bool {
         guard let dropped = dbManager.deleteChildrenNotListed(of: serverUrl, account: account.ncKitAccount, since: listingStart) else {
-            return
+            return false
         }
 
         if !dropped.isEmpty {
             logger.info("Tombstoned the children a paginated listing no longer returned.", [.url: serverUrl, .name: "\(dropped.count)"])
         }
+
+        return true
     }
 
     ///
