@@ -9,6 +9,7 @@ extension Enumerator {
         files: [NKFile],
         pageIndex: Int,
         dbManager: FilesDatabaseManager,
+        readStartedAt: Date? = nil,
         log: any FileProviderLogging
     ) -> (metadatas: [SendableItemMetadata]?, error: NKError?) {
         let isFirstPage = pageIndex == 0
@@ -39,7 +40,11 @@ extension Enumerator {
 
         let children = files.dropFirst(isFirstPage ? 1 : 0).map { $0.toItemMetadata() }
         let dbStart = clock.now
-        guard let metadatas = dbManager.persistPaginatedMetadata(target: target, children: children) else {
+        guard let metadatas = dbManager.persistPaginatedMetadata(
+            target: target,
+            children: children,
+            readStartedAt: readStartedAt
+        ) else {
             return (nil, .metadataDatabaseWriteFailed)
         }
 
@@ -64,6 +69,7 @@ extension Enumerator {
         files: [NKFile],
         pageIndex: Int?,
         preserveDeletedTarget: Bool,
+        readStartedAt: Date,
         log: any FileProviderLogging
     ) async -> (
         metadatas: [SendableItemMetadata]?,
@@ -77,7 +83,13 @@ extension Enumerator {
         if let pageIndex {
             // Persist off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
             let (metadatas, error) = await dbManager.perform { dbManager in
-                handlePagedReadResults(files: files, pageIndex: pageIndex, dbManager: dbManager, log: log)
+                handlePagedReadResults(
+                    files: files,
+                    pageIndex: pageIndex,
+                    dbManager: dbManager,
+                    readStartedAt: readStartedAt,
+                    log: log
+                )
             }
             return (metadatas, nil, error)
         }
@@ -130,7 +142,8 @@ extension Enumerator {
                 serverUrl: serverUrl,
                 updatedMetadatas: files,
                 keepExistingDownloadState: true,
-                preserveDeletedTarget: preserveDeletedTarget
+                preserveDeletedTarget: preserveDeletedTarget,
+                readStartedAt: readStartedAt
             )
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
@@ -223,6 +236,7 @@ extension Enumerator {
         )
         let networkClock = ContinuousClock()
         let networkStart = networkClock.now
+        let readStartedAt = Date()
 
         let registeringTaskHandler: @Sendable (URLSessionTask) -> Void = { task in
             taskHandler(task)
@@ -286,34 +300,21 @@ extension Enumerator {
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
-            // Read and merge off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
-            let (metadata, changes) = await dbManager.perform {
-                dbManager -> (SendableItemMetadata, ChangeSet) in
-                if let existing = dbManager.itemMetadata(ocId: received.ocId) {
-                    let metadata = existing.mergingRemoteMetadata(
-                        received,
-                        preserveVisitedDirectory: true,
-                        preserveDownloadState: true,
-                        lock: .preserveLocal
-                    )
-                    return (metadata, ChangeSet(updated: [metadata]))
-                }
-
-                // Inherit the parent's pin so the overlay and content policy match its siblings.
-                var metadata = received
-                metadata.keepDownloaded = dbManager.inheritedKeepDownloaded(for: metadata)
-                return (metadata, ChangeSet(created: [metadata]))
-            }
-
             do {
-                try await dbManager.addItemMetadataFromRemoteRead(metadata, isCancelled: isCancelled)
+                let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
+                    received,
+                    readStartedAt: readStartedAt,
+                    isCancelled: isCancelled
+                )
+                return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
             } catch is CancellationError {
                 return RemoteReadResult(error: .cancelled)
+            } catch let error as NKError {
+                return RemoteReadResult(error: error)
             } catch {
-                // A single-item lookup can still return the server result if caching fails.
-                logger.error("Could not persist remote item metadata.", [.item: metadata.ocId, .error: error])
+                logger.error("Could not reconcile remote item metadata.", [.item: received.ocId, .error: error])
+                return RemoteReadResult(error: .metadataDatabaseWriteFailed)
             }
-            return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
         }
 
         // Generally speaking a PROPFIND will provide the target of the PROPFIND as the first result
@@ -359,6 +360,7 @@ extension Enumerator {
                 files: files,
                 pageIndex: pageSettings?.index,
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
+                readStartedAt: readStartedAt,
                 log: logger.log
             )
 
@@ -370,7 +372,11 @@ extension Enumerator {
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
-                files: files, pageIndex: pageIndex, dbManager: dbManager, log: log
+                files: files,
+                pageIndex: pageIndex,
+                dbManager: dbManager,
+                readStartedAt: readStartedAt,
+                log: log
             )
             return RemoteReadResult(metadatas: metadatas, nextPage: nextPage, error: error)
         } else {

@@ -352,6 +352,68 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertFailedContentModificationRemainsUnuploaded(errorCode: NSURLErrorCancelled, chunkSize: 2, cancelDuringUpload: true)
     }
 
+    func testOlderUploadCannotCompleteNewerEdit() async throws {
+        try await assertOlderUploadLeavesNewerEditPending(uploadError: nil)
+    }
+
+    func testOlderUploadFailureCannotResetNewerEdit() async throws {
+        try await assertOlderUploadLeavesNewerEditPending(
+            uploadError: NKError(statusCode: 500, fallbackDescription: "Upload failed")
+        )
+    }
+
+    private func assertOlderUploadLeavesNewerEditPending(uploadError: NKError?) async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.uploadError = uploadError
+        let cached = remoteItem.toItemMetadata(account: Self.account)
+        let dbManager = Self.dbManager
+        dbManager.addItemMetadata(cached)
+        let item = Item(
+            metadata: cached,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+        let editedContents = Data("First edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        try editedContents.write(to: contentsURL)
+
+        remote.uploadHandler = {
+            guard let firstAttempt = dbManager.itemMetadata(ocId: cached.ocId),
+                  let newerAttempt = dbManager.setStatusForItemMetadata(firstAttempt, status: .uploading)
+            else {
+                XCTFail("Could not start the newer edit")
+                return
+            }
+            XCTAssertEqual(firstAttempt.session?.isEmpty, false)
+            XCTAssertNotEqual(newerAttempt.session, firstAttempt.session)
+        }
+
+        let (modified, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(modified)
+        if uploadError == nil {
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+            XCTAssertEqual(remoteItem.data, editedContents)
+        } else {
+            XCTAssertNotNil(error)
+        }
+        XCTAssertEqual(remote.uploadOperationCount, 1)
+        let stored = try XCTUnwrap(dbManager.itemMetadata(ocId: cached.ocId))
+        XCTAssertEqual(stored.etag, cached.etag)
+        XCTAssertEqual(stored.status, Status.uploading.rawValue)
+        XCTAssertFalse(stored.uploaded)
+        XCTAssertEqual(stored.session?.isEmpty, false)
+    }
+
     func testCancellationDuringSuccessfulChunkAssemblyPersistsModifiedItem() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()
@@ -907,6 +969,20 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             updated?.status, Status.normal.rawValue,
             "A rejected upload must not be committed as a normal, synced item."
         )
+
+        remoteItem.versionIdentifier = "server-after-conflict"
+        let read = await Enumerator.readServerUrl(
+            remoteItem.remotePath,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertNil(read.error)
+        XCTAssertEqual(read.changes?.updated.first?.etag, remoteItem.versionIdentifier)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.etag, remoteItem.versionIdentifier)
     }
 
     /// macOS < 26: no conflict-copy contract exists, so a detected conflict
