@@ -166,10 +166,11 @@ private Q_SLOTS:
         QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
         QVERIFY(bodyReceivedAndParsed.isEmpty());
 
-        // Restoring the same inventory must not submit another report.
+        // Refresh outstanding conflicts when the reporting interval elapses, even without new events.
         account->setSyncConflictReport(snapshot);
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QVERIFY(bodyReceivedAndParsed.isEmpty());
+        QTRY_COMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
+        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
+        bodyReceivedAndParsed.clear();
 
         // A malformed acknowledgement must not discard the report or suppress retries.
         fake200Response = "{}";
