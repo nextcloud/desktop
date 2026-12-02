@@ -24,7 +24,7 @@ concurrency:
 jobs:
   Lint:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
-    runs-on: macos-26
+    runs-on: xcode-27
 
     defaults:
       run:
@@ -38,7 +38,7 @@ jobs:
 
   Tests:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
 
     defaults:
