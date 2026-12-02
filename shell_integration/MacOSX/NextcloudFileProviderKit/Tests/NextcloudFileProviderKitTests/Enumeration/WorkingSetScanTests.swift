@@ -751,6 +751,22 @@ struct WorkingSetScanTests {
         #expect(pass.anchor?.rawValue == anchor.rawValue, "Nothing could be checked, so nothing is claimed as synchronised.")
     }
 
+    @Test func aSubtreeCarriesBackOnlyTheDirectoriesItReached() {
+        var parent = WorkingSetScanState(scannedRemoteStates: [:], deadline: ContinuousClock.now)
+        _ = parent.markReached("a", path: "/a", remoteState: "a-v1")
+        _ = parent.markReached("b", path: "/b", remoteState: "b-v1")
+
+        var subtree = parent.forSubtree()
+        let reachedAgain = subtree.markReached("a", path: "/b/a", remoteState: "a-v2")
+        let reachedNew = subtree.markReached("x", path: "/b/x", remoteState: "x-v1")
+        #expect(reachedAgain?.path == "/a", "Reached before the subtree began, where it was first reached.")
+        #expect(reachedNew == nil)
+        #expect(Set(subtree.reachedDirectories.keys) == ["x"])
+
+        parent.merge(subtree)
+        #expect(Set(parent.reachedDirectories.keys) == ["a", "b", "x"])
+    }
+
     // MARK: - Policies
 
     @Test(arguments: ["external", "external-session"])

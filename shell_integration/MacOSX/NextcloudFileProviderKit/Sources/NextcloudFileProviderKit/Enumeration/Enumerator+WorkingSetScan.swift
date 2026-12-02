@@ -418,12 +418,11 @@ extension Enumerator {
             let remoteState = FilesDatabaseManager.scanRemoteState(of: child)
 
             // A directory is considered once per pass. Reached again at another path or in another state, it moved or changed meanwhile, so this directory is left unreconciled and the next pass lists it again.
-            if let reached = state.reachedDirectories[child.ocId] {
+            if let reached = state.markReached(child.ocId, path: canonicalChildPath, remoteState: remoteState) {
                 allDescentsSucceeded = allDescentsSucceeded && reached == (canonicalChildPath, remoteState)
                 continue
             }
 
-            state.reachedDirectories[child.ocId] = (canonicalChildPath, remoteState)
             // A failed read descends: better one listing too many than a subtree never checked.
             let decision = ScanDescentDecision(
                 child: child,

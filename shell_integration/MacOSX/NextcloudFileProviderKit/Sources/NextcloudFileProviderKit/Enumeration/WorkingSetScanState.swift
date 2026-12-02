@@ -41,8 +41,11 @@ struct WorkingSetScanState {
     /// Rows of ``missing`` which were tombstones before this pass listed them. Their deletion was concluded earlier, so a pass which stopped early reports it instead of reviving the row.
     var alreadyDeletedOcIds: Set<String> = []
 
-    /// The canonical path and remote state at which each directory was first reached in this pass, keyed by identifier, so a directory reached twice is considered once.
-    var reachedDirectories: [String: (path: String, remoteState: String)] = [:]
+    /// The canonical path and remote state at which each directory was first reached before this subtree began, keyed by identifier, shared with its siblings and never changed.
+    private(set) var reachedBefore: [String: (path: String, remoteState: String)] = [:]
+
+    /// The canonical path and remote state at which each directory this state's own walk reached was first reached, keyed by identifier, so a directory reached twice is considered once.
+    private(set) var reachedDirectories: [String: (path: String, remoteState: String)] = [:]
 
     /// Rows the listings reported as created or updated, in listing order.
     var createdAndUpdated: [SendableItemMetadata] = []
@@ -80,8 +83,18 @@ struct WorkingSetScanState {
     ///
     func forSubtree() -> WorkingSetScanState {
         var subtree = WorkingSetScanState(scannedRemoteStates: scannedRemoteStates, deadline: deadline)
-        subtree.reachedDirectories = reachedDirectories
+        subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
         return subtree
+    }
+
+    /// Record that `ocId` is reached at `path` in `remoteState`. Returns where and in which state it was first reached, when that was earlier in the pass.
+    mutating func markReached(_ ocId: String, path: String, remoteState: String) -> (path: String, remoteState: String)? {
+        if let earlier = reachedBefore[ocId] ?? reachedDirectories[ocId] {
+            return earlier
+        }
+
+        reachedDirectories[ocId] = (path, remoteState)
+        return nil
     }
 
     /// Take over what the subtree below one child accumulated.
