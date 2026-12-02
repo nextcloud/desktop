@@ -219,6 +219,9 @@ option(BUILD_LIBRARIES_ONLY "BUILD_LIBRARIES_ONLY" OFF)
 # build the GUI component, when disabled only nextcloudcmd is built
 option(BUILD_GUI "BUILD_GUI" ON)
 
+# build the command-line client nextcloudcmd
+option(BUILD_COMMAND_LINE_CLIENT "BUILD_COMMAND_LINE_CLIENT" ON)
+
 # build the tests
 option(BUILD_TESTING "BUILD_TESTING" ON)
 

@@ -877,12 +877,20 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         set(NO_STRIP "")
     endif()
 
+    if(BUILD_COMMAND_LINE_CLIENT)
+        set(DEPLOY_CMD_EXECUTABLE "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}")
+    else()
+        set(DEPLOY_CMD_EXECUTABLE "")
+        # The bundle of an incremental build may still contain it from an earlier configuration.
+        file(REMOVE "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS/${cmd_NAME}")
+    endif()
+
     add_custom_command(TARGET nextcloud POST_BUILD
         COMMAND "${MACDEPLOYQT_EXECUTABLE}"
         "$<TARGET_FILE_DIR:nextcloud>/../.."
         "-qmldir=${CMAKE_SOURCE_DIR}/src/gui"
         -always-overwrite
-        "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}"
+        ${DEPLOY_CMD_EXECUTABLE}
         "-libpath=${MACDEPLOYQT_LIB_DIR}"
         "-libpath=${BIN_OUTPUT_DIRECTORY}"
         ${NO_STRIP}
