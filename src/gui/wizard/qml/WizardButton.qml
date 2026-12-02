@@ -124,8 +124,8 @@ BasicControls.Button {
 
     background: Rectangle {
         radius: root.cornerRadius
-        border.width: root.primary ? 0 : Style.normalBorderWidth
-        border.color: root.enabled ? root.secondaryBorderColor : root.disabledBorderColor
+        border.width: root.primary && !root.visualFocus ? 0 : Style.normalBorderWidth
+        border.color: root.visualFocus ? palette.highlight : root.enabled ? root.secondaryBorderColor : root.disabledBorderColor
         color: {
             if (!root.enabled) {
                 return root.disabledColor

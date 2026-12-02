@@ -86,6 +86,7 @@ ColumnLayout {
 
             width: ListView.view.width
             hoverEnabled: true
+            focusPolicy: Qt.NoFocus
 
             contentItem: RowLayout {
                 spacing: Style.standardSpacing

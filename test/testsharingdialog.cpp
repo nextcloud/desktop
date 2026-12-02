@@ -777,6 +777,83 @@ class TestSharingDialog : public QObject
         QVERIFY(hasDeleteSignal);
     }
 
+    void shareRowsAreKeyboardAccessible()
+    {
+        const auto account = AccountManager::createAccount();
+        account->setUrl(QUrl(QStringLiteral("https://cloud.example")));
+
+        const auto share = Share::fromJson(QJsonDocument{QJsonObject{
+                                               {QStringLiteral("ocs"),
+                                                QJsonObject{
+                                                    {QStringLiteral("data"),
+                                                     QJsonObject{
+                                                         {QStringLiteral("id"), QStringLiteral("share-1")},
+                                                         {QStringLiteral("state"), QStringLiteral("active")},
+                                                         {QStringLiteral("recipients"),
+                                                          QJsonArray{QJsonObject{
+                                                              {QStringLiteral("class"), QStringLiteral("OC\\Core\\Sharing\\Recipient\\UserShareRecipientType")},
+                                                              {QStringLiteral("display_name"), QStringLiteral("admin")},
+                                                              {QStringLiteral("value"), QStringLiteral("admin")},
+                                                          }}},
+                                                     }},
+                                                }},
+                                           }},
+                                           account);
+        QVERIFY(share);
+
+        QQmlComponent rowComponent(
+            Systray::instance()->trayEngine(),
+            QStringLiteral("com.nextcloud.desktopclient.sharing"),
+            QStringLiteral("ShareRow"));
+        QVERIFY2(!rowComponent.isError(), qPrintable(rowComponent.errorString()));
+
+        const auto rowObject = std::unique_ptr<QObject>(rowComponent.createWithInitialProperties({
+            {QStringLiteral("share"), QVariant::fromValue(share.get())},
+            {QStringLiteral("recipientNames"), QStringLiteral("admin")},
+            {QStringLiteral("width"), 800},
+        }));
+        QVERIFY2(rowObject, qPrintable(rowComponent.errorString()));
+        QCOMPARE(rowObject->property("focusPolicy").toInt(), static_cast<int>(Qt::StrongFocus));
+
+        const auto rowHasConfigureSignal = [rowObject = rowObject.get()] {
+            for (int methodIndex = 0; methodIndex < rowObject->metaObject()->methodCount(); ++methodIndex) {
+                const auto method = rowObject->metaObject()->method(methodIndex);
+                if (method.methodType() == QMetaMethod::Signal && method.name() == QByteArrayLiteral("configureRequested")) {
+                    return true;
+                }
+            }
+            return false;
+        }();
+        QVERIFY(rowHasConfigureSignal);
+
+        QQmlComponent actionComponent(
+            Systray::instance()->trayEngine(),
+            QStringLiteral("com.nextcloud.desktopclient.sharing"),
+            QStringLiteral("ShareActionRow"));
+        QVERIFY2(!actionComponent.isError(), qPrintable(actionComponent.errorString()));
+
+        const auto actionObject = std::unique_ptr<QObject>(actionComponent.createWithInitialProperties({
+            {QStringLiteral("title"), QStringLiteral("Create public link")},
+            {QStringLiteral("subtitle"), QStringLiteral("")},
+            {QStringLiteral("actionIcon"), QStringLiteral("image://svgimage-custom-color/add.svg/white")},
+            {QStringLiteral("actionName"), QStringLiteral("Create public link")},
+            {QStringLiteral("width"), 800},
+        }));
+        QVERIFY2(actionObject, qPrintable(actionComponent.errorString()));
+        QCOMPARE(actionObject->property("focusPolicy").toInt(), static_cast<int>(Qt::StrongFocus));
+
+        const auto actionHasActionSignal = [actionObject = actionObject.get()] {
+            for (int methodIndex = 0; methodIndex < actionObject->metaObject()->methodCount(); ++methodIndex) {
+                const auto method = actionObject->metaObject()->method(methodIndex);
+                if (method.methodType() == QMetaMethod::Signal && method.name() == QByteArrayLiteral("actionRequested")) {
+                    return true;
+                }
+            }
+            return false;
+        }();
+        QVERIFY(actionHasActionSignal);
+    }
+
     void hidesFooterForActivePublicLinkDetails()
     {
         const auto account = AccountManager::createAccount();
