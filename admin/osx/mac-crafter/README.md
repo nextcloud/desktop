@@ -31,7 +31,15 @@ The script will also clone the KDE Craft repository if it is not already present
 mac-crafter comes with several subcommands.
 To see a full reference, run `mac-crafter --help` or `mac-crafter <subcommand> --help` for further specific information about the command.
 
-Set `KDEBlueprintsURL` and `NextcloudBlueprintsURL` in `[Variables]` in `craftmaster.ini`.
+Use these settings in `craftmaster.ini` in place of the removed blueprint options.
+
+| Removed option | Section | Key |
+| --- | --- | --- |
+| `--kde-blueprints-git-url` | `[Variables]` | `KDEBlueprintsURL` |
+| `--client-blueprints-git-url` | `[Variables]` | `NextcloudBlueprintsURL` |
+| `--kde-blueprints-git-ref` | `[BlueprintSettings]` | `craft/craft-blueprints-kde.branch` |
+| `--client-blueprints-git-ref` | `[BlueprintSettings]` | `craft/craft-blueprints-nextcloud.branch` |
+
 In `[BlueprintSettings]`, set `.branch` or a bare `.revision` name to follow a branch.
 Use `refs/tags/<name>` or a full commit ID as the `.revision` to pin a checkout.
 Set `BuildType` and `DeveloperBuildType` in `[Variables]` and `nextcloud-client.buildTests` in `[BlueprintSettings]`.
