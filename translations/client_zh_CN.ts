@@ -926,7 +926,7 @@
     <message>
         <location filename="../src/libsync/account.cpp" line="1109"/>
         <source>Lock operation on %1 failed with error %2</source>
-        <translation> 锁定 %1 已失败，错误为 %2</translation>
+        <translation>锁定 %1 已失败，错误为 %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/account.cpp" line="1111"/>
@@ -1570,7 +1570,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="173"/>
         <source>Asking Credentials</source>
-        <translation>凭证</translation>
+        <translation>正在请求凭据</translation>
     </message>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="175"/>
@@ -2528,7 +2528,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="233"/>
         <source>The provided credentials are not correct</source>
-        <translation>提供的证书不正确</translation>
+        <translation>提供的凭据不正确</translation>
     </message>
 </context>
 <context>
@@ -2771,7 +2771,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="131"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="232"/>
         <source>Error locking folder.</source>
-        <translation>解锁文件夹时发生错误。</translation>
+        <translation>锁定文件夹时出错。</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="158"/>
@@ -4618,7 +4618,7 @@ Note that using any logging command line options will override this setting.</so
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="167"/>
         <source>Update status is unknown: Did not check for new updates.</source>
-        <translation>还没有检查过更新。</translation>
+        <translation>更新状态未知：未检查新的更新。</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="173"/>
