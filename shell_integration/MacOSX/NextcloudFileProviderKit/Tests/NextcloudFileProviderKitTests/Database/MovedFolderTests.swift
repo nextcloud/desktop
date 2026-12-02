@@ -168,6 +168,26 @@ extension DatabaseTestSuites {
             expectDescendantsMoved(to: filesUrl + "/dst/oud")
         }
 
+        /// Two listings which both found no stored row for a folder ran their writes one after the other: the second leaves the folder where the first stored it.
+        @Test func aFolderStoredElsewhereSinceThePlacementCheckStaysWhereItIs() throws {
+            store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
+            var storedByA = metadata("x", "x", at: filesUrl + "/a", directory: true)
+            storedByA.keepDownloaded = true
+            store(storedByA)
+
+            let changes = try #require(manager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: filesUrl + "/b",
+                updatedMetadatas: [metadata("b", "b", at: filesUrl, directory: true), metadata("x", "x", at: filesUrl + "/b", directory: true)],
+                keepExistingDownloadState: true,
+                listedWithoutStoredRow: ["x"]
+            ))
+
+            #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/a")
+            #expect(!changes.updated.contains { $0.ocId == "x" })
+            #expect(!changes.created.contains { $0.ocId == "x" })
+        }
+
         @Test func cancellationRollsBackCompletedMoveReconciliation() async {
             seedFolderBelowSource()
             let sourcePath = filesUrl + "/src/Ontwerp"
