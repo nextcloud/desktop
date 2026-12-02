@@ -87,6 +87,8 @@ set(client_SRCS
     conflictsolver.cpp
     connectionvalidator.h
     connectionvalidator.cpp
+    debugarchive.h
+    debugarchive.cpp
     localnetworkpermission.h
     editlocallyjob.h
     editlocallyjob.cpp

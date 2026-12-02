@@ -46,7 +46,6 @@ private:
     friend class AdvancedSettingsTestAccess;
 
     void customizeStyle();
-    void pickDebugArchiveLocation(std::function<void(const QString &)> completion);
     void updateMoveFilesToTrashVfsWarningIcon();
     void updateMoveFilesToTrashVfsWarningVisibility();
 
