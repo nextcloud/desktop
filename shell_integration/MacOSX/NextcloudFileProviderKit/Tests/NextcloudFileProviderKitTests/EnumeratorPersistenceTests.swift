@@ -226,65 +226,49 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test func workingSetListsTheFilesRootAtThePathProducedByTheDAVResponseParser() async throws {
-        let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
-        let account = Account(user: "login", id: "user-id", serverUrl: origin + "/instance//nextcloud", password: "test")
-        let filesRootPath = "/instance//nextcloud" + Account.webDavFilesUrlSuffix + account.id
-        let parsedFilesRoot = origin + "/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id
-        let rootURL = try #require(URL(string: account.davFilesUrl))
-        let folderURL = try #require(URL(string: parsedFilesRoot + "/folder"))
-
-        func serve(rootETag: String, folderETag: String, fileETag: String) {
-            MockHTTPURLProtocol.setResponse(for: rootURL, statusCode: 207, body: Self.multistatus([
-                (filesRootPath + "/", "files-root", rootETag, true),
-                (filesRootPath + "/folder/", "folder", folderETag, true),
-                (filesRootPath + "/top.txt", "top", "top-v1", false)
-            ]))
-            MockHTTPURLProtocol.setResponse(for: folderURL, statusCode: 207, body: Self.multistatus([
-                (folderURL.path + "/", "folder", folderETag, true),
-                (folderURL.path + "/file.txt", "file", fileETag, false)
-            ]))
-        }
-        serve(rootETag: "root-v1", folderETag: "folder-v1", fileETag: "file-v1")
-        defer {
-            MockHTTPURLProtocol.removeResponse(for: rootURL)
-            MockHTTPURLProtocol.removeResponse(for: folderURL)
-        }
-
-        // Store the children as a previous listing did: the folder visited, the files downloaded.
-        let remote = Self.makeParsingRemote(for: account)
-        let manager = DatabaseTestSuites.makeManager(account: account)
-        for url in [rootURL, folderURL] {
-            let listing = await remote.enumerate(remotePath: url.absoluteString, depth: .targetAndDirectChildren, account: account)
-            try #require(listing.error == .success)
-            for file in listing.files.dropFirst() {
-                var metadata = file.toItemMetadata()
-                metadata.downloaded = !metadata.directory
-                metadata.visitedDirectory = metadata.directory
-                manager.addItemMetadata(metadata)
-            }
-        }
-        try #require(manager.itemMetadata(ocId: "top")?.serverUrl == parsedFilesRoot)
-        serve(rootETag: "root-v2", folderETag: "folder-v2", fileETag: "file-v2")
+        let fixture = try await Self.changedFilesRoot(webroot: "/instance//nextcloud")
+        defer { fixture.servedURLs.forEach(MockHTTPURLProtocol.removeResponse) }
         let workingSet = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
+            account: fixture.account,
+            remoteInterface: fixture.remote,
+            dbManager: fixture.manager,
             log: FileProviderLogMock()
         )
 
         let pass = await workingSet.scanMaterialisedItemsForRemoteChanges()
 
         #expect(pass.failedListingCount == 0)
-        #expect(MockHTTPURLProtocol.requests(for: folderURL).map(\.httpMethod) == ["PROPFIND"], "The root is listed and the changed folder below it is descended into.")
+        #expect(MockHTTPURLProtocol.requests(for: fixture.folderURL).map(\.httpMethod) == ["PROPFIND"], "The root is listed and the changed folder below it is descended into.")
         #expect(pass.updated.first { $0.ocId == "file" }?.etag == "file-v2")
         #expect(!pass.updated.contains { $0.ocId == "top" })
         #expect(pass.deleted.isEmpty)
         for ocId in ["folder", "top", "file"] {
-            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false)
+            #expect(fixture.manager.itemMetadata(ocId: ocId)?.deleted == false)
         }
-        #expect(manager.itemMetadata(ocId: "folder")?.visitedDirectory == true)
-        #expect(manager.itemMetadata(ocId: "top")?.downloaded == true)
+        #expect(fixture.manager.itemMetadata(ocId: "folder")?.visitedDirectory == true)
+        #expect(fixture.manager.itemMetadata(ocId: "top")?.downloaded == true)
+    }
+
+    @Test func workingSetReportsAChangeBelowTheFilesRootBehindAWebroot() async throws {
+        let fixture = try await Self.changedFilesRoot(webroot: "/instance/nextcloud")
+        defer { fixture.servedURLs.forEach(MockHTTPURLProtocol.removeResponse) }
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: fixture.account,
+            remoteInterface: fixture.remote,
+            dbManager: fixture.manager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: workingSet)
+
+        try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: fixture.manager.storeIdentity))
+
+        #expect(observer.error == nil)
+        let changedFile = try #require(observer.changedItems.first { $0.itemIdentifier.rawValue == "file" } as? Item)
+        #expect(changedFile.metadata.etag == "file-v2")
+        #expect(!observer.changedItems.contains { [Self.filesRootOcId, "top"].contains($0.itemIdentifier.rawValue) })
+        #expect(observer.deletedItemIdentifiers.isEmpty)
     }
 
     @Test func workingSetSkipsAStaleURLThatWouldReturn404() async throws {
@@ -646,6 +630,51 @@ struct EnumeratorPersistenceTests {
             depth: .targetAndDirectChildren,
             log: FileProviderLogMock()
         )
+    }
+
+    private static let filesRootOcId = "files-root"
+
+    ///
+    /// A files root behind the webroot, holding `top.txt` and `folder/file.txt`, which the server changed since it was last listed.
+    ///
+    /// The rows are stored as the earlier listings left them through the DAV response parser: the directories visited and the files downloaded. The server then answers with new etags for `file.txt` and every directory above it. The caller removes the responses for `servedURLs`.
+    ///
+    private static func changedFilesRoot(webroot: String) async throws -> (account: Account, manager: FilesDatabaseManager, remote: NextcloudKit, folderURL: URL, servedURLs: [URL]) {
+        let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(user: "login", id: "user-id", serverUrl: origin + webroot, password: "test")
+        let filesRootPath = webroot + Account.webDavFilesUrlSuffix + account.id
+        let rootURL = try #require(URL(string: account.davFilesUrl))
+        let folderURL = try #require(URL(string: origin + "/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id + "/folder"))
+
+        func serve(_ version: String) {
+            MockHTTPURLProtocol.setResponse(for: rootURL, statusCode: 207, body: multistatus([
+                (filesRootPath + "/", filesRootOcId, "root-\(version)", true),
+                (filesRootPath + "/folder/", "folder", "folder-\(version)", true),
+                (filesRootPath + "/top.txt", "top", "top-v1", false)
+            ]))
+            MockHTTPURLProtocol.setResponse(for: folderURL, statusCode: 207, body: multistatus([
+                (folderURL.path + "/", "folder", "folder-\(version)", true),
+                (folderURL.path + "/file.txt", "file", "file-\(version)", false)
+            ]))
+        }
+
+        serve("v1")
+        let remote = makeParsingRemote(for: account)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        for url in [rootURL, folderURL] {
+            let listing = await remote.enumerate(remotePath: url.absoluteString, depth: .targetAndDirectChildren, account: account)
+            try #require(listing.error == .success)
+            for file in listing.files {
+                var metadata = file.toItemMetadata()
+                metadata.downloaded = !metadata.directory
+                metadata.visitedDirectory = metadata.directory
+                metadata.syncTime = Date(timeIntervalSinceNow: -120)
+                manager.addItemMetadata(metadata)
+            }
+        }
+        serve("v2")
+
+        return (account, manager, remote, folderURL, [rootURL, folderURL])
     }
 
     /// NextcloudKit with a session for the account whose requests the mock protocol answers, so listings pass the DAV response parser.
