@@ -89,6 +89,15 @@ namespace FileSystem {
     bool OCSYNC_EXPORT fileExists(const QString &filename, const QFileInfo & = QFileInfo());
 
     /**
+     * @brief Checks whether the file system reports that nothing exists at a path.
+     *
+     * Unlike fileExists(), this returns false when the item exists and also when its
+     * existence could not be determined, e.g. because of an I/O or permission error.
+     * Symbolic links are not followed.
+     */
+    bool OCSYNC_EXPORT isConfirmedMissing(const QString &filename);
+
+    /**
      * @brief Checks whether it is a dir.
      *
      * Use this over QFileInfo::isDir() and QFile::isDir() to avoid bugs with lnk

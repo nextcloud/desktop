@@ -25,6 +25,7 @@
 #include <system_error>
 
 #ifndef Q_OS_WIN
+#include <sys/stat.h>
 #include <unistd.h>
 #else
 #include <QProcess>
@@ -52,7 +53,7 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
-    void testFileOpenedAsDirectoryCompletesDiscoveryJob()
+    void testFileOpenedAsDirectoryReportsNonFatalError()
     {
         QTemporaryDir temporaryDirectory;
         QVERIFY(temporaryDirectory.isValid());
@@ -62,9 +63,12 @@ private Q_SLOTS:
 
         const auto job = new DiscoverySingleLocalDirectoryJob({}, file.fileName(), nullptr, false);
         QSignalSpy finishedSpy(job, &DiscoverySingleLocalDirectoryJob::finished);
+        QSignalSpy nonFatalErrorSpy(job, &DiscoverySingleLocalDirectoryJob::finishedNonFatalError);
         QThreadPool::globalInstance()->start(job);
 
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        // An empty listing would make discovery treat the directory content as deleted.
+        QTRY_COMPARE_WITH_TIMEOUT(nonFatalErrorSpy.count(), 1, 5000);
+        QCOMPARE(finishedSpy.count(), 0);
     }
 
 #ifndef Q_OS_WIN
@@ -109,6 +113,52 @@ private Q_SLOTS:
 
         QVERIFY(completeSpy.findItem("sub")->_instruction != CSYNC_INSTRUCTION_REMOVE);
         QVERIFY(QFileInfo::exists(subPath + QStringLiteral("/a.txt")));
+    }
+
+    void testUnlistedLocalItemIsNotDeletedOnServer()
+    {
+        FakeFolder fakeFolder{FileInfo { }};
+        fakeFolder.localModifier().insert("a.txt", 100);
+        fakeFolder.localModifier().insert("b.txt", 100);
+        fakeFolder.localModifier().mkdir("sub");
+        fakeFolder.localModifier().insert("sub/c.txt", 100);
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+
+        // The local listing skips FIFOs, so these synced items vanish from it while they still exist on disk.
+        const auto localPath = fakeFolder.localPath();
+        const auto replaceWithFifo = [&localPath](const QString &relativePath) {
+            const QString fullPath = localPath + relativePath;
+            std::error_code error;
+            std::filesystem::remove_all(fullPath.toStdString(), error);
+            return !error && mkfifo(QFile::encodeName(fullPath).constData(), S_IRUSR | S_IWUSR) == 0;
+        };
+        QVERIFY(replaceWithFifo(u"a.txt"_s));
+        QVERIFY(replaceWithFifo(u"sub"_s));
+        QVERIFY(QFile::remove(localPath + u"b.txt"_s));
+        ItemCompletedSpy completeSpy(fakeFolder);
+
+        fakeFolder.syncOnce();
+
+        QCOMPARE(completeSpy.findItem("a.txt")->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QCOMPARE(completeSpy.findItem("a.txt")->_status, SyncFileItem::SoftError);
+        QCOMPARE(completeSpy.findItem("sub")->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QVERIFY(fakeFolder.currentRemoteState().find("a.txt"));
+        QVERIFY(fakeFolder.currentRemoteState().find("sub/c.txt"));
+        // A file that is really gone is still deleted on the server.
+        QCOMPARE(completeSpy.findItem("b.txt")->_instruction, CSYNC_INSTRUCTION_REMOVE);
+        QVERIFY(!fakeFolder.currentRemoteState().find("b.txt"));
+
+        QVERIFY(QFile::remove(localPath + u"a.txt"_s));
+        QVERIFY(QFile::remove(localPath + u"sub"_s));
+        completeSpy.clear();
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        QCOMPARE(completeSpy.findItem("a.txt")->_instruction, CSYNC_INSTRUCTION_REMOVE);
+        QVERIFY(!fakeFolder.currentRemoteState().find("a.txt"));
+        QVERIFY(!fakeFolder.currentRemoteState().find("sub"));
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 #else
     void testStatErrorDoesNotDeleteRemoteFiles()

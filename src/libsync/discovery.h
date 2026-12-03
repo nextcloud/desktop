@@ -254,6 +254,13 @@ private:
 
     [[nodiscard]] bool checkNewDeleteConflict(const SyncFileItemPtr &item) const;
 
+    /** Whether an item missing from the local listing is really gone from the file system.
+     *
+     * The listing can skip items it cannot read or does not sync, so a missing entry alone
+     * does not prove a local deletion.
+     */
+    [[nodiscard]] bool isLocalRemovalConfirmed(const PathTuple &path) const;
+
     qint64 _lastSyncTimestamp = 0;
 
     QueryMode _queryServer = QueryMode::NormalQuery;
@@ -262,6 +269,9 @@ private:
     // Holds entries that resulted from a NormalQuery
     QVector<RemoteInfo> _serverNormalQueryEntries;
     QVector<LocalInfo> _localNormalQueryEntries;
+
+    // Case folded names of the local entries, filled on case preserving file systems only
+    QSet<QString> _caseFoldedLocalNames;
 
     // Whether the local/remote directory item queries are done. Will be set
     // even even for do-nothing (!= NormalQuery) queries.
