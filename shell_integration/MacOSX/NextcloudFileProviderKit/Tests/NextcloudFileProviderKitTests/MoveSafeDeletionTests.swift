@@ -387,6 +387,58 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.parentItemIdentifierFromMetadata(remaining)?.rawValue, destination.identifier)
     }
 
+    func testRemoteDirectoryDeletionPreservesPlaceholdersInsideMovedFolder() async throws {
+        let fixture = seedMissingDirectory(rootVisited: true)
+        var destinationMetadata = SendableItemMetadata(
+            ocId: "destination",
+            fileName: "destination",
+            account: Self.account
+        )
+        destinationMetadata.directory = true
+        destinationMetadata.visitedDirectory = true
+        destinationMetadata.uploaded = true
+        destinationMetadata.syncTime = fixture.parent.syncTime
+        Self.dbManager.addItemMetadata(destinationMetadata)
+        let destination = remoteItem(from: destinationMetadata)
+        destination.parent = fixture.root
+        fixture.root.children = [destination]
+
+        var folder = try XCTUnwrap(fixture.descendants.first { $0.directory })
+        folder.visitedDirectory = true
+        Self.dbManager.addItemMetadata(folder)
+        let oldFolderPath = folder.remotePath()
+        folder.serverUrl = destination.remotePath
+        folder.etag = "moved"
+        let movedFolder = remoteItem(from: folder)
+        movedFolder.parent = destination
+        destination.children = [movedFolder]
+
+        let placeholders = fixture.descendants.filter { !$0.directory }
+        for var placeholder in placeholders {
+            placeholder.serverUrl = oldFolderPath
+            Self.dbManager.addItemMetadata(placeholder)
+            placeholder.serverUrl = movedFolder.remotePath
+            let remotePlaceholder = remoteItem(from: placeholder)
+            remotePlaceholder.parent = movedFolder
+            movedFolder.children.append(remotePlaceholder)
+        }
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: fixture.root)
+        let observer = try await runWorkingSetChanges(remoteInterface, anchorDate: fixture.anchorDate)
+        XCTAssertEqual(Set(observer.deletedItemIdentifiers.map(\.rawValue)), [fixture.parent.ocId])
+        try await assertMetadataRemoved([fixture.parent.ocId])
+
+        let remainingFolder = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: folder.ocId))
+        XCTAssertFalse(remainingFolder.deleted)
+        XCTAssertEqual(remainingFolder.remotePath(), movedFolder.remotePath)
+        for placeholder in placeholders {
+            let remaining = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: placeholder.ocId))
+            XCTAssertFalse(remaining.deleted)
+            XCTAssertFalse(remaining.downloaded)
+            XCTAssertEqual(remaining.serverUrl, movedFolder.remotePath)
+        }
+    }
+
     func testReplacementDirectoryAtSamePathPreservesItsChildren() async throws {
         let fixture = seedMissingDirectory(rootVisited: true)
         var replacementMetadata = fixture.parent
@@ -438,6 +490,50 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
             observer.finishes.last?.anchor,
             Enumerator.syncAnchor(at: fixture.anchorDate, storeIdentity: Self.dbManager.storeIdentity)
         )
+    }
+
+    func testWorkingSetReportsUnrelatedUpdateWhenDownloadedChildReadKeepsFailing() async throws {
+        let fixture = seedMissingDirectory(rootVisited: false)
+        var downloadedChild = try XCTUnwrap(fixture.descendants.first { !$0.directory })
+        downloadedChild.downloaded = true
+        downloadedChild.syncTime = Date()
+        Self.dbManager.addItemMetadata(downloadedChild)
+
+        var siblingMetadata = SendableItemMetadata(
+            ocId: "unrelated",
+            fileName: "unrelated.txt",
+            account: Self.account
+        )
+        siblingMetadata.etag = "unrelated-v1"
+        siblingMetadata.downloaded = true
+        siblingMetadata.uploaded = true
+        siblingMetadata.syncTime = fixture.anchorDate
+        Self.dbManager.addItemMetadata(siblingMetadata)
+        let sibling = remoteItem(from: siblingMetadata)
+        sibling.parent = fixture.root
+        fixture.root.children = [sibling]
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: fixture.root)
+        remoteInterface.enumerateErrorBySuffix[downloadedChild.remotePath()] = NKError(
+            statusCode: 500,
+            fallbackDescription: "Internal Server Error"
+        )
+
+        let retainedAnchor = Enumerator.syncAnchor(
+            at: fixture.anchorDate,
+            storeIdentity: Self.dbManager.storeIdentity
+        )
+        let first = try await runWorkingSetChanges(remoteInterface, anchorDate: fixture.anchorDate)
+        XCTAssertEqual(first.finishes.last?.anchor, retainedAnchor)
+        await MainActor.run { [downloadedChildId = downloadedChild.ocId] in
+            XCTAssertEqual(Self.dbManager.itemMetadata(ocId: downloadedChildId)?.deleted, false)
+        }
+
+        sibling.versionIdentifier = "unrelated-v2"
+        let second = try await runWorkingSetChanges(remoteInterface, anchorDate: fixture.anchorDate)
+        XCTAssertEqual(second.finishes.last?.anchor, retainedAnchor)
+        XCTAssertTrue(second.changedItems.contains { $0.itemIdentifier.rawValue == sibling.identifier })
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: downloadedChild.ocId)?.deleted, false)
     }
 
     func testRemoteDirectoryDeletionPreservesFailedMaterializedSubtreeUntilRetry() async throws {
