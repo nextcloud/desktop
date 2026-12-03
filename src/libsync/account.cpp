@@ -60,6 +60,9 @@ namespace {
 constexpr int pushNotificationsReconnectInterval = 1000 * 60 * 2;
 constexpr int usernamePrefillServerVersionMinSupportedMajor = 24;
 constexpr int checksumRecalculateRequestServerVersionMinSupportedMajor = 24;
+constexpr auto propfindPaginationFixedIn31 = OCC::Account::makeServerVersion(31, 0, 11);
+constexpr auto propfindPaginationFirst32 = OCC::Account::makeServerVersion(32, 0, 0);
+constexpr auto propfindPaginationFixedIn32 = OCC::Account::makeServerVersion(32, 0, 2);
 constexpr auto isSkipE2eeMetadataChecksumValidationAllowedInClientVersion = MIRALL_VERSION_MAJOR == 3 && MIRALL_VERSION_MINOR == 8;
 
 bool isPushNotificationsWebSocketUrlAllowed(const QUrl &accountUrl, const QUrl &webSocketUrl)
@@ -887,6 +890,12 @@ int Account::checksumRecalculateServerVersionMinSupportedMajor() const
 bool Account::bulkUploadNeedsLegacyChecksumHeader() const
 {
     return serverVersionInt() < makeServerVersion(32, 0, 0);
+}
+
+bool Account::serverSupportsPropfindPagination() const
+{
+    const auto version = serverVersionInt();
+    return version >= propfindPaginationFixedIn32 || (version >= propfindPaginationFixedIn31 && version < propfindPaginationFirst32);
 }
 
 void Account::setServerVersion(const QString &version)
