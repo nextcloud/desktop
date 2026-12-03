@@ -114,6 +114,7 @@ set_tests_properties(SystrayFileDetailsTest PROPERTIES ENVIRONMENT "QT_QPA_PLATF
 nextcloud_add_test(PushNotifications)
 nextcloud_add_test(Theme)
 nextcloud_add_test(SettingsDialog)
+nextcloud_add_test(WindowShortcutFilter)
 nextcloud_add_test(AdvancedSettings)
 nextcloud_add_test(IconUtils)
 nextcloud_add_test(CustomStateIcons)

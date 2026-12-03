@@ -31,7 +31,7 @@ ApplicationWindow {
     title: qsTr('Solve sync conflicts')
 
     Shortcut {
-        sequences: [StandardKey.Close]
+        sequences: [StandardKey.Close, StandardKey.Cancel]
         onActivated: conflictsDialog.close()
     }
 

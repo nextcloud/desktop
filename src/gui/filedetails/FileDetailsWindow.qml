@@ -29,7 +29,7 @@ ApplicationWindow {
     title: qsTr("File details of %1 · %2").arg(fileDetailsPage.fileDetails.name).arg(Systray.windowTitle)
 
     Shortcut {
-        sequences: [StandardKey.Close]
+        sequences: [StandardKey.Close, StandardKey.Cancel]
         onActivated: root.close()
     }
 
