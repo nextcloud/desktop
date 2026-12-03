@@ -345,6 +345,19 @@ private Q_SLOTS:
             QVERIFY(!zip.directory()->entry(u"temporary-logs"_s));
         }
     }
+
+    void forwardedLogPathPreservesUnicode()
+    {
+        const auto logPath = _configDir.filePath(u"p\u0159\u00EDloha.log"_s);
+        const auto logger = Logger::instance();
+        const auto closeLog = qScopeGuard([logger] {
+            logger->setLogFile({});
+        });
+
+        const auto message = u"MSG_PARSEOPTIONS:nextcloud|--logfile|"_s + logPath;
+        QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotParseMessage", Qt::DirectConnection, message.toUtf8()));
+        QCOMPARE(logger->logFile(), logPath);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestAdvancedSettings)

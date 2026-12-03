@@ -1048,7 +1048,7 @@ QStringList Application::summarizeCommandLineOptions() const
 
 void Application::slotParseMessage(const QByteArray &message)
 {
-    const auto msg = QString::fromLatin1(message);
+    const auto msg = QString::fromUtf8(message);
     if (msg.startsWith(QLatin1String("MSG_PARSEOPTIONS:"))) {
         const int lengthOfMsgPrefix = 17;
         const auto options = msg.mid(lengthOfMsgPrefix).split(QLatin1Char{'|'});
@@ -1284,7 +1284,7 @@ bool Application::sendMessage(const QString &message)
 
     return true;
 #else
-    return _singleInstanceService && _singleInstanceService->sendMessage(message.toLatin1());
+    return _singleInstanceService && _singleInstanceService->sendMessage(message.toUtf8());
 #endif
 }
 
