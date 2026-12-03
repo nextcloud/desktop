@@ -70,7 +70,7 @@ jobs:
             ${{ env.CRAFT_MASTER_CONFIG }}
             ${{ github.workspace }}\craft-clone
             ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
+          key: ${{ runner.os }}-craft-v2-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
 
       - name: Install Craft Master with Nextcloud Client Deps
         if: steps.craft-cache.outputs.cache-hit != 'true'
@@ -87,6 +87,7 @@ jobs:
           craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|${{ steps.craft-revisions.outputs.nextcloud_ref }}|"
           craft craft
           craft --install-deps nextcloud-client
+          craft libs/qt6/qthttpserver
 
       - name: Save Craft dependencies
         if: steps.craft-cache.outputs.cache-hit != 'true'
@@ -97,7 +98,7 @@ jobs:
             ${{ env.CRAFT_MASTER_CONFIG }}
             ${{ github.workspace }}\craft-clone
             ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
+          key: ${{ runner.os }}-craft-v2-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
 
       #- name: Cache Install inkscape
       #  id: cache-install-inkscape
