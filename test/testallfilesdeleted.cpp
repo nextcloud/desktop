@@ -14,7 +14,7 @@
 #include <configfile.h>
 
 using namespace OCC;
-
+using namespace Qt::StringLiterals;
 
 static void changeAllFileId(FileInfo &info) {
     info.fileId = generateFileId();
@@ -35,6 +35,8 @@ class TestAllFilesDeleted : public QObject
 {
     Q_OBJECT
 
+    std::unique_ptr<QTemporaryDir> _configDir;
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -42,6 +44,14 @@ private Q_SLOTS:
         OCC::Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    // Every test starts from a config file without stored values.
+    void init()
+    {
+        _configDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(_configDir->isValid());
+        QVERIFY(ConfigFile::setConfDir(_configDir->path()));
     }
 
     void testAllFilesDeletedKeep_data()
@@ -140,6 +150,57 @@ private Q_SLOTS:
 
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QCOMPARE(fakeFolder.currentLocalState().children.count(), 0);
+    }
+
+    void testManyDeletionsPrompt_data()
+    {
+        QTest::addColumn<QVariant>("promptSetting");
+        QTest::addColumn<QStringList>("removedFiles");
+        QTest::addColumn<bool>("expectPrompt");
+
+        const QStringList aboveThreshold = {u"A/a1"_s, u"A/a2"_s, u"B/b1"_s};
+        const QStringList atThreshold = {u"A/a1"_s, u"A/a2"_s};
+        QTest::newRow("default, above threshold") << QVariant() << aboveThreshold << true;
+        QTest::newRow("default, at threshold") << QVariant() << atThreshold << false;
+        QTest::newRow("enabled, above threshold") << QVariant(true) << aboveThreshold << true;
+        QTest::newRow("disabled, above threshold") << QVariant(false) << aboveThreshold << false;
+    }
+
+    /*
+     * Deleting more files than the threshold asks the user unless the prompt was turned off.
+     * The user confirms the deletion, so the files are removed in either case.
+     */
+    void testManyDeletionsPrompt()
+    {
+        QFETCH(QVariant, promptSetting);
+        QFETCH(QStringList, removedFiles);
+        QFETCH(bool, expectPrompt);
+
+        constexpr auto deleteFilesThreshold = 2;
+        ConfigFile config;
+        config.setDeleteFilesThreshold(deleteFilesThreshold);
+        if (promptSetting.isValid()) {
+            config.setPromptDeleteFiles(promptSetting.toBool());
+        }
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        int aboutToRemoveAllFilesCalled = 0;
+        QObject::connect(&fakeFolder.syncEngine(), &SyncEngine::aboutToRemoveAllFiles, [&](SyncFileItem::Direction dir, std::function<void(bool)> callback) {
+            aboutToRemoveAllFilesCalled++;
+            QCOMPARE(dir, SyncFileItem::Down);
+            callback(false);
+        });
+
+        for (const auto &file : std::as_const(removedFiles)) {
+            fakeFolder.remoteModifier().remove(file);
+        }
+
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(aboutToRemoveAllFilesCalled, expectPrompt ? 1 : 0);
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        for (const auto &file : std::as_const(removedFiles)) {
+            QVERIFY(!fakeFolder.currentLocalState().find(file));
+        }
     }
 
     void testNotDeleteMetaDataChange() {

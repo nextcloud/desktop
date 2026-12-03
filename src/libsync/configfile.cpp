@@ -1251,7 +1251,7 @@ bool ConfigFile::showMainDialogAsNormalWindow() const {
 bool ConfigFile::promptDeleteFiles() const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
-    return settings.value(promptDeleteC, false).toBool();
+    return settings.value(promptDeleteC, true).toBool();
 }
 
 void ConfigFile::setPromptDeleteFiles(bool promptDeleteFiles)
@@ -1591,8 +1591,17 @@ void ConfigFile::applyMigrationDefaults()
     // Launch on system startup defaults to true after 3.11.x.
     setLaunchOnSystemStartup(launchOnSystemStartup());
     Utility::setLaunchOnStartup(theme->appName(), theme->appNameGUI(), launchOnSystemStartup());
-    // Do not warn about deleting many files by default.
-    setPromptDeleteFiles(false);
+    migratePromptDeleteFiles();
+}
+
+void ConfigFile::migratePromptDeleteFiles()
+{
+    // Releases before this version overwrote the value with false on every version change,
+    // so a value they stored is not a choice of the user.
+    const auto firstVersionKeepingUserChoice = QVersionNumber{35, 1, 0};
+    if (Migration::configVersion() < firstVersionKeepingUserChoice) {
+        clearConfig(QLatin1String(promptDeleteC));
+    }
 }
 
 QStringList ConfigFile::backupConfigFiles()

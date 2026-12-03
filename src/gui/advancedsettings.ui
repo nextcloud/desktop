@@ -274,6 +274,40 @@
        </layout>
       </item>
       <item>
+       <widget class="QFrame" name="promptDeleteFilesSeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptDeleteFilesRow">
+        <item>
+         <widget class="QLabel" name="promptDeleteFilesLabel">
+          <property name="text">
+           <string>Ask for confirmation before synchronizing the deletion of a large number of files</string>
+          </property>
+          <property name="buddy">
+           <cstring>promptDeleteFilesCheckBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptDeleteFilesSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="OCC::SettingsSwitch" name="promptDeleteFilesCheckBox"/>
+        </item>
+       </layout>
+      </item>
+      <item>
        <widget class="QFrame" name="moveFilesToTrashSeparator">
         <property name="frameShape">
          <enum>QFrame::Shape::HLine</enum>
@@ -473,6 +507,7 @@
   <tabstop>stopExistingFolderNowBigSyncCheckBox</tabstop>
   <tabstop>remotePollIntervalSpinBox</tabstop>
   <tabstop>newExternalStorage</tabstop>
+  <tabstop>promptDeleteFilesCheckBox</tabstop>
   <tabstop>moveFilesToTrashCheckBox</tabstop>
   <tabstop>showInExplorerNavigationPaneCheckBox</tabstop>
   <tabstop>ignoredFilesButton</tabstop>
