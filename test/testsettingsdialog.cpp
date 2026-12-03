@@ -19,6 +19,12 @@
 #include "macOS/settingstoolbar.h"
 #endif
 
+#ifdef BUILD_MACOS_SWIFTUI_SETTINGS
+#include "advancedsettings.h"
+#include "generalsettings.h"
+#include "macOS/swiftuisettingspage.h"
+#endif
+
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
@@ -26,6 +32,7 @@
 #include <QGroupBox>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLayout>
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QSignalSpy>
@@ -111,7 +118,7 @@ private Q_SLOTS:
 
         OCC::SettingsDialog dialog(nullptr);
         dialog.ensurePolished();
-        const auto panel = dialog.findChild<QGroupBox *>(QStringLiteral("generalGroupBox"));
+        const auto panel = dialog.findChild<QGroupBox *>(QStringLiteral("advancedGroupBox"));
         const auto navigation = dialog.findChild<QScrollArea *>(QStringLiteral("settings_navigation_scroll"));
         QVERIFY(panel);
         QVERIFY(navigation);
@@ -124,7 +131,7 @@ private Q_SLOTS:
     {
         OCC::SettingsDialog dialog(nullptr);
         dialog.ensurePolished();
-        const auto panel = dialog.findChild<QGroupBox *>(QStringLiteral("generalGroupBox"));
+        const auto panel = dialog.findChild<QGroupBox *>(QStringLiteral("advancedGroupBox"));
         QVERIFY(panel);
 
         for (const auto dark : {false, true, false}) {
@@ -151,7 +158,7 @@ private Q_SLOTS:
 
             OCC::SettingsDialog reopened(nullptr);
             reopened.ensurePolished();
-            const auto reopenedPanel = reopened.findChild<QGroupBox *>(QStringLiteral("generalGroupBox"));
+            const auto reopenedPanel = reopened.findChild<QGroupBox *>(QStringLiteral("advancedGroupBox"));
             QVERIFY(reopenedPanel);
             QCOMPARE(reopenedPanel->palette().color(QPalette::Window), expected);
         }
@@ -350,6 +357,34 @@ private Q_SLOTS:
         QVERIFY(infoHeight <= availableHeight);
         QVERIFY(dialog.width() < 950);
     }
+
+#ifdef BUILD_MACOS_SWIFTUI_SETTINGS
+    void macGeneralPageIsSwiftUI()
+    {
+        OCC::SettingsDialog dialog(nullptr);
+        const auto toolbar = dialog.findChild<QToolBar *>();
+        QVERIFY(toolbar);
+        const auto generalAction = actionWithText(toolbar, OCC::SettingsDialog::tr("General"));
+        QVERIFY(generalAction);
+        generalAction->trigger();
+
+        const auto page = qobject_cast<OCC::Mac::SwiftUISettingsPage *>(dialog.currentPage());
+        QVERIFY(page);
+        QVERIFY(!dialog.findChild<OCC::GeneralSettings *>());
+        QVERIFY(page->nativeHost());
+
+        // The form brings its own margins, and the window is as tall as the form needs.
+        QCOMPARE(dialog.layout()->contentsMargins(), QMargins());
+        const auto expectedHeight = std::max(page->heightForWidth(dialog.width()), dialog.minimumHeight());
+        QCOMPARE(dialog.height(), std::min(expectedHeight, dialog.screen()->availableGeometry().height()));
+
+        // Qt Widgets pages keep the dialog's margins.
+        const auto advancedAction = actionWithText(toolbar, OCC::AdvancedSettings::tr("Advanced"));
+        QVERIFY(advancedAction);
+        advancedAction->trigger();
+        QVERIFY(!dialog.layout()->contentsMargins().isNull());
+    }
+#endif
 
     void macApplicationMenuSettingsAction()
     {

@@ -74,6 +74,9 @@ set(native_tests
 if(BUILD_FILE_PROVIDER_MODULE)
     list(APPEND native_tests MacProgressObserver)
 endif()
+if(BUILD_MACOS_SWIFTUI_SETTINGS)
+    list(APPEND native_tests MacSwiftUISettingsPage)
+endif()
 
 set(native_test_sources
     macutilitymock.mm
@@ -91,6 +94,9 @@ endforeach()
 set_property(SOURCE ${native_test_sources} APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
 
 target_sources(MacUtilityTest PRIVATE macutilitymock.h macutilitymock.mm)
+if(BUILD_MACOS_SWIFTUI_SETTINGS)
+    target_sources(MacSwiftUISettingsPageTest PRIVATE macutilitymock.h macutilitymock.mm)
+endif()
 foreach(native_test IN ITEMS MacSandboxSecurityScopedAccess MacSandboxPersistentAccess)
     target_sources(${native_test}Test PRIVATE securityscopedaccessmock.h securityscopedaccessmock.mm)
 endforeach()

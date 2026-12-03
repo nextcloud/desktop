@@ -53,6 +53,11 @@
 #include "macOS/settingstoolbar.h"
 #endif
 
+#ifdef BUILD_MACOS_SWIFTUI_SETTINGS
+#include "macOS/generalsettingspage.h"
+#include "macOS/swiftuisettingspage.h"
+#endif
+
 using namespace Qt::StringLiterals;
 
 namespace
@@ -106,6 +111,7 @@ constexpr auto TOOLBAR_CSS = QLatin1String(
 const float buttonSizeRatio = 1.618f; // golden ratio
 constexpr auto settingsDialogDefaultWidth = 950;
 constexpr auto settingsDialogDefaultHeight = 500;
+constexpr auto settingsDialogMargin = 12;
 #ifdef Q_OS_MACOS
 // Without the navigation sidebar, the pages alone set the width of the window.
 constexpr auto settingsDialogMacWidth = 720;
@@ -187,7 +193,11 @@ SettingsDialog::SettingsDialog(ownCloudGui *gui, QWidget *parent)
     _toolBar->addWidget(accountSpacer);
 
     //: Name of the General settings page.
+#ifdef BUILD_MACOS_SWIFTUI_SETTINGS
+    addSettingsPage(QLatin1String(":/client/theme/settings.svg"), tr("General"), Mac::createGeneralSettingsPage(this));
+#else
     addSettingsPage(QLatin1String(":/client/theme/settings.svg"), tr("General"), new GeneralSettings(this));
+#endif
     //: Name of the Advanced settings feature.
     addSettingsPage(QLatin1String(":/client/theme/advanced.svg"), AdvancedSettings::tr("Advanced"), new AdvancedSettings(this));
     //: Name of the Info settings page.
@@ -305,6 +315,11 @@ void SettingsDialog::slotSwitchPage(QAction *action)
     if (auto *contentContainer = _stack->parentWidget()) {
         contentContainer->updateGeometry();
     }
+#ifdef BUILD_MACOS_SWIFTUI_SETTINGS
+    // SwiftUI forms keep the margins of macOS Settings panes themselves.
+    const auto margin = qobject_cast<Mac::SwiftUISettingsPage *>(_stack->currentWidget()) ? 0 : settingsDialogMargin;
+    layout()->setContentsMargins(margin, margin, margin, margin);
+#endif
 #ifdef Q_OS_MACOS
     // macOS Settings windows are titled after the selected pane and sized to it.
     setWindowTitle(action->text());
@@ -749,7 +764,7 @@ void SettingsDialog::setupUi()
 #endif
 
     auto *mainLayout = new QHBoxLayout(this);
-    mainLayout->setContentsMargins(12, 12, 12, 12);
+    mainLayout->setContentsMargins(settingsDialogMargin, settingsDialogMargin, settingsDialogMargin, settingsDialogMargin);
     mainLayout->setSpacing(12);
     setLayout(mainLayout);
 

@@ -210,6 +210,30 @@ option(BUILD_SHELL_INTEGRATION_DOLPHIN "BUILD_SHELL_INTEGRATION_DOLPHIN" ON)
 # this options builds the nautilus (like) integration plugins
 option(BUILD_SHELL_INTEGRATION_NAUTILUS "BUILD_SHELL_INTEGRATION_NAUTILUS" ON)
 
+# this option shows the General settings page as a native SwiftUI view on macOS.
+# Unless set explicitly, it follows whether the build environment can compile the view, on every
+# configure, so it turns on by itself once the environment is upgraded.
+if(APPLE)
+    include(AppleSwiftStaticLibrary)
+    set(MACOS_SWIFTUI_SETTINGS_SOURCES
+        GeneralSettingsView.swift
+        SettingsAlertModifier.swift
+        SettingsPageHost.swift
+        SettingsPageModel.swift)
+    list(TRANSFORM MACOS_SWIFTUI_SETTINGS_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/macOS/settingsui/")
+    check_apple_swift_sources(_macos_swiftui_settings_supported _macos_swiftui_settings_unsupported_reason
+        ${MACOS_SWIFTUI_SETTINGS_SOURCES})
+    if(NOT DEFINED BUILD_MACOS_SWIFTUI_SETTINGS)
+        set(BUILD_MACOS_SWIFTUI_SETTINGS ${_macos_swiftui_settings_supported})
+        if(NOT _macos_swiftui_settings_supported)
+            message(WARNING "Building with the Qt Widgets General settings page: ${_macos_swiftui_settings_unsupported_reason}.")
+        endif()
+    elseif(BUILD_MACOS_SWIFTUI_SETTINGS AND NOT _macos_swiftui_settings_supported)
+        message(FATAL_ERROR "BUILD_MACOS_SWIFTUI_SETTINGS is ON, but the SwiftUI settings pages cannot be built: ${_macos_swiftui_settings_unsupported_reason}.")
+    endif()
+    message(STATUS "Build the SwiftUI settings pages for macOS: ${BUILD_MACOS_SWIFTUI_SETTINGS}")
+endif()
+
 # this option builds the client
 option(BUILD_CLIENT "BUILD_CLIENT" ON)
 
