@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTest>
@@ -341,6 +342,32 @@ private Q_SLOTS:
         QVERIFY(messageField->property("visible").toBool());
 
         dialog->setProperty("selectedToken", u"newest"_s);
+
+        // Only the selected conversation shows the selection indicator and the accent border.
+        const auto conversationList = dialog->findChild<QQuickItem *>(u"conversationList"_s);
+        QVERIFY(conversationList);
+        const auto selectionShown = [conversationList](int row) {
+            QQuickItem *delegate = nullptr;
+            QMetaObject::invokeMethod(conversationList, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, delegate), Q_ARG(int, row));
+            const auto indicator = delegate ? delegate->findChild<QQuickItem *>(u"selectionIndicator"_s) : nullptr;
+            const auto background = delegate ? delegate->property("background").value<QQuickItem *>() : nullptr;
+            if (!indicator || indicator->childItems().isEmpty() || !background) {
+                return std::optional<std::pair<bool, bool>>{};
+            }
+            const auto borderColor = [](const QQuickItem *item) {
+                return item->property("border").value<QObject *>()->property("color").value<QColor>();
+            };
+            const auto accentBorder = borderColor(background) == borderColor(indicator);
+            return std::optional{std::pair{indicator->childItems().constFirst()->isVisible(), accentBorder}};
+        };
+        const auto selectedRow = selectionShown(0);
+        const auto otherRow = selectionShown(1);
+        QVERIFY(selectedRow && otherRow);
+        QVERIFY(selectedRow->first);
+        QVERIFY(selectedRow->second);
+        QVERIFY(!otherRow->first);
+        QVERIFY(!otherRow->second);
+
         messageField->setProperty("text", u"Have a look"_s);
         QVERIFY(QMetaObject::invokeMethod(dialog.get(), "shareToSelectedConversation"));
 

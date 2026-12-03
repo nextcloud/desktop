@@ -84,6 +84,7 @@ WizardStyledWindow {
 
             ListView {
                 id: conversationList
+                objectName: "conversationList"
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -106,9 +107,39 @@ WizardStyledWindow {
                     highlighted: conversationDelegate.token === root.selectedToken
                     text: conversationDelegate.displayName
                     Accessible.name: conversationDelegate.displayName
+                    Accessible.selectable: true
+                    Accessible.selected: conversationDelegate.highlighted
+
+                    // The shared wizard row style only tints a selected row slightly; the accent border makes it stand out.
+                    Binding {
+                        target: conversationDelegate.background
+                        property: "border.color"
+                        value: Style.wizardRadioAccent
+                        when: conversationDelegate.highlighted
+                    }
 
                     contentItem: RowLayout {
                         spacing: Style.standardSpacing
+
+                        Rectangle {
+                            objectName: "selectionIndicator"
+                            Layout.preferredWidth: Style.radioButtonIndicatorSize
+                            Layout.preferredHeight: Style.radioButtonIndicatorSize
+                            radius: width / 2
+                            border.width: Style.thickBorderWidth
+                            border.color: Style.wizardRadioAccent
+                            color: "transparent"
+                            Accessible.ignored: true
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: parent.width / 2
+                                height: parent.height / 2
+                                radius: width / 2
+                                color: Style.wizardRadioAccent
+                                visible: conversationDelegate.highlighted
+                            }
+                        }
 
                         Image {
                             Layout.preferredWidth: Style.accountAvatarSize
