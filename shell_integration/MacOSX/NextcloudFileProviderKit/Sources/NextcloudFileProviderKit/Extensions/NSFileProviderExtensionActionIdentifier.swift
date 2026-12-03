@@ -75,4 +75,13 @@ extension NSFileProviderExtensionActionIdentifier {
     static var openInBrowser: NSFileProviderExtensionActionIdentifier {
         NSFileProviderExtensionActionIdentifier("\(prefix)OpenInBrowserAction")
     }
+
+    ///
+    /// Custom action to show the previous versions the server keeps of the selected file.
+    ///
+    /// The raw value must be maintained manually and redundantly in the custom actions of the file provider extension target declared at build time.
+    ///
+    static var previousVersions: NSFileProviderExtensionActionIdentifier {
+        NSFileProviderExtensionActionIdentifier("\(prefix)PreviousVersionsAction")
+    }
 }

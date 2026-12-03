@@ -329,6 +329,16 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
+        // The server keeps versions of files only, and lists them by the numeric file ID.
+        // End-to-end encrypted files are left out like in the classic sync context menu.
+        userInfoDict["displayPreviousVersions"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+            && !metadata.directory
+            && !metadata.isTrashed
+            && !metadata.isLockFileOfLocalOrigin
+            && !metadata.e2eEncrypted
+            && metadata.uploaded
+            && !metadata.fileId.isEmpty
+
         // https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html
         if metadata.permissions.uppercased().contains("R") /* Shareable */, ![.rootContainer, .trashContainer].contains(itemIdentifier) {
             userInfoDict["displayShare"] = true

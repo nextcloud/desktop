@@ -4,6 +4,7 @@
  */
 
 #include <QBuffer>
+#include <QFile>
 #include <QGuiApplication>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -112,6 +113,17 @@ class TestFileVersionsModel : public QObject
         record._etag = "etag"_ba;
         record._remotePerm = RemotePermissions::fromDbValue(permissions);
         QVERIFY(_folder->journalDb()->setFileRecord(record));
+    }
+
+    // A file outside of sync folders, like a File Provider item, whose modification time is the current version's.
+    [[nodiscard]] QString fileOutsideSyncFolders() const
+    {
+        const auto path = _configDir.filePath(u"report.odt"_s);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || !file.setFileTime(QDateTime::fromSecsSinceEpoch(currentVersionModtime), QFileDevice::FileModificationTime)) {
+            return {};
+        }
+        return path;
     }
 
     void setVersioningCapability(bool available)
@@ -422,6 +434,90 @@ private Q_SLOTS:
         model.restoreVersion(1);
         QVERIFY(!model.busy());
         QVERIFY(_versionRequests.isEmpty());
+    }
+
+    void testListsAndRestoresVersionsOfFileOutsideSyncFolders()
+    {
+        const auto filePath = fileOutsideSyncFolders();
+        QVERIFY(!filePath.isEmpty());
+
+        FileVersionsModel model;
+        model.setLocalPath(filePath);
+        QVERIFY(!model.errorMessage().isEmpty());
+        model.setAccountState(&_fakeFolder->accountState());
+        model.setFileId(u"42"_s);
+        QTRY_VERIFY(!model.busy());
+
+        QCOMPARE(model.errorMessage(), QString());
+        QCOMPARE(model.fileName(), u"report.odt"_s);
+        QVERIFY(model.canRestore());
+        QCOMPARE(_versionRequests.size(), 1);
+        QCOMPARE(_versionRequests.first().url().path(), QString::fromLatin1(versionsCollectionPathC));
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.data(model.index(0), FileVersionsModel::IsCurrentRole).toBool(), true);
+        QCOMPARE(model.data(model.index(1), FileVersionsModel::IsCurrentRole).toBool(), false);
+        _versionRequests.clear();
+
+        QSignalSpy restoredSpy(&model, &FileVersionsModel::versionRestored);
+        model.restoreVersion(1);
+        QTRY_COMPARE(restoredSpy.count(), 1);
+        QTRY_VERIFY(!model.busy());
+
+        // The list is reloaded right away, with the restored version as the current one.
+        QCOMPARE(_versionRequests.size(), 2);
+        QCOMPARE(_versionRequests.at(0).attribute(QNetworkRequest::CustomVerbAttribute).toByteArray(), "MOVE"_ba);
+        QCOMPARE(_versionRequests.at(0).url().path(), QString::fromLatin1(versionsCollectionPathC) + u"/1700000200"_s);
+        QCOMPARE(_versionRequests.at(1).attribute(QNetworkRequest::CustomVerbAttribute).toByteArray(), "PROPFIND"_ba);
+        QVERIFY(!model.statusMessage().isEmpty());
+        QCOMPARE(model.versions().at(1).versionId, u"1700000200"_s);
+        QCOMPARE(model.data(model.index(0), FileVersionsModel::IsCurrentRole).toBool(), false);
+        QCOMPARE(model.data(model.index(1), FileVersionsModel::IsCurrentRole).toBool(), true);
+    }
+
+    void testNoRequestForFileOutsideSyncFoldersWithoutFileId()
+    {
+        FileVersionsModel model;
+        model.setLocalPath(fileOutsideSyncFolders());
+        model.setAccountState(&_fakeFolder->accountState());
+
+        QVERIFY(!model.busy());
+        QVERIFY(!model.errorMessage().isEmpty());
+        QCOMPARE(model.rowCount(), 0);
+        QVERIFY(_versionRequests.isEmpty());
+    }
+
+    void testDialogForFileOutsideSyncFolders()
+    {
+        const auto filePath = fileOutsideSyncFolders();
+        QVERIFY(!filePath.isEmpty());
+
+        const auto findDialog = [&filePath]() -> QQuickWindow * {
+            const auto windows = QGuiApplication::topLevelWindows();
+            for (const auto window : windows) {
+                if (window->property("localPath").toString() == filePath) {
+                    return qobject_cast<QQuickWindow *>(window);
+                }
+            }
+            return nullptr;
+        };
+
+        Systray::instance()->createFileVersionsDialog(filePath, nullptr, u"42"_s);
+        Systray::instance()->createFileVersionsDialog(filePath, &_fakeFolder->accountState(), {});
+        QVERIFY(!findDialog());
+
+        Systray::instance()->createFileVersionsDialog(filePath, &_fakeFolder->accountState(), u"42"_s);
+        QPointer<QQuickWindow> dialog = findDialog();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->title(), u"Previous versions of report.odt"_s);
+
+        const auto list = dialog->findChild<QQuickItem *>(u"fileVersionsList"_s);
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 3);
+        // All initial properties are applied before the versions are requested once.
+        QCOMPARE(_versionRequests.size(), 1);
+
+        dialog->close();
+        QTRY_VERIFY(!dialog);
     }
 
     void testMenuEntryForSyncedFilesOnly()

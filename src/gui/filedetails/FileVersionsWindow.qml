@@ -19,6 +19,9 @@ ApplicationWindow {
     id: root
 
     property string localPath: ""
+    // Only set for files outside of sync folders, such as macOS File Provider items
+    property var accountState: null
+    property string fileId: ""
 
     width: Style.fileVersionsWindowWidth
     height: Style.fileVersionsWindowHeight
@@ -36,6 +39,8 @@ ApplicationWindow {
     FileVersionsModel {
         id: versionsModel
         localPath: root.localPath
+        accountState: root.accountState
+        fileId: root.fileId
     }
 
     Dialog {

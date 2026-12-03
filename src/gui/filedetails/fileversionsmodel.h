@@ -6,10 +6,12 @@
 #pragma once
 
 #include "account.h"
+#include "accountstate.h"
 
 #include <QAbstractListModel>
 #include <QDateTime>
 #include <QPointer>
+#include <QQmlParserStatus>
 #include <QUrl>
 
 #include <optional>
@@ -27,12 +29,18 @@ class Folder;
  * Uses the WebDAV endpoint of the files_versions server app:
  * a PROPFIND on remote.php/dav/versions/<user>/versions/<fileId> lists the versions,
  * a MOVE of a version to remote.php/dav/versions/<user>/restore/target restores it.
+ *
+ * A file in a sync folder is identified by its local path alone. A file outside of sync
+ * folders, such as a macOS File Provider item, also needs its account and numeric file ID.
  */
-class FileVersionsModel : public QAbstractListModel
+class FileVersionsModel : public QAbstractListModel, public QQmlParserStatus
 {
     Q_OBJECT
+    Q_INTERFACES(QQmlParserStatus)
 
     Q_PROPERTY(QString localPath READ localPath WRITE setLocalPath NOTIFY localPathChanged)
+    Q_PROPERTY(AccountState *accountState READ accountState WRITE setAccountState NOTIFY accountStateChanged)
+    Q_PROPERTY(QString fileId READ fileId WRITE setFileId NOTIFY fileIdChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY localPathChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool canRestore READ canRestore NOTIFY canRestoreChanged)
@@ -63,8 +71,19 @@ public:
     [[nodiscard]] QVariant data(const QModelIndex &index, int role) const override;
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
+    void classBegin() override;
+    void componentComplete() override;
+
     [[nodiscard]] QString localPath() const;
     void setLocalPath(const QString &localPath);
+
+    /// The account of a file outside of sync folders. Sync folder files take their account from the folder.
+    [[nodiscard]] AccountState *accountState() const;
+    void setAccountState(AccountState *accountState);
+
+    /// The numeric server file ID of a file outside of sync folders.
+    [[nodiscard]] QString fileId() const;
+    void setFileId(const QString &fileId);
 
     [[nodiscard]] QString fileName() const;
     [[nodiscard]] bool busy() const;
@@ -88,6 +107,8 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void localPathChanged();
+    void accountStateChanged();
+    void fileIdChanged();
     void busyChanged();
     void canRestoreChanged();
     void errorMessageChanged();
@@ -100,12 +121,21 @@ private:
     void setErrorMessage(const QString &message);
     void setStatusMessage(const QString &message);
     void resetVersions(const QList<FileVersion> &versions);
+    /// Reloads unless QML is still setting the initial properties.
+    void reloadWhenComplete();
+    [[nodiscard]] bool loadSyncFolderFile();
+    void loadFileOutsideSyncFolders();
+    void refreshFileOutsideSyncFolders(const FileVersion &restoredVersion);
+    [[nodiscard]] AccountState *currentAccountState() const;
     [[nodiscard]] AccountPtr account() const;
     [[nodiscard]] bool isCurrentVersion(const FileVersion &version) const;
     void slotListingFinished(const QList<FileVersion> &versions);
     void slotListingFailed(QNetworkReply *reply);
 
     QString _localPath;
+    QPointer<AccountState> _accountState;
+    QString _fileId;
+    bool _componentComplete = true;
     QPointer<Folder> _folder;
     QString _folderRelativePath;
     QByteArray _numericFileId;

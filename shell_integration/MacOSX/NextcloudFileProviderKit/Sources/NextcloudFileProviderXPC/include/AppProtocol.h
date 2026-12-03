@@ -78,6 +78,19 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(copyInternalLink(forItem:remoteItemPath:forDomainIdentifier:));
 
 /**
+ * @brief The file provider extension asks the main app to show the previous versions the server keeps of a file.
+ *
+ * Mirrors the classic-sync "Previous versions" entry exposed via `SocketApi::command_FILE_VERSIONS`.
+ *
+ * @param fileId The **numeric** server file id, equal to the WebDAV `fileid` property. The versions endpoint is addressed by it.
+ * @param localPath The local and absolute path of the file.
+ * @param domainIdentifier The file provider domain identifier for the account that owns the file.
+ */
+- (void)presentFileVersionsForItem:(NSString *)fileId
+                         localPath:(NSString *)localPath
+               forDomainIdentifier:(NSString *)domainIdentifier NS_SWIFT_NAME(presentFileVersions(forItem:localPath:forDomainIdentifier:));
+
+/**
  * @brief The file provider extension can report its synchronization status as a string constant value to the main app through this method.
  * @param status The synchronization status string.
  * @param domainIdentifier The file provider domain identifier for which the status is reported.

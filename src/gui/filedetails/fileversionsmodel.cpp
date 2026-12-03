@@ -13,6 +13,11 @@
 #include "networkjobs.h"
 #include "propagateremotemove.h"
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+#include "macOS/fileprovider.h"
+#include "macOS/fileproviderdomainmanager.h"
+#endif
+
 #include <QFileInfo>
 #include <QLocale>
 #include <QLoggingCategory>
@@ -95,6 +100,17 @@ QHash<int, QByteArray> FileVersionsModel::roleNames() const
     return roles;
 }
 
+void FileVersionsModel::classBegin()
+{
+    _componentComplete = false;
+}
+
+void FileVersionsModel::componentComplete()
+{
+    _componentComplete = true;
+    reload();
+}
+
 QString FileVersionsModel::localPath() const
 {
     return _localPath;
@@ -128,9 +144,46 @@ void FileVersionsModel::setLocalPath(const QString &localPath)
             reload();
         });
     }
+    _syncedModtime = 0;
     Q_EMIT localPathChanged();
 
-    reload();
+    reloadWhenComplete();
+}
+
+AccountState *FileVersionsModel::accountState() const
+{
+    return _accountState;
+}
+
+void FileVersionsModel::setAccountState(AccountState *accountState)
+{
+    if (accountState == _accountState) {
+        return;
+    }
+
+    _accountState = accountState;
+    _syncedModtime = 0;
+    Q_EMIT accountStateChanged();
+
+    reloadWhenComplete();
+}
+
+QString FileVersionsModel::fileId() const
+{
+    return _fileId;
+}
+
+void FileVersionsModel::setFileId(const QString &fileId)
+{
+    if (fileId == _fileId) {
+        return;
+    }
+
+    _fileId = fileId;
+    _syncedModtime = 0;
+    Q_EMIT fileIdChanged();
+
+    reloadWhenComplete();
 }
 
 QString FileVersionsModel::fileName() const
@@ -210,7 +263,7 @@ FileVersionsModel::versionFromPropfindEntry(const QString &collectionPath, const
 
 void FileVersionsModel::reload()
 {
-    if (_busy) {
+    if (_busy || !_componentComplete) {
         return;
     }
 
@@ -225,16 +278,11 @@ void FileVersionsModel::reload()
         return;
     }
 
-    SyncJournalFileRecord record;
-    if (!_folder->journalDb()->getFileRecord(_folderRelativePath, &record) || !record.isValid() || record.isDirectory()) {
-        resetVersions({});
-        setErrorMessage(tr("This file has not been synchronized yet."));
+    if (_accountState) {
+        loadFileOutsideSyncFolders();
+    } else if (!loadSyncFolderFile()) {
         return;
     }
-
-    _numericFileId = record.numericFileId();
-    _syncedModtime = record._modtime;
-    setCanRestore(record._remotePerm.isNull() || record._remotePerm.hasPermission(RemotePermissions::CanWrite));
 
     if (!currentAccount->capabilities().filesVersioningAvailable()) {
         resetVersions({});
@@ -242,7 +290,7 @@ void FileVersionsModel::reload()
         return;
     }
 
-    if (!_folder->accountState()->isConnected()) {
+    if (!currentAccountState()->isConnected()) {
         resetVersions({});
         setErrorMessage(tr("The account is offline."));
         return;
@@ -298,7 +346,7 @@ void FileVersionsModel::restoreVersion(int row)
 
     const auto versionUrl = Utility::concatUrlPath(versionsUrl(currentAccount, _numericFileId), version.versionId);
     auto job = new MoveJob(currentAccount, versionUrl, restoreDestination(currentAccount), {}, this);
-    connect(job, &MoveJob::finishedSignal, this, [this, job] {
+    connect(job, &MoveJob::finishedSignal, this, [this, job, version] {
         setBusy(false);
 
         if (job->reply()->error() != QNetworkReply::NoError) {
@@ -309,7 +357,9 @@ void FileVersionsModel::restoreVersion(int row)
         }
 
         qCInfo(lcFileVersionsModel) << "Restored a version of" << _localPath;
-        if (_folder) {
+        if (_accountState) {
+            refreshFileOutsideSyncFolders(version);
+        } else if (_folder) {
             _restoreSyncState = RestoreSyncState::WaitingForSync;
             _folder->journalDb()->schedulePathForRemoteDiscovery(_folderRelativePath);
             FolderMan::instance()->scheduleFolder(_folder);
@@ -363,12 +413,66 @@ void FileVersionsModel::resetVersions(const QList<FileVersion> &versions)
     endResetModel();
 }
 
+void FileVersionsModel::reloadWhenComplete()
+{
+    if (_componentComplete) {
+        reload();
+    }
+}
+
+bool FileVersionsModel::loadSyncFolderFile()
+{
+    SyncJournalFileRecord record;
+    if (!_folder->journalDb()->getFileRecord(_folderRelativePath, &record) || !record.isValid() || record.isDirectory()) {
+        resetVersions({});
+        setErrorMessage(tr("This file has not been synchronized yet."));
+        return false;
+    }
+
+    _numericFileId = record.numericFileId();
+    _syncedModtime = record._modtime;
+    setCanRestore(record._remotePerm.isNull() || record._remotePerm.hasPermission(RemotePermissions::CanWrite));
+    return true;
+}
+
+void FileVersionsModel::loadFileOutsideSyncFolders()
+{
+    _numericFileId = _fileId.toUtf8();
+    // Without a journal record the permissions are unknown; the server refuses a restore it does not allow.
+    setCanRestore(true);
+    if (_syncedModtime == 0) {
+        // A File Provider item carries the modification time the server reported for the file.
+        const auto modified = QFileInfo(_localPath).lastModified();
+        _syncedModtime = modified.isValid() ? modified.toSecsSinceEpoch() : 0;
+    }
+}
+
+void FileVersionsModel::refreshFileOutsideSyncFolders(const FileVersion &restoredVersion)
+{
+    // The server gives the restored file the modification time of the version.
+    _syncedModtime = restoredVersion.modified.toSecsSinceEpoch();
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    if (const auto fileProvider = Mac::FileProvider::instance(); fileProvider && fileProvider->domainManager()) {
+        fileProvider->domainManager()->slotHandleFileIdsChanged(account().data(), {_numericFileId.toLongLong()});
+    }
+#endif
+
+    reload();
+}
+
+AccountState *FileVersionsModel::currentAccountState() const
+{
+    if (_accountState) {
+        return _accountState;
+    }
+    return _folder ? _folder->accountState() : nullptr;
+}
+
 AccountPtr FileVersionsModel::account() const
 {
-    if (!_folder || !_folder->accountState()) {
-        return {};
-    }
-    return _folder->accountState()->account();
+    const auto accountState = currentAccountState();
+    return accountState ? accountState->account() : AccountPtr{};
 }
 
 bool FileVersionsModel::isCurrentVersion(const FileVersion &version) const

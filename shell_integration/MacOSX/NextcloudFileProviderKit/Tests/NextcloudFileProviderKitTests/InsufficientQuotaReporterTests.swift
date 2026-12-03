@@ -37,6 +37,8 @@ private final class CapturingAppProxy: NSObject, AppProtocol {
 
     func copyInternalLink(forItem _: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
 
+    func presentFileVersions(forItem _: String, localPath _: String, forDomainIdentifier _: String) {}
+
     func reportSyncStatus(_: String, forDomainIdentifier _: String) {}
 
     func reportItemExcluded(
