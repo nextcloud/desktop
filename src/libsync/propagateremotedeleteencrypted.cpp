@@ -70,8 +70,13 @@ void PropagateRemoteDeleteEncrypted::slotFetchMetadataJobFinished(int statusCode
 
 void PropagateRemoteDeleteEncrypted::slotUpdateMetadataJobFinished(int statusCode, const QString &message)
 {
-    Q_UNUSED(statusCode);
-    Q_UNUSED(message);
+    if (statusCode != HttpErrorCodeSuccess) {
+        qCWarning(PROPAGATE_REMOVE_ENCRYPTED) << "Could not update the metadata, keeping the file on the server." << statusCode << message;
+        _item->_httpErrorCode = statusCode;
+        storeFirstErrorString(message);
+        taskFailed();
+        return;
+    }
     deleteRemoteItem(_item->_encryptedFileName);
 }
 
