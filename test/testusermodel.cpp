@@ -143,7 +143,7 @@ private Q_SLOTS:
         QTest::newRow("no parameters") << QVariantMap{} << QString();
         QTest::newRow("guest") << QVariantMap{{u"user"_s, parameter(u"guest"_s, u"carol"_s)}} << QString();
         QTest::newRow("user of another server") << QVariantMap{{u"user"_s, parameter(u"user"_s, u"bob"_s, u"other.example.com"_s)}} << QString();
-        QTest::newRow("user under another key") << QVariantMap{{u"actor"_s, parameter(u"user"_s, u"bob"_s)}} << QString();
+        QTest::newRow("user under another key") << QVariantMap{{u"actor"_s, parameter(u"user"_s, u"bob"_s)}} << u"bob"_s;
     }
 
     void serverNotificationNamesItsSender()
