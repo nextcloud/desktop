@@ -10,9 +10,11 @@
 
 #include <string>
 
+// windows.h must come first: the other Windows headers rely on its types
+#include <windows.h>
+
 #include <softpub.h>
 #include <wincrypt.h>
-#include <windows.h>
 #include <wintrust.h>
 
 namespace OCC
