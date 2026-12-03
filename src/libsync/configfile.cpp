@@ -65,6 +65,7 @@ static constexpr char logDirC[] = "logDir";
 static constexpr char logDebugC[] = "logDebug";
 static constexpr char logExpireC[] = "logExpire";
 static constexpr char logFlushC[] = "logFlush";
+static constexpr char logToFileC[] = "logToFile";
 static constexpr char showExperimentalOptionsC[] = "showExperimentalOptions";
 static constexpr char clientPreviousVersionC[] = "clientPreviousVersion";
 static constexpr char fileProviderDomainsAppSandboxMigrationCompletedC[] = "fileProviderDomainsAppSandboxMigrationCompleted";
@@ -1348,6 +1349,18 @@ void ConfigFile::setLogFlush(bool enabled)
 {
     QSettings settings(configFile(), QSettings::IniFormat);
     settings.setValue(QLatin1String(logFlushC), enabled);
+}
+
+bool ConfigFile::logToFile() const
+{
+    QSettings settings(configFile(), QSettings::IniFormat);
+    return settings.value(QLatin1String(logToFileC), true).toBool();
+}
+
+void ConfigFile::setLogToFile(bool enabled)
+{
+    QSettings settings(configFile(), QSettings::IniFormat);
+    settings.setValue(QLatin1String(logToFileC), enabled);
 }
 
 bool ConfigFile::showExperimentalOptions() const

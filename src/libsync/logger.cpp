@@ -32,6 +32,7 @@ namespace {
 constexpr int CrashLogSize = 20;
 constexpr auto MaxLogLinesCount = 50000;
 constexpr auto MaxLogLinesBeforeFlush = 10;
+constexpr auto MainLogBaseFileName = "nextcloud.log"_L1;
 
 static QtMessageHandler s_originalMessageHandler = nullptr;
 
@@ -139,7 +140,7 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
                 _logstream->flush();
             }
             closeNoLock();
-            enterNextLogFileNoLock(QStringLiteral("nextcloud.log"), LogType::Log);
+            enterNextLogFileNoLock(MainLogBaseFileName, LogType::Log);
         }
         ++linesCounter;
 
@@ -164,7 +165,9 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
             }
         }
         if (type == QtFatalMsg) {
-            dumpCrashLog();
+            if (logToFileNoLock()) {
+                dumpCrashLog();
+            }
             closeNoLock();
             s_originalMessageHandler(type, ctx, message);
         }
@@ -179,6 +182,25 @@ void Logger::closeNoLock()
         _logstream->flush();
         _logFile.close();
         _logstream.reset();
+    }
+}
+
+bool Logger::logToFileNoLock() const
+{
+    return _logToFile || _logToFileForced || _temporaryFolderLogDir;
+}
+
+void Logger::applyLogToFileNoLock(bool wasLoggingToFile)
+{
+    const auto loggingToFile = logToFileNoLock();
+    if (loggingToFile == wasLoggingToFile) {
+        return;
+    }
+
+    if (loggingToFile) {
+        enterNextLogFileNoLock(MainLogBaseFileName, LogType::Log);
+    } else {
+        closeNoLock();
     }
 }
 
@@ -218,6 +240,22 @@ void Logger::setLogDir(const QString &dir)
 void Logger::setLogFlush(bool flush)
 {
     _doFileFlush = flush;
+}
+
+void Logger::setLogToFile(bool enabled)
+{
+    QMutexLocker locker(&_mutex);
+    const auto wasLoggingToFile = logToFileNoLock();
+    _logToFile = enabled;
+    applyLogToFileNoLock(wasLoggingToFile);
+}
+
+void Logger::setLogToFileForced(bool forced)
+{
+    QMutexLocker locker(&_mutex);
+    const auto wasLoggingToFile = logToFileNoLock();
+    _logToFileForced = forced;
+    applyLogToFileNoLock(wasLoggingToFile);
 }
 
 void Logger::setLogDebug(bool debug)
@@ -260,9 +298,12 @@ void Logger::disableTemporaryFolderLogDir()
         return;
     }
 
-    enterNextLogFile("nextcloud.log", LogType::Log);
+    enterNextLogFile(MainLogBaseFileName, LogType::Log);
     setLogDir(QString());
+
+    QMutexLocker locker(&_mutex);
     _temporaryFolderLogDir = false;
+    applyLogToFileNoLock(true);
 }
 
 void Logger::setLogRules(const QSet<QString> &rules)
@@ -291,8 +332,7 @@ void Logger::dumpCrashLog()
 
 void Logger::enterNextLogFileNoLock(const QString &baseFileName, LogType type)
 {
-    if (!_logDirectory.isEmpty()) {
-
+    if (!_logDirectory.isEmpty() && (type == LogType::DeleteLog || logToFileNoLock())) {
         QDir dir(_logDirectory);
         if (!dir.exists()) {
             dir.mkpath(".");
@@ -364,7 +404,7 @@ void Logger::setLogFileNoLock(const QString &name)
         _logFile.close();
     }
 
-    if (name.isEmpty()) {
+    if (name.isEmpty() || !logToFileNoLock()) {
         return;
     }
 

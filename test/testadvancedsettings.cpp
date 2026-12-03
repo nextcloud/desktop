@@ -163,6 +163,51 @@ private Q_SLOTS:
         QVERIFY(!zip.directory()->entry(u"logs/debug.zip"_s));
     }
 
+    void logToFileSwitchTurnsLogFilesOffAndOn()
+    {
+        QTemporaryDir logDir;
+        QVERIFY(logDir.isValid());
+        const auto logger = Logger::instance();
+        const auto previousLogDir = logger->logDir();
+        logger->setLogDir(logDir.path());
+        logger->enterNextLogFile(u"nextcloud.log"_s, Logger::LogType::Log);
+        const auto restoreLogging = qScopeGuard([logger, &previousLogDir] {
+            ConfigFile().setLogToFile(true);
+            logger->setLogToFile(true);
+            logger->setLogFile({});
+            logger->setPermanentDeleteLogFile({});
+            logger->setLogDir(previousLogDir);
+        });
+        QVERIFY(logger->isLoggingToFile());
+
+        AdvancedSettings settings;
+        const auto logToFileSwitch = settings.findChild<QAbstractButton *>(u"logToFileCheckBox"_s);
+        QVERIFY(logToFileSwitch);
+        QVERIFY(logToFileSwitch->isChecked());
+
+        logToFileSwitch->click();
+        QVERIFY(!ConfigFile().logToFile());
+        QVERIFY(!logger->isLoggingToFile());
+
+        logToFileSwitch->click();
+        QVERIFY(ConfigFile().logToFile());
+        QVERIFY(logger->isLoggingToFile());
+    }
+
+    void logToFileSwitchShowsStoredSetting()
+    {
+        ConfigFile().setLogToFile(false);
+        const auto restoreSetting = qScopeGuard([] {
+            ConfigFile().setLogToFile(true);
+        });
+
+        AdvancedSettings settings;
+        const auto logToFileSwitch = settings.findChild<QAbstractButton *>(u"logToFileCheckBox"_s);
+        QVERIFY(logToFileSwitch);
+
+        QVERIFY(!logToFileSwitch->isChecked());
+    }
+
     void cancellingCreatesNoArchive()
     {
         QTemporaryDir destinationDir;

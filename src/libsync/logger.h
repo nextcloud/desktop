@@ -54,6 +54,20 @@ public:
 
     void setLogFlush(bool flush);
 
+    /** Enables or disables writing the main log file, from the user setting.
+     *
+     * Disabling closes the open log file; enabling starts a new one.
+     * The permanent delete log is written regardless.
+     * Has no effect while setLogToFileForced() or the temporary folder log dir keeps log files on.
+     */
+    void setLogToFile(bool enabled);
+
+    /** Keeps writing the main log file even when setLogToFile() disabled it.
+     *
+     * Used for the logging command line options, which take precedence over the user setting.
+     */
+    void setLogToFileForced(bool forced);
+
     [[nodiscard]] bool logDebug() const
     {
         return _logDebug;
@@ -98,6 +112,8 @@ private:
     ~Logger() override;
 
     void closeNoLock();
+    [[nodiscard]] bool logToFileNoLock() const;
+    void applyLogToFileNoLock(bool wasLoggingToFile);
     void dumpCrashLog();
     void enterNextLogFileNoLock(const QString &baseFileName, LogType type);
     void setLogFileNoLock(const QString &name);
@@ -108,6 +124,8 @@ private:
     int _linesCounter = 0;
     int _logExpire = 0;
     bool _logDebug = false;
+    bool _logToFile = true;
+    bool _logToFileForced = false;
     QScopedPointer<QTextStream> _logstream;
     mutable QRecursiveMutex _mutex;
     QString _logDirectory;

@@ -412,6 +412,45 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="loggingGroupBox">
+     <property name="title">
+      <string/>
+     </property>
+     <layout class="QVBoxLayout" name="loggingLayout">
+      <property name="spacing">
+       <number>0</number>
+      </property>
+      <item>
+       <layout class="QHBoxLayout" name="logToFileRow">
+        <item>
+         <widget class="QLabel" name="logToFileLabel">
+          <property name="toolTip">
+           <string>Log files help to diagnose problems. The logging command line options always write log files.</string>
+          </property>
+          <property name="text">
+           <string>Write &amp;log files</string>
+          </property>
+          <property name="buddy">
+           <cstring>logToFileCheckBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="logToFileSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="OCC::SettingsSwitch" name="logToFileCheckBox"/>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QGroupBox" name="advancedActionsGroupBox">
      <property name="title">
       <string/>
@@ -475,6 +514,7 @@
   <tabstop>newExternalStorage</tabstop>
   <tabstop>moveFilesToTrashCheckBox</tabstop>
   <tabstop>showInExplorerNavigationPaneCheckBox</tabstop>
+  <tabstop>logToFileCheckBox</tabstop>
   <tabstop>ignoredFilesButton</tabstop>
   <tabstop>debugArchiveButton</tabstop>
  </tabstops>
