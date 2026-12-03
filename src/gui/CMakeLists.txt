@@ -114,6 +114,8 @@ set(client_SRCS
     folderwizard.cpp
     generalsettings.h
     generalsettings.cpp
+    generalsettingsmodel.h
+    generalsettingsmodel.cpp
     infosettings.h
     infosettings.cpp
     legalnotice.h
