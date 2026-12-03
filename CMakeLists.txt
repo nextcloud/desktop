@@ -210,6 +210,24 @@ option(BUILD_SHELL_INTEGRATION_DOLPHIN "BUILD_SHELL_INTEGRATION_DOLPHIN" ON)
 # this options builds the nautilus (like) integration plugins
 option(BUILD_SHELL_INTEGRATION_NAUTILUS "BUILD_SHELL_INTEGRATION_NAUTILUS" ON)
 
+# this option builds the macOS sync status widget and Control Center control.
+# Unless set explicitly, it follows whether the build environment supports them, on every
+# configure, so it turns on by itself once the environment is upgraded.
+if(APPLE)
+    include(AppleWidgetKit)
+    check_widgetkit_requirements("${CMAKE_CURRENT_SOURCE_DIR}/src/gui/macOS/syncstatuswidgetcenter.swift"
+        _macos_widgets_supported _macos_widgets_unsupported_reason)
+    if(NOT DEFINED BUILD_MACOS_WIDGETS)
+        set(BUILD_MACOS_WIDGETS ${_macos_widgets_supported})
+        if(NOT _macos_widgets_supported)
+            message(WARNING "Building without the macOS sync status widget: ${_macos_widgets_unsupported_reason}.")
+        endif()
+    elseif(BUILD_MACOS_WIDGETS AND NOT _macos_widgets_supported)
+        message(FATAL_ERROR "BUILD_MACOS_WIDGETS is ON, but the macOS sync status widget cannot be built: ${_macos_widgets_unsupported_reason}.")
+    endif()
+    message(STATUS "Build the macOS sync status widget: ${BUILD_MACOS_WIDGETS}")
+endif()
+
 # this option builds the client
 option(BUILD_CLIENT "BUILD_CLIENT" ON)
 

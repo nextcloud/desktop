@@ -18,7 +18,8 @@ namespace OCC::Mac::SyncStatusWidgetCenter
  */
 [[nodiscard]] QString snapshotPath();
 
-/// Asks WidgetKit to reload the sync status widget and control.
+/// Asks WidgetKit to reload the sync status widget and control. Does nothing in builds without
+/// BUILD_MACOS_WIDGETS.
 void reloadWidgets();
 
 } // namespace OCC::Mac::SyncStatusWidgetCenter

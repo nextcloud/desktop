@@ -10,7 +10,10 @@ import WidgetKit
 public func reloadSyncStatusWidgets() {
     WidgetCenter.shared.reloadAllTimelines()
 
-    if #available(macOS 26, *) {
-        ControlCenter.shared.reloadAllControls()
-    }
+    // Controls came with the macOS 26 SDK, whose Swift compiler is 6.2.
+    #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            ControlCenter.shared.reloadAllControls()
+        }
+    #endif
 }

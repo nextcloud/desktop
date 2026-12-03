@@ -9,8 +9,10 @@
 
 #import <Foundation/Foundation.h>
 
+#ifdef BUILD_MACOS_WIDGETS
 // Implemented in syncstatuswidgetcenter.swift, because WidgetKit has no Objective-C interface.
 extern "C" void ncReloadSyncStatusWidgets(void);
+#endif
 
 namespace OCC::Mac::SyncStatusWidgetCenter
 {
@@ -28,7 +30,9 @@ QString snapshotPath()
 
 void reloadWidgets()
 {
+#ifdef BUILD_MACOS_WIDGETS
     ncReloadSyncStatusWidgets();
+#endif
 }
 
 } // namespace OCC::Mac::SyncStatusWidgetCenter

@@ -638,18 +638,12 @@ target_link_libraries(nextcloudCore
   KDAB::kdsingleapplication
   )
 
-if(APPLE)
+if(APPLE AND BUILD_MACOS_WIDGETS)
     # WidgetKit can only be driven from Swift, so the few calls the client needs are compiled
     # into a small static library of their own, one slice per architecture.
     set(syncstatuswidgetcenter_source ${CMAKE_CURRENT_SOURCE_DIR}/macOS/syncstatuswidgetcenter.swift)
     set(syncstatuswidgetcenter_library ${CMAKE_CURRENT_BINARY_DIR}/libsyncstatuswidgetcenter.a)
-    set(syncstatuswidgetcenter_deployment_target ${CMAKE_OSX_DEPLOYMENT_TARGET})
-    if(NOT syncstatuswidgetcenter_deployment_target)
-        # Without a deployment target the C++ compiler targets the SDK version, so match it.
-        execute_process(COMMAND xcrun --sdk macosx --show-sdk-version
-            OUTPUT_VARIABLE syncstatuswidgetcenter_deployment_target
-            OUTPUT_STRIP_TRAILING_WHITESPACE)
-    endif()
+    widgetkit_swift_deployment_target(syncstatuswidgetcenter_deployment_target)
     set(syncstatuswidgetcenter_architectures ${CMAKE_OSX_ARCHITECTURES})
     if(NOT syncstatuswidgetcenter_architectures)
         set(syncstatuswidgetcenter_architectures ${CMAKE_HOST_SYSTEM_PROCESSOR})
@@ -685,6 +679,7 @@ if(APPLE)
         INTERFACE_LINK_DIRECTORIES /usr/lib/swift)
     add_dependencies(syncstatuswidgetcenter syncstatuswidgetcenter_swift)
     target_link_libraries(nextcloudCore PUBLIC syncstatuswidgetcenter)
+    target_compile_definitions(nextcloudCore PRIVATE BUILD_MACOS_WIDGETS)
 endif()
 
 if(KF6GuiAddons_FOUND)

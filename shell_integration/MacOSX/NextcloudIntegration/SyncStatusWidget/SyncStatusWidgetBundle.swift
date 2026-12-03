@@ -11,8 +11,10 @@ struct SyncStatusWidgetBundle: WidgetBundle {
     var body: some Widget {
         SyncStatusWidget()
 
-        if #available(macOS 26, *) {
-            SyncControl()
-        }
+        #if compiler(>=6.2)
+            if #available(macOS 26, *) {
+                SyncControl()
+            }
+        #endif
     }
 }

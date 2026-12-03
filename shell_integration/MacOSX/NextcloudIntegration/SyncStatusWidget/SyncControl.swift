@@ -6,6 +6,8 @@
 import SwiftUI
 import WidgetKit
 
+// Controls came with the macOS 26 SDK, whose Swift compiler is 6.2.
+#if compiler(>=6.2)
 ///
 /// Control Center and menu bar toggle that pauses and resumes all sync folders.
 ///
@@ -23,3 +25,4 @@ struct SyncControl: ControlWidget {
         .description("Pauses or resumes syncing of all folders.")
     }
 }
+#endif
