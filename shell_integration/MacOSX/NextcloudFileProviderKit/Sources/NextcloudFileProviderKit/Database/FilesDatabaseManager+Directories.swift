@@ -218,16 +218,14 @@ public extension FilesDatabaseManager {
     func deleteChildrenNotListed(of directoryServerUrl: String, account: String, since listingStart: Date) -> [SendableItemMetadata]? {
         write("Could not tombstone the children a paginated listing no longer returns.", [.url: directoryServerUrl], durability: .relaxed) { db in
             let missing = try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false)
-                        && ItemMetadataRecord.Columns.account == account
-                        && ItemMetadataRecord.Columns.uploaded == true
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
-                        && ItemMetadataRecord.Columns.status == Status.normal.rawValue
-                        && ItemMetadataRecord.syncedBefore(listingStart)
-                )
+                .filter(ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue)
+                .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
+                .filter(ItemMetadataRecord.Columns.account == account)
+                .filter(ItemMetadataRecord.Columns.uploaded == true)
+                .filter(ItemMetadataRecord.Columns.deleted == false)
+                .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
+                .filter(ItemMetadataRecord.Columns.status == Status.normal.rawValue)
+                .filter(ItemMetadataRecord.syncedBefore(listingStart))
                 .fetchRecords(db, logger: logger)
 
             let deletionTime = Date()
