@@ -9,7 +9,7 @@ import GRDB
 ///
 /// Every row carries a `revision`, which a trigger raises on every write of a record column, and the revision of the state last handed to the File Provider framework in `reportedRevision`. The working-set derivation reports a row only while its `revision` is newer than that mark, so state the system received through an item enumeration page or an action reply is not reported again as a working-set change.
 ///
-/// A hand-over is compared with the stored row instead of trusting its own stamp, because `syncTime` is stamped when a value is built and some writers store a value built earlier. When the handed state is the stored state, the mark is the row's current revision. Otherwise the system holds something else than the database, so the mark is cleared and the row is stamped with the current time, which every later working-set derivation sees whatever its anchor.
+/// A hand-over is compared with the stored row instead of trusting its own stamp, because `syncTime` is stamped when a value is built and some writers store a value built earlier. When the handed state is the stored state, the mark is the row's current revision. Otherwise the system holds something else than the database, so the mark is set below every revision and the row is stamped with the current time. The working-set derivation reports such a row whatever its location, so the repair does not depend on a parent changed after the anchor.
 ///
 extension FilesDatabaseManager {
     /// The stored state of one row together with its revision.
@@ -18,8 +18,8 @@ extension FilesDatabaseManager {
     /// Marks one row as reported at the given revision.
     static let markReportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ? WHERE ocId = ?"
 
-    /// Clears the mark of one row and stamps it no earlier than the given time.
-    static let markUnreportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = NULL, syncTime = MAX(syncTime, ?) WHERE ocId = ?"
+    /// Marks one row as holding other state in the system than in the database, and stamps it no earlier than the given time.
+    static let markUnreportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ?, syncTime = MAX(syncTime, ?) WHERE ocId = ?"
 
     ///
     /// Record that the system received the state carried by `metadatas`.
@@ -47,7 +47,7 @@ extension FilesDatabaseManager {
                 if metadata.deliversSameState(as: stored) {
                     try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [row["revision"] as Int64, metadata.ocId])
                 } else {
-                    try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [now, metadata.ocId])
+                    try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [ItemMetadataRecord.otherStateReportedRevision, now, metadata.ocId])
                 }
             }
         }

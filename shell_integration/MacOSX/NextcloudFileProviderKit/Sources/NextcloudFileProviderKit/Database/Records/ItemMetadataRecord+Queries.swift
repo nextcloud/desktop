@@ -44,9 +44,17 @@ extension ItemMetadataRecord {
     /// The revision of the row state last handed to the system. Not part of the record, see `FilesDatabaseManager.markReported(_:)`.
     static let reportedRevisionColumn = Column("reportedRevision")
 
+    /// The mark of a row the system holds other state of than the database. Below every revision, as revisions start at 1.
+    static let otherStateReportedRevision: Int64 = 0
+
     /// Rows whose current state the system has not received yet.
     static var hasUnreportedState: SQLExpression {
         reportedRevisionColumn == nil || revisionColumn > reportedRevisionColumn
+    }
+
+    /// Rows the system holds some state of, but not the current one.
+    static var hasOutdatedReportedState: SQLExpression {
+        reportedRevisionColumn != nil && revisionColumn > reportedRevisionColumn
     }
 
     /// Rows which the file provider has materialized: visited directories and downloaded files.

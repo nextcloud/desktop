@@ -97,18 +97,22 @@ A hand-over is compared with the stored row rather than trusted by its stamp,
 because `syncTime` is stamped when a value is built, and some writers store a
 value built earlier. When the handed state is the stored state, the row is
 marked at its current revision. Otherwise the framework holds something else
-than the database, so the mark is cleared and the row is stamped with the
-current time, which brings it past every anchor taken before. When the mark of
-a page cannot be written, the page is not handed over and the enumeration
-fails with `cannotSynchronize`.
+than the database, so the mark is set below every revision and the row is
+stamped with the current time, which brings it past every anchor taken before.
+A row without a mark is one no page or reply handed over. When the mark of a
+page cannot be written, the page is not handed over and the enumeration fails
+with `cannotSynchronize`.
 
 The working-set derivation reports a materialised row changed after the anchor
 only while its `revision` is newer than its mark, and the direct children of
 every such directory under the same rule. Without this, every item a folder
 listing just handed to the framework came back as a working-set change, and
-the framework ingests change batches far more slowly than item pages.
-Deletions are reported whether the row was marked or not. A listing which
-changed nothing the framework sees carries the mark along with the rewrite.
+the framework ingests change batches far more slowly than item pages. A row
+changed after the anchor which carries a mark older than its revision is
+reported too, wherever it is: once the anchor passed its parent's stamp,
+nothing else reaches a row outside the materialised set. Deletions are
+reported whether the row was marked or not. A listing which changed nothing
+the framework sees carries the mark along with the rewrite.
 The root container row is never reported, the framework synthesises that item.
 
 Right before a batch is handed over, a buffered snapshot is left out when the

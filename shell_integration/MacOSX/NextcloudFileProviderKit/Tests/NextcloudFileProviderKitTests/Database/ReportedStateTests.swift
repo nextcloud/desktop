@@ -37,7 +37,7 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "row")?.syncTime == row.syncTime, "Marking the stored state does not stamp the row.")
         }
 
-        @Test func aHandOverOfOtherStateClearsTheMarkAndStampsTheRow() throws {
+        @Test func aHandOverOfOtherStateLowersTheMarkAndStampsTheRow() throws {
             let row = makeRow(syncTime: 1000)
             try manager.insertForTesting(row)
             manager.markReported([row])
@@ -47,7 +47,8 @@ extension DatabaseTestSuites {
 
             manager.markReported([other])
 
-            #expect(manager.revisionsForTesting(ocId: "row")?.reported == nil)
+            let revisions = try #require(manager.revisionsForTesting(ocId: "row"))
+            #expect(try #require(revisions.reported) < revisions.current, "The system holds a state, but not the stored one.")
             #expect(try #require(manager.itemMetadata(ocId: "row")).syncTime >= before, "The stamp brings the row past every anchor taken before the hand-over.")
             #expect(manager.itemMetadata(ocId: "row")?.etag == row.etag, "Only the mark and the stamp change.")
         }
@@ -323,6 +324,59 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "row")?.visitedDirectory == true)
             #expect(manager.isReportedForTesting(ocId: "row"), "The mark follows the rewrite because the system has this remote state.")
             #expect(try #require(manager.pendingWorkingSetChanges(since: anchor)).updated.isEmpty)
+        }
+
+        ///
+        /// A late page can deliver an older state of a row outside the materialized set after the anchor passed
+        /// its parent's stamp. Nothing else reaches the row then, so the repair is reported on its own.
+        ///
+        @Test func aLatePageRepairsAnUndownloadedChildOfAnUnchangedDirectory() throws {
+            let directory = makeDirectory(ocId: "dir", fileName: "Dir", syncTime: 1000)
+            let older = makeChild(ocId: "child", of: directory, syncTime: 1000)
+            var newer = older
+            newer.etag = "newer"
+            newer.syncTime = Date(timeIntervalSinceReferenceDate: 1200)
+            try manager.insertForTesting(directory)
+            manager.addItemMetadata(newer)
+            manager.markReported([directory, newer])
+            let passedAnchor = Date(timeIntervalSinceReferenceDate: 1300)
+            #expect(try #require(manager.pendingWorkingSetChanges(since: passedAnchor)).updated.isEmpty)
+
+            manager.markReported([older])
+
+            let changes = try #require(manager.pendingWorkingSetChanges(since: passedAnchor))
+            #expect(changes.updated.map(\.ocId) == ["child"])
+            #expect(changes.updated.first?.etag == "newer")
+        }
+
+        ///
+        /// A row the system received in an older state is reported once a write stored a newer one, also when
+        /// the row is outside the materialized set and its parent's stamp is behind the anchor. A row the system
+        /// never received stays out, and so do the children of a directory which is not materialized.
+        ///
+        @Test func rowsTheSystemHoldsAnOlderStateOfAreReportedOutsideTheMaterializedSet() throws {
+            let directory = makeDirectory(ocId: "dir", fileName: "Dir", syncTime: 800)
+            let unvisited = makeDirectory(ocId: "unvisited", fileName: "Unvisited", syncTime: 800, visited: false)
+            let handed = makeChild(ocId: "handed", of: directory, syncTime: 800)
+            for row in [directory, unvisited, handed] {
+                try manager.insertForTesting(row)
+            }
+            manager.markReported([directory, unvisited, handed])
+
+            var listed = handed
+            listed.etag = "listed"
+            listed.syncTime = Date(timeIntervalSinceReferenceDate: 1000)
+            _ = manager.persistPaginatedMetadata(target: nil, children: [listed])
+            var stale = unvisited
+            stale.etag = "stale"
+            manager.markReported([stale])
+            try manager.insertForTesting(makeChild(ocId: "never", of: directory, syncTime: 1000))
+            try manager.insertForTesting(makeChild(ocId: "inside", of: unvisited, syncTime: 1000))
+
+            let changes = try #require(manager.pendingWorkingSetChanges(since: anchor))
+
+            #expect(Set(changes.updated.map(\.ocId)) == ["handed", "unvisited"])
+            #expect(changes.deleted.isEmpty)
         }
 
         @Test func aListingOfAnUnreportedRowDoesNotMarkIt() {

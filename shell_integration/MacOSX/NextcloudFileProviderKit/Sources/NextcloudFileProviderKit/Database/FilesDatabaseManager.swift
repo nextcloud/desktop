@@ -1253,7 +1253,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// Look up the not yet synchronized changes and deletions in the materialized items since the last given synchronization time.
     ///
-    /// A materialized row changed after `date` is reported as updated only while the system has not received its current state, that is while its `revision` is newer than the mark `markReported(_:)` keeps; the direct children of every such directory are reported under the same rule. Deletions are reported regardless of the mark. A write which changes state the system must learn about through enumeration therefore stamps a `syncTime` after `date`, or is followed by a hand-over which marks the row.
+    /// A materialized row changed after `date` is reported as updated only while the system has not received its current state, that is while its `revision` is newer than the mark `markReported(_:)` keeps; the direct children of every such directory are reported under the same rule. A row changed after `date` which the system holds an older state of is reported too, also outside the materialized set. Deletions are reported regardless of the mark. A write which changes state the system must learn about through enumeration therefore stamps a `syncTime` after `date`, or is followed by a hand-over which marks the row.
     ///
     /// - Parameters:
     ///     - date: All items with a synchronization time later than this are considered.
@@ -1265,12 +1265,14 @@ public final class FilesDatabaseManager: Sendable {
 
         return read("Could not gather pending working set changes.") { db in
             // Every materialized row changed after the anchor: the directories among them are expanded whether the system has their own state or not, because a child may be pending while its directory is not.
+            // Rows the system holds an outdated state of are reported wherever they are, as nothing else reaches a row outside the materialized set once its parent's stamp is behind the anchor. They are not expanded.
             let unreportedKey = "unreported"
+            let materialisedKey = "materialised"
             let pendingRows = try Row.fetchCursor(
                 db,
                 ItemMetadataRecord
-                    .filter(ItemMetadataRecord.isMaterialised && ItemMetadataRecord.syncedAfter(date))
-                    .select(AllColumns(), ItemMetadataRecord.hasUnreportedState.forKey(unreportedKey))
+                    .filter(ItemMetadataRecord.syncedAfter(date) && (ItemMetadataRecord.isMaterialised || ItemMetadataRecord.hasOutdatedReportedState))
+                    .select(AllColumns(), ItemMetadataRecord.hasUnreportedState.forKey(unreportedKey), ItemMetadataRecord.isMaterialised.forKey(materialisedKey))
             )
             var updatedItems: [SendableItemMetadata] = []
             var deletedItems: [SendableItemMetadata] = []
@@ -1289,7 +1291,7 @@ public final class FilesDatabaseManager: Sendable {
                     continue
                 }
 
-                if record.directory {
+                if record.directory, row[materialisedKey] as Bool {
                     directoriesToExpand.append(metadata)
                 }
 
