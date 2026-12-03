@@ -41,6 +41,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 #define DEFAULT_REMOTE_POLL_INTERVAL 30000
 #define DEFAULT_MAX_LOG_LINES 20000
 
@@ -1242,6 +1244,17 @@ bool ConfigFile::moveToTrash() const
 void ConfigFile::setMoveToTrash(bool isChecked)
 {
     setValue(moveToTrashC, isChecked);
+}
+
+std::chrono::days ConfigFile::freeUpSpaceUnusedFor() const
+{
+    const auto days = getValue(freeUpSpaceUnusedForDaysC, QString(), 0).toInt();
+    return std::chrono::days(std::max(days, 0));
+}
+
+void ConfigFile::setFreeUpSpaceUnusedFor(std::chrono::days unusedFor)
+{
+    setValue(freeUpSpaceUnusedForDaysC, static_cast<int>(std::max(unusedFor, std::chrono::days::zero()).count()));
 }
 
 bool ConfigFile::showMainDialogAsNormalWindow() const {

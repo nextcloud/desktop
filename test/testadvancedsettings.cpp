@@ -5,13 +5,19 @@
 
 #include "advancedsettings.h"
 
+#include "account.h"
+#include "common/vfs.h"
 #include "configfile.h"
+#include "folderman.h"
 #include "logger.h"
+#include "syncenginetestutils.h"
+#include "testhelper.h"
 
 #include <KZip>
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QMessageBox>
 #include <QScopeGuard>
@@ -57,6 +63,11 @@ class TestAdvancedSettings : public QObject
             Qt::QueuedConnection);
     }
 
+    static QComboBox *freeUpSpaceComboBox(AdvancedSettings &settings)
+    {
+        return settings.findChild<QComboBox *>(u"freeUpSpaceComboBox"_s);
+    }
+
     static void clickCreateDebugArchive(AdvancedSettings &settings)
     {
         const auto button = settings.findChild<QAbstractButton *>(u"debugArchiveButton"_s);
@@ -72,6 +83,95 @@ private Q_SLOTS:
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QVERIFY(_configDir.isValid());
         ConfigFile::setConfDir(_configDir.path());
+    }
+
+    void freeUpSpaceOffersNeverAndDayOptions()
+    {
+        ConfigFile().setFreeUpSpaceUnusedFor(std::chrono::days::zero());
+        AdvancedSettings settings;
+
+        const auto comboBox = freeUpSpaceComboBox(settings);
+        QVERIFY(comboBox);
+        QList<int> days;
+        for (auto index = 0; index < comboBox->count(); ++index) {
+            days.append(comboBox->itemData(index).toInt());
+        }
+        QCOMPARE(days, (QList<int>{0, 7, 14, 30, 60}));
+        QCOMPARE(comboBox->currentData().toInt(), 0);
+    }
+
+    void freeUpSpaceIsHiddenWithoutVirtualFilesFolder()
+    {
+        AdvancedSettings settings;
+        settings.show();
+
+        const auto row = settings.findChild<QWidget *>(u"freeUpSpaceRowWidget"_s);
+        QVERIFY(row);
+        QVERIFY(row->isHidden());
+    }
+
+    void freeUpSpaceIsShownWithVirtualFilesFolder()
+    {
+        if (!isVfsPluginAvailable(Vfs::WithSuffix)) {
+            QSKIP("The suffix virtual files plugin cannot be loaded");
+        }
+
+        auto account = Account::create();
+        account->setCredentials(new HttpCredentialsTest(u"testuser"_s, u"secret"_s));
+        account->setUrl(QUrl(u"http://example.com"_s));
+        const auto accountState = AccountStatePtr{new FakeAccountState{account}};
+        FakeFolder fakeFolder{FileInfo{}};
+        auto definition = folderDefinition(fakeFolder.localPath());
+        definition.virtualFilesMode = Vfs::WithSuffix;
+        const auto folder = FolderMan::instance()->addFolder(accountState.data(), definition);
+        QVERIFY(folder);
+        const auto removeFolder = qScopeGuard([folder] {
+            FolderMan::instance()->removeFolder(folder);
+        });
+
+        AdvancedSettings settings;
+        settings.show();
+
+        const auto row = settings.findChild<QWidget *>(u"freeUpSpaceRowWidget"_s);
+        QVERIFY(row);
+        QVERIFY(!row->isHidden());
+    }
+
+    void freeUpSpaceShowsTheConfiguredDuration()
+    {
+        ConfigFile().setFreeUpSpaceUnusedFor(std::chrono::days(14));
+        AdvancedSettings settings;
+        QCOMPARE(freeUpSpaceComboBox(settings)->currentData().toInt(), 14);
+    }
+
+    void freeUpSpaceShowsADurationThatIsNoOption()
+    {
+        constexpr auto configuredDays = 21;
+        ConfigFile().setFreeUpSpaceUnusedFor(std::chrono::days(configuredDays));
+        AdvancedSettings settings;
+
+        const auto comboBox = freeUpSpaceComboBox(settings);
+        QCOMPARE(comboBox->currentData().toInt(), configuredDays);
+        QCOMPARE(ConfigFile().freeUpSpaceUnusedFor(), std::chrono::days(configuredDays));
+    }
+
+    void freeUpSpaceSelectionIsSaved()
+    {
+        ConfigFile().setFreeUpSpaceUnusedFor(std::chrono::days::zero());
+        AdvancedSettings settings;
+        const auto comboBox = freeUpSpaceComboBox(settings);
+
+        comboBox->setCurrentIndex(comboBox->findData(30));
+        QCOMPARE(ConfigFile().freeUpSpaceUnusedFor(), std::chrono::days(30));
+
+        comboBox->setCurrentIndex(comboBox->findData(0));
+        QCOMPARE(ConfigFile().freeUpSpaceUnusedFor(), std::chrono::days::zero());
+    }
+
+    void freeUpSpaceIgnoresNegativeConfiguration()
+    {
+        ConfigFile().setFreeUpSpaceUnusedFor(-std::chrono::days(7));
+        QCOMPARE(ConfigFile().freeUpSpaceUnusedFor(), std::chrono::days::zero());
     }
 
     void chosenLocationReceivesTheArchive()
