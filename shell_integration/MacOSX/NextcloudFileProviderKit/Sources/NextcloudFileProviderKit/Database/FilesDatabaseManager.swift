@@ -30,7 +30,7 @@ public final class FilesDatabaseManager: Sendable {
         case noDatabaseDirectory
         /// A Realm database exists but could not be imported; it is left in place for the next attempt.
         case importFailed(URL)
-        /// The database file could not be opened or migrated, or could not be removed to set it up from scratch.
+        /// The database file could not be opened or migrated.
         case openFailed(URL, underlying: any Error)
     }
 
@@ -93,7 +93,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// Open the domain's database, creating, importing or migrating it as needed.
     ///
-    /// A database left behind by a newer build, or older than ``StoreVersion/oldestMigratable``, is set up from scratch (see ``StoreVersionGuard``); a Realm database left behind by an older build is imported (see ``RealmStoreImporter``).
+    /// A database left behind by a newer build is set up from scratch (see ``StoreVersionGuard``); a Realm database left behind by an older build is imported (see ``RealmStoreImporter``).
     ///
     /// - Parameters:
     ///     - account: The Nextcloud account for which the database is being created.
@@ -126,10 +126,7 @@ public final class FilesDatabaseManager: Sendable {
         switch StoreVersionGuard.decide(seen: seenVersion) {
             case let .downgrade(from):
                 logger.fault("The metadata database was written by a newer build. Setting it up from scratch.", [.url: databaseLocation.path, .name: "store version \(from), supported \(StoreVersion.current)"])
-                try StoreVersionGuard.resetStore(at: databaseLocation, logger: logger)
-            case let .obsolete(from):
-                logger.info("The metadata database is older than the oldest store version this build migrates. Setting it up from scratch.", [.url: databaseLocation.path, .name: "store version \(from), oldest migrated \(StoreVersion.oldestMigratable)"])
-                try StoreVersionGuard.resetStore(at: databaseLocation, logger: logger)
+                StoreVersionGuard.resetStore(at: databaseLocation, logger: logger)
             case let .upgrade(from):
                 logger.info("Migrating the metadata database.", [.url: databaseLocation.path, .name: "store version \(from) to \(StoreVersion.current)"])
             case .fresh, .current:
@@ -168,7 +165,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     private static func openDatabase(at url: URL, label: String, logger: FileProviderLogger) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         do {
-            return try openPool(at: url, label: label, logger: logger)
+            return try openPool(at: url, label: label)
         } catch {
             guard isCorruptionError(error) else {
                 logger.fault("Could not open the metadata database.", [.url: url.path, .error: error])
@@ -181,7 +178,7 @@ public final class FilesDatabaseManager: Sendable {
         setAsideUnreadableDatabase(at: url, logger: logger)
 
         do {
-            return try openPool(at: url, label: label, logger: logger)
+            return try openPool(at: url, label: label)
         } catch {
             logger.fault("Could not open a fresh metadata database.", [.url: url.path, .error: error])
             throw OpenError.openFailed(url, underlying: error)
@@ -196,26 +193,9 @@ public final class FilesDatabaseManager: Sendable {
         return [ResultCode.SQLITE_CORRUPT, .SQLITE_NOTADB].contains(databaseError.resultCode.primaryResultCode)
     }
 
-    /// Open and migrate the pool, then stamp the file with this build's store version.
-    ///
-    /// The migrator skips a migration whose identifier the file records, so a file from a development build which applied an earlier form of `v1_initial` but was never stamped, or was stamped with a version it does not match, lacks columns this build needs. Such a file is set up from scratch before it is stamped current.
-    ///
-    private static func openPool(at url: URL, label: String, logger: FileProviderLogger) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
-        var pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
+    private static func openPool(at url: URL, label: String) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+        let pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
         try DatabaseSchema.migrator.migrate(pool)
-
-        let columns = try pool.read { db in
-            try Set(db.columns(in: ItemMetadataRecord.databaseTableName).map(\.name))
-        }
-
-        if !columns.isSuperset(of: [ItemMetadataRecord.revisionColumn.name, ItemMetadataRecord.reportedRevisionColumn.name]) {
-            logger.info("The metadata database lacks the reported state columns. Setting it up from scratch.", [.url: url.path])
-            try pool.close()
-            try StoreVersionGuard.resetStore(at: url, logger: logger)
-            pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
-            try DatabaseSchema.migrator.migrate(pool)
-        }
-
         let storeIdentity = try pool.write { db in
             try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
             return try StoreIdentityRecord.ensure(in: db)

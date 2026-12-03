@@ -25,7 +25,7 @@ extension DatabaseTestSuites {
             #expect(DatabaseSchema.tableNames.count == 7)
         }
 
-        @Test func theSchemaIsPinnedToItsStoreVersion() throws {
+        @Test func theSchemaIsPinned() throws {
             let schema = try manager.writer.read { db in
                 var lines: [String] = []
 
@@ -47,10 +47,8 @@ extension DatabaseTestSuites {
             }
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
-            // A change of the schema changes this digest. Raise StoreVersion.current with it and, as StoreVersion describes, StoreVersion.oldestMigratable too; then update all three expectations.
+            // A change of the schema changes this digest; update the expectation with it.
             #expect(digest == "2c47862325099c167f89bc51828af8c5e73026c5c7c85d990acf8145125f2e8e", "Schema:\n\(schema)")
-            #expect(StoreVersion.current == 3)
-            #expect(StoreVersion.oldestMigratable == 3)
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
