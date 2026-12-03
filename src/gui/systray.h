@@ -178,7 +178,15 @@ public Q_SLOTS:
      */
     void slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
 
-    #endif
+    /**
+     * @brief Opens the comments on a file provider item.
+     * @param fileId The numeric server file id, equal to the WebDAV `fileid` property.
+     * @param localPath The local and absolute path of the item.
+     * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
+     */
+    void slotShowFileProviderFileCommentsDialog(const QString &fileId, const QString &localPath, const QString &fileProviderDomainIdentifier);
+
+#endif
 
     void presentShareViewInTray(const QString &localPath);
     void presentFileActionsViewInSystray(const QString &localPath);

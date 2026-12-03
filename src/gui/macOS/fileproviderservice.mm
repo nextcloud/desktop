@@ -129,6 +129,25 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, domainId));
 }
 
+- (void)presentCommentsForItem:(NSString *)fileId
+                     localPath:(NSString *)localPath
+           forDomainIdentifier:(NSString *)domainIdentifier
+{
+    qCDebug(OCC::lcMacFileProviderService) << "Should present comments for fileId:"
+                                           << fileId
+                                           << "and path:"
+                                           << localPath
+                                           << "domain identifier:"
+                                           << domainIdentifier;
+
+    // The XPC callback may arrive on a non-main thread; use a queued connection so observers
+    // running on the GUI thread (e.g. `Systray`) receive the signal there.
+    QMetaObject::invokeMethod(_service, "showFileCommentsDialog", Qt::QueuedConnection,
+                              Q_ARG(QString, QString::fromNSString(fileId)),
+                              Q_ARG(QString, QString::fromNSString(localPath)),
+                              Q_ARG(QString, QString::fromNSString(domainIdentifier)));
+}
+
 - (void)reportItemExcludedFromSync:(NSString *)relativePath
                           fileName:(NSString *)fileName
                             reason:(NSString *)reason

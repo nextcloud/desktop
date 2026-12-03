@@ -968,6 +968,17 @@ void Systray::slotShowFileProviderFileActionsDialog(const QString &fileId, const
     createFileProviderFileActionsDialog(fileId, localPath, remoteItemPath, fileProviderDomainIdentifier);
 }
 
+void Systray::slotShowFileProviderFileCommentsDialog(const QString &fileId, const QString &localPath, const QString &fileProviderDomainIdentifier)
+{
+    const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
+    if (!accountState) {
+        qCWarning(lcSystray) << "Could not open comments dialog for" << localPath << "no account found for domain identifier" << fileProviderDomainIdentifier;
+        return;
+    }
+
+    createFileCommentsDialog(accountState->account(), localPath, fileId);
+}
+
 void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)
 {
     if (raiseFileDetailDialogs(localPath)) {

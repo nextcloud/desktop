@@ -127,6 +127,11 @@ class TestFileCommentsModel : public QObject
         });
     }
 
+    void setCommentsCapability(bool available)
+    {
+        _account->setCapabilities({{u"files"_s, QVariantMap{{u"comments"_s, available}}}});
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -163,6 +168,7 @@ private Q_SLOTS:
 
     void init()
     {
+        setCommentsCapability(true);
         _requests.clear();
         _reportResponse = reportWithUnreadComments;
         _reportErrorCode = 0;
@@ -439,6 +445,20 @@ private Q_SLOTS:
         model.postComment(u"Hello"_s);
 
         QVERIFY(!model.busy());
+        QVERIFY(_requests.isEmpty());
+    }
+
+    void testRefreshWithoutCommentsCapabilityExplains()
+    {
+        setCommentsCapability(false);
+
+        FileCommentsModel model;
+        model.setAccount(_account);
+        model.setFileId(fileId);
+        model.refresh();
+
+        QVERIFY(!model.busy());
+        QVERIFY(!model.errorMessage().isEmpty());
         QVERIFY(_requests.isEmpty());
     }
 

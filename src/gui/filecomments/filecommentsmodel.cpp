@@ -143,6 +143,12 @@ void FileCommentsModel::refresh()
         return;
     }
 
+    if (!_account->capabilities().filesCommentsAvailable()) {
+        // The macOS File Provider action is offered without knowing the server capabilities.
+        setErrorMessage(tr("This server does not offer comments on files."));
+        return;
+    }
+
     const auto fetchSerial = ++_fetchSerial;
     setErrorMessage({});
     const auto job = sendRequest("REPORT", xmlContentType, FileCommentsProtocol::reportRequestBody(FileCommentsProtocol::maxCommentsPerReport));

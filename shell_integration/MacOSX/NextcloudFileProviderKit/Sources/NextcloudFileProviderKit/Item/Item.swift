@@ -329,6 +329,15 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
+        // The server keeps comments by the numeric file ID, for files and folders alike.
+        // End-to-end encrypted items are left out like in the classic sync context menu.
+        userInfoDict["displayComments"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+            && !metadata.isTrashed
+            && !metadata.isLockFileOfLocalOrigin
+            && !metadata.e2eEncrypted
+            && metadata.uploaded
+            && !metadata.fileId.isEmpty
+
         // https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html
         if metadata.permissions.uppercased().contains("R") /* Shareable */, ![.rootContainer, .trashContainer].contains(itemIdentifier) {
             userInfoDict["displayShare"] = true

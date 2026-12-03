@@ -75,4 +75,13 @@ extension NSFileProviderExtensionActionIdentifier {
     static var openInBrowser: NSFileProviderExtensionActionIdentifier {
         NSFileProviderExtensionActionIdentifier("\(prefix)OpenInBrowserAction")
     }
+
+    ///
+    /// Custom action to read and write the comments on the selected item.
+    ///
+    /// The raw value must be maintained manually and redundantly in the custom actions of the file provider extension target declared at build time.
+    ///
+    static var comments: NSFileProviderExtensionActionIdentifier {
+        NSFileProviderExtensionActionIdentifier("\(prefix)CommentsAction")
+    }
 }

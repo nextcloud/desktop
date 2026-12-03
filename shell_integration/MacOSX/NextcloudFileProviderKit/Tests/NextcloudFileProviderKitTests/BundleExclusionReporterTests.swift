@@ -44,6 +44,7 @@ final class ExclusionCapturingAppProxy: NSObject, AppProtocol {
     /// Unused by these tests but required for protocol conformance — see
     /// `ItemPropertyTests` for coverage of the userInfo gate.
     func copyInternalLink(forItem _: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
+    func presentComments(forItem _: String, localPath _: String, forDomainIdentifier _: String) {}
 
     func reportSyncStatus(_ status: String, forDomainIdentifier _: String) {
         reportedSyncStatuses.append(status)

@@ -415,6 +415,18 @@
         }
       }
     },
+    "Comments" : {
+      "comment" : "Context menu item label.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments"
+          }
+        }
+      }
+    },
     "Copy Internal Link" : {
       "comment" : "Context menu item label.",
       "extractionState" : "manual",
