@@ -137,7 +137,7 @@ When no build is running, it is safe to remove the `build` directory in the proj
 
 The "Nextcloud Developer Client" scheme integrates `mac-crafter` as an external build system. Selecting it and running (`⌘ + R`) builds, runs, and attaches the debugger.
 
-Internally, the scheme runs [`Craft.sh`](../shell_integration/MacOSX/NextcloudIntegration/NextcloudDev/Craft.sh), which invokes `mac-crafter` with the arguments required to produce a debug-friendly bundle. One of the key factors is the `Debug` build type, which flips switches in the CMake build scripts (for example app hardening and the `get-task-allow` entitlement, see [PR #8474](https://github.com/nextcloud/desktop/pull/8474/files)).
+The scheme runs `Craft.sh`, which invokes `mac-crafter --dev`. The `DeveloperBuildType` in `craftmaster.ini` selects `Debug` for the client. CMake uses that build type to configure app hardening and the `get-task-allow` entitlement. [Build script](../shell_integration/MacOSX/NextcloudIntegration/NextcloudDev/Craft.sh) · [PR #8474](https://github.com/nextcloud/desktop/pull/8474/files)
 
 ### Debugging
 

@@ -31,6 +31,21 @@ The script will also clone the KDE Craft repository if it is not already present
 mac-crafter comes with several subcommands.
 To see a full reference, run `mac-crafter --help` or `mac-crafter <subcommand> --help` for further specific information about the command.
 
+Use these settings in `craftmaster.ini` in place of the removed blueprint options.
+
+| Removed option | Section | Key |
+| --- | --- | --- |
+| `--kde-blueprints-git-url` | `[Variables]` | `KDEBlueprintsURL` |
+| `--client-blueprints-git-url` | `[Variables]` | `NextcloudBlueprintsURL` |
+| `--kde-blueprints-git-ref` | `[BlueprintSettings]` | `craft/craft-blueprints-kde.branch` |
+| `--client-blueprints-git-ref` | `[BlueprintSettings]` | `craft/craft-blueprints-nextcloud.branch` |
+
+In `[BlueprintSettings]`, set `.branch` or a bare `.revision` name to follow a branch.
+Use `refs/tags/<name>` or a full commit ID as the `.revision` to pin a checkout.
+Set `BuildType` and `DeveloperBuildType` in `[Variables]` and `nextcloud-client.buildTests` in `[BlueprintSettings]`.
+The `--dev` build uses `DeveloperBuildType` for the client by default.
+Use `--build-type` to override the build type and `--build-tests` or `--no-build-tests` to override whether to build tests.
+
 ## Additional Information
 
 - **Python Script for Universal App Bundles:**
