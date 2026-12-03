@@ -299,6 +299,77 @@ extension DatabaseTestSuites {
             #expect(manager.revisionsForTesting(ocId: "same")?.reported == nil)
         }
 
+        ///
+        /// An eviction makes a reported file pending again, so its evicted snapshot is queued. When a page then delivers
+        /// and marks a newer version which is downloaded before the batch drains, the system already has the newer
+        /// version, so the batch hands over nothing for the row and leaves the mark as the page set it.
+        ///
+        @Test func aBufferedSnapshotOlderThanAMarkedRowIsNotHandedOver() async throws {
+            let account = DatabaseTestSuites.account
+            let rootItem = MockRemoteItem.rootItem(account: account)
+            let folder = MockRemoteItem(identifier: "folder", name: "folder", remotePath: account.davFilesUrl + "/folder", directory: true, account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl)
+            rootItem.children = [folder]
+            folder.parent = rootItem
+            manager.addItemMetadata(rootItem.toItemMetadata(account: account))
+            manager.addItemMetadata(folder.toItemMetadata(account: account))
+            let anchorDate = Date().addingTimeInterval(-300)
+            let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+            let anchorKey = try #require(String(data: anchor.rawValue, encoding: .utf8))
+
+            var v1 = makeChild(ocId: "file", of: folder.toItemMetadata(account: account), syncTime: Date().timeIntervalSinceReferenceDate)
+            v1.etag = "v1"
+            v1.downloaded = true
+            manager.addItemMetadata(v1)
+            manager.markReported([v1])
+            manager.setMaterializationStates([(ocId: "file", downloaded: false, visitedDirectory: false)])
+            let queued = try #require(manager.pendingWorkingSetChanges(since: anchorDate))
+            #expect(queued.updated.map(\.etag) == ["v1"])
+
+            let enumerator = try Enumerator(
+                enumeratedItemIdentifier: .workingSet,
+                account: account,
+                remoteInterface: MockRemoteInterface(account: account, rootItem: rootItem),
+                dbManager: manager,
+                log: FileProviderLogMock()
+            )
+            enumerator.changeBuffer.prime(key: anchorKey, finalAnchorRawValue: anchor.rawValue, updated: queued.updated, deleted: [])
+
+            var v2 = try #require(manager.itemMetadata(ocId: "file"))
+            v2.etag = "v2"
+            manager.addItemMetadata(v2)
+            manager.markReported([v2])
+            manager.setMaterializationStates([(ocId: "file", downloaded: true, visitedDirectory: nil)])
+            let markLeftByThePage = try #require(manager.revisionsForTesting(ocId: "file")?.reported)
+
+            let observer = MockChangeObserver(enumerator: enumerator)
+            try await observer.enumerateChanges(from: anchor)
+
+            #expect(observer.error == nil)
+            #expect(observer.changedItems.isEmpty, "The queued v1 would replace the v2 the system received from the page.")
+            #expect(manager.revisionsForTesting(ocId: "file")?.reported == markLeftByThePage)
+        }
+
+        ///
+        /// A listing can store a newer state of a marked row after its batch was derived without handing it over. The
+        /// queued snapshot is dropped all the same, as the derivation reports the stored state: the row's mark is below
+        /// its revision and the listing stamped it after the batch's anchor.
+        ///
+        @Test func aDroppedSnapshotLeavesANewerListedStateToTheDerivation() throws {
+            let directory = makeDirectory(ocId: "dir", fileName: "Dir", syncTime: 800)
+            let handed = makeChild(ocId: "file", of: directory, syncTime: 800)
+            try manager.insertForTesting(directory)
+            try manager.insertForTesting(handed)
+            manager.markReported([handed])
+
+            var listed = handed
+            listed.etag = "listed"
+            listed.syncTime = Date(timeIntervalSinceReferenceDate: 1000)
+            _ = manager.persistPaginatedMetadata(target: nil, children: [listed])
+
+            #expect(manager.notYetReported([handed], metadata: \.self).isEmpty)
+            #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.etag) == ["listed"])
+        }
+
         // MARK: - Derivation
 
         private let anchor = Date(timeIntervalSinceReferenceDate: 900)
@@ -492,10 +563,11 @@ extension DatabaseTestSuites {
         }
 
         ///
-        /// A buffered snapshot is dropped only when the system received the row's current state and the snapshot
-        /// would replace it with something else. Its stamp does not matter: some writers store values built earlier.
+        /// A buffered snapshot is dropped only when its row carries a mark and the snapshot would replace the stored
+        /// state with something else, whether the mark covers the stored revision or an older one. Its stamp does not
+        /// matter: some writers store values built earlier.
         ///
-        @Test func theDeliveryFilterDropsOnlySnapshotsWhichDifferFromAReportedRow() {
+        @Test func theDeliveryFilterDropsOnlySnapshotsWhichDifferFromAMarkedRow() {
             let marked = makeRow(ocId: "marked", syncTime: 1000)
             manager.addItemMetadata(marked)
             manager.markReported([marked])
@@ -512,15 +584,17 @@ extension DatabaseTestSuites {
 
             var restamped = uploaded
             restamped.syncTime = Date(timeIntervalSinceReferenceDate: 500)
+            var olderUnmarked = makeRow(ocId: "unmarked", syncTime: 500)
+            olderUnmarked.etag = "older"
             let kept = manager.notYetReported([
                 marked,
                 restamped,
-                makeRow(ocId: "unmarked", syncTime: 500),
+                olderUnmarked,
                 makeRow(ocId: "changed", syncTime: 500),
                 makeRow(ocId: "unknown", syncTime: 500)
             ], metadata: \.self)
 
-            #expect(kept.map(\.ocId) == ["marked", "unmarked", "changed", "unknown"])
+            #expect(kept.map(\.ocId) == ["marked", "unmarked", "unknown"], "The snapshot from before the change of a marked row is dropped; one of a row without a mark is kept.")
             #expect(kept.first?.etag == "uploaded", "The snapshot from before the upload is dropped although it carries the same stamp; the uploaded state is delivered whatever its stamp.")
             #expect(manager.notYetReported([SendableItemMetadata](), metadata: \.self).isEmpty)
         }

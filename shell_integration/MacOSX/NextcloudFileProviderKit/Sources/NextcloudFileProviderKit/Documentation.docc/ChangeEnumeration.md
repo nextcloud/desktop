@@ -115,9 +115,12 @@ reported whether the row was marked or not. A listing which changed nothing
 the framework sees carries the mark along with the rewrite.
 The root container row is never reported, the framework synthesises that item.
 
-Right before a batch is handed over, a buffered snapshot is left out when the
-framework received the row's current state and the snapshot differs from it,
-so the newer state is not overwritten.
+Right before a batch is handed over, a buffered snapshot is left out when its
+row carries a mark and the snapshot differs from the stored state. The snapshot
+was the stored state when the batch was derived, so the stored state is newer.
+When the framework received it, the snapshot would overwrite it; when it did
+not, the row's mark is below its revision, and the derivation reports the
+stored state once its stamp is after the anchor.
 
 A write which changes state the framework must learn about through
 enumeration therefore stamps a `syncTime` after the anchor, as the lock state

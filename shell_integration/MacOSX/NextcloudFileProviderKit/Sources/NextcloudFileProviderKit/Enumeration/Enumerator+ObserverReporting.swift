@@ -202,10 +202,10 @@ extension Enumerator {
     /// If an update has a missing parent, recover the parent and retry once. Deletions are reported
     /// separately by ``completeChangesBatch``.
     ///
-    /// A buffered snapshot which differs from state the system received since is left out, so the newer
-    /// state is not overwritten. Batches are not marked as reported: the framework may ask again from the
-    /// anchor this batch started at, and the advancing anchor already keeps delivered rows out of the
-    /// next derivation.
+    /// A buffered snapshot which differs from the stored state of a row the system holds a state of is left
+    /// out, so newer state is not overwritten. Batches are not marked as reported: the framework may ask
+    /// again from the anchor this batch started at, and the advancing anchor already keeps delivered rows
+    /// out of the next derivation.
     ///
     private func reportBatchUpdates(
         _ observer: NSFileProviderChangeObserver,
@@ -226,7 +226,7 @@ extension Enumerator {
                     // Checked on the main actor right before the hand-over, so a page marked during the conversion is seen.
                     let updatedItems = dbManager.notYetReported(convertedItems, metadata: \.metadata)
                     if updatedItems.count < convertedItems.count {
-                        logger.debug("Leaving \(convertedItems.count - updatedItems.count) buffered update(s) out of the batch because the system received newer state since.", [.item: enumeratedItemIdentifier])
+                        logger.debug("Leaving buffered updates out of the batch because their rows hold newer state.", [.item: enumeratedItemIdentifier, .name: "\(convertedItems.count - updatedItems.count) item(s)"])
                     }
 
                     if !updatedItems.isEmpty {

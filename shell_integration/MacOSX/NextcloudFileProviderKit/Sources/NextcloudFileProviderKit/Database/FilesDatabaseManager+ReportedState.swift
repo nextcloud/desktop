@@ -98,39 +98,39 @@ extension FilesDatabaseManager {
     }
 
     ///
-    /// The subset of `elements` which the system has not received newer state for.
+    /// The subset of `elements` which does not hand over an older state than the stored one of a row the system holds a state of.
     ///
-    /// Used right before a buffered change batch is handed over, on the actor which hands it over, so no mark can be written between the check and the hand-over. A snapshot is dropped when its row is reported at its current revision and the snapshot does not deliver that stored state: the system has newer state, which the snapshot would overwrite. When the read fails, everything is kept.
+    /// Used right before a buffered change batch is handed over, on the actor which hands it over, so no mark can be written between the check and the hand-over. A snapshot was the stored state when its batch was derived, so a stored state which differs from it now is newer. A snapshot is dropped when its row carries a mark and the snapshot does not deliver the stored state. When the system received the stored state, the snapshot would overwrite it. When it did not, the row carries a mark below its revision, so the working-set derivation reports the stored state once its `syncTime` is after the anchor, as a listing or a repair stamps it. A snapshot of a row without a mark is kept. When the read fails, everything is kept.
     ///
     func notYetReported<Element>(_ elements: [Element], metadata: KeyPath<Element, SendableItemMetadata>) -> [Element] {
         guard !elements.isEmpty else {
             return elements
         }
 
-        let reported: [String: ItemMetadataRecord]? = read("Could not read the reported item state.", [.name: "\(elements.count) item(s)"]) { db in
-            var reported: [String: ItemMetadataRecord] = [:]
+        let marked: [String: ItemMetadataRecord]? = read("Could not read the reported item state.", [.name: "\(elements.count) item(s)"]) { db in
+            var marked: [String: ItemMetadataRecord] = [:]
 
             for chunk in elements.map({ $0[keyPath: metadata].ocId }).chunked(into: Self.inClauseChunkSize) {
                 let records = try ItemMetadataRecord
-                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn)
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn != nil)
                     .fetchRecords(db, logger: logger)
 
                 for record in records {
-                    reported[record.ocId] = record
+                    marked[record.ocId] = record
                 }
             }
 
-            return reported
+            return marked
         }
 
-        guard let reported else {
+        guard let marked else {
             return elements
         }
 
         return elements.filter { element in
             let snapshot = element[keyPath: metadata]
 
-            guard let stored = reported[snapshot.ocId] else {
+            guard let stored = marked[snapshot.ocId] else {
                 return true
             }
 
