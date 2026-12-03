@@ -133,9 +133,10 @@ extension Enumerator {
     /// freezes Finder. The first descent below every directory just listed is still taken, so each
     /// pass completes at least one chain and the set of unreconciled directories shrinks. The
     /// unfinished chains are not recorded, so the next pass, asked for once this one's batches are
-    /// acknowledged, resumes there. Such a pass reports no deletions: it cannot tell a deletion from
-    /// a move into a part it did not reach, so it revives the tombstones it wrote and forgets the
-    /// directories which wrote them, and the next pass decides.
+    /// acknowledged, resumes there. Such a pass cannot tell a deletion from a move into a part it did
+    /// not reach, so it revives the tombstones it wrote and forgets the directories which wrote them,
+    /// and the next pass decides. Only an item whose name a live item with another identifier took is
+    /// reported deleted, because reviving it would leave two items at one path.
     ///
     /// The returned changes are reported to the working-set change observer directly. Relying on
     /// ``FilesDatabaseManager/pendingWorkingSetChanges(since:)`` alone to re-derive the report from
@@ -184,15 +185,24 @@ extension Enumerator {
             state: &state
         )
 
-        var deletions: [SendableItemMetadata]
-        if state.stoppedAtDeadline, !state.missing.isEmpty {
-            logger.info("Reviving the tombstones of a pass which stopped early; the next pass decides what was deleted.", [.name: "\(state.missing.count)"])
-            dbManager.reviveTombstones(ocIds: state.missing.map(\.ocId))
-            state.forgotten.formUnion(state.tombstoningChains)
-            deletions = []
-        } else {
-            deletions = expandMissingDirectories(state: &state)
+        if state.stoppedAtDeadline {
+            // A tombstone whose name a live item with another identifier took is decided now: revived, it would put two items at one path.
+            let replacedOcIds = Set(state.missing.filter { missing in
+                !state.survivingOcIds.contains(missing.ocId)
+                    && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) == true
+            }.map(\.ocId))
+            let undecided = state.missing.filter { !replacedOcIds.contains($0.ocId) }
+
+            if !undecided.isEmpty {
+                logger.info("Reviving the tombstones of a pass which stopped early; the next pass decides what was deleted.", [.name: "\(undecided.count)"])
+                dbManager.reviveTombstones(ocIds: undecided.map(\.ocId))
+                state.forgotten.formUnion(state.tombstoningChains)
+            }
+
+            state.missing.removeAll { !replacedOcIds.contains($0.ocId) }
         }
+
+        var deletions = expandMissingDirectories(state: &state)
         postponedListings.store(state.postponed)
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.

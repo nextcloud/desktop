@@ -785,6 +785,31 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
     }
 
+    @Test func aPassWhichStoppedEarlyReportsAFileReplacedUnderItsNameDeleted() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let old = makeFile("f", in: p)
+        old.identifier = "f-old"
+        let q = makeFolder("q", in: rootItem)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(old, downloaded: true)
+        seed(q, visited: true)
+        // f is replaced on the server by another file under its name; p's listing outlasts the budget, so q is not started.
+        p.removeChild(old)
+        let new = makeFile("f", in: p)
+        new.identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted == ["f-old"], "Revived, the old file would share its path with the new one.")
+        #expect(cut.reported.contains("f-new"))
+        #expect(manager.itemMetadata(ocId: "f-old")?.deleted != false, "The old row is a tombstone, or gone once the deletion is acknowledged.")
+        #expect(manager.itemMetadata(ocId: "f-new")?.deleted == false)
+        #expect(manager.liveItemOccupies(serverUrl: p.remotePath, fileName: "f", otherThan: "f-new") == false, "Only the new file is live at the path.")
+    }
+
     @Test func aListingWhichOutlastsTheBudgetEveryPassDoesNotKeepItsSiblingWaiting() async throws {
         let p = makeFolder("p", in: rootItem)
         let d = makeFolder("d", in: p)
