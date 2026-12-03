@@ -12,6 +12,7 @@
 #include <QDebug>
 
 #include "accessmanager.h"
+#include "common/checksums.h"
 #include "creds/webflowcredentials.h"
 #include "propagatedownload.h"
 #include "owncloudpropagator_p.h"
@@ -47,6 +48,57 @@ private Q_SLOTS:
     {
         //OwncloudPropagator propagator(nullptr, QLatin1String("test1"), QLatin1String("test2"), new ProgressDatabase);
         QVERIFY( true );
+    }
+
+    void testMatchingConflictChecksumWithInvalidModtime_data()
+    {
+        QTest::addColumn<bool>("invalidRemoteModtime");
+        QTest::newRow("remote") << true;
+        QTest::newRow("local") << false;
+    }
+
+    void testMatchingConflictChecksumWithInvalidModtime()
+    {
+        QFETCH(bool, invalidRemoteModtime);
+
+        FakeFolder folder{FileInfo::A12_B12_C12_S12()};
+        const auto path = u"A/a1"_s;
+        folder.localModifier().setContents(path, 'C');
+        const auto localPath = folder.localPath() + path;
+        const auto validModtime = FileSystem::getModTime(localPath);
+        QVERIFY(validModtime > 0);
+        if (!invalidRemoteModtime) {
+            // Discovery recorded a valid time before the local timestamp changed.
+            QVERIFY(FileSystem::setModTime(localPath, 0));
+            QCOMPARE(FileSystem::getModTime(localPath), 0);
+        }
+
+        const auto checksumType = "SHA1"_ba;
+        const auto checksum = ComputeChecksum::computeNowOnFile(localPath, checksumType);
+        QVERIFY(!checksum.isEmpty());
+
+        auto item = SyncFileItemPtr::create();
+        item->_file = path;
+        item->_originalFile = path;
+        item->_type = ItemTypeFile;
+        item->_instruction = CSYNC_INSTRUCTION_CONFLICT;
+        item->_size = item->_previousSize = FileSystem::getSize(localPath);
+        item->_previousModtime = validModtime;
+        item->_modtime = invalidRemoteModtime ? 0 : validModtime;
+        item->_checksumHeader = makeChecksumHeader(checksumType, checksum);
+
+        QSet<QString> bulkUploadBlacklist;
+        OwncloudPropagator propagator(folder.account(), folder.localPath(), u"/"_s, &folder.syncJournal(), bulkUploadBlacklist);
+        propagator.setSyncOptions(folder.syncEngine().syncOptions());
+        QSignalSpy finished(&propagator, &OwncloudPropagator::finished);
+        propagator.start({item});
+
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(item->_status, SyncFileItem::NormalError);
+        const auto nativePath = QDir::toNativeSeparators(path);
+        const auto expectedError =
+            invalidRemoteModtime ? u"The server reported an invalid modification time for %1."_s : u"The local file %1 has an invalid modification time."_s;
+        QCOMPARE(item->_errorString, expectedError.arg(nativePath));
     }
 
     void testTmpDownloadFileNameGeneration()

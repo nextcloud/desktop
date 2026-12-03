@@ -608,24 +608,27 @@ void PropagateDownloadFile::conflictChecksumComputed(const QByteArray &checksumT
         // No download necessary, just update fs and journal metadata
         qCDebug(lcPropagateDownload) << _item->_file << "remote and local checksum match";
 
-        // Apply the server mtime locally if necessary, ensuring the journal
-        // and local mtimes end up identical
-        auto fn = propagator()->fullLocalPath(_item->_file);
-        Q_ASSERT(_item->_modtime > 0);
         if (_item->_modtime <= 0) {
-            qCWarning(lcPropagateDownload()) << "invalid modified time" << _item->_file << _item->_modtime;
+            //: %1 is the path of the file whose remote modification time is invalid.
+            done(SyncFileItem::NormalError,
+                 tr("The server reported an invalid modification time for %1.").arg(QDir::toNativeSeparators(_item->_file)),
+                 ErrorCategory::GenericError);
             return;
         }
+
+        // Apply the server mtime locally so the journal and local mtimes match.
+        const auto fn = propagator()->fullLocalPath(_item->_file);
         if (_item->_modtime != _item->_previousModtime) {
-            Q_ASSERT(_item->_modtime > 0);
             qCDebug(lcPropagateDownload()) << "setModTime" << fn << _item->_modtime;
             FileSystem::setModTime(fn, _item->_modtime);
             Q_EMIT propagator()->touchedFile(fn);
         }
         _item->_modtime = FileSystem::getModTime(fn);
-        Q_ASSERT(_item->_modtime > 0);
         if (_item->_modtime <= 0) {
-            qCWarning(lcPropagateDownload()) << "invalid modified time" << _item->_file << _item->_modtime;
+            //: %1 is the path of the file whose local modification time is invalid.
+            done(SyncFileItem::NormalError,
+                 tr("The local file %1 has an invalid modification time.").arg(QDir::toNativeSeparators(_item->_file)),
+                 ErrorCategory::GenericError);
             return;
         }
         updateMetadata(/*isConflict=*/false);
