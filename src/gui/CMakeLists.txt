@@ -363,6 +363,10 @@ IF( APPLE )
         foregroundbackground_cocoa.mm
         nativetitlebar_mac.h
         nativetitlebar_mac.mm
+        macOS/applicationmenu.h
+        macOS/applicationmenu_mac.cpp
+        macOS/settingstoolbar.h
+        macOS/settingstoolbar_mac.mm
         folderwatcher_mac.cpp)
     set_property(SOURCE
         cocoainitializer_mac.mm
@@ -407,6 +411,7 @@ IF( APPLE )
         foregroundbackground_mac.mm
         foregroundbackground_cocoa.mm
         nativetitlebar_mac.mm
+        macOS/settingstoolbar_mac.mm
         socketapi/socketapi_mac.mm
         APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc
     )

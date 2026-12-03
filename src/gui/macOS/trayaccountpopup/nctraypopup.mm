@@ -13,6 +13,7 @@
 #import "trayaccountpopupmetrics.h"
 #import "trayaccountpopupviewutils.h"
 
+#include "macOS/applicationmenu.h"
 #include "systray.h"
 #include "tray/trayactivationpolicy.h"
 #include "tray/usermodel.h"
@@ -275,7 +276,7 @@ using namespace OCC::Mac::TrayPopupViewUtils;
         break;
     }
 
-    addOwnedArrangedSubview(_stack, [[NCActionRow alloc] initWithTitle:OCC::Systray::tr("Settings").toNSString()
+    addOwnedArrangedSubview(_stack, [[NCActionRow alloc] initWithTitle:OCC::Mac::ApplicationMenu::settingsText().toNSString()
                                                                  width:kPopupWidth
                                                                enabled:YES
                                                                 action:^{
