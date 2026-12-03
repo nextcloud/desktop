@@ -65,8 +65,8 @@ if (APPLE)
     add_subdirectory(macOS)
 endif()
 
+nextcloud_add_test(SyncEngine)
 if (NOT APPLE)
-    nextcloud_add_test(SyncEngine)
     nextcloud_add_test(SyncVirtualFiles)
 endif()
 
