@@ -140,8 +140,8 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         return Fixture(remoteInterface: remoteInterface, dbManager: dbManager, recorder: recorder, changedLeafFile: changedLeafFile!, itemCount: itemCount)
     }
 
-    /// One working-set change pass from `anchor`; returns the anchor it finished with.
-    private func runPass(_ fixture: Fixture, from anchor: NSFileProviderSyncAnchor) async throws -> NSFileProviderSyncAnchor {
+    /// One working-set change pass from `anchor`.
+    private func runPass(_ fixture: Fixture, from anchor: NSFileProviderSyncAnchor) async throws -> MockChangeObserver {
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
             account: Self.account,
@@ -151,8 +151,10 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockChangeObserver(enumerator: enumerator)
         try await observer.enumerateChanges(from: anchor)
+        // The main-actor job which finishes a batch acknowledges it next, so the pass ends once that job has.
+        await MainActor.run {}
         XCTAssertNil(observer.error)
-        return try XCTUnwrap(observer.finishes.last?.anchor)
+        return observer
     }
 
     ///
@@ -164,48 +166,42 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         var coldDurations: [Duration] = []
         var idleDurations: [Duration] = []
         var changedDurations: [Duration] = []
-        var coldRequests = 0
-        var idleRequests = 0
-        var changedRequests = 0
+        var coldRequests: [Int] = []
+        var idleRequests: [Int] = []
+        var changedRequests: [Int] = []
         var itemCount = 0
         let clock = ContinuousClock()
 
         for _ in 0 ..< Self.iterationCount {
             let fixture = makeFixture()
             itemCount = fixture.itemCount
-            var anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: fixture.dbManager.storeIdentity)
 
             var start = clock.now
-            anchor = try await runPass(fixture, from: anchor)
+            let cold = try await runPass(fixture, from: Enumerator.syncAnchor(at: Date(), storeIdentity: fixture.dbManager.storeIdentity))
             coldDurations.append(clock.now - start)
-            coldRequests = fixture.recorder.count
+            coldRequests.append(fixture.recorder.count)
 
             fixture.recorder.reset()
             start = clock.now
-            anchor = try await runPass(fixture, from: anchor)
+            let idle = try await runPass(fixture, from: XCTUnwrap(cold.finishes.last?.anchor))
             idleDurations.append(clock.now - start)
-            idleRequests = fixture.recorder.count
+            idleRequests.append(fixture.recorder.count)
 
             fixture.changedLeafFile.changeVersion(to: "v2")
             fixture.recorder.reset()
             start = clock.now
-            let enumerator = try Enumerator(
-                enumeratedItemIdentifier: .workingSet,
-                account: Self.account,
-                remoteInterface: fixture.remoteInterface,
-                dbManager: fixture.dbManager,
-                log: FileProviderLogMock()
-            )
-            let observer = MockChangeObserver(enumerator: enumerator)
-            try await observer.enumerateChanges(from: anchor)
+            let changed = try await runPass(fixture, from: XCTUnwrap(idle.finishes.last?.anchor))
             changedDurations.append(clock.now - start)
-            changedRequests = fixture.recorder.count
+            changedRequests.append(fixture.recorder.count)
 
-            XCTAssertNil(observer.error)
             XCTAssertTrue(
-                observer.changedItems.contains { $0.itemIdentifier.rawValue == fixture.changedLeafFile.identifier },
+                changed.changedItems.contains { $0.itemIdentifier.rawValue == fixture.changedLeafFile.identifier },
                 "The changed leaf file must be reported."
             )
+        }
+
+        for requests in [coldRequests, idleRequests, changedRequests] {
+            XCTAssertEqual(Set(requests).count, 1, "Every iteration of a pass must send the same number of requests, sent \(requests).")
         }
 
         BenchmarkReport.print("WorkingSetScanColdPass", items: itemCount, durations: coldDurations, requests: coldRequests)
