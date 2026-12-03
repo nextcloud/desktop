@@ -185,6 +185,7 @@ public:
     QString _fileAction;
     int _objectId = 0;
     TalkNotificationData _talkNotificationData;
+    QString _app;
     QString _objectType;
     QString _objectName;
     QString _subject;

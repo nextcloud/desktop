@@ -8,11 +8,13 @@
 #include "activitylistmodeltestutils.h"
 #include "configfile.h"
 #include "foldermantestutils.h"
+#include "logger.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
 #include "tray/usermodel.h"
 
 #include <QApplication>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -81,6 +83,80 @@ private Q_SLOTS:
 
         const auto alert = UserModel::instance()->data(modelIndex, UserModel::AccountAlertRole).toMap();
         QCOMPARE(alert.value(QStringLiteral("title")).toString(), QCoreApplication::translate("OCC::SyncStatusSummary", "Some files could not be synced!"));
+    }
+
+    void serverNotificationCarriesItsOrigin_data()
+    {
+        QTest::addColumn<QUrl>("link");
+        QTest::addColumn<QUrl>("expectedLink");
+
+        const QUrl webLink(u"https://cloud.example.com/index.php/f/42"_s);
+        QTest::newRow("web link") << webLink << webLink;
+        QTest::newRow("no link") << QUrl() << QUrl();
+        QTest::newRow("non-web link") << QUrl(u"nc://open/alice@cloud.example.com/report.pdf"_s) << QUrl();
+    }
+
+    void serverNotificationCarriesItsOrigin()
+    {
+        QFETCH(QUrl, link);
+        QFETCH(QUrl, expectedLink);
+
+        static qint64 notificationId = 4200;
+        ++notificationId;
+
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+
+        auto notification = Activity{};
+        notification._type = Activity::NotificationType;
+        notification._id = notificationId;
+        notification._app = u"files_sharing"_s;
+        notification._objectType = u"remote_share"_s;
+        notification._subject = u"bob shared report.pdf with you"_s;
+        notification._accName = _accountState->account()->displayName();
+        notification._dateTime = QDateTime::currentDateTime();
+        notification._link = link;
+
+        QSignalSpy guiLogSpy(Logger::instance(), &Logger::guiLog);
+        user->slotBuildNotificationDisplay({notification});
+
+        QCOMPARE(guiLogSpy.count(), 1);
+        QCOMPARE(guiLogSpy.first().at(0).toString(), notification._subject);
+        const auto context = guiLogSpy.first().at(2).value<GuiNotificationContext>();
+        QCOMPARE(context.accountId, _accountState->account()->id());
+        QCOMPARE(context.source, u"files_sharing"_s);
+        QCOMPARE(context.itemId, QString::number(notificationId));
+        QCOMPARE(context.link, expectedLink);
+        QVERIFY(context.localPath.isEmpty());
+    }
+
+    void severalServerNotificationsAreGroupedByAccount()
+    {
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+
+        ActivityList notifications;
+        for (const auto id : {qint64{4300}, qint64{4301}}) {
+            auto notification = Activity{};
+            notification._type = Activity::NotificationType;
+            notification._id = id;
+            notification._app = u"files_sharing"_s;
+            notification._subject = u"bob shared a file with you"_s;
+            notification._accName = _accountState->account()->displayName();
+            notification._dateTime = QDateTime::currentDateTime();
+            notification._link = QUrl(u"https://cloud.example.com/index.php/f/%1"_s.arg(id));
+            notifications.append(notification);
+        }
+
+        QSignalSpy guiLogSpy(Logger::instance(), &Logger::guiLog);
+        user->slotBuildNotificationDisplay(notifications);
+
+        QCOMPARE(guiLogSpy.count(), 1);
+        const auto context = guiLogSpy.first().at(2).value<GuiNotificationContext>();
+        QCOMPARE(context.accountId, _accountState->account()->id());
+        QVERIFY(context.source.isEmpty());
+        QVERIFY(context.itemId.isEmpty());
+        QVERIFY(context.link.isEmpty());
     }
 };
 

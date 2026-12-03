@@ -55,6 +55,22 @@ constexpr qint64 activityDefaultExpirationTimeMsecs = 1000 * 60 * 10;
 constexpr auto debugCallNotificationEnvVar = "NEXTCLOUD_DEBUG_CALL_NOTIFICATION";
 constexpr auto debugCallNotificationAvatarEnvVar = "NEXTCLOUD_DEBUG_CALL_NOTIFICATION_AVATAR_URL";
 
+OCC::GuiNotificationContext desktopNotificationContext(const OCC::Activity &activity, const QString &accountId)
+{
+    OCC::GuiNotificationContext context;
+    context.accountId = accountId;
+    if (activity._type != OCC::Activity::NotificationType) {
+        return context;
+    }
+
+    context.source = activity._app;
+    context.itemId = QString::number(activity._id);
+    if (activity._link.scheme() == "https"_L1 || activity._link.scheme() == "http"_L1) {
+        context.link = activity._link;
+    }
+    return context;
+}
+
 struct SyncStatusInfo {
     QUrl icon;
     bool ok = true;
@@ -510,14 +526,14 @@ bool User::canShowNotification(const qint64 notificationId)
             !notificationAlreadyShown(notificationId);
 }
 
-void User::showDesktopNotification(const QString &title, const QString &message, const qint64 notificationId)
+void User::showDesktopNotification(const QString &title, const QString &message, const qint64 notificationId, const GuiNotificationContext &context)
 {
     if (!canShowNotification(notificationId)) {
         return;
     }
 
     _notifiedNotifications.insert(notificationId);
-    Logger::instance()->postGuiLog(title, message);
+    Logger::instance()->postGuiLog(title, message, context);
     // restart the gui log timer now that we show a new notification
     _guiLogTimer.start();
 }
@@ -532,7 +548,7 @@ void User::showDesktopNotification(const Activity &activity)
         _activityModel->addNotificationToActivityList(activity);
     }
 
-    showDesktopNotification(activity._subject, message, notificationId);
+    showDesktopNotification(activity._subject, message, notificationId, desktopNotificationContext(activity, _account->account()->id()));
 }
 
 void User::showDesktopNotification(const ActivityList &activityList)
@@ -554,7 +570,9 @@ void User::showDesktopNotification(const ActivityList &activityList)
     //
     // To ensure that we can still treat an unsigned int as normal, we use a long, which is 8 bytes.
 
-    Logger::instance()->postGuiLog(subject, message);
+    GuiNotificationContext context;
+    context.accountId = _account->account()->id();
+    Logger::instance()->postGuiLog(subject, message, context);
 
     for (const auto &activity : activityList) {
         _notifiedNotifications.insert(activity._id);
@@ -571,7 +589,7 @@ void User::showDesktopTalkNotification(const Activity &activity)
     }
 
     if (activity._talkNotificationData.messageId.isEmpty()) {
-        showDesktopNotification(activity._subject, activity._message, notificationId);
+        showDesktopNotification(activity._subject, activity._message, notificationId, desktopNotificationContext(activity, _account->account()->id()));
         return;
     }
 

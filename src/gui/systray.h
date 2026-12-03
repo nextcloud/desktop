@@ -8,6 +8,7 @@
 #define SYSTRAY_H
 
 #include "accountmanager.h"
+#include "guinotificationcontext.h"
 #include "tray/usermodel.h"
 
 #include <QHash>
@@ -42,9 +43,12 @@ enum MacNotificationAuthorizationOptions {
 
 void setUserNotificationCenterDelegate();
 void checkNotificationAuth(MacNotificationAuthorizationOptions authOptions = MacNotificationAuthorizationOptions::Provisional);
-void registerNotificationCategories(const QString &localizedDownloadString);
+void registerNotificationCategories(const QString &localizedDownloadString,
+                                    const QString &localizedOpenFileString,
+                                    const QString &localizedShowInFinderString,
+                                    const QString &localizedOpenLinkString);
 bool canOsXSendUserNotification();
-void sendOsXUserNotification(const QString &title, const QString &message);
+void sendOsXUserNotification(const QString &title, const QString &message, const GuiNotificationContext &context);
 void sendOsXUpdateNotification(const QString &title, const QString &message, const QUrl &webUrl);
 void sendOsXTalkNotification(const QString &title, const QString &message, const QString &token, const QString &replyTo, const AccountStatePtr accountState);
 #endif
@@ -129,7 +133,8 @@ public Q_SLOTS:
     void createTrayEngine();
     void create();
 
-    void showMessage(const QString &title, const QString &message, QSystemTrayIcon::MessageIcon icon = Information);
+    void
+    showMessage(const QString &title, const QString &message, QSystemTrayIcon::MessageIcon icon = Information, const OCC::GuiNotificationContext &context = {});
     void showUpdateMessage(const QString &title, const QString &message, const QUrl &webUrl);
     void showTalkMessage(const QString &title, const QString &message, const QString &replyTo, const QString &token, const OCC::AccountStatePtr &accountState);
 

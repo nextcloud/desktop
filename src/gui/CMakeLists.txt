@@ -301,6 +301,8 @@ IF( APPLE )
         notificationsoundplayer_mac.mm
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
+        macOS/usernotificationpresentation.h
+        macOS/usernotificationpresentation.cpp
         macOS/localnetworkpermission.mm
         macOS/lowpowergpu_mac.h
         macOS/lowpowergpu_mac.mm
