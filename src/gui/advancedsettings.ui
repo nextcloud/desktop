@@ -361,6 +361,40 @@
        </widget>
       </item>
       <item>
+       <widget class="QFrame" name="pauseSyncOnMeteredConnectionSeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="pauseSyncOnMeteredConnectionRow">
+        <item>
+         <widget class="QLabel" name="pauseSyncOnMeteredConnectionLabel">
+          <property name="text">
+           <string>Pause synchronization on metered connections</string>
+          </property>
+          <property name="buddy">
+           <cstring>pauseSyncOnMeteredConnectionCheckBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="pauseSyncOnMeteredConnectionSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="OCC::SettingsSwitch" name="pauseSyncOnMeteredConnectionCheckBox"/>
+        </item>
+       </layout>
+      </item>
+      <item>
        <widget class="QFrame" name="showInExplorerNavigationPaneSeparator">
         <property name="frameShape">
          <enum>QFrame::Shape::HLine</enum>
@@ -474,6 +508,7 @@
   <tabstop>remotePollIntervalSpinBox</tabstop>
   <tabstop>newExternalStorage</tabstop>
   <tabstop>moveFilesToTrashCheckBox</tabstop>
+  <tabstop>pauseSyncOnMeteredConnectionCheckBox</tabstop>
   <tabstop>showInExplorerNavigationPaneCheckBox</tabstop>
   <tabstop>ignoredFilesButton</tabstop>
   <tabstop>debugArchiveButton</tabstop>

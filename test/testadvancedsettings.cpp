@@ -6,6 +6,7 @@
 #include "advancedsettings.h"
 
 #include "configfile.h"
+#include "folderman.h"
 #include "logger.h"
 
 #include <KZip>
@@ -14,6 +15,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QMessageBox>
+#include <QNetworkInformation>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -205,6 +207,36 @@ private Q_SLOTS:
 
         QVERIFY(!dialogShown);
         QVERIFY(!QFile::exists(destination));
+    }
+
+    void pauseSyncOnMeteredConnectionSwitchFollowsSetting()
+    {
+        FolderMan::resetInstance();
+        const auto meteredStateSupported = QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Metered);
+
+        {
+            AdvancedSettings settings;
+            const auto toggle = settings.findChild<QAbstractButton *>(u"pauseSyncOnMeteredConnectionCheckBox"_s);
+            QVERIFY(toggle);
+            QVERIFY(!toggle->isChecked());
+            QCOMPARE(toggle->isEnabled(), meteredStateSupported);
+            QCOMPARE(toggle->toolTip().isEmpty(), meteredStateSupported);
+
+            toggle->setChecked(true);
+            QVERIFY(ConfigFile().pauseSyncOnMeteredConnection());
+            QVERIFY(FolderMan::instance()->pauseSyncOnMeteredConnection());
+        }
+
+        {
+            AdvancedSettings settings;
+            const auto toggle = settings.findChild<QAbstractButton *>(u"pauseSyncOnMeteredConnectionCheckBox"_s);
+            QVERIFY(toggle);
+            QVERIFY(toggle->isChecked());
+
+            toggle->setChecked(false);
+            QVERIFY(!ConfigFile().pauseSyncOnMeteredConnection());
+            QVERIFY(!FolderMan::instance()->pauseSyncOnMeteredConnection());
+        }
     }
 };
 

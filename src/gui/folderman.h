@@ -214,6 +214,19 @@ public:
      */
     void setSyncEnabled(bool);
 
+    /**
+     * Whether synchronization pauses while the network connection is metered.
+     * The value is stored in the configuration file.
+     */
+    [[nodiscard]] bool pauseSyncOnMeteredConnection() const;
+    void setPauseSyncOnMeteredConnection(bool pause);
+
+    /**
+     * Returns true while scheduled folders are kept from syncing because the
+     * connection is metered. Folders paused by the user are not affected.
+     */
+    [[nodiscard]] bool isSyncPausedForMeteredConnection() const;
+
     /** Queues a folder for syncing. */
     void scheduleFolder(Folder *);
 
@@ -294,6 +307,13 @@ public Q_SLOTS:
 
     void slotServerVersionChanged(const OCC::AccountPtr &account);
 
+    /**
+     * Records whether the current network connection is metered.
+     * Terminates running syncs when this pauses synchronization and
+     * schedules all folders that can sync when it resumes.
+     */
+    void setConnectionMetered(bool metered);
+
 private Q_SLOTS:
     void slotFolderSyncPaused(OCC::Folder *, bool paused);
     void slotFolderCanSyncChanged();
@@ -373,12 +393,16 @@ private:
 
     void addFolderToSelectiveSyncList(const QString &path, const SyncJournalDb::SelectiveSyncListType list);
 
+    void applySyncPausedForMeteredConnection(bool wasPaused);
+
     QSet<Folder *> _disabledFolders;
     Folder::Map _folderMap;
     QString _folderConfigPath;
     Folder *_currentSyncFolder = nullptr;
     QPointer<Folder> _lastSyncFolder;
     bool _syncEnabled = true;
+    bool _pauseSyncOnMeteredConnection = false;
+    bool _connectionMetered = false;
 
     /// Folder aliases from the settings that weren't read
     QSet<QString> _additionalBlockedFolderAliases;
