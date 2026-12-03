@@ -24,8 +24,11 @@ struct WorkingSetScanState {
     /// The directories this pass did not start at its deadline.
     var postponed: Set<String> = []
 
-    /// The directories whose listings tombstoned something, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and the next pass decides.
+    /// The directories whose listings tombstoned a live row, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and the next pass decides.
     var tombstoningChains: Set<String> = []
+
+    /// Rows of ``missing`` which were tombstones before this pass listed them. Their deletion was concluded earlier, so a pass which stopped early reports it instead of reviving the row.
+    var alreadyDeletedOcIds: Set<String> = []
 
     /// The canonical path and remote state at which each directory was first reached in this pass, keyed by identifier, so a directory reached twice is considered once.
     var reachedDirectories: [String: (path: String, remoteState: String)] = [:]

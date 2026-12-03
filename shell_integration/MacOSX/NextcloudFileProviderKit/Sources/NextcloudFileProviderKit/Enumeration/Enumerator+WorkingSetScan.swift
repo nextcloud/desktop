@@ -135,8 +135,9 @@ extension Enumerator {
     /// unfinished chains are not recorded, so the next pass, asked for once this one's batches are
     /// acknowledged, resumes there. Such a pass cannot tell a deletion from a move into a part it did
     /// not reach, so it revives the tombstones it wrote and forgets the directories which wrote them,
-    /// and the next pass decides. Only an item whose name a live item with another identifier took is
-    /// reported deleted, because reviving it would leave two items at one path.
+    /// and the next pass decides. It reports deleted only an item whose name a live item with another
+    /// identifier took, because reviving it would leave two items at one path, and an item whose row
+    /// was a tombstone before the listing, because its deletion was concluded earlier.
     ///
     /// The returned changes are reported to the working-set change observer directly. Relying on
     /// ``FilesDatabaseManager/pendingWorkingSetChanges(since:)`` alone to re-derive the report from
@@ -191,7 +192,8 @@ extension Enumerator {
                 !state.survivingOcIds.contains(missing.ocId)
                     && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) == true
             }.map(\.ocId))
-            let undecided = state.missing.filter { !replacedOcIds.contains($0.ocId) }
+            let decidedOcIds = replacedOcIds.union(state.alreadyDeletedOcIds)
+            let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
 
             if !undecided.isEmpty {
                 logger.info("Reviving the tombstones of a pass which stopped early; the next pass decides what was deleted.", [.name: "\(undecided.count)"])
@@ -199,7 +201,7 @@ extension Enumerator {
                 state.forgotten.formUnion(state.tombstoningChains)
             }
 
-            state.missing.removeAll { !replacedOcIds.contains($0.ocId) }
+            state.missing.removeAll { !decidedOcIds.contains($0.ocId) }
         }
 
         var deletions = expandMissingDirectories(state: &state)
@@ -324,7 +326,8 @@ extension Enumerator {
         let changes = readResult.changes ?? ChangeSet()
         state.createdAndUpdated.append(contentsOf: changes.created + changes.updated)
         state.missing.append(contentsOf: changes.deleted)
-        if !changes.deleted.isEmpty {
+        state.alreadyDeletedOcIds.formUnion(changes.alreadyDeletedOcIds)
+        if changes.deleted.contains(where: { !changes.alreadyDeletedOcIds.contains($0.ocId) }) {
             state.tombstoningChains.formUnion(ancestorOcIds + [ocId])
         }
 

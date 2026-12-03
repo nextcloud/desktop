@@ -810,6 +810,33 @@ struct WorkingSetScanTests {
         #expect(manager.liveItemOccupies(serverUrl: p.remotePath, fileName: "f", otherThan: "f-new") == false, "Only the new file is live at the path.")
     }
 
+    @Test func aPassWhichStoppedEarlyReportsAnEarlierTombstoneDeletedAndRevivesOnlyItsOwn() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let g = makeFile("g", in: p)
+        let s = makeFolder("s", in: p)
+        let f = makeFile("f", in: s)
+        makeFolder("q", in: rootItem)
+        seedTree()
+        seed(f, downloaded: true)
+        // The system deleted f before the pass, as `Item.delete` does: the server removes it and the row is a tombstone.
+        s.removeChild(f)
+        #expect(manager.deleteItemMetadata(ocId: "f"))
+        // g goes on the server only, so the pass's own listing of p tombstones it; p's listing outlasts the budget, so q is not started.
+        p.removeChild(g)
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p", "/p/s"])
+        #expect(!cut.reported.contains("f"), "f was deleted before the pass; reviving it would hand it back as live.")
+        #expect(cut.deleted.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.deleted != false, "f is a tombstone, or gone once the deletion is acknowledged.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "s") != nil, "s tombstoned nothing live, so it keeps its state.")
+        #expect(!cut.deleted.contains("g"), "A pass which did not reach q cannot tell g's deletion from a move.")
+        #expect(manager.itemMetadata(ocId: "g")?.deleted == false, "The tombstone this pass wrote is revived.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "p") == nil, "p is forgotten, so the next pass decides about g.")
+    }
+
     @Test func aListingWhichOutlastsTheBudgetEveryPassDoesNotKeepItsSiblingWaiting() async throws {
         let p = makeFolder("p", in: rootItem)
         let d = makeFolder("d", in: p)

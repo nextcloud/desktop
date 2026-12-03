@@ -672,10 +672,11 @@ public final class FilesDatabaseManager: Sendable {
 
             // Stamped so the working-set derivation finds the deletion by date should the batch carrying it be lost.
             let deletionTime = Date()
-            let metadatasToDelete = processItemMetadatasToDelete(
+            let rowsNoLongerListed = processItemMetadatasToDelete(
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas
-            ).map {
+            )
+            let metadatasToDelete = rowsNoLongerListed.map {
                 var metadata = $0.metadata
                 metadata.deleted = true
                 metadata.syncTime = deletionTime
@@ -800,7 +801,10 @@ public final class FilesDatabaseManager: Sendable {
             let storedDeletions = try itemMetadatas(ocIds: metadatasToDelete.map(\.ocId), in: db)
 
             return ChangeSet(
-                created: metadatasToCreate, updated: metadatasToUpdate, deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 }
+                created: metadatasToCreate,
+                updated: metadatasToUpdate,
+                deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
+                alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
             )
         }
     }
