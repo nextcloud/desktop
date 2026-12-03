@@ -18,6 +18,7 @@
 #include "folder.h"
 #include "folderman.h"
 #include "logger.h"
+#include "networkinformation.h"
 #include "pushnotifications.h"
 #include "socketapi/socketapi.h"
 #include "theme.h"
@@ -508,8 +509,12 @@ Application::Application(int &argc, char **argv)
     QTimer::singleShot(0, this, &Application::slotCheckConnection);
 
     // Can't use onlineStateChanged because it is always true on modern systems because of many interfaces
-    connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
-        this, &Application::slotSystemOnlineConfigurationChanged);
+    const auto networkInformation = NetworkInformation::loadBackend();
+    if (networkInformation && networkInformation->supports(QNetworkInformation::Feature::Reachability)) {
+        connect(networkInformation, &QNetworkInformation::reachabilityChanged, this, &Application::slotSystemOnlineConfigurationChanged);
+    } else {
+        qCInfo(lcApplication) << "Network reachability is not reported, relying on periodic connection checks";
+    }
 
 #if defined(BUILD_UPDATER)
     // Update checks
@@ -894,14 +899,15 @@ void Application::slotCleanup()
 // FIXME: This is not ideal yet since a ConnectionValidator might already be running and is in
 // progress of timing out in some seconds.
 // Maybe we need 2 validators, one triggered by timer, one by network configuration changes?
-void Application::slotSystemOnlineConfigurationChanged()
+void Application::slotSystemOnlineConfigurationChanged(QNetworkInformation::Reachability reachability)
 {
-    if (QNetworkInformation::instance()->reachability() == QNetworkInformation::Reachability::Site ||
-            QNetworkInformation::instance()->reachability() == QNetworkInformation::Reachability::Online) {
-        const auto list = AccountManager::instance()->accounts();
-        for (const auto &accountState : list) {
-            accountState->systemOnlineConfigurationChanged();
-        }
+    if (!NetworkInformation::isReachable(reachability)) {
+        return;
+    }
+
+    const auto list = AccountManager::instance()->accounts();
+    for (const auto &accountState : list) {
+        accountState->systemOnlineConfigurationChanged();
     }
 }
 

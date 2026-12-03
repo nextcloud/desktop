@@ -126,6 +126,8 @@ set(client_SRCS
     lockwatcher.cpp
     logbrowser.h
     logbrowser.cpp
+    networkinformation.h
+    networkinformation.cpp
     networksettings.h
     networksettings.cpp
     ocsnavigationappsjob.h
