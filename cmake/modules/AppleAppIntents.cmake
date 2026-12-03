@@ -1,20 +1,55 @@
 # SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# Locate `appintentsmetadataprocessor` once. It only ships with Xcode, not with the
-# Command Line Tools.
-if(NOT APP_INTENTS_METADATA_PROCESSOR)
-    execute_process(
-        COMMAND xcrun --find appintentsmetadataprocessor
-        OUTPUT_VARIABLE _processor_path
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        RESULT_VARIABLE _processor_lookup
-        ERROR_QUIET)
-    if(NOT _processor_lookup EQUAL 0 OR NOT EXISTS "${_processor_path}")
-        message(FATAL_ERROR "appintentsmetadataprocessor not found. Install Xcode, or configure with -DBUILD_MACOS_APP_INTENTS=OFF.")
+# Check whether this build environment can build App Intents.
+#
+#   check_app_intents_requirements(<supported_var> <reason_var>)
+#
+# Sets <supported_var> to TRUE or FALSE and, when FALSE, <reason_var> to a sentence that says
+# what is missing. Also caches the path of `appintentsmetadataprocessor` once found.
+function(check_app_intents_requirements supported_var reason_var)
+    set(${supported_var} FALSE PARENT_SCOPE)
+
+    # Swift_COMPILATION_MODE needs policy CMP0157.
+    if(NOT POLICY CMP0157)
+        set(${reason_var} "they need CMake 3.29 or newer" PARENT_SCOPE)
+        return()
     endif()
-    set(APP_INTENTS_METADATA_PROCESSOR "${_processor_path}" CACHE FILEPATH "Apple App Intents metadata processor")
-endif()
+
+    # Swift compiles one architecture per invocation.
+    list(LENGTH CMAKE_OSX_ARCHITECTURES _architecture_count)
+    if(_architecture_count GREATER 1)
+        set(${reason_var} "they can only be built for one architecture at a time, not for ${CMAKE_OSX_ARCHITECTURES}" PARENT_SCOPE)
+        return()
+    endif()
+
+    execute_process(
+        COMMAND xcrun --find swiftc
+        OUTPUT_QUIET
+        ERROR_QUIET
+        RESULT_VARIABLE _swiftc_lookup)
+    if(NOT _swiftc_lookup EQUAL 0)
+        set(${reason_var} "no Swift compiler was found" PARENT_SCOPE)
+        return()
+    endif()
+
+    # The processor ships with Xcode only, not with the Command Line Tools.
+    if(NOT EXISTS "${APP_INTENTS_METADATA_PROCESSOR}")
+        execute_process(
+            COMMAND xcrun --find appintentsmetadataprocessor
+            OUTPUT_VARIABLE _processor_path
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _processor_lookup
+            ERROR_QUIET)
+        if(NOT _processor_lookup EQUAL 0 OR NOT EXISTS "${_processor_path}")
+            set(${reason_var} "appintentsmetadataprocessor was not found, which comes with Xcode" PARENT_SCOPE)
+            return()
+        endif()
+        set(APP_INTENTS_METADATA_PROCESSOR "${_processor_path}" CACHE FILEPATH "Apple App Intents metadata processor" FORCE)
+    endif()
+
+    set(${supported_var} TRUE PARENT_SCOPE)
+endfunction()
 
 # Build the App Intents of an object library of Swift sources into a macOS app bundle target,
 # and add the Metadata.appintents directory through which the system discovers them.
@@ -26,8 +61,9 @@ endif()
 # the Swift compiler records the compile-time values of every type that conforms to one of the
 # App Intents protocols, and appintentsmetadataprocessor turns them into the metadata.
 #
-# The library needs its Swift_MODULE_NAME set. Swift must be enabled with policy CMP0157 set
-# to NEW, for Swift_COMPILATION_MODE.
+# Only call it when check_app_intents_requirements() succeeded. The library needs its
+# Swift_MODULE_NAME set. Swift must be enabled with policy CMP0157 set to NEW, for
+# Swift_COMPILATION_MODE.
 function(add_app_intents target library)
     get_target_property(_module_name ${library} Swift_MODULE_NAME)
     get_target_property(_library_sources ${library} SOURCES)
@@ -41,10 +77,6 @@ function(add_app_intents target library)
     set(_metadata_dir "${_work_dir}/Metadata.appintents")
     set(_metadata_files "${_metadata_dir}/extract.actionsdata" "${_metadata_dir}/version.json")
 
-    list(LENGTH CMAKE_OSX_ARCHITECTURES _architecture_count)
-    if(_architecture_count GREATER 1)
-        message(FATAL_ERROR "The App Intents can only be built for one architecture at a time, not for ${CMAKE_OSX_ARCHITECTURES}. Configure with -DBUILD_MACOS_APP_INTENTS=OFF for a multi-architecture build.")
-    endif()
     set(_architecture ${CMAKE_OSX_ARCHITECTURES})
     if(NOT _architecture)
         set(_architecture ${CMAKE_HOST_SYSTEM_PROCESSOR})

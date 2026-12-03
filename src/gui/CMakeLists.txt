@@ -773,9 +773,6 @@ target_link_libraries(nextcloud PRIVATE
 target_compile_definitions(nextcloud PRIVATE QT_NO_KEYWORDS)
 
 if(APPLE AND BUILD_MACOS_APP_INTENTS)
-    if(NOT POLICY CMP0157)
-        message(FATAL_ERROR "The macOS App Intents need CMake 3.29 or newer, or configure with -DBUILD_MACOS_APP_INTENTS=OFF.")
-    endif()
     cmake_policy(SET CMP0157 NEW)
     enable_language(Swift)
     include(AppleAppIntents)

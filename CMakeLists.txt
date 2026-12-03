@@ -210,9 +210,21 @@ option(BUILD_SHELL_INTEGRATION_DOLPHIN "BUILD_SHELL_INTEGRATION_DOLPHIN" ON)
 # this options builds the nautilus (like) integration plugins
 option(BUILD_SHELL_INTEGRATION_NAUTILUS "BUILD_SHELL_INTEGRATION_NAUTILUS" ON)
 
+# this option builds the macOS Shortcuts, Siri, Spotlight and Focus filter actions.
+# Unless set explicitly, it follows whether the build environment supports them, on every
+# configure, so it turns on by itself once the environment is upgraded.
 if(APPLE)
-    # this option builds the macOS Shortcuts, Siri, Spotlight and Focus filter actions (needs Xcode)
-    option(BUILD_MACOS_APP_INTENTS "BUILD_MACOS_APP_INTENTS" ON)
+    include(AppleAppIntents)
+    check_app_intents_requirements(_app_intents_supported _app_intents_unsupported_reason)
+    if(NOT DEFINED BUILD_MACOS_APP_INTENTS)
+        set(BUILD_MACOS_APP_INTENTS ${_app_intents_supported})
+        if(NOT _app_intents_supported)
+            message(WARNING "Building without the macOS App Intents (Shortcuts, Siri and Focus filter actions): ${_app_intents_unsupported_reason}.")
+        endif()
+    elseif(BUILD_MACOS_APP_INTENTS AND NOT _app_intents_supported)
+        message(FATAL_ERROR "BUILD_MACOS_APP_INTENTS is ON, but the macOS App Intents cannot be built: ${_app_intents_unsupported_reason}.")
+    endif()
+    message(STATUS "Build the macOS App Intents: ${BUILD_MACOS_APP_INTENTS}")
 endif()
 
 # this option builds the client
