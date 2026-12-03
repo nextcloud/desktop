@@ -25,7 +25,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
     name: Test mac-crafter
     timeout-minutes: 15
-    runs-on: macos-26
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: admin/osx/mac-crafter

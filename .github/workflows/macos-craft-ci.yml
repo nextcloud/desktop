@@ -16,7 +16,7 @@ jobs:
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
     name: Set up Craft and install dependencies
     timeout-minutes: 60
-    runs-on: macos-15
+    runs-on: xcode-27
     env:
       CRAFT_TARGET: macos-clang-arm64
       CRAFT_MASTER_LOCATION: ${{ github.workspace }}/CraftMaster
@@ -44,14 +44,12 @@ jobs:
           key: ${{ runner.os }}-craft-${{ hashFiles(env.CRAFT_MASTER_CONFIG) }}
           lookup-only: true
 
-      - name: List Xcode installations
+      - name: Setup Xcode
         if: steps.cache-craft-restore.outputs.cache-hit != 'true'
-        run: sudo ls -1 /Applications | grep "Xcode"
-
-      - name: Select Xcode 16.3
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
-        run: sudo xcode-select -s /Applications/Xcode_16.3.app/Contents/Developer
-
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      
       - name: Set up Python ${{ env.PYTHON_VERSION }}
         if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
