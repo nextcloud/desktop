@@ -357,7 +357,7 @@ extension Enumerator {
             logger.error("Received no items.", [.url: serverUrl])
             // This is technically possible when doing a paginated request with the index too high.
             // It's technically not an error reply.
-            return RemoteReadResult(metadatas: [], nextPage: nextPage)
+            return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {

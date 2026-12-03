@@ -133,6 +133,47 @@ struct PaginatedEnumerationTests {
         )
     }
 
+    @Test func anAnswerWithoutAnyEntryTombstonesNothing() async throws {
+        // A proxy's login page answers the first request with status 200, which reads as a listing without even the folder.
+        remoteInterface.answersWithoutEntriesFromPage = 0
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.isEmpty)
+        for ocId in ["f0", "f6", "gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "An answer without the folder itself is no listing of it.")
+        }
+    }
+
+    @Test func anEmptyPageShortOfTheReportedTotalTombstonesNothing() async throws {
+        // The folder and nine children make ten entries. The first two pages carry six, and the third answers without any entry.
+        for index in 7 ..< 9 {
+            folder.addChild(MockRemoteItem(
+                identifier: "f\(index)", name: "f\(index).txt", remotePath: folder.remotePath + "/f\(index).txt", data: Data([UInt8(index)]),
+                account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+            ))
+        }
+        remoteInterface.answersWithoutEntriesFromPage = 2
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.observedPages.count == 3)
+        #expect(observer.items.count == 5, "The folder and five children came before the empty page.")
+        for ocId in ["f5", "f6", "f7", "f8", "gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "Six of the ten entries the server counted do not show that \(ocId) is gone.")
+        }
+    }
+
     @Test func aTruncatedPageWithASecondMountConcludesNothing() async throws {
         // The listing ends with a first page which carries no pagination headers. One of its entries is a second mount of a folder stored at the root, which the read leaves out, so the page holds fewer items than the server sent.
         remoteInterface.paginationPageLimit = 1

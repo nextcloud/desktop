@@ -186,6 +186,14 @@ extension Enumerator {
                 nextPage = nil
                 listingReachedTheEnd = true
             }
+
+            // Every listing holds the directory itself on its first page, and pages short of the total the server reported lost entries on the way. A proxy's login page served with status 200 is read as a successful listing without a single entry.
+            if cursor.index == 0, entriesReturned == 0 {
+                listingReachedTheEnd = false
+            }
+            if let serverItemTotal, cursor.index * pageItemCount + entriesReturned < serverItemTotal {
+                listingReachedTheEnd = false
+            }
             nextPage?.startedAt = listingStart
 
             if pageSettings != nil, nextPage == nil, let listingStart {

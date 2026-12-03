@@ -622,6 +622,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// itself always sends `X-NC-Paginate` on a follow-up page.
     public var paginationPageLimit: Int?
 
+    /// When set, pages from this index on answer with success but carry no entry and no pagination headers, as NextcloudKit
+    /// reads a response which is no WebDAV listing, such as a proxy's login page served with status 200.
+    public var answersWithoutEntriesFromPage: Int?
+
     private let readOperationCountLock = NSLock()
     private var lockedReadOperationCount = 0
     private var lockedPaginatedReadTokens: [String?] = []
@@ -1381,6 +1385,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             {
                 return (account.ncKitAccount, [], nil, .invalidData)
             }
+            let pageIndex = itemCount > 0 && itemCount != .max ? firstItem / itemCount : 0
+            if let answersWithoutEntriesFromPage, pageIndex >= answersWithoutEntriesFromPage {
+                return (account.ncKitAccount, [], generateResponse(itemCount: 0, finalPage: true, paginationHeaders: false), .success)
+            }
             var files = files
             if servesFollowUpPagesFromTheFirstListing, pagination, options.paginate {
                 if options.paginateToken == nil || !omitsTokenOnFollowUpPages {
@@ -1397,7 +1405,6 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             let lastItem = min(firstItem + itemCount, files.count) - 1
             assert(firstItem <= lastItem)
             let itemsPage = Array(files[firstItem ... lastItem])
-            let pageIndex = itemCount > 0 && itemCount != .max ? firstItem / itemCount : 0
             let truncated = paginationPageLimit.map { pageIndex + 1 >= $0 } ?? false
             let responseData = generateResponse(itemCount: files.count, finalPage: reachedEnd || truncated, paginationHeaders: !truncated)
             return (account.ncKitAccount, itemsPage, responseData, .success)
