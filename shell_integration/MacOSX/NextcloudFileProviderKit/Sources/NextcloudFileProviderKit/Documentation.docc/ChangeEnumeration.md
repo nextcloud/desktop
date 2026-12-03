@@ -162,7 +162,9 @@ the scan lists the account root and descends only where that is needed:
   the directory is not a mount point. A tree walk through Finder therefore
   leaves nothing unreconciled behind; without this, every visited directory
   waited for the first change under its parent, and that pass then listed
-  all of them at once.
+  all of them at once. The first visit of a directory brings its subtree into
+  the scan's scope, so when its listing does not reconcile it, as when the
+  system stops after the first page, it forgets the states of its ancestors.
 
 The listings write the rows they return like a folder enumeration does, so a
 file which changed is persisted and reported by its parent's listing. A

@@ -393,6 +393,32 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(stamp(x) == nil, "The last page listed the children at the old path.")
     }
 
+    @Test func aFirstVisitWhoseListingStopsAfterItsFirstPageLeavesTheAncestorsToTheScan() async throws {
+        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        for index in 0 ..< 7 {
+            makeFile("f\(index)", in: b)
+        }
+        try await enumerate(rootItem)
+        try await enumerate(a)
+        #expect(stamp(a) == "a-v1|RGDNVW", "Nothing below a was tracked when a was listed.")
+
+        // The mock serves one paginated listing at a time, so only b is read through the paginating interface; both read the same tree.
+        await usePaginatedServer(paginating)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(b.identifier), account: account, remoteInterface: paginating, dbManager: manager,
+            pageSize: 3, log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: enumerator).enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        #expect(stamp(a) == nil, "b's first visit brought its subtree into the scope of the scan.")
+        let first = try await pass()
+        #expect(first.paths == ["", "/a", "/a/b"])
+        #expect(first.reported.contains("f6"), "The scan reads what the system never asked for.")
+    }
+
     @Test func aPaginatedEnumerationReconcilesOnItsLastPage() async throws {
         let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
         paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)

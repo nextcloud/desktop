@@ -96,6 +96,22 @@ extension DatabaseTestSuites {
             #expect(manager.scannedRemoteStates() == [:])
         }
 
+        @Test func anEnumeratedDirectoryIsNotRecordedOverAVisitedDirectoryBelowWhichIsNotReconciled() throws {
+            let root = DatabaseTestSuites.account.davFilesUrl
+            let a = makeDirectory(ocId: "a", fileName: "a")
+            try manager.insertForTesting(a)
+            try manager.insertForTesting(makeDirectory(ocId: "b", fileName: "b", serverUrl: root + "/a"))
+            try manager.insertForTesting(makeDirectory(ocId: "c", fileName: "c", serverUrl: root + "/a/b", visited: true))
+
+            #expect(manager.recordEnumeratedDirectoryState("a-state", of: a) == false)
+            #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil, "c's first visit was stored after a's listing read the rows below it.")
+
+            manager.recordScannedRemoteStates(["c": "c-state"], forgetting: [])
+
+            #expect(manager.recordEnumeratedDirectoryState("a-state", of: a))
+            #expect(manager.scannedRemoteStateForTesting(ocId: "a") == "a-state")
+        }
+
         @Test func materialisedItemsBelowADirectoryAreFound() throws {
             let root = DatabaseTestSuites.account.davFilesUrl
             try manager.insertForTesting(makeDirectory(ocId: "a", fileName: "a"))
