@@ -5,6 +5,8 @@
 
 #import "nchoverview.h"
 
+#import "trayaccountpopupviewutils.h"
+
 static_assert(__has_feature(objc_arc), "The native tray hover view requires ARC.");
 
 @implementation NCHoverView
@@ -21,7 +23,8 @@ static_assert(__has_feature(objc_arc), "The native tray hover view requires ARC.
 
 - (void)mouseEntered:(NSEvent *)event
 {
-    self.layer.backgroundColor = [NSColor.labelColor colorWithAlphaComponent:0.08].CGColor;
+    OCC::Mac::TrayPopupViewUtils::applyHoverColor(self.layer, self.effectiveAppearance,
+                                                  NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast);
 }
 
 - (void)mouseExited:(NSEvent *)event

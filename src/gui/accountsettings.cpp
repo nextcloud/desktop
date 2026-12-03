@@ -1254,7 +1254,6 @@ void AccountSettings::displayMnemonic(const QString &mnemonic)
 
     ui.mnemonicTextEdit->setFont(monoFont);
     ui.mnemonicTextEdit->setPlainText(mnemonic);
-    ui.mnemonicTextEdit->setStyleSheet(QStringLiteral("QTextEdit{ color: black; background: lightgrey; border-style: inset;}"));
 
     const auto textHeight = mnemonicVisibleLineCount * ui.mnemonicTextEdit->fontMetrics().lineSpacing();
     const auto documentMargins = 2.0 * ui.mnemonicTextEdit->document()->documentMargin();
