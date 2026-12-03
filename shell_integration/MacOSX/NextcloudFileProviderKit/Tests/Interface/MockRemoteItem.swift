@@ -28,6 +28,8 @@ public class MockRemoteItem: Equatable {
     public var permissions = "RGDNVW"
     /// The permissions the parent's listing reports for the item, when they differ, as the server does for a mount point.
     public var permissionsAsListedByParent: String?
+    /// The version the parent's listing reports for the item, when it differs from the one its own listing reports.
+    public var versionIdentifierAsListedByParent: String?
     /// The mount type the server reports, `""` for the user's own storage.
     public var mountType = ""
     public var size: Int64 {
@@ -198,7 +200,7 @@ public class MockRemoteItem: Equatable {
         file.directory = isRoot ? false : directory
         file.permissions = asListedByParent ? permissionsAsListedByParent ?? permissions : permissions
         file.mountType = mountType
-        file.etag = versionIdentifier
+        file.etag = asListedByParent ? versionIdentifierAsListedByParent ?? versionIdentifier : versionIdentifier
         file.ocId = identifier
         file.fileId = identifier.replacingOccurrences(of: trashedItemIdSuffix, with: "")
         file.serverUrl = isRoot ? "\(serverUrl)/remote.php/dav/files/\(userId)" : parent?.remotePath ?? serverUrl

@@ -673,6 +673,7 @@ struct WorkingSetScanTests {
         let mount = makeFolder("mount", in: rootItem)
         mount.permissions = "SRGDNVCK"
         mount.permissionsAsListedByParent = "SRGNV"
+        mount.versionIdentifierAsListedByParent = "mount-v1-listed"
         let f = makeFile("f", in: mount)
         seed(rootItem, visited: true)
         seed(mount, visited: true)
@@ -682,7 +683,7 @@ struct WorkingSetScanTests {
         let idle = try await pass(from: warmAnchor)
 
         #expect(idle.paths == [""], "The server rewrites a mount point's permissions in its parent's listing; the walk compares against that view.")
-        #expect(manager.scannedRemoteStateForTesting(ocId: "mount") == "mount-v1|SRGNV")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "mount") == "mount-v1-listed|SRGNV")
     }
 
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {
