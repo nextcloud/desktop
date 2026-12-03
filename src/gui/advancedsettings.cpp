@@ -9,17 +9,18 @@
 #include "accountmanager.h"
 #include "application.h"
 #include "capabilities.h"
+#include "common/syncjournaldb.h"
 #include "common/utility.h"
 #include "common/vfs.h"
 #include "configfile.h"
-#include "folderman.h"
 #include "folder.h"
+#include "folderman.h"
 #include "ignorelisteditor.h"
 #include "logger.h"
 #include "owncloudgui.h"
 #include "settingspanelstyle.h"
+#include "syncoptions.h"
 #include "theme.h"
-#include "common/syncjournaldb.h"
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "macOS/fileproviderutils.h"
@@ -221,6 +222,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->existingFolderLimitLabel->setWordWrap(true);
     _ui->stopExistingFolderNowBigSyncLabel->setWordWrap(true);
     _ui->labelInterval->setWordWrap(true);
+    _ui->parallelNetworkJobsLabel->setWordWrap(true);
     _ui->newExternalStorageLabel->setWordWrap(true);
     _ui->moveFilesToTrashLabel->setWordWrap(true);
     _ui->showInExplorerNavigationPaneLabel->setWordWrap(true);
@@ -228,10 +230,13 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->newFolderLimitRow->setStretch(0, 1);
     _ui->existingFolderLimitRow->setStretch(0, 1);
     _ui->stopExistingFolderNowBigSyncRow->setStretch(0, 1);
+    _ui->parallelNetworkJobsRow->setStretch(0, 1);
     _ui->remotePollIntervalRow->setStretch(2, 1);
     _ui->newExternalStorageRow->setStretch(0, 1);
     _ui->moveFilesToTrashRow->setStretch(0, 1);
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
+
+    _ui->parallelNetworkJobsSpinBox->setRange(SyncOptions::parallelNetworkJobsAutomatic, SyncOptions::parallelNetworkJobsLimitMax);
 
     //: Name of the Advanced settings feature.
     auto *advancedActionsLabel = new QLabel(tr("Advanced"), this);
@@ -242,6 +247,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->newFolderLimitSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->existingFolderLimitCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->stopExistingFolderNowBigSyncCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
+    connect(_ui->parallelNetworkJobsSpinBox, &QSpinBox::valueChanged, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->newExternalStorage, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
@@ -351,6 +357,8 @@ void AdvancedSettings::loadMiscSettings()
     _ui->existingFolderLimitLabel->setEnabled(_ui->existingFolderLimitCheckBox->isEnabled());
     _ui->stopExistingFolderNowBigSyncLabel->setEnabled(_ui->stopExistingFolderNowBigSyncCheckBox->isEnabled());
 
+    _ui->parallelNetworkJobsSpinBox->setValue(cfgFile.maxParallelNetworkJobs());
+
     const auto interval = cfgFile.remotePollInterval();
     _ui->remotePollIntervalSpinBox->setValue(static_cast<int>(interval.count() / 1000));
     updatePollIntervalVisibility();
@@ -387,6 +395,10 @@ void AdvancedSettings::saveMiscSettings()
     }
     if (cfgFile.stopSyncingExistingFoldersOverLimit() != stopSyncingExistingFoldersOverLimit) {
         cfgFile.setStopSyncingExistingFoldersOverLimit(stopSyncingExistingFoldersOverLimit);
+    }
+    const auto maxParallelNetworkJobs = _ui->parallelNetworkJobsSpinBox->value();
+    if (cfgFile.maxParallelNetworkJobs() != maxParallelNetworkJobs) {
+        cfgFile.setMaxParallelNetworkJobs(maxParallelNetworkJobs);
     }
 
     _ui->existingFolderLimitCheckBox->setEnabled(newFolderLimitEnabled && !cfgFile.isEnforced(QLatin1String(ConfigFile::notifyExistingFoldersOverLimitC)));

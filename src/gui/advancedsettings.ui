@@ -163,6 +163,47 @@
        </widget>
       </item>
       <item>
+       <widget class="QFrame" name="parallelNetworkJobsSeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="parallelNetworkJobsRow">
+        <item>
+         <widget class="QLabel" name="parallelNetworkJobsLabel">
+          <property name="text">
+           <string>Maximum parallel network requests</string>
+          </property>
+          <property name="buddy">
+           <cstring>parallelNetworkJobsSpinBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="parallelNetworkJobsSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QSpinBox" name="parallelNetworkJobsSpinBox">
+          <property name="toolTip">
+           <string>Fewer parallel requests reduce the load on the server. A limit announced by the server is never exceeded. Large uploads and downloads use up to half of them, at most three, and only one while a bandwidth limit is set. Changes apply from the next sync.</string>
+          </property>
+          <property name="specialValueText">
+           <string extracomment="Shown instead of a number when the client chooses the number of parallel network requests itself">Automatic</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
        <widget class="QFrame" name="remotePollIntervalSeparator">
         <property name="frameShape">
          <enum>QFrame::Shape::HLine</enum>
@@ -471,6 +512,7 @@
   <tabstop>newFolderLimitSpinBox</tabstop>
   <tabstop>existingFolderLimitCheckBox</tabstop>
   <tabstop>stopExistingFolderNowBigSyncCheckBox</tabstop>
+  <tabstop>parallelNetworkJobsSpinBox</tabstop>
   <tabstop>remotePollIntervalSpinBox</tabstop>
   <tabstop>newExternalStorage</tabstop>
   <tabstop>moveFilesToTrashCheckBox</tabstop>

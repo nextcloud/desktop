@@ -55,8 +55,17 @@ public:
      */
     std::chrono::milliseconds _targetChunkUploadDuration = std::chrono::minutes(1);
 
+    /** Automatic number of parallel network jobs when the server announces no maximum */
+    static constexpr auto parallelNetworkJobsHttp1 = 6;
+    static constexpr auto parallelNetworkJobsHttp2 = 20;
+
+    /** A configured limit of parallel network jobs that selects the automatic number */
+    static constexpr auto parallelNetworkJobsAutomatic = 0;
+    /** The highest configurable limit of parallel network jobs */
+    static constexpr auto parallelNetworkJobsLimitMax = 20;
+
     /** The maximum number of active jobs in parallel  */
-    int _parallelNetworkJobs = 6;
+    int _parallelNetworkJobs = parallelNetworkJobsHttp1;
 
     static constexpr auto chunkV2MinChunkSize = 5LL * 1000LL * 1000LL; // 5 MB
     static constexpr auto chunkV2MaxChunkSize = 5LL * 1000LL * 1000LL * 1000LL; // 5 GB
@@ -68,6 +77,16 @@ public:
     /** The maximum chunk size in bytes for chunked uploads */
     [[nodiscard]] qint64 maxChunkSize() const;
     void setMaxChunkSize(const qint64 maxChunkSize);
+
+    /** The number of parallel network jobs for _parallelNetworkJobs.
+     *
+     * A \a configuredLimit of parallelNetworkJobsAutomatic or less selects the automatic number:
+     * \a serverMaxConcurrentUploads if the server announces it, otherwise a number depending on
+     * \a isHttp2Supported. A higher \a configuredLimit is used up to parallelNetworkJobsLimitMax
+     * and never above \a serverMaxConcurrentUploads, which is the server's own limit.
+     * OWNCLOUD_MAX_PARALLEL, read by fillFromEnvironmentVariables(), takes precedence over the result.
+     */
+    [[nodiscard]] static int parallelNetworkJobs(int configuredLimit, int serverMaxConcurrentUploads, bool isHttp2Supported);
 
     /** Reads settings from env vars where available.
      *

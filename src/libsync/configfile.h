@@ -160,6 +160,9 @@ public:
     [[nodiscard]] int downloadLimit() const;
     void setUploadLimit(int kbytes);
     void setDownloadLimit(int kbytes);
+    /** Limit of parallel network jobs during a sync, SyncOptions::parallelNetworkJobsAutomatic if not limited */
+    [[nodiscard]] int maxParallelNetworkJobs() const;
+    void setMaxParallelNetworkJobs(int jobs);
     /** [checked, size in MB] **/
     [[nodiscard]] QPair<bool, qint64> newBigFolderSizeLimit() const;
     void setNewBigFolderSizeLimit(bool isChecked, qint64 mbytes);

@@ -8,8 +8,9 @@
  * any purpose.
  */
 
-#include <QtTest>
 #include <QDebug>
+#include <QScopeGuard>
+#include <QtTest>
 
 #include "accessmanager.h"
 #include "creds/webflowcredentials.h"
@@ -41,6 +42,77 @@ private Q_SLOTS:
         OCC::Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void testParallelNetworkJobs_data()
+    {
+        QTest::addColumn<int>("configuredLimit");
+        QTest::addColumn<int>("serverMaxConcurrentUploads");
+        QTest::addColumn<bool>("isHttp2Supported");
+        QTest::addColumn<QByteArray>("environmentLimit");
+        QTest::addColumn<int>("bandwidthLimit");
+        QTest::addColumn<int>("expectedJobs");
+        QTest::addColumn<int>("expectedTransferJobs");
+
+        constexpr auto automatic = SyncOptions::parallelNetworkJobsAutomatic;
+        constexpr auto limitMax = SyncOptions::parallelNetworkJobsLimitMax;
+        constexpr auto http1 = SyncOptions::parallelNetworkJobsHttp1;
+        constexpr auto http2 = SyncOptions::parallelNetworkJobsHttp2;
+        constexpr auto serverMax = 5;
+        constexpr auto transferJobsCap = 3;
+        constexpr auto bandwidthLimit = 100;
+
+        QTest::newRow("automatic without HTTP/2") << automatic << 0 << false << QByteArray() << 0 << http1 << transferJobsCap;
+        QTest::newRow("automatic with HTTP/2") << automatic << 0 << true << QByteArray() << 0 << http2 << transferJobsCap;
+        QTest::newRow("automatic with server maximum") << automatic << serverMax << true << QByteArray() << 0 << serverMax << transferJobsCap;
+        QTest::newRow("negative is automatic") << -1 << 0 << false << QByteArray() << 0 << http1 << transferJobsCap;
+        QTest::newRow("configured 1") << 1 << serverMax << true << QByteArray() << 0 << 1 << 1;
+        QTest::newRow("configured 2") << 2 << 0 << true << QByteArray() << 0 << 2 << 1;
+        QTest::newRow("configured below server maximum") << 4 << serverMax << false << QByteArray() << 0 << 4 << 2;
+        QTest::newRow("configured above server maximum") << 8 << serverMax << false << QByteArray() << 0 << serverMax << transferJobsCap;
+        QTest::newRow("environment above server maximum") << 2 << serverMax << false << "8"_ba << 0 << 8 << transferJobsCap;
+        QTest::newRow("configured maximum") << limitMax << 0 << false << QByteArray() << 0 << limitMax << transferJobsCap;
+        QTest::newRow("configured above maximum") << limitMax + 1 << 0 << false << QByteArray() << 0 << limitMax << transferJobsCap;
+        QTest::newRow("environment overrides configured") << 2 << 0 << false << "8"_ba << 0 << 8 << transferJobsCap;
+        QTest::newRow("environment overrides automatic") << automatic << serverMax << true << "1"_ba << 0 << 1 << 1;
+        QTest::newRow("environment beyond configurable maximum") << 2 << 0 << false << "50"_ba << 0 << 50 << transferJobsCap;
+        QTest::newRow("environment 0 is ignored") << 2 << 0 << false << "0"_ba << 0 << 2 << 1;
+        QTest::newRow("environment not a number is ignored") << 4 << 0 << false << "many"_ba << 0 << 4 << 2;
+        QTest::newRow("bandwidth limit with automatic") << automatic << 0 << true << QByteArray() << bandwidthLimit << http2 << 1;
+        QTest::newRow("bandwidth limit with configured") << 4 << 0 << true << QByteArray() << bandwidthLimit << 4 << 1;
+    }
+
+    void testParallelNetworkJobs()
+    {
+        QFETCH(int, configuredLimit);
+        QFETCH(int, serverMaxConcurrentUploads);
+        QFETCH(bool, isHttp2Supported);
+        QFETCH(QByteArray, environmentLimit);
+        QFETCH(int, bandwidthLimit);
+        QFETCH(int, expectedJobs);
+        QFETCH(int, expectedTransferJobs);
+
+        static constexpr auto environmentVariable = "OWNCLOUD_MAX_PARALLEL";
+        if (environmentLimit.isNull()) {
+            qunsetenv(environmentVariable);
+        } else {
+            qputenv(environmentVariable, environmentLimit);
+        }
+        const auto unsetEnvironment = qScopeGuard([] {
+            qunsetenv(environmentVariable);
+        });
+
+        SyncOptions options;
+        options._parallelNetworkJobs = SyncOptions::parallelNetworkJobs(configuredLimit, serverMaxConcurrentUploads, isHttp2Supported);
+        options.fillFromEnvironmentVariables();
+        QCOMPARE(options._parallelNetworkJobs, expectedJobs);
+
+        QSet<QString> bulkUploadBlackList;
+        OwncloudPropagator propagator(Account::create(), u"local"_s, u"remote"_s, nullptr, bulkUploadBlackList);
+        propagator.setSyncOptions(options);
+        propagator._uploadLimit = bandwidthLimit;
+        QCOMPARE(propagator.hardMaximumActiveJob(), expectedJobs);
+        QCOMPARE(propagator.maximumActiveTransferJob(), expectedTransferJobs);
     }
 
     void testUpdateErrorFromSession()

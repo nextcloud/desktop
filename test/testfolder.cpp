@@ -7,8 +7,9 @@
  * any purpose.
  */
 
-#include <QtTest>
+#include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QtTest>
 
 #include "accountstate.h"
 #include "common/vfs.h"
@@ -16,7 +17,10 @@
 
 #include "account.h"
 #include "accountmanager.h"
+#include "configfile.h"
 #include "logger.h"
+#include "syncengine.h"
+#include "syncoptions.h"
 #include "theme.h"
 
 using namespace Qt::StringLiterals;
@@ -27,6 +31,8 @@ class TestFolder: public QObject
 {
     Q_OBJECT
 
+    QTemporaryDir _configDir;
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -34,6 +40,8 @@ private Q_SLOTS:
         OCC::Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(_configDir.isValid());
+        ConfigFile::setConfDir(_configDir.path());
     }
 
 #ifdef Q_OS_MACOS
@@ -96,6 +104,54 @@ private Q_SLOTS:
         QCOMPARE(folder2.sidebarDisplayName(), "Documents"_L1 + expectedSuffixAccount1);
         QCOMPARE(folder3.sidebarDisplayName(), "Photos/to_sort"_L1 + expectedSuffixAccount1);
         QCOMPARE(folder4.sidebarDisplayName(), appName + expectedSuffixAccount2);
+    }
+
+    // Precedence: OWNCLOUD_MAX_PARALLEL, then the configured limit, then the automatic number.
+    void test_parallelNetworkJobsFollowConfigAndEnvironment()
+    {
+        auto account = Account::create();
+        account->setUrl(QUrl(u"https://parallel.example.com"_s));
+        account->setHttp2Supported(true);
+        const auto accountState = AccountManager::instance()->addAccount(account);
+        QVERIFY(accountState);
+
+        QTemporaryDir localDir;
+        QVERIFY(localDir.isValid());
+        FolderDefinition definition;
+        definition.localPath = localDir.path();
+        definition.targetPath = u"/"_s;
+        definition.alias = u"parallel"_s;
+        const auto parallelNetworkJobs = [&definition, accountState] {
+            const Folder folder(definition, accountState, createVfsFromPlugin(Vfs::Off));
+            return folder.syncEngine().syncOptions()._parallelNetworkJobs;
+        };
+
+        static constexpr auto environmentVariable = "OWNCLOUD_MAX_PARALLEL";
+        qunsetenv(environmentVariable);
+        const auto unsetEnvironment = qScopeGuard([] {
+            qunsetenv(environmentVariable);
+        });
+
+        ConfigFile cfg;
+        QCOMPARE(cfg.maxParallelNetworkJobs(), SyncOptions::parallelNetworkJobsAutomatic);
+        QCOMPARE(parallelNetworkJobs(), SyncOptions::parallelNetworkJobsHttp2);
+
+        cfg.setMaxParallelNetworkJobs(1);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), 1);
+        QCOMPARE(parallelNetworkJobs(), 1);
+
+        cfg.setMaxParallelNetworkJobs(SyncOptions::parallelNetworkJobsLimitMax + 1);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), SyncOptions::parallelNetworkJobsLimitMax + 1);
+        QCOMPARE(parallelNetworkJobs(), SyncOptions::parallelNetworkJobsLimitMax);
+
+        cfg.setMaxParallelNetworkJobs(2);
+        qputenv(environmentVariable, "7");
+        QCOMPARE(parallelNetworkJobs(), 7);
+
+        qunsetenv(environmentVariable);
+        cfg.setMaxParallelNetworkJobs(SyncOptions::parallelNetworkJobsAutomatic);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), SyncOptions::parallelNetworkJobsAutomatic);
+        QCOMPARE(parallelNetworkJobs(), SyncOptions::parallelNetworkJobsHttp2);
     }
 };
 

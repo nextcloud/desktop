@@ -1283,10 +1283,8 @@ SyncOptions Folder::initializeSyncOptions() const
     opt._moveFilesToTrash = cfgFile.moveToTrash();
     opt._vfs = _vfs;
 
-    const auto capsMaxConcurrentChunkUploads = account->capabilities().maxConcurrentChunkUploads();
-    opt._parallelNetworkJobs = capsMaxConcurrentChunkUploads > 0
-        ? capsMaxConcurrentChunkUploads
-        : account->isHttp2Supported() ? 20 : 6;
+    opt._parallelNetworkJobs =
+        SyncOptions::parallelNetworkJobs(cfgFile.maxParallelNetworkJobs(), account->capabilities().maxConcurrentChunkUploads(), account->isHttp2Supported());
 
     // Chunk V2: Size of chunks must be between 5MB and 5GB, except for the last chunk which can be smaller
     const auto cfgMinChunkSize = cfgFile.minChunkSize();
