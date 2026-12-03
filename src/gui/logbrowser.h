@@ -33,7 +33,7 @@ public:
     ~LogBrowser() override;
 
 protected:
-    void closeEvent(QCloseEvent *) override;
+    void hideEvent(QHideEvent *event) override;
 };
 
 } // namespace
