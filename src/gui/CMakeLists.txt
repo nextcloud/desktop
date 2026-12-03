@@ -253,6 +253,8 @@ set(client_SRCS
     activity/sortedactivitylistmodel.cpp
     creds/credentialsfactory.h
     activity/talkreply.cpp
+    talk/sendtotalkmodel.h
+    talk/sendtotalkmodel.cpp
     creds/credentialsfactory.cpp
     creds/httpcredentialsgui.h
     creds/httpcredentialsgui.cpp

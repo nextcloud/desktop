@@ -11,6 +11,8 @@
 #include <QBuffer>
 #include <QJsonDocument>
 
+using namespace Qt::StringLiterals;
+
 namespace OCC {
 
 OcsShareJob::OcsShareJob(AccountPtr account)
@@ -158,10 +160,11 @@ void OcsShareJob::createSecureFileDropLinkShare(const QString &path, const QStri
 }
 
 void OcsShareJob::createShare(const QString &path,
-    const Share::ShareType shareType,
-    const QString &shareWith,
-    const Share::Permissions permissions,
-    const QString &password)
+                              const Share::ShareType shareType,
+                              const QString &shareWith,
+                              const Share::Permissions permissions,
+                              const QString &password,
+                              const QJsonObject &talkMetaData)
 {
     Q_UNUSED(permissions)
     setVerb("POST");
@@ -172,6 +175,10 @@ void OcsShareJob::createShare(const QString &path,
 
     if (!password.isEmpty()) {
         addParam(QString::fromLatin1("password"), password);
+    }
+
+    if (!talkMetaData.isEmpty()) {
+        addParam(u"talkMetaData"_s, QString::fromUtf8(QJsonDocument(talkMetaData).toJson(QJsonDocument::Compact)));
     }
 
     start();

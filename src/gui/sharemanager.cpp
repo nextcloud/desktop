@@ -437,12 +437,12 @@ void ShareManager::slotLinkShareCreated(const QJsonDocument &reply)
     updateFolder(_account, share->path());
 }
 
-
 void ShareManager::createShare(const QString &path,
-    const Share::ShareType shareType,
-    const QString shareWith,
-    const Share::Permissions desiredPermissions,
-    const QString &password)
+                               const Share::ShareType shareType,
+                               const QString shareWith,
+                               const Share::Permissions desiredPermissions,
+                               const QString &password,
+                               const QJsonObject &talkMetaData)
 {
     auto job = new OcsShareJob(_account);
     connect(job, &OcsJob::ocsError, this, &ShareManager::slotOcsError);
@@ -473,7 +473,7 @@ void ShareManager::createShare(const QString &path,
             auto *job = new OcsShareJob(_account);
             connect(job, &OcsShareJob::shareJobFinished, this, &ShareManager::slotShareCreated);
             connect(job, &OcsJob::ocsError, this, &ShareManager::slotOcsError);
-            job->createShare(path, shareType, shareWith, validPermissions, password);
+            job->createShare(path, shareType, shareWith, validPermissions, password, talkMetaData);
         });
     job->getSharedWithMe(path);
 }
