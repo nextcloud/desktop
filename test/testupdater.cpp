@@ -148,7 +148,7 @@ private Q_SLOTS:
         const auto arguments = OCUpdater::msiInstallerArguments(msiFile, logFile);
 
         // every path stays a single, unmodified argument: QProcess quotes it for CreateProcess
-        const auto expected = QStringList{u"/i"_s, msiFile, u"/L*V"_s, logFile};
+        const auto expected = QStringList{u"/i"_s, msiFile, u"/L*V"_s, logFile, u"NC_RELAUNCH_ON_FAILURE=1"_s};
         QCOMPARE(arguments, expected);
     }
 
@@ -159,7 +159,7 @@ private Q_SLOTS:
 
         const auto arguments = OCUpdater::msiInstallerArguments(msiFile, logFile);
 
-        QCOMPARE(arguments.size(), 4);
+        QCOMPARE(arguments.size(), 5);
         QCOMPARE(arguments.at(1), QDir::toNativeSeparators(msiFile));
         QCOMPARE(arguments.at(3), QDir::toNativeSeparators(logFile));
 #ifdef Q_OS_WIN

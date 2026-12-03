@@ -220,7 +220,8 @@ void OCUpdater::slotStartInstaller()
 
 QStringList OCUpdater::msiInstallerArguments(const QString &msiFile, const QString &logFile)
 {
-    return {QStringLiteral("/i"), QDir::toNativeSeparators(msiFile), QStringLiteral("/L*V"), QDir::toNativeSeparators(logFile)};
+    using namespace Qt::StringLiterals;
+    return {u"/i"_s, QDir::toNativeSeparators(msiFile), u"/L*V"_s, QDir::toNativeSeparators(logFile), u"NC_RELAUNCH_ON_FAILURE=1"_s};
 }
 
 void OCUpdater::checkForUpdate()
