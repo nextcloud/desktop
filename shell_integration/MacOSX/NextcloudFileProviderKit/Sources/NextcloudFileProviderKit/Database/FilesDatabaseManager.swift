@@ -523,7 +523,7 @@ public final class FilesDatabaseManager: Sendable {
         logger.debug("Added item metadata.", [.item: metadata.ocId, .name: metadata.fileName, .url: metadata.serverUrl])
     }
 
-    /// Live rows of the listed directory which the listing no longer contains. Rows already marked deleted were reported when they went missing.
+    /// Rows of the listed directory which the listing no longer contains. A row already marked deleted is returned again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row.
     private func processItemMetadatasToDelete(
         existingMetadatas: [ItemMetadataRecord],
         updatedMetadatas: [SendableItemMetadata]
@@ -531,7 +531,7 @@ public final class FilesDatabaseManager: Sendable {
         let updatedOcIds = Set(updatedMetadatas.map(\.ocId))
         var deletedMetadatas: [ItemMetadataRecord] = []
 
-        for existingMetadata in existingMetadatas where !updatedOcIds.contains(existingMetadata.ocId) && !existingMetadata.deleted {
+        for existingMetadata in existingMetadatas where !updatedOcIds.contains(existingMetadata.ocId) {
             deletedMetadatas.append(existingMetadata)
 
             logger.debug("Deleting item metadata during update.", [.item: existingMetadata.ocId])
