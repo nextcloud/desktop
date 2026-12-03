@@ -23,6 +23,8 @@ ApplicationWindow {
     property var accountState: null
     property string fileId: ""
 
+    readonly property color separatorColor: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, Style.fileVersionSeparatorOpacity)
+
     width: Style.fileVersionsWindowWidth
     height: Style.fileVersionsWindowHeight
     flags: Qt.Dialog
@@ -30,6 +32,19 @@ ApplicationWindow {
 
     //: Window title, %1 is the name of the file, e.g. "report.odt"
     title: qsTr("Previous versions of %1").arg(versionsModel.fileName)
+
+    // Asks before restoring the version in the given row, if it can be restored
+    function requestRestore(row) {
+        const version = versionsList.itemAtIndex(row);
+        if (!version || !version.canBeRestored) {
+            return;
+        }
+
+        restoreConfirmation.row = row;
+        restoreConfirmation.versionTitle = version.label !== "" ? version.modifiedText + " · " + version.label : version.modifiedText;
+        restoreConfirmation.previewSource = version.previewSource;
+        restoreConfirmation.open();
+    }
 
     Shortcut {
         sequences: [StandardKey.Close]
@@ -48,33 +63,97 @@ ApplicationWindow {
         objectName: "restoreConfirmation"
 
         property int row: -1
-        property string versionDate: ""
+        property string versionTitle: ""
+        property string previewSource: ""
 
-        anchors.centerIn: parent
-        width: parent.width - 2 * Style.standardSpacing
+        // Like a sheet on macOS, at the top of the window; centred elsewhere
+        x: (parent.width - width) / 2
+        y: Qt.platform.os === "osx" ? Style.standardSpacing : (parent.height - height) / 2
+        width: Math.min(parent.width - 2 * Style.standardSpacing, Style.fileVersionConfirmationWidth)
+        padding: 2 * Style.standardSpacing
         modal: true
+        focus: true
         title: qsTr("Restore this version?")
+        // The title is part of the content, next to the preview
+        header: null
 
-        EnforcedPlainTextLabel {
-            width: parent.width
-            wrapMode: Text.Wrap
-            //: %1 is the date and time of the version that will be restored
-            text: qsTr("The file on the server is replaced by the version from %1.").arg(restoreConfirmation.versionDate)
+        background: Rectangle {
+            color: palette.window
+            radius: Style.trayWindowRadius
+            border.color: root.separatorColor
+            border.width: Style.trayWindowBorderWidth
+        }
+
+        Overlay.modal: Rectangle {
+            color: Qt.rgba(palette.shadow.r, palette.shadow.g, palette.shadow.b, Style.fileVersionModalDimOpacity)
+        }
+
+        contentItem: RowLayout {
+            spacing: 2 * Style.standardSpacing
+
+            // Return confirms like the default button of a native alert, wherever the focus is
+            Shortcut {
+                sequences: ["Return", "Enter"]
+                enabled: restoreConfirmation.opened
+                onActivated: restoreConfirmation.accept()
+            }
+
+            FileVersionThumbnail {
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: Style.fileVersionConfirmationThumbnailSize
+                Layout.preferredHeight: Style.fileVersionConfirmationThumbnailSize
+                previewSource: restoreConfirmation.previewSource
+                fileIconSource: versionsModel.fileIconSource
+                borderColor: root.separatorColor
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Style.smallSpacing
+
+                EnforcedPlainTextLabel {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: restoreConfirmation.title
+                    font.bold: true
+                    Accessible.role: Accessible.Heading
+                }
+
+                EnforcedPlainTextLabel {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: restoreConfirmation.versionTitle
+                    color: palette.placeholderText
+                }
+
+                EnforcedPlainTextLabel {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("The file on the server is replaced by this version.")
+                }
+            }
         }
 
         footer: DialogButtonBox {
-            Button {
-                text: qsTr("Restore")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
+            padding: 2 * Style.standardSpacing
+            topPadding: 0
+            background: null
 
             Button {
                 text: qsTr("Cancel")
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
+
+            Button {
+                objectName: "restoreConfirmationButton"
+                text: qsTr("Restore")
+                focus: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
         }
 
         onAccepted: versionsModel.restoreVersion(restoreConfirmation.row)
+        onClosed: versionsList.forceActiveFocus()
     }
 
     ColumnLayout {
@@ -82,12 +161,25 @@ ApplicationWindow {
         anchors.margins: Style.standardSpacing
         spacing: Style.standardSpacing
 
-        EnforcedPlainTextLabel {
+        RowLayout {
             Layout.fillWidth: true
-            text: versionsModel.fileName
-            font.bold: true
-            elide: Text.ElideMiddle
-            Accessible.role: Accessible.Heading
+            spacing: Style.smallSpacing
+
+            Image {
+                Layout.preferredWidth: Style.trayListItemIconSize
+                Layout.preferredHeight: Style.trayListItemIconSize
+                source: versionsModel.fileIconSource
+                sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+                fillMode: Image.PreserveAspectFit
+            }
+
+            EnforcedPlainTextLabel {
+                Layout.fillWidth: true
+                text: versionsModel.fileName
+                font.bold: true
+                elide: Text.ElideMiddle
+                Accessible.role: Accessible.Heading
+            }
         }
 
         ErrorBox {
@@ -103,45 +195,73 @@ ApplicationWindow {
             wrapMode: Text.WordWrap
         }
 
-        ListView {
-            id: versionsList
-            objectName: "fileVersionsList"
-
+        Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            clip: true
-            model: versionsModel
-            keyNavigationEnabled: true
-            activeFocusOnTab: true
-            Accessible.role: Accessible.List
-            Accessible.name: qsTr("Previous versions")
+            color: palette.base
+            radius: Style.halfTrayWindowRadius
+            border.color: root.separatorColor
+            border.width: Style.trayWindowBorderWidth
 
-            ScrollBar.vertical: ScrollBar {}
+            ListView {
+                id: versionsList
+                objectName: "fileVersionsList"
 
-            delegate: FileVersionDelegate {
-                width: versionsList.width
-                restoreEnabled: versionsModel.canRestore && !versionsModel.busy
-                onRestoreRequested: (row, versionDate) => {
-                    restoreConfirmation.row = row;
-                    restoreConfirmation.versionDate = versionDate;
-                    restoreConfirmation.open();
+                anchors.fill: parent
+                anchors.margins: Style.trayWindowBorderWidth
+                topMargin: Style.smallSpacing
+                bottomMargin: Style.smallSpacing
+
+                clip: true
+                model: versionsModel
+                // Nothing is selected until the user picks a version
+                currentIndex: -1
+                focus: true
+                keyNavigationEnabled: true
+                activeFocusOnTab: true
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Previous versions")
+
+                Keys.onReturnPressed: root.requestRestore(versionsList.currentIndex)
+                Keys.onEnterPressed: root.requestRestore(versionsList.currentIndex)
+                Keys.onMenuPressed: {
+                    if (versionsList.currentItem) {
+                        versionsList.currentItem.openContextMenu(versionsList.currentItem.width / 2, versionsList.currentItem.height / 2);
+                    }
                 }
-            }
 
-            NCBusyIndicator {
-                anchors.centerIn: parent
-                running: versionsModel.busy && versionsList.count === 0
-                visible: running
-            }
+                ScrollBar.vertical: ScrollBar {}
 
-            EnforcedPlainTextLabel {
-                anchors.centerIn: parent
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                visible: !versionsModel.busy && versionsModel.errorMessage === "" && versionsList.count === 0
-                text: qsTr("There are no previous versions of this file.")
+                delegate: FileVersionDelegate {
+                    width: versionsList.width
+                    fileIconSource: versionsModel.fileIconSource
+                    restoreEnabled: versionsModel.canRestore && !versionsModel.busy
+                    onRestoreRequested: root.requestRestore(index)
+                }
+
+                Connections {
+                    target: versionsModel
+                    function onModelReset() {
+                        versionsList.currentIndex = -1;
+                    }
+                }
+
+                NCBusyIndicator {
+                    anchors.centerIn: parent
+                    running: versionsModel.busy && versionsList.count === 0
+                    visible: running
+                }
+
+                EnforcedPlainTextLabel {
+                    anchors.centerIn: parent
+                    width: parent.width - 2 * Style.standardSpacing
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: palette.placeholderText
+                    visible: !versionsModel.busy && versionsModel.errorMessage === "" && versionsList.count === 0
+                    text: qsTr("There are no previous versions of this file.")
+                }
             }
         }
 

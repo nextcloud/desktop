@@ -11,6 +11,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrlQuery>
 
 #include "configfile.h"
 #include "filedetails/fileversionsmodel.h"
@@ -44,8 +45,8 @@ QByteArray versionResponse(const QByteArray &versionId, const QByteArray &lastMo
 }
 
 // Versions as listed by a current server: the current version (with its author), a labeled
-// version by another user, and a version from before labels and authors existed.
-// The entries are deliberately not sorted by date.
+// version by another user with a preview, and a version from before labels and authors existed,
+// which the server cannot render a preview of. The entries are deliberately not sorted by date.
 QByteArray versionsListing()
 {
     return "<?xml version=\"1.0\"?>"
@@ -53,11 +54,12 @@ QByteArray versionsListing()
            "<d:response><d:href>" + QByteArray(versionsCollectionPathC) + "/</d:href>"
            "<d:propstat><d:prop><d:getlastmodified>Tue, 14 Nov 2023 22:18:20 GMT</d:getlastmodified></d:prop>"
            "<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
-           + versionResponse("1700000000", "Tue, 14 Nov 2023 22:13:20 GMT", "100")
+           + versionResponse("1700000000", "Tue, 14 Nov 2023 22:13:20 GMT", "100", "<nc:has-preview>false</nc:has-preview>")
            + versionResponse("1700000300", "Tue, 14 Nov 2023 22:18:20 GMT", "300",
                              "<nc:version-author>admin</nc:version-author>")
            + versionResponse("1700000200", "Tue, 14 Nov 2023 22:16:40 GMT", "200",
-                             "<nc:version-label>Final draft</nc:version-label><nc:version-author>alice</nc:version-author>")
+                             "<nc:version-label>Final draft</nc:version-label><nc:version-author>alice</nc:version-author>"
+                             "<nc:has-preview>true</nc:has-preview>")
            + "</d:multistatus>";
 }
 
@@ -76,6 +78,17 @@ QStringList menuItemsFor(const QString &localPath)
         return {};
     }
     return QString::fromUtf8(buffer.data()).split(u'\n', Qt::SkipEmptyParts);
+}
+
+QQuickWindow *findVersionsWindow(const QString &localPath)
+{
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (const auto window : windows) {
+        if (window->property("localPath").toString() == localPath) {
+            return qobject_cast<QQuickWindow *>(window);
+        }
+    }
+    return nullptr;
 }
 
 bool hasVersionsMenuItem(const QStringList &menuItems)
@@ -203,6 +216,7 @@ private Q_SLOTS:
         QTest::addColumn<qint64>("size");
         QTest::addColumn<QString>("author");
         QTest::addColumn<QString>("label");
+        QTest::addColumn<bool>("hasPreview");
 
         const QString collection = QString::fromLatin1(versionsCollectionPathC);
         const QVariantMap complete{
@@ -217,24 +231,34 @@ private Q_SLOTS:
         };
 
         QTest::newRow("label and author") << collection + u"/1700000000"_s << complete << true << u"1700000000"_s << qint64(1234) << u"alice"_s
-                                          << u"Final draft"_s;
+                                          << u"Final draft"_s << true;
         QTest::newRow("no label and author") << collection + u"/1700000000"_s << withoutMetadata << true << u"1700000000"_s << qint64(1234) << QString()
-                                             << QString();
+                                             << QString() << true;
         QTest::newRow("non-numeric version id") << collection + u"/3sL0qQ8.abc"_s << withoutMetadata << true << u"3sL0qQ8.abc"_s << qint64(1234) << QString()
-                                                << QString();
+                                                << QString() << true;
         auto invalidSize = withoutMetadata;
         invalidSize[u"getcontentlength"_s] = u"-1"_s;
-        QTest::newRow("invalid size") << collection + u"/1700000000"_s << invalidSize << true << u"1700000000"_s << qint64(-1) << QString() << QString();
+        QTest::newRow("invalid size") << collection + u"/1700000000"_s << invalidSize << true << u"1700000000"_s << qint64(-1) << QString() << QString()
+                                      << true;
 
-        QTest::newRow("collection itself") << collection << complete << false << QString() << qint64(-1) << QString() << QString();
-        QTest::newRow("nested entry") << collection + u"/1700000000/child"_s << complete << false << QString() << qint64(-1) << QString() << QString();
-        QTest::newRow("other file") << collection + u"0/1700000000"_s << complete << false << QString() << qint64(-1) << QString() << QString();
+        // has-preview is a JSON boolean for files and a plain Sabre boolean ("1" or empty) for versions
+        const QList<std::pair<QString, bool>> hasPreviewValues{{u"true"_s, true}, {u"1"_s, true}, {u"false"_s, false}, {QString(), false}};
+        for (const auto &[value, hasPreview] : hasPreviewValues) {
+            auto withPreviewInfo = withoutMetadata;
+            withPreviewInfo[u"has-preview"_s] = value;
+            QTest::addRow("has-preview \"%s\"", qPrintable(value))
+                << collection + u"/1700000000"_s << withPreviewInfo << true << u"1700000000"_s << qint64(1234) << QString() << QString() << hasPreview;
+        }
+
+        QTest::newRow("collection itself") << collection << complete << false << QString() << qint64(-1) << QString() << QString() << true;
+        QTest::newRow("nested entry") << collection + u"/1700000000/child"_s << complete << false << QString() << qint64(-1) << QString() << QString() << true;
+        QTest::newRow("other file") << collection + u"0/1700000000"_s << complete << false << QString() << qint64(-1) << QString() << QString() << true;
         auto missingDate = complete;
         missingDate.remove(u"getlastmodified"_s);
-        QTest::newRow("missing date") << collection + u"/1700000000"_s << missingDate << false << QString() << qint64(-1) << QString() << QString();
+        QTest::newRow("missing date") << collection + u"/1700000000"_s << missingDate << false << QString() << qint64(-1) << QString() << QString() << true;
         auto invalidDate = complete;
         invalidDate[u"getlastmodified"_s] = u"yesterday"_s;
-        QTest::newRow("invalid date") << collection + u"/1700000000"_s << invalidDate << false << QString() << qint64(-1) << QString() << QString();
+        QTest::newRow("invalid date") << collection + u"/1700000000"_s << invalidDate << false << QString() << qint64(-1) << QString() << QString() << true;
     }
 
     void testVersionFromPropfindEntry()
@@ -258,6 +282,7 @@ private Q_SLOTS:
         QTEST(version->size, "size");
         QTEST(version->author, "author");
         QTEST(version->label, "label");
+        QTEST(version->hasPreview, "hasPreview");
         QCOMPARE(version->modified, QDateTime::fromSecsSinceEpoch(1700000000, QTimeZone::UTC));
     }
 
@@ -270,6 +295,72 @@ private Q_SLOTS:
         const auto versionsUrl = FileVersionsModel::versionsUrl(account, "42");
         QCOMPARE(versionsUrl.toString(QUrl::FullyEncoded), u"https://example.com/nextcloud/remote.php/dav/versions/jane%20doe/versions/42"_s);
         QCOMPARE(FileVersionsModel::restoreDestination(account), u"/nextcloud/remote.php/dav/versions/jane doe/restore/target"_s);
+    }
+
+    void testPreviewUrls()
+    {
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://example.com/nextcloud"_s));
+
+        // The image provider splits its sources at ";", and "&" or "#" would end the value: all of them stay encoded.
+        const auto versionPreview = FileVersionsModel::versionPreviewUrl(account, u"/My Files/a;b&c#1.odt"_s, u"1700000200"_s);
+        QCOMPARE(versionPreview.toString(QUrl::FullyEncoded),
+                 u"https://example.com/nextcloud/index.php/apps/files_versions/preview"
+                 u"?file=%2FMy%20Files%2Fa%3Bb%26c%231.odt&version=1700000200&x=128&y=128"_s);
+        QCOMPARE(QUrlQuery(versionPreview).queryItemValue(u"file"_s, QUrl::FullyDecoded), u"/My Files/a;b&c#1.odt"_s);
+
+        QCOMPARE(FileVersionsModel::currentVersionPreviewUrl(account, "42").toString(QUrl::FullyEncoded),
+                 u"https://example.com/nextcloud/index.php/core/preview?fileId=42&x=128&y=128&a=0&forceIcon=0"_s);
+    }
+
+    void testRelativeDateText_data()
+    {
+        QTest::addColumn<QDateTime>("modified");
+        QTest::addColumn<QDateTime>("now");
+        QTest::addColumn<QLocale>("locale");
+        QTest::addColumn<QString>("datePart");
+
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        const QLocale british(QLocale::English, QLocale::UnitedKingdom);
+        const QDateTime now(QDate(2026, 12, 3), QTime(18, 0));
+
+        QTest::newRow("today") << QDateTime(QDate(2026, 12, 3), QTime(17, 45)) << now << english << u"Today"_s;
+        QTest::newRow("today, just after midnight") << QDateTime(QDate(2026, 12, 3), QTime(0, 1)) << now << english << u"Today"_s;
+        QTest::newRow("yesterday, just before midnight") << QDateTime(QDate(2026, 12, 2), QTime(23, 59)) << now << english << u"Yesterday"_s;
+        QTest::newRow("yesterday") << QDateTime(QDate(2026, 12, 2), QTime(12, 20)) << now << english << u"Yesterday"_s;
+        QTest::newRow("two days ago") << QDateTime(QDate(2026, 12, 1), QTime(23, 59)) << now << english << u"Dec 1, 2026"_s;
+        QTest::newRow("older, United States") << QDateTime(QDate(2026, 11, 28), QTime(10, 5)) << now << english << u"Nov 28, 2026"_s;
+        QTest::newRow("older, United Kingdom") << QDateTime(QDate(2026, 11, 28), QTime(10, 5)) << now << british << u"28 Nov 2026"_s;
+        QTest::newRow("previous year") << QDateTime(QDate(2025, 12, 31), QTime(10, 5)) << QDateTime(QDate(2026, 1, 1), QTime(9, 0)) << english
+                                       << u"Yesterday"_s;
+        QTest::newRow("in the future") << QDateTime(QDate(2026, 12, 4), QTime(9, 0)) << now << english << u"Dec 4, 2026"_s;
+    }
+
+    void testRelativeDateText()
+    {
+        QFETCH(QDateTime, modified);
+        QFETCH(QDateTime, now);
+        QFETCH(QLocale, locale);
+        QFETCH(QString, datePart);
+
+        const auto time = locale.toString(modified.time(), QLocale::ShortFormat);
+        QCOMPARE(FileVersionsModel::relativeDateText(modified, now, locale), datePart + u", "_s + time);
+        // The same moment in another time zone is shown in local time.
+        QCOMPARE(FileVersionsModel::relativeDateText(modified.toUTC(), now.toUTC(), locale), datePart + u", "_s + time);
+    }
+
+    void testRelativeDateTextLeavesOutTheWeekday()
+    {
+        const QLocale german(QLocale::German, QLocale::Germany);
+        const QDateTime saturday(QDate(2026, 11, 28), QTime(10, 5));
+        const auto text = FileVersionsModel::relativeDateText(saturday, saturday.addDays(5), german);
+
+        QVERIFY2(!text.contains(german.dayName(saturday.date().dayOfWeek(), QLocale::LongFormat)), qPrintable(text));
+        QVERIFY2(!text.contains(german.dayName(saturday.date().dayOfWeek(), QLocale::ShortFormat)), qPrintable(text));
+        QVERIFY2(text.startsWith(u"28."_s), qPrintable(text));
+        QVERIFY2(text.contains(german.monthName(11, QLocale::ShortFormat)), qPrintable(text));
+        QVERIFY2(text.contains(u"2026"_s), qPrintable(text));
+        QVERIFY2(text.endsWith(german.toString(saturday.time(), QLocale::ShortFormat)), qPrintable(text));
     }
 
     void testListsVersionsNewestFirst()
@@ -286,6 +377,7 @@ private Q_SLOTS:
         QCOMPARE(_versionRequests.first().rawHeader("Depth"), "1"_ba);
         QVERIFY(_propfindBody.contains("<version-label xmlns=\"http://nextcloud.org/ns\" />"));
         QVERIFY(_propfindBody.contains("<version-author xmlns=\"http://nextcloud.org/ns\" />"));
+        QVERIFY(_propfindBody.contains("<has-preview xmlns=\"http://nextcloud.org/ns\" />"));
         QVERIFY(_propfindBody.contains("<d:getlastmodified />"));
 
         QCOMPARE(model.rowCount(), 3);
@@ -307,8 +399,20 @@ private Q_SLOTS:
         QCOMPARE(row(2, FileVersionsModel::LabelRole).toString(), QString());
         QCOMPARE(row(2, FileVersionsModel::SizeTextRole).toString(), Utility::octetsToString(100));
         QCOMPARE(row(2, FileVersionsModel::ModifiedTextRole).toString(),
-                 QLocale().toString(QDateTime::fromSecsSinceEpoch(1700000000).toLocalTime(), QLocale::ShortFormat));
+                 FileVersionsModel::relativeDateText(QDateTime::fromSecsSinceEpoch(1700000000), QDateTime::currentDateTime()));
         QCOMPARE(row(3, FileVersionsModel::LabelRole), QVariant());
+
+        // The current version's preview comes from the core endpoint, older ones from files_versions by path.
+        const auto account = _fakeFolder->account();
+        QCOMPARE(row(0, FileVersionsModel::PreviewSourceRole).toString(),
+                 u"image://tray-image-provider/"_s + FileVersionsModel::currentVersionPreviewUrl(account, "42").toString(QUrl::FullyEncoded));
+        QCOMPARE(row(1, FileVersionsModel::PreviewSourceRole).toString(),
+                 u"image://tray-image-provider/"_s
+                     + FileVersionsModel::versionPreviewUrl(account, _folder->remotePathTrailingSlash() + u"A/report.odt"_s, u"1700000200"_s)
+                           .toString(QUrl::FullyEncoded));
+        // No request for a version the server has no preview of
+        QCOMPARE(row(2, FileVersionsModel::PreviewSourceRole).toString(), QString());
+        QCOMPARE(model.fileIconSource(), u"image://tray-image-provider/:/fileicon"_s + localPath(u"A/report.odt"_s));
     }
 
     void testNoRequestWithoutVersioningCapability()
@@ -456,6 +560,11 @@ private Q_SLOTS:
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.data(model.index(0), FileVersionsModel::IsCurrentRole).toBool(), true);
         QCOMPARE(model.data(model.index(1), FileVersionsModel::IsCurrentRole).toBool(), false);
+        // Without the server path only the file type icon is shown, for all versions alike.
+        for (int row = 0; row < model.rowCount(); ++row) {
+            QCOMPARE(model.data(model.index(row), FileVersionsModel::PreviewSourceRole).toString(), QString());
+        }
+        QCOMPARE(model.fileIconSource(), u"image://tray-image-provider/:/fileicon"_s + filePath);
         _versionRequests.clear();
 
         QSignalSpy restoredSpy(&model, &FileVersionsModel::versionRestored);
@@ -545,13 +654,7 @@ private Q_SLOTS:
         const auto filePath = localPath(u"A/report.odt"_s);
         Systray::instance()->createFileVersionsDialog(filePath);
 
-        QPointer<QQuickWindow> dialog;
-        const auto windows = QGuiApplication::topLevelWindows();
-        for (const auto window : windows) {
-            if (window->property("localPath").toString() == filePath) {
-                dialog = qobject_cast<QQuickWindow *>(window);
-            }
-        }
+        QPointer<QQuickWindow> dialog = findVersionsWindow(filePath);
         QVERIFY(dialog);
         QVERIFY(dialog->isVisible());
         QCOMPARE(dialog->title(), u"Previous versions of report.odt"_s);
@@ -559,22 +662,107 @@ private Q_SLOTS:
         const auto list = dialog->findChild<QQuickItem *>(u"fileVersionsList"_s);
         QVERIFY(list);
         QTRY_COMPARE(list->property("count").toInt(), 3);
+        // Nothing is selected until the user picks a version.
+        QCOMPARE(list->property("currentIndex").toInt(), -1);
 
         QQuickItem *delegate = nullptr;
         QVERIFY(QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, delegate), Q_ARG(int, 1)));
         QVERIFY(delegate);
         QCOMPARE(delegate->property("label").toString(), u"Final draft"_s);
+        QVERIFY(delegate->property("canBeRestored").toBool());
 
         const auto confirmation = dialog->findChild<QObject *>(u"restoreConfirmation"_s);
         QVERIFY(confirmation);
         _versionRequests.clear();
-        QVERIFY(QMetaObject::invokeMethod(delegate, "restoreRequested", Q_ARG(int, 1), Q_ARG(QString, delegate->property("modifiedText").toString())));
-        QVERIFY(confirmation->property("opened").toBool() || confirmation->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(delegate, "restoreRequested"));
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QCOMPARE(confirmation->property("versionTitle").toString(), delegate->property("modifiedText").toString() + u" · Final draft"_s);
+        QCOMPARE(confirmation->property("previewSource").toString(), delegate->property("previewSource").toString());
         QVERIFY(_versionRequests.isEmpty());
 
         QVERIFY(QMetaObject::invokeMethod(confirmation, "accept"));
         QTRY_COMPARE(_versionRequests.size(), 1);
         QCOMPARE(_versionRequests.first().url().path(), QString::fromLatin1(versionsCollectionPathC) + u"/1700000200"_s);
+
+        dialog->close();
+        QTRY_VERIFY(!dialog);
+    }
+
+    void testDialogRestoresSelectedVersionWithKeyboard()
+    {
+        const auto filePath = localPath(u"A/report.odt"_s);
+        Systray::instance()->createFileVersionsDialog(filePath);
+        QPointer<QQuickWindow> dialog = findVersionsWindow(filePath);
+        QVERIFY(dialog);
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+
+        const auto list = dialog->findChild<QQuickItem *>(u"fileVersionsList"_s);
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 3);
+        QTRY_VERIFY(list->hasActiveFocus());
+        const auto confirmation = dialog->findChild<QObject *>(u"restoreConfirmation"_s);
+        QVERIFY(confirmation);
+        _versionRequests.clear();
+
+        // Without a selection, and on the current version, Return does nothing.
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QVERIFY(!confirmation->property("visible").toBool());
+        QTest::keyClick(dialog, Qt::Key_Down);
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QVERIFY(!confirmation->property("visible").toBool());
+
+        // Escape cancels the confirmation without a request.
+        QTest::keyClick(dialog, Qt::Key_Down);
+        QCOMPARE(list->property("currentIndex").toInt(), 1);
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!confirmation->property("visible").toBool());
+        QTRY_VERIFY(list->hasActiveFocus());
+        QVERIFY(_versionRequests.isEmpty());
+
+        // Return selects the default button of the confirmation.
+        QTest::keyClick(dialog, Qt::Key_Enter);
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QTRY_COMPARE(_versionRequests.size(), 1);
+        QCOMPARE(_versionRequests.first().attribute(QNetworkRequest::CustomVerbAttribute).toByteArray(), "MOVE"_ba);
+        QCOMPARE(_versionRequests.first().url().path(), QString::fromLatin1(versionsCollectionPathC) + u"/1700000200"_s);
+
+        dialog->close();
+        QTRY_VERIFY(!dialog);
+    }
+
+    void testDialogRestoresVersionOnDoubleClick()
+    {
+        const auto filePath = localPath(u"A/report.odt"_s);
+        Systray::instance()->createFileVersionsDialog(filePath);
+        QPointer<QQuickWindow> dialog = findVersionsWindow(filePath);
+        QVERIFY(dialog);
+        QVERIFY(QTest::qWaitForWindowExposed(dialog));
+
+        const auto list = dialog->findChild<QQuickItem *>(u"fileVersionsList"_s);
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 3);
+        const auto confirmation = dialog->findChild<QObject *>(u"restoreConfirmation"_s);
+        QVERIFY(confirmation);
+
+        const auto rowCenter = [&list](int row) {
+            QQuickItem *delegate = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, delegate), Q_ARG(int, row));
+            return delegate ? delegate->mapToScene(QPointF(delegate->width() / 2, delegate->height() / 2)).toPoint() : QPoint();
+        };
+
+        // A click selects a version, a double click on the current version does not ask to restore it.
+        QTest::mouseClick(dialog, Qt::LeftButton, {}, rowCenter(2));
+        QTRY_COMPARE(list->property("currentIndex").toInt(), 2);
+        QTest::mouseDClick(dialog, Qt::LeftButton, {}, rowCenter(0));
+        QVERIFY(!confirmation->property("visible").toBool());
+
+        QTest::mouseDClick(dialog, Qt::LeftButton, {}, rowCenter(2));
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QCOMPARE(confirmation->property("row").toInt(), 2);
 
         dialog->close();
         QTRY_VERIFY(!dialog);

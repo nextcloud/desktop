@@ -21,8 +21,12 @@
 #include <QFileInfo>
 #include <QLocale>
 #include <QLoggingCategory>
+#include <QRegularExpression>
+#include <QUrlQuery>
 
 #include <algorithm>
+
+using namespace Qt::StringLiterals;
 
 namespace OCC
 {
@@ -38,11 +42,34 @@ constexpr auto lastModifiedPropertyC = "getlastmodified";
 constexpr auto contentLengthPropertyC = "getcontentlength";
 constexpr auto versionLabelPropertyC = "version-label";
 constexpr auto versionAuthorPropertyC = "version-author";
+constexpr auto hasPreviewPropertyC = "has-preview";
 constexpr auto nextcloudNamespaceC = "http://nextcloud.org/ns:";
+constexpr auto versionPreviewPathC = "index.php/apps/files_versions/preview";
+constexpr auto corePreviewPathC = "index.php/core/preview";
+constexpr auto imageProviderPrefixC = "image://tray-image-provider/";
+// Covers the thumbnails in the window on high-resolution screens
+constexpr auto previewPixelSizeC = 128;
 
 QString versionsHomePath(const AccountPtr &account)
 {
     return QString::fromLatin1(versionsDavPathC) + account->davUser();
+}
+
+void addPreviewSize(QUrlQuery &query)
+{
+    query.addQueryItem(u"x"_s, QString::number(previewPixelSizeC));
+    query.addQueryItem(u"y"_s, QString::number(previewPixelSizeC));
+}
+
+// The locale's long date format without the weekday and with abbreviated month names,
+// e.g. "MMM d, yyyy" for English (United States) or "d MMM yyyy" for English (United Kingdom)
+QString mediumDateFormat(const QLocale &locale)
+{
+    static const QRegularExpression weekdayPattern(u"^d{3,4}[,.\\s]*|[,\\s]*d{3,4}$|d{3,4}[,.\\s]*"_s);
+    auto format = locale.dateFormat(QLocale::LongFormat);
+    format.remove(weekdayPattern);
+    format.replace(u"MMMM"_s, u"MMM"_s);
+    return format;
 }
 }
 
@@ -69,7 +96,7 @@ QVariant FileVersionsModel::data(const QModelIndex &index, int role) const
     switch (role) {
     case Qt::DisplayRole:
     case ModifiedTextRole:
-        return QLocale().toString(version.modified.toLocalTime(), QLocale::ShortFormat);
+        return relativeDateText(version.modified, QDateTime::currentDateTime());
     case SizeTextRole:
         return version.size >= 0 ? Utility::octetsToString(version.size) : QString();
     case AuthorRole: {
@@ -84,6 +111,8 @@ QVariant FileVersionsModel::data(const QModelIndex &index, int role) const
         return version.label;
     case IsCurrentRole:
         return isCurrentVersion(version);
+    case PreviewSourceRole:
+        return previewSource(version);
     default:
         return {};
     }
@@ -97,6 +126,7 @@ QHash<int, QByteArray> FileVersionsModel::roleNames() const
     roles[AuthorRole] = "author";
     roles[LabelRole] = "label";
     roles[IsCurrentRole] = "isCurrent";
+    roles[PreviewSourceRole] = "previewSource";
     return roles;
 }
 
@@ -191,6 +221,11 @@ QString FileVersionsModel::fileName() const
     return QFileInfo(_localPath).fileName();
 }
 
+QString FileVersionsModel::fileIconSource() const
+{
+    return QString::fromLatin1(imageProviderPrefixC) + u":/fileicon"_s + _localPath;
+}
+
 bool FileVersionsModel::busy() const
 {
     return _busy;
@@ -258,7 +293,49 @@ FileVersionsModel::versionFromPropfindEntry(const QString &collectionPath, const
     version.size = sizeIsValid && size >= 0 ? size : -1;
     version.author = properties.value(QLatin1String(versionAuthorPropertyC));
     version.label = properties.value(QLatin1String(versionLabelPropertyC));
+    if (properties.contains(QLatin1String(hasPreviewPropertyC))) {
+        const auto hasPreview = properties.value(QLatin1String(hasPreviewPropertyC));
+        version.hasPreview = hasPreview == "true"_L1 || hasPreview == "1"_L1;
+    }
     return version;
+}
+
+QUrl FileVersionsModel::versionPreviewUrl(const AccountPtr &account, const QString &remotePath, const QString &versionId)
+{
+    QUrlQuery query;
+    // Encoded completely, so that no character of the path ends the value or the URL
+    query.addQueryItem(u"file"_s, QString::fromLatin1(QUrl::toPercentEncoding(remotePath)));
+    query.addQueryItem(u"version"_s, QString::fromLatin1(QUrl::toPercentEncoding(versionId)));
+    addPreviewSize(query);
+    return Utility::concatUrlPath(account->url(), QLatin1String(versionPreviewPathC), query);
+}
+
+QUrl FileVersionsModel::currentVersionPreviewUrl(const AccountPtr &account, const QByteArray &numericFileId)
+{
+    QUrlQuery query;
+    query.addQueryItem(u"fileId"_s, QString::fromUtf8(numericFileId));
+    addPreviewSize(query);
+    // A cropped square like the previews of older versions, and no file type icon instead of a preview
+    query.addQueryItem(u"a"_s, u"0"_s);
+    query.addQueryItem(u"forceIcon"_s, u"0"_s);
+    return Utility::concatUrlPath(account->url(), QLatin1String(corePreviewPathC), query);
+}
+
+QString FileVersionsModel::relativeDateText(const QDateTime &modified, const QDateTime &now, const QLocale &locale)
+{
+    const auto localModified = modified.toLocalTime();
+    const auto today = now.toLocalTime().date();
+    const auto time = locale.toString(localModified.time(), QLocale::ShortFormat);
+    if (localModified.date() == today) {
+        //: Modification date of a file version from today, %1 is the time, e.g. "5:45 PM"
+        return tr("Today, %1").arg(time);
+    }
+    if (localModified.date() == today.addDays(-1)) {
+        //: Modification date of a file version from yesterday, %1 is the time, e.g. "12:20 PM"
+        return tr("Yesterday, %1").arg(time);
+    }
+    //: Modification date of an older file version, %1 is the date, e.g. "Nov 28, 2026", %2 is the time, e.g. "10:05 AM"
+    return tr("%1, %2").arg(locale.toString(localModified.date(), mediumDateFormat(locale)), time);
 }
 
 void FileVersionsModel::reload()
@@ -270,6 +347,7 @@ void FileVersionsModel::reload()
     setErrorMessage({});
     setCanRestore(false);
     _numericFileId.clear();
+    _remotePath.clear();
 
     const auto currentAccount = account();
     if (!currentAccount) {
@@ -312,6 +390,7 @@ void FileVersionsModel::reload()
         QByteArrayLiteral("getcontentlength"),
         QByteArray(nextcloudNamespaceC) + versionLabelPropertyC,
         QByteArray(nextcloudNamespaceC) + versionAuthorPropertyC,
+        QByteArray(nextcloudNamespaceC) + hasPreviewPropertyC,
     });
 
     auto versions = std::make_shared<QList<FileVersion>>();
@@ -430,6 +509,7 @@ bool FileVersionsModel::loadSyncFolderFile()
     }
 
     _numericFileId = record.numericFileId();
+    _remotePath = _folder->remotePathTrailingSlash() + record.path();
     _syncedModtime = record._modtime;
     setCanRestore(record._remotePerm.isNull() || record._remotePerm.hasPermission(RemotePermissions::CanWrite));
     return true;
@@ -478,6 +558,19 @@ AccountPtr FileVersionsModel::account() const
 bool FileVersionsModel::isCurrentVersion(const FileVersion &version) const
 {
     return version.modified.toSecsSinceEpoch() == _syncedModtime;
+}
+
+QString FileVersionsModel::previewSource(const FileVersion &version) const
+{
+    const auto currentAccount = account();
+    if (!currentAccount || _remotePath.isEmpty() || !version.hasPreview) {
+        return {};
+    }
+
+    // The files_versions endpoint only serves stored versions, not the current file.
+    const auto url = isCurrentVersion(version) ? currentVersionPreviewUrl(currentAccount, _numericFileId)
+                                               : versionPreviewUrl(currentAccount, _remotePath, version.versionId);
+    return QString::fromLatin1(imageProviderPrefixC) + url.toString(QUrl::FullyEncoded);
 }
 
 void FileVersionsModel::slotListingFinished(const QList<FileVersion> &versions)

@@ -10,6 +10,7 @@
 
 #include <QAbstractListModel>
 #include <QDateTime>
+#include <QLocale>
 #include <QPointer>
 #include <QQmlParserStatus>
 #include <QUrl>
@@ -32,6 +33,11 @@ class Folder;
  *
  * A file in a sync folder is identified by its local path alone. A file outside of sync
  * folders, such as a macOS File Provider item, also needs its account and numeric file ID.
+ *
+ * Previews come from the core preview endpoint for the current version and from the
+ * files_versions preview endpoint for older versions, which addresses the file by its server path.
+ * Without a known server path, or when the server reports that a version has no preview, the
+ * window shows the file type icon instead.
  */
 class FileVersionsModel : public QAbstractListModel, public QQmlParserStatus
 {
@@ -42,6 +48,7 @@ class FileVersionsModel : public QAbstractListModel, public QQmlParserStatus
     Q_PROPERTY(AccountState *accountState READ accountState WRITE setAccountState NOTIFY accountStateChanged)
     Q_PROPERTY(QString fileId READ fileId WRITE setFileId NOTIFY fileIdChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY localPathChanged)
+    Q_PROPERTY(QString fileIconSource READ fileIconSource NOTIFY localPathChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool canRestore READ canRestore NOTIFY canRestoreChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorMessageChanged)
@@ -54,6 +61,7 @@ public:
         AuthorRole,
         LabelRole,
         IsCurrentRole,
+        PreviewSourceRole,
     };
     Q_ENUM(Roles)
 
@@ -63,6 +71,8 @@ public:
         qint64 size = -1;
         QString author;
         QString label;
+        // False only when the server reports that it cannot render a preview of this version
+        bool hasPreview = true;
     };
 
     explicit FileVersionsModel(QObject *parent = nullptr);
@@ -86,6 +96,8 @@ public:
     void setFileId(const QString &fileId);
 
     [[nodiscard]] QString fileName() const;
+    /// The image source of the file type icon, shown where a version has no preview.
+    [[nodiscard]] QString fileIconSource() const;
     [[nodiscard]] bool busy() const;
     [[nodiscard]] bool canRestore() const;
     [[nodiscard]] QString errorMessage() const;
@@ -100,6 +112,12 @@ public:
     /// Returns nothing for the collection itself and for entries without a valid date.
     [[nodiscard]] static std::optional<FileVersion>
     versionFromPropfindEntry(const QString &collectionPath, const QString &href, const QMap<QString, QString> &properties);
+    /// The preview of an older version, addressed by the file's path below the user's files and the version ID.
+    [[nodiscard]] static QUrl versionPreviewUrl(const AccountPtr &account, const QString &remotePath, const QString &versionId);
+    /// The preview of the current version of the file with the given numeric file ID.
+    [[nodiscard]] static QUrl currentVersionPreviewUrl(const AccountPtr &account, const QByteArray &numericFileId);
+    /// A short modification date relative to @p now, such as "Today, 5:45 PM", "Yesterday, 12:20 PM" or "Nov 28, 2026, 10:05 AM".
+    [[nodiscard]] static QString relativeDateText(const QDateTime &modified, const QDateTime &now, const QLocale &locale = QLocale());
 
 public Q_SLOTS:
     void reload();
@@ -129,6 +147,7 @@ private:
     [[nodiscard]] AccountState *currentAccountState() const;
     [[nodiscard]] AccountPtr account() const;
     [[nodiscard]] bool isCurrentVersion(const FileVersion &version) const;
+    [[nodiscard]] QString previewSource(const FileVersion &version) const;
     void slotListingFinished(const QList<FileVersion> &versions);
     void slotListingFailed(QNetworkReply *reply);
 
@@ -139,6 +158,8 @@ private:
     QPointer<Folder> _folder;
     QString _folderRelativePath;
     QByteArray _numericFileId;
+    // The path below the user's files, known for files in sync folders only
+    QString _remotePath;
     qint64 _syncedModtime = 0;
     bool _canRestore = false;
     // The list is reloaded once the first sync that starts after a restore has finished.
