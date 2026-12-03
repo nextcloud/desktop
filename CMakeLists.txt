@@ -54,6 +54,10 @@ if(NOT DEFINED APPLICATION_VIRTUALFILE_SUFFIX)
     set(APPLICATION_VIRTUALFILE_SUFFIX "${APPLICATION_SHORTNAME}_virtual" CACHE STRING "Virtual file suffix (not including the .)")
 endif()
 
+if(NOT DEFINED APPLICATION_WINDOWS_UPDATE_SIGNER)
+    set(APPLICATION_WINDOWS_UPDATE_SIGNER "${APPLICATION_VENDOR}" CACHE STRING "Common name (CN) of the code signing certificate that Windows update installers must be signed with")
+endif()
+
 # need this logic to not mess with re/uninstallations via macosx.pkgproj
 if(NOT DEFINED APPLICATION_REV_DOMAIN_INSTALLER)
     set(APPLICATION_REV_DOMAIN_INSTALLER "${APPLICATION_REV_DOMAIN}")

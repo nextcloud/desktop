@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include "theme.h"
-#include "configfile.h"
-#include "common/utility.h"
 #include "accessmanager.h"
+#include "common/utility.h"
+#include "config.h"
+#include "configfile.h"
+#include "theme.h"
 
 #include "updater/ocupdater.h"
 
@@ -148,6 +149,10 @@ QString OCUpdater::statusString(UpdateStatusStringFormat format) const
     case DownloadComplete:
         return tr("%1 available. Restart application to start the update.").arg(updateVersion);
     case DownloadFailed: {
+        if (_installerRejected) {
+            //: Shown when a downloaded update installer is not signed by the expected publisher
+            return tr("The downloaded update could not be verified and was deleted. It will be downloaded again at the next update check.");
+        }
         if (format == UpdateStatusStringFormat::Html) {
             return tr("Could not download update. Please open <a href='%1'>%1</a> to download the update manually.").arg(_updateInfo.web());
         }
@@ -188,12 +193,15 @@ void OCUpdater::setDownloadState(DownloadState state)
 {
     auto oldState = _state;
     _state = state;
+    if (_state != OCUpdater::DownloadFailed) {
+        _installerRejected = false;
+    }
     Q_EMIT downloadStateChanged();
 
-    // show the notification if the download is complete (on every check)
-    // or once for system based updates.
-    if (_state == OCUpdater::DownloadComplete || (oldState != OCUpdater::UpdateOnlyAvailableThroughSystem
-                                                     && _state == OCUpdater::UpdateOnlyAvailableThroughSystem)) {
+    // show the notification if the download is complete (on every check),
+    // if the installer was rejected, or once for system based updates.
+    if (_state == OCUpdater::DownloadComplete || _installerRejected
+        || (oldState != OCUpdater::UpdateOnlyAvailableThroughSystem && _state == OCUpdater::UpdateOnlyAvailableThroughSystem)) {
         Q_EMIT newUpdateAvailable(tr("Update Check"), statusString(), _updateInfo.web());
     }
 }
@@ -203,6 +211,9 @@ void OCUpdater::slotStartInstaller()
     ConfigFile cfg;
     QSettings settings(cfg.configFile(), QSettings::IniFormat);
     QString updateFile = settings.value(updateAvailableC).toString();
+    if (!verifyInstallerOrDelete(updateFile)) {
+        return;
+    }
     settings.setValue(autoUpdateAttemptedC, true);
     settings.sync();
     qCInfo(lcUpdater) << "Running updater" << updateFile;
@@ -256,6 +267,28 @@ bool OCUpdater::updateSucceeded() const
     qint64 targetVersionInt = Helper::stringVersionToInt(settings.value(updateTargetVersionC).toString());
     qint64 currentVersion = Helper::currentVersionToInt();
     return currentVersion >= targetVersionInt;
+}
+
+void OCUpdater::setInstallerSignatureReader(const InstallerSignatureReader &reader)
+{
+    _readInstallerSignature = reader;
+}
+
+bool OCUpdater::verifyInstallerOrDelete(const QString &installerPath)
+{
+    const auto expectedSigner = QStringLiteral(APPLICATION_WINDOWS_UPDATE_SIGNER);
+    const auto signature = _readInstallerSignature(installerPath);
+    if (isAcceptedInstaller(signature, expectedSigner)) {
+        qCInfo(lcUpdater) << "Installer" << installerPath << "is signed by" << signature.signerName;
+        return true;
+    }
+
+    qCWarning(lcUpdater) << "Deleting installer" << installerPath << "with signature status" << signature.status << "signer" << signature.signerName
+                         << "expected signer" << expectedSigner;
+    QFile::remove(installerPath);
+    _installerRejected = true;
+    setDownloadState(DownloadFailed);
+    return false;
 }
 
 void OCUpdater::slotVersionInfoArrived()
@@ -333,6 +366,9 @@ void NSISUpdater::slotDownloadFinished()
     }
 
     QFile::copy(_file->fileName(), _targetFile);
+    if (!verifyInstallerOrDelete(_targetFile)) {
+        return;
+    }
     setDownloadState(DownloadComplete);
     qCInfo(lcUpdater) << "Downloaded" << url.toString() << "to" << _targetFile;
     settings.setValue(updateTargetVersionC, updateInfo().version());
@@ -370,7 +406,9 @@ void NSISUpdater::versionInfoArrived(const UpdateInfo &info)
             } else {
                 _targetFile = cfg.configPath() + url.mid(url.lastIndexOf('/')+1);
                 if (QFile(_targetFile).exists()) {
-                    setDownloadState(DownloadComplete);
+                    if (verifyInstallerOrDelete(_targetFile)) {
+                        setDownloadState(DownloadComplete);
+                    }
                 } else {
                     auto request = QNetworkRequest(QUrl(url));
                     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);

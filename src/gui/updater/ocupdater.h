@@ -12,8 +12,11 @@
 #include <QTemporaryFile>
 #include <QTimer>
 
+#include "updater/installersignature.h"
 #include "updater/updateinfo.h"
 #include "updater/updater.h"
+
+#include <functional>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -106,6 +109,10 @@ public:
     [[nodiscard]] int downloadState() const;
     void setDownloadState(DownloadState state);
 
+    using InstallerSignatureReader = std::function<InstallerSignature(const QString &installerPath)>;
+    /** Replaces readInstallerSignature() as the source of installer signatures, e.g. in tests. */
+    void setInstallerSignatureReader(const InstallerSignatureReader &reader);
+
 Q_SIGNALS:
     void downloadStateChanged();
     void newUpdateAvailable(const QString &header, const QString &message, const QUrl &webUrl);
@@ -126,6 +133,11 @@ private Q_SLOTS:
 protected:
     virtual void versionInfoArrived(const UpdateInfo &info) = 0;
     [[nodiscard]] bool updateSucceeded() const;
+    /**
+     * Returns whether the installer at @p installerPath is signed by the expected publisher.
+     * Otherwise deletes it and switches to DownloadFailed.
+     */
+    bool verifyInstallerOrDelete(const QString &installerPath);
     [[nodiscard]] QNetworkAccessManager *qnam() const { return _accessManager; }
     [[nodiscard]] UpdateInfo updateInfo() const { return _updateInfo; }
 
@@ -135,6 +147,8 @@ private:
     QNetworkAccessManager *_accessManager;
     QTimer *_timeoutWatchdog; /** Timer to guard the timeout of an individual network request */
     UpdateInfo _updateInfo;
+    InstallerSignatureReader _readInstallerSignature = &readInstallerSignature;
+    bool _installerRejected = false; /** DownloadFailed was caused by an installer that failed verification */
 };
 
 /**

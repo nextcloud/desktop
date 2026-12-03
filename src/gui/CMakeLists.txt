@@ -279,6 +279,8 @@ endif()
 
 IF(BUILD_UPDATER)
     set(updater_SRCS
+        updater/installersignature.h
+        updater/installersignature.cpp
         updater/ocupdater.h
         updater/ocupdater.cpp
         updater/updateinfo.h
@@ -286,6 +288,11 @@ IF(BUILD_UPDATER)
         updater/updater.h
         updater/updater.cpp
     )
+
+    if(WIN32)
+        list(APPEND updater_SRCS updater/installersignature_win.cpp)
+        list(APPEND updater_DEPS wintrust crypt32)
+    endif()
 endif()
 
 add_subdirectory(search)
