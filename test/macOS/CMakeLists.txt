@@ -70,6 +70,7 @@ set(native_tests
     MacTrayAccountRow
     MacTrayRows
     MacNotificationCenter
+    MacNativeAlert
 )
 if(BUILD_FILE_PROVIDER_MODULE)
     list(APPEND native_tests MacProgressObserver)
