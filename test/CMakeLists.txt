@@ -53,6 +53,7 @@ nextcloud_add_test(ConcatUrl)
 nextcloud_add_test(Cookies)
 nextcloud_add_test(XmlParse)
 nextcloud_add_test(ChecksumValidator)
+nextcloud_add_test(CfApiTransferChunker)
 
 nextcloud_add_test(ClientSideEncryption)
 nextcloud_add_test(ClientSideEncryptionV2)

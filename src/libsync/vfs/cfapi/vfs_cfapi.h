@@ -69,7 +69,7 @@ public Q_SLOTS:
 Q_SIGNALS:
     void hydrationRequestReady(const QString &requestId);
     void hydrationRequestFailed(const QString &requestId);
-    void hydrationRequestFinished(const QString &requestId);
+    void hydrationRequestFinished(const QString &requestId, bool succeeded);
 
 protected:
     void startImpl(const VfsSetupParams &params) override;

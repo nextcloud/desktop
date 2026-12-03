@@ -8,6 +8,7 @@
 #include "config.h"
 
 #include "accessmanager.h"
+#include "cfapitransferchunker.h"
 #include "common/filesystembase.h"
 #include "common/utility.h"
 #include "hydrationjob.h"
@@ -342,25 +343,12 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
         qCCritical(lcCfApiWrapper) << "Hydration canceled for " << path << requestId;
     });
 
-    // CFAPI expects sent blocks to be of a multiple of a block size.
-    // Only the last sent block is allowed to be of a different size than
-    // a multiple of a block size
-    constexpr auto cfapiBlockSize = 4096;
-    qint64 dataOffset = 0;
-    QByteArray protrudingData;
-
+    OCC::CfApiTransferChunker chunker(callbackInfo->FileSize.QuadPart);
     const auto alignAndSendData = [&](const QByteArray &receivedData) {
-        QByteArray data = protrudingData + receivedData;
-        protrudingData.clear();
-        if (data.size() < cfapiBlockSize) {
-            protrudingData = data;
-            return;
+        auto chunk = chunker.append(receivedData);
+        if (!chunk.data.isEmpty()) {
+            sendTransferInfo(chunk.data, chunk.offset);
         }
-        const auto protudingSize = data.size() % cfapiBlockSize;
-        protrudingData = data.right(protudingSize);
-        data.chop(protudingSize);
-        sendTransferInfo(data, dataOffset);
-        dataOffset += data.size();
     };
 
     QObject::connect(&socket, &QLocalSocket::readyRead, &loop, [&] {
@@ -373,16 +361,17 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
         if (receivedData.isEmpty()) {
             qCWarning(lcCfApiWrapper) << "Unexpected empty data received" << requestId;
             sendTransferError();
-            protrudingData.clear();
             loop.quit();
             return;
         }
         alignAndSendData(receivedData);
     });
 
-    QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestFinished, &loop, [&](const QString &id) {
+    auto hydrationSucceeded = false;
+    QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestFinished, &loop, [&](const QString &id, bool succeeded) {
         qDebug(lcCfApiWrapper) << "Hydration finished for request" << id;
         if (requestId == id) {
+            hydrationSucceeded = succeeded;
             loop.quit();
         }
     });
@@ -390,9 +379,16 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     qCDebug(lcCfApiWrapper) << "Starting event loop 2";
     loop.exec();
 
-    if (!hydrationRequestCancelled && !protrudingData.isEmpty()) {
-        qDebug(lcCfApiWrapper) << "Send remaining protruding data. Size:" << protrudingData.size();
-        sendTransferInfo(protrudingData, dataOffset);
+    // A successful hydration job closes its end of the socket before it reports back, but the
+    // notification about the last bytes it wrote can still be queued behind that report.
+    if (!hydrationRequestCancelled && hydrationSucceeded) {
+        if (socket.state() == QLocalSocket::ConnectedState) {
+            socket.waitForDisconnected();
+        }
+        const auto remainingData = socket.readAll();
+        if (!remainingData.isEmpty()) {
+            alignAndSendData(remainingData);
+        }
     }
 
     int hydrationJobResult = OCC::HydrationJob::Status::Error;
@@ -408,6 +404,10 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     }
 
     if (static_cast<OCC::HydrationJob::Status>(hydrationJobResult) != OCC::HydrationJob::Success) {
+        sendTransferError();
+    } else if (!chunker.isComplete()) {
+        qCCritical(lcCfApiWrapper) << "Received" << chunker.receivedSize() << "bytes instead of" << callbackInfo->FileSize.QuadPart << "for" << path
+                                   << requestId;
         sendTransferError();
     }
 }
