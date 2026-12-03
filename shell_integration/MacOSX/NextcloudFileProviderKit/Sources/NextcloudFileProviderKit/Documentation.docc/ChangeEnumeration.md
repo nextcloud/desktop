@@ -139,8 +139,8 @@ the scan lists the account root and descends only where that is needed:
   item somewhere below, unless its remote state, that is etag and permissions,
   equals the state at which the scan last reconciled everything below it.
 - The reconciled state is kept per directory in `scannedRemoteState`. It is
-  written by the scan alone, in one write after the pass, and only for
-  directories whose descents all succeeded. Every other writer of a
+  written by the scan alone, in one write once the batch carrying the pass's
+  changes is stored, and only for directories whose descents all succeeded. Every other writer of a
   directory's etag stores it without looking below the directory, so the
   stored etag cannot stand in for "subtree reconciled". A directory the scan
   never reconciled is therefore listed once, whatever its etag.

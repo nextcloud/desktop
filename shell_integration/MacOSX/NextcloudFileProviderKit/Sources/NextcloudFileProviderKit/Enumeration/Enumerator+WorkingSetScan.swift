@@ -70,13 +70,18 @@ extension Enumerator {
                     .sorted { ($0.remotePath().count, $0.remotePath()) < ($1.remotePath().count, $1.remotePath()) }
 
                 let finalAnchor = hadFailure ? anchor : currentAnchor
-                changeBuffer.prime(
+                let stored = changeBuffer.prime(
                     key: anchorKey,
                     finalAnchorRawValue: finalAnchor.rawValue,
                     updated: sortedUpdated,
                     deleted: changes.deleted,
                     incomplete: hadFailure
                 )
+
+                // A tombstone whose batch is lost is collected again only by another listing of its directory, which a directory counted as reconciled does not get.
+                if stored {
+                    dbManager.recordScannedRemoteStates(serverChanges.reconciled, forgetting: serverChanges.forgotten)
+                }
             }
 
             // Intermediate batches use continuation anchors. If the local changes could not be read,
@@ -100,7 +105,7 @@ extension Enumerator {
 
     ///
     /// Find the remote changes to the working set by walking the directory tree from the account
-    /// root, persist them, and return them.
+    /// root, persist them, and return them with the directory states to record.
     ///
     /// The server bumps the etag of every ancestor when something changes below it, so one listing of
     /// the root shows which top-level directories changed, and the walk descends only into directories
@@ -109,10 +114,12 @@ extension Enumerator {
     /// domain costs one request. Files are never read on their own, their parent's listing carries
     /// their state.
     ///
-    /// The reconciled state is remembered per directory in `scannedRemoteState`, written only after
-    /// the whole pass, and only for directories whose descended children all succeeded. A failed
-    /// listing forgets the state of the directory and its ancestors, so the next pass descends there
-    /// again from the root. Directories on external storages are listed on every pass, because the
+    /// The reconciled state is remembered per directory in `scannedRemoteState`, and only for
+    /// directories whose descended children all succeeded. A failed listing forgets the state of the
+    /// directory and its ancestors, so the next pass descends there again from the root. The scan
+    /// returns these states instead of writing them; the caller records them with
+    /// ``FilesDatabaseManager/recordScannedRemoteStates(_:forgetting:)`` once the batch carrying the
+    /// changes is stored. Directories on external storages are listed on every pass, because the
     /// server notices changes made behind its back only when the directory is read.
     ///
     /// The returned changes are reported to the working-set change observer directly. Relying on
@@ -123,10 +130,12 @@ extension Enumerator {
     ///
     /// - Returns: The discovered creations and updates (combined into `updated`), the items that
     ///   were marked deleted, whether the materialised items could not be read from the store at all,
-    ///   and how many directories could not be listed and are left for the next pass.
+    ///   how many directories could not be listed and are left for the next pass, the states of the
+    ///   directories the pass reconciled, and the directories whose states are to be forgotten.
     ///
     func scanMaterialisedItemsForRemoteChanges() async -> (
-        updated: [SendableItemMetadata], deleted: [SendableItemMetadata], storeUnreadable: Bool, failedListingCount: Int
+        updated: [SendableItemMetadata], deleted: [SendableItemMetadata], storeUnreadable: Bool, failedListingCount: Int,
+        reconciled: [String: String], forgotten: Set<String>
     ) {
         logger.debug("Checking materialised items for changes on the server...")
 
@@ -135,7 +144,7 @@ extension Enumerator {
         }
 
         guard let storedMaterialisedItems = dbManager.materialisedItemMetadatas(account: account.ncKitAccount) else {
-            return (updated: [], deleted: [], storeUnreadable: true, failedListingCount: 0)
+            return (updated: [], deleted: [], storeUnreadable: true, failedListingCount: 0, reconciled: [:], forgotten: [])
         }
 
         // Trashed rows are excluded because trashing moves `serverUrl` to the trashbin without
@@ -145,7 +154,7 @@ extension Enumerator {
 
         guard !materialisedItems.isEmpty else {
             logger.info("Nothing is materialised, so there is nothing to check on the server.")
-            return (updated: [], deleted: [], storeUnreadable: false, failedListingCount: 0)
+            return (updated: [], deleted: [], storeUnreadable: false, failedListingCount: 0, reconciled: [:], forgotten: [])
         }
 
         var state = WorkingSetScanState(
@@ -165,7 +174,6 @@ extension Enumerator {
         )
 
         var deletions = expandMissingDirectories(state: &state)
-        dbManager.recordScannedRemoteStates(state.reconciled, forgetting: state.forgotten)
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
         var seenUpdatedOcIds = Set<String>()
@@ -206,7 +214,10 @@ extension Enumerator {
             [.name: "\(state.listedCount) listed, \(state.skippedCount) skipped, \(state.failedCount) failed"]
         )
 
-        return (updated: discoveredUpdates, deleted: deletions, storeUnreadable: storeUnreadable, failedListingCount: state.failedCount)
+        return (
+            updated: discoveredUpdates, deleted: deletions, storeUnreadable: storeUnreadable, failedListingCount: state.failedCount,
+            reconciled: state.reconciled, forgotten: state.forgotten
+        )
     }
 
     /// The mount types the server reports for a directory on an external storage; one whose credentials are kept in the session reports `external-session`.

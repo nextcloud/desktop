@@ -257,6 +257,7 @@ struct WorkingSetScanTests {
         seed(b)
         seed(f, downloaded: true)
         _ = try await warmUp()
+        let warmRootState = manager.scannedRemoteStateForTesting(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
 
         rootItem.removeChild(a)
         // The scan alone, without delivery, is what a crash between the two leaves behind.
@@ -266,6 +267,7 @@ struct WorkingSetScanTests {
         let scanned = await enumerator.scanMaterialisedItemsForRemoteChanges()
 
         #expect(Set(scanned.deleted.map(\.ocId)) == ["a", "b", "f"])
+        #expect(manager.scannedRemoteStateForTesting(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue) == warmRootState, "Nothing counts as reconciled before the batch is stored.")
         for ocId in ["a", "b", "f"] {
             let row = try #require(manager.itemMetadata(ocId: ocId))
             #expect(row.deleted)
@@ -375,6 +377,38 @@ struct WorkingSetScanTests {
         #expect(retried.paths == ["", "/a", "/a/b", "/a/b/c"], "The chain is walked again although nothing changed meanwhile.")
         #expect(retried.reported.contains("f"))
         #expect(manager.scannedRemoteStateForTesting(ocId: "c") != nil)
+    }
+
+    @Test func aPassWhoseBatchIsNotStoredLeavesItsDirectoriesToBeListedAgain() async throws {
+        let parent = makeFolder("parent", in: rootItem)
+        let kept = makeFile("kept", in: parent)
+        let gone = makeFile("gone", in: parent)
+        seed(rootItem, visited: true)
+        seed(parent)
+        seed(kept, downloaded: true)
+        seed(gone)
+        let warmAnchor = try await warmUp()
+        let warmParentState = try #require(manager.scannedRemoteStateForTesting(ocId: "parent"))
+
+        parent.removeChild(gone)
+        try manager.setChangeDeliverySessionWriteFailureForTesting(true)
+        await #expect(throws: (any Error).self) {
+            try await pass(from: warmAnchor)
+        }
+
+        #expect(recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") } == ["", "/parent"])
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == true)
+        #expect(manager.scannedRemoteStateForTesting(ocId: "parent") == warmParentState, "The listing which wrote the tombstone is not counted while its batch is not stored.")
+
+        try manager.setChangeDeliverySessionWriteFailureForTesting(false)
+        let retried = try await pass(from: warmAnchor)
+
+        #expect(retried.paths == ["", "/parent"])
+        #expect(retried.deleted == ["gone"], "The parent is not materialised, so only its listing finds the online-only file's tombstone.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "parent") != warmParentState)
+
+        let idle = try await pass(from: #require(retried.anchor))
+        #expect(idle.paths == [""], "A pass whose batch was stored records what it reconciled.")
     }
 
     @Test func aRootListingFailureListsNothingElseAndAdvancesTheAnchor() async throws {

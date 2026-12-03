@@ -135,6 +135,22 @@ extension FilesDatabaseManager {
         }
     }
 
+    /// Reject storing a change delivery session while keeping its reads and every other write available.
+    func setChangeDeliverySessionWriteFailureForTesting(_ enabled: Bool) throws {
+        try writer.write { db in
+            if enabled {
+                try db.execute(sql: """
+                CREATE TRIGGER fail_change_delivery_session_insert BEFORE INSERT ON \(ChangeDeliverySessionRecord.databaseTableName)
+                BEGIN
+                    SELECT RAISE(ABORT, 'Injected change delivery session write failure');
+                END
+                """)
+            } else {
+                try db.execute(sql: "DROP TRIGGER IF EXISTS fail_change_delivery_session_insert")
+            }
+        }
+    }
+
     /// Reject every write of the reported state while keeping all other writes available.
     func refuseReportedStateWritesForTesting() throws {
         try writer.write { db in
