@@ -50,7 +50,12 @@ void registerNotificationCategories(const QString &localizedDownloadString,
 bool canOsXSendUserNotification();
 void sendOsXUserNotification(const QString &title, const QString &message, const GuiNotificationContext &context);
 void sendOsXUpdateNotification(const QString &title, const QString &message, const QUrl &webUrl);
-void sendOsXTalkNotification(const QString &title, const QString &message, const QString &token, const QString &replyTo, const AccountStatePtr accountState);
+void sendOsXTalkNotification(const QString &title,
+                             const QString &message,
+                             const QString &token,
+                             const QString &replyTo,
+                             const AccountStatePtr accountState,
+                             const QString &senderUserId);
 #endif
 void setTrayWindowLevelAndVisibleOnAllSpaces(QWindow *window);
 double menuBarThickness();
@@ -136,7 +141,12 @@ public Q_SLOTS:
     void
     showMessage(const QString &title, const QString &message, QSystemTrayIcon::MessageIcon icon = Information, const OCC::GuiNotificationContext &context = {});
     void showUpdateMessage(const QString &title, const QString &message, const QUrl &webUrl);
-    void showTalkMessage(const QString &title, const QString &message, const QString &replyTo, const QString &token, const OCC::AccountStatePtr &accountState);
+    void showTalkMessage(const QString &title,
+                         const QString &message,
+                         const QString &replyTo,
+                         const QString &token,
+                         const OCC::AccountStatePtr &accountState,
+                         const QString &senderUserId);
 
     void createCallDialog(const OCC::Activity &callNotification, const OCC::AccountStatePtr accountState);
     void createEditFileLocallyLoadingDialog(const QString &fileName);

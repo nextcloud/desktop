@@ -329,6 +329,27 @@ private Q_SLOTS:
         QVERIFY(activityWithoutApp._app.isEmpty());
     }
 
+    void testFromJsonReadsUserServer()
+    {
+        const auto userParameter = [](const QString &server) {
+            auto parameter = QJsonObject{{u"type"_s, u"user"_s}, {u"id"_s, u"bob"_s}, {u"name"_s, u"Bob"_s}};
+            if (!server.isEmpty()) {
+                parameter.insert(u"server"_s, server);
+            }
+            return parameter;
+        };
+        const auto json = QJsonObject{
+            {u"subject_rich"_s,
+             QJsonArray{u"{local} and {remote} commented"_s,
+                        QJsonObject{{u"local"_s, userParameter({})}, {u"remote"_s, userParameter(u"other.example.com"_s)}}}},
+        };
+
+        const auto activity = OCC::Activity::fromActivityJson(json, account);
+
+        QVERIFY(activity._subjectRichParameters.value(u"local"_s).value<OCC::Activity::RichSubjectParameter>().server.isEmpty());
+        QCOMPARE(activity._subjectRichParameters.value(u"remote"_s).value<OCC::Activity::RichSubjectParameter>().server, u"other.example.com"_s);
+    }
+
     void testRichParametersWithDashKeyeee()
     {
         QJsonParseError parseError;

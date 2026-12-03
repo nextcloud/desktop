@@ -77,6 +77,25 @@ Presentation presentation(const Kind kind, const GuiNotificationContext &context
     return result;
 }
 
+Image image(const Kind kind, const GuiNotificationContext &context)
+{
+    const auto hasSenderAvatar = !context.accountId.isEmpty() && !context.senderUserId.isEmpty();
+
+    switch (kind) {
+    case Kind::Update:
+        return Image::None;
+    case Kind::TalkMessage:
+        return hasSenderAvatar ? Image::SenderAvatar : Image::None;
+    case Kind::General:
+        break;
+    }
+
+    if (!context.localPath.isEmpty()) {
+        return Image::FileThumbnail;
+    }
+    return hasSenderAvatar ? Image::SenderAvatar : Image::None;
+}
+
 Response response(const QString &categoryIdentifier, const QString &actionIdentifier)
 {
     const auto isDefaultAction = actionIdentifier.isEmpty();

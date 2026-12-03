@@ -130,6 +130,49 @@ private Q_SLOTS:
         QVERIFY(context.localPath.isEmpty());
     }
 
+    void serverNotificationNamesItsSender_data()
+    {
+        QTest::addColumn<QVariantMap>("subjectRichParameters");
+        QTest::addColumn<QString>("expectedSenderUserId");
+
+        const auto parameter = [](const QString &type, const QString &id, const QString &server = {}) {
+            return QVariant::fromValue(Activity::RichSubjectParameter{type, id, id, {}, {}, server});
+        };
+
+        QTest::newRow("user") << QVariantMap{{u"user"_s, parameter(u"user"_s, u"bob"_s)}, {u"file"_s, parameter(u"file"_s, u"42"_s)}} << u"bob"_s;
+        QTest::newRow("no parameters") << QVariantMap{} << QString();
+        QTest::newRow("guest") << QVariantMap{{u"user"_s, parameter(u"guest"_s, u"carol"_s)}} << QString();
+        QTest::newRow("user of another server") << QVariantMap{{u"user"_s, parameter(u"user"_s, u"bob"_s, u"other.example.com"_s)}} << QString();
+        QTest::newRow("user under another key") << QVariantMap{{u"actor"_s, parameter(u"user"_s, u"bob"_s)}} << QString();
+    }
+
+    void serverNotificationNamesItsSender()
+    {
+        QFETCH(QVariantMap, subjectRichParameters);
+        QFETCH(QString, expectedSenderUserId);
+
+        static qint64 notificationId = 4400;
+        ++notificationId;
+
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+
+        auto notification = Activity{};
+        notification._type = Activity::NotificationType;
+        notification._id = notificationId;
+        notification._app = u"comments"_s;
+        notification._subject = u"bob commented on report.pdf"_s;
+        notification._subjectRichParameters = subjectRichParameters;
+        notification._accName = _accountState->account()->displayName();
+        notification._dateTime = QDateTime::currentDateTime();
+
+        QSignalSpy guiLogSpy(Logger::instance(), &Logger::guiLog);
+        user->slotBuildNotificationDisplay({notification});
+
+        QCOMPARE(guiLogSpy.count(), 1);
+        QCOMPARE(guiLogSpy.first().at(2).value<GuiNotificationContext>().senderUserId, expectedSenderUserId);
+    }
+
     void severalServerNotificationsAreGroupedByAccount()
     {
         auto user = UserModel::instance()->findUserForAccount(_accountState);

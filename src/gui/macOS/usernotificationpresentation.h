@@ -10,12 +10,15 @@
 #include <QLatin1StringView>
 #include <QString>
 
+#include <chrono>
+
 /**
  * @brief How desktop notifications are presented by the macOS User Notifications framework.
  *
  * Maps a notification to the category, thread and request identifiers of a
- * UNNotificationRequest, and a click on a notification or one of its actions to
- * what the client does. Free of Objective-C so that the mapping can be unit-tested.
+ * UNNotificationRequest, to the picture it shows, and a click on a notification or
+ * one of its actions to what the client does. Free of Objective-C so that the
+ * mapping can be unit-tested.
  */
 namespace OCC::Mac::UserNotification
 {
@@ -56,6 +59,25 @@ struct Presentation {
  * page get a category that offers actions on it.
  */
 [[nodiscard]] Presentation presentation(Kind kind, const GuiNotificationContext &context);
+
+/// The picture a notification shows as its attachment.
+enum class Image {
+    None,
+    /// Quick Look thumbnail of GuiNotificationContext::localPath.
+    FileThumbnail,
+    /// Avatar of GuiNotificationContext::senderUserId from the account's server.
+    SenderAvatar,
+};
+
+/// How long a notification waits for its picture before it is shown without one.
+inline constexpr std::chrono::milliseconds imageTimeout{2000};
+
+/**
+ * Notifications about a local file show its thumbnail; other general notifications
+ * and Talk messages from a user of the account's server show that user's avatar.
+ * Update notifications and notifications without either show no picture.
+ */
+[[nodiscard]] Image image(Kind kind, const GuiNotificationContext &context);
 
 enum class Response {
     None,

@@ -55,6 +55,19 @@ constexpr qint64 activityDefaultExpirationTimeMsecs = 1000 * 60 * 10;
 constexpr auto debugCallNotificationEnvVar = "NEXTCLOUD_DEBUG_CALL_NOTIFICATION";
 constexpr auto debugCallNotificationAvatarEnvVar = "NEXTCLOUD_DEBUG_CALL_NOTIFICATION_AVATAR_URL";
 
+constexpr auto senderRichParameterKey = "user"_L1;
+constexpr auto userRichParameterType = "user"_L1;
+
+/// The user of the account's server whom the subject names as the sender, or an empty string.
+QString senderUserId(const OCC::Activity &activity)
+{
+    const auto sender = activity._subjectRichParameters.value(senderRichParameterKey).value<OCC::Activity::RichSubjectParameter>();
+    if (sender.type != userRichParameterType || !sender.server.isEmpty()) {
+        return {};
+    }
+    return sender.id;
+}
+
 OCC::GuiNotificationContext desktopNotificationContext(const OCC::Activity &activity, const QString &accountId)
 {
     OCC::GuiNotificationContext context;
@@ -68,6 +81,7 @@ OCC::GuiNotificationContext desktopNotificationContext(const OCC::Activity &acti
     if (activity._link.scheme() == "https"_L1 || activity._link.scheme() == "http"_L1) {
         context.link = activity._link;
     }
+    context.senderUserId = senderUserId(activity);
     return context;
 }
 
@@ -600,7 +614,8 @@ void User::showDesktopTalkNotification(const Activity &activity)
                                          activity._message,
                                          activity._talkNotificationData.conversationToken,
                                          activity._talkNotificationData.messageId,
-                                         _account);
+                                         _account,
+                                         senderUserId(activity));
     _guiLogTimer.start();
 }
 

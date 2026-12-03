@@ -13,6 +13,7 @@ using namespace Qt::StringLiterals;
 
 Q_DECLARE_METATYPE(OCC::Mac::UserNotification::Kind)
 Q_DECLARE_METATYPE(OCC::Mac::UserNotification::Response)
+Q_DECLARE_METATYPE(OCC::Mac::UserNotification::Image)
 
 namespace
 {
@@ -20,6 +21,7 @@ namespace
 constexpr auto accountId = "0"_L1;
 constexpr auto otherAccountId = "1"_L1;
 constexpr auto localFilePath = "/Users/alice/Nextcloud/report.pdf"_L1;
+constexpr auto senderUserId = "bob"_L1;
 
 GuiNotificationContext
 makeContext(const QString &account, const QString &source, const QString &itemId = {}, const QString &localPath = {}, const QUrl &link = {})
@@ -30,6 +32,12 @@ makeContext(const QString &account, const QString &source, const QString &itemId
     context.itemId = itemId;
     context.localPath = localPath;
     context.link = link;
+    return context;
+}
+
+GuiNotificationContext withSender(GuiNotificationContext context, const QString &sender)
+{
+    context.senderUserId = sender;
     return context;
 }
 
@@ -110,6 +118,45 @@ private Q_SLOTS:
         QVERIFY(first.requestIdentifier != otherSource.requestIdentifier);
         QVERIFY(first.threadIdentifier != otherAccount.threadIdentifier);
         QVERIFY(first.requestIdentifier != otherAccount.requestIdentifier);
+    }
+
+    void image_data()
+    {
+        QTest::addColumn<UserNotification::Kind>("kind");
+        QTest::addColumn<GuiNotificationContext>("context");
+        QTest::addColumn<UserNotification::Image>("expectedImage");
+
+        const QUrl serverLink(u"https://cloud.example.com/index.php/f/42"_s);
+        const auto syncIssue = makeContext(accountId, u"sync"_s, localFilePath, localFilePath);
+        const auto comment = makeContext(accountId, u"comments"_s, u"42"_s, {}, serverLink);
+        const auto talkMessage = makeContext(accountId, u"spreed"_s, u"abc123/7"_s);
+
+        QTest::newRow("no context") << UserNotification::Kind::General << GuiNotificationContext{} << UserNotification::Image::None;
+        QTest::newRow("sync issue about an existing file") << UserNotification::Kind::General << syncIssue << UserNotification::Image::FileThumbnail;
+        QTest::newRow("sync issue about a missing file")
+            << UserNotification::Kind::General << makeContext(accountId, u"sync"_s, localFilePath) << UserNotification::Image::None;
+        QTest::newRow("server notification from a user")
+            << UserNotification::Kind::General << withSender(comment, senderUserId) << UserNotification::Image::SenderAvatar;
+        QTest::newRow("server notification without a user") << UserNotification::Kind::General << comment << UserNotification::Image::None;
+        QTest::newRow("user without account") << UserNotification::Kind::General << withSender(makeContext({}, u"comments"_s, u"42"_s), senderUserId)
+                                              << UserNotification::Image::None;
+        QTest::newRow("local file takes precedence over user")
+            << UserNotification::Kind::General << withSender(syncIssue, senderUserId) << UserNotification::Image::FileThumbnail;
+        QTest::newRow("talk message from a user") << UserNotification::Kind::TalkMessage << withSender(talkMessage, senderUserId)
+                                                  << UserNotification::Image::SenderAvatar;
+        QTest::newRow("talk message without a user") << UserNotification::Kind::TalkMessage << talkMessage << UserNotification::Image::None;
+        QTest::newRow("talk message ignores local file")
+            << UserNotification::Kind::TalkMessage << makeContext(accountId, u"spreed"_s, u"abc123/7"_s, localFilePath) << UserNotification::Image::None;
+        QTest::newRow("update") << UserNotification::Kind::Update << withSender(syncIssue, senderUserId) << UserNotification::Image::None;
+    }
+
+    void image()
+    {
+        QFETCH(UserNotification::Kind, kind);
+        QFETCH(GuiNotificationContext, context);
+        QFETCH(UserNotification::Image, expectedImage);
+
+        QCOMPARE(UserNotification::image(kind, context), expectedImage);
     }
 
     void response_data()
