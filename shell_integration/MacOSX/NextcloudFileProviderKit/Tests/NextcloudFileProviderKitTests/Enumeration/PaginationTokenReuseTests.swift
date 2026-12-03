@@ -5,6 +5,7 @@
 import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+import NextcloudKit
 import Testing
 import TestInterface
 
@@ -112,5 +113,29 @@ struct PaginationTokenReuseTests {
 
         #expect(observer.items.count == 7)
         #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, reusesToken, reusesToken], "The folder and seven files at three per page.")
+    }
+
+    @Test func aPageTheServerFailsToServeFromItsCacheIsListedAfresh() async throws {
+        remoteInterface.failingTokenReads = 1
+        let observer = try makeObserver()
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.count == 7)
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false, true], "The second page is requested once more, without the token.")
+    }
+
+    @Test func aPageWhichFailsAgainWithoutTheTokenEndsTheListingWithTheError() async throws {
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let secondPage = try #require(observer.page)
+        remoteInterface.enumerateErrorBySuffix[folder.name] = NKError(statusCode: 500, fallbackDescription: "Internal Server Error")
+
+        let error = await #expect(throws: NSFileProviderError.self) {
+            try await observer.enumerateItemsPage(page: secondPage)
+        }
+
+        #expect(error?.code == .serverUnreachable)
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false], "The page is requested once more, and only once.")
     }
 }

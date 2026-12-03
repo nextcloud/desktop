@@ -611,6 +611,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var omitsTokenOnFollowUpPages = false
     /// When `true`, pages requested with a token are cut from the listing the first page of the account was cut from, like the result set the server caches for its token, instead of from the live tree.
     public var servesFollowUpPagesFromTheFirstListing = false
+    /// The number of reads carrying a pagination token still to be answered with status 500, like a server whose pagination cache lost rows of a listing.
+    public var failingTokenReads = 0
     private var firstPageListings: [String: [NKFile]] = [:]
 
     private let readOperationCountLock = NSLock()
@@ -1307,6 +1309,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         // Test hook: inject a read failure for a targeted path (see `enumerateErrorBySuffix`).
         if let injected = enumerateErrorBySuffix.first(where: { remotePath.hasSuffix($0.key) })?.value {
             return (account.ncKitAccount, [], nil, injected)
+        }
+
+        if pagination, options.paginate, options.paginateToken != nil, failingTokenReads > 0 {
+            failingTokenReads -= 1
+            return (account.ncKitAccount, [], nil, NKError(statusCode: 500, fallbackDescription: "Internal Server Error"))
         }
 
         guard let item = item(remotePath: remotePath, account: account.ncKitAccount) else {

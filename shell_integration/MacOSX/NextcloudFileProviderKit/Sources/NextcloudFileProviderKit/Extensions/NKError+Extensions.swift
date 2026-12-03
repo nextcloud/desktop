@@ -46,6 +46,10 @@ extension NKError {
         errorCode == 404
     }
 
+    var isInternalServerError: Bool {
+        errorCode == 500
+    }
+
     var isPreconditionFailedError: Bool {
         errorCode == 412
     }

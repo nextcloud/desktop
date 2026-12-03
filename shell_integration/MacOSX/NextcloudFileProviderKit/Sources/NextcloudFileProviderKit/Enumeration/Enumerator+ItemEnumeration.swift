@@ -108,23 +108,34 @@ extension Enumerator {
             let reusesToken = capabilities.map(Self.servesIntactCachedPages) ?? false
 
             // Enable pagination by passing page settings if the server supports it.
-            let pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
+            var pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
                 page: reusesToken ? cursor.page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil
 
-            let readResult = await Self.readServerUrl(
-                serverUrl,
-                pageSettings: pageSettings,
-                cachedSince: reusesToken ? cursor.startedAt : nil,
-                account: account,
-                sourceMetadata: enumeratedItemMetadata,
-                remoteInterface: remoteInterface,
-                dbManager: dbManager,
-                depth: .targetAndDirectChildren,
-                log: logger.log
-            )
+            func readPage(cachedSince: Date?) async -> RemoteReadResult {
+                await Self.readServerUrl(
+                    serverUrl,
+                    pageSettings: pageSettings,
+                    cachedSince: cachedSince,
+                    account: account,
+                    sourceMetadata: enumeratedItemMetadata,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    depth: .targetAndDirectChildren,
+                    log: logger.log
+                )
+            }
+
+            var readResult = await readPage(cachedSince: reusesToken ? cursor.startedAt : nil)
+
+            // A server whose pagination cache lost rows of the result set answers a page cut from it with status 500 (nextcloud/server#62538). Without the token, the server lists the page afresh at the same offset.
+            if pageSettings?.page != nil, readResult.error?.isInternalServerError == true {
+                logger.info("Requesting the page again without the pagination token.", [.error: readResult.error, .url: serverUrl])
+                pageSettings?.page = nil
+                readResult = await readPage(cachedSince: nil)
+            }
 
             let items = readResult.metadatas
             let readError = readResult.error
