@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-name: mac-crafter CI
+name: Mac Crafter
 
 on:
   push:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   tests:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
-    name: Test mac-crafter
+    name: Tests
     timeout-minutes: 15
     runs-on: macos-26
     defaults:

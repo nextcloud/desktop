@@ -92,6 +92,9 @@ struct Build: AsyncParsableCommand {
 
     @Flag(help: "Build without Sparkle and the updater (BUILD_UPDATER=OFF).")
     var disableAutoUpdater = false
+
+    @Flag(help: "Build without the command-line client (BUILD_COMMAND_LINE_CLIENT=OFF).")
+    var disableCommandLineClient = false
     
     @Flag(help: "Run a full rebuild.")
     var fullRebuild = false
@@ -117,24 +120,28 @@ struct Build: AsyncParsableCommand {
     }
     
     ///
-    /// Craft options which build the client with or without the updater.
+    /// Craft options which build the client with or without the updater and the command-line client.
     ///
-    /// `BUILD_UPDATER` is passed in both cases because an incremental build reuses the CMake cache of the previous build.
-    /// It is passed through the blueprint's `args` option, which replaces any `args` set for the blueprint in Craft's settings.
+    /// `BUILD_UPDATER` and `BUILD_COMMAND_LINE_CLIENT` are passed in both cases because an incremental build reuses the CMake cache of the previous build.
+    /// They are passed through the blueprint's `args` option, which replaces any `args` set for the blueprint in Craft's settings.
     ///
     /// - Parameters:
     ///   - blueprintName: The name of the client blueprint the options apply to.
     ///   - sparkleFrameworkPath: The unpacked `Sparkle.framework` to build the updater with, or `nil` to build without the updater.
+    ///   - buildCommandLineClient: Whether to build the command-line client.
     ///
-    static func updaterCraftOptions(blueprintName: String, sparkleFrameworkPath: String?) -> [String] {
-        guard let sparkleFrameworkPath else {
-            return ["\(blueprintName).args=-DBUILD_UPDATER=OFF"]
+    static func clientCraftOptions(blueprintName: String, sparkleFrameworkPath: String?, buildCommandLineClient: Bool) -> [String] {
+        let cmakeArguments = [
+            "-DBUILD_UPDATER=\(sparkleFrameworkPath == nil ? "OFF" : "ON")",
+            "-DBUILD_COMMAND_LINE_CLIENT=\(buildCommandLineClient ? "ON" : "OFF")"
+        ]
+        var options = ["\(blueprintName).args=\(cmakeArguments.joined(separator: " "))"]
+
+        if let sparkleFrameworkPath {
+            options.append("\(blueprintName).sparkleLibPath=\(sparkleFrameworkPath)")
         }
 
-        return [
-            "\(blueprintName).args=-DBUILD_UPDATER=ON",
-            "\(blueprintName).sparkleLibPath=\(sparkleFrameworkPath)"
-        ]
+        return options
     }
 
     mutating func run() async throws {
@@ -255,7 +262,11 @@ struct Build: AsyncParsableCommand {
             sparkleFrameworkPath = "\(buildPath)/Sparkle.framework"
         }
 
-        craftOptions += Self.updaterCraftOptions(blueprintName: craftBlueprintName, sparkleFrameworkPath: sparkleFrameworkPath)
+        craftOptions += Self.clientCraftOptions(
+            blueprintName: craftBlueprintName,
+            sparkleFrameworkPath: sparkleFrameworkPath,
+            buildCommandLineClient: disableCommandLineClient == false
+        )
         
         let clientBuildURL = buildURL
             .appendingPathComponent(craftTarget)

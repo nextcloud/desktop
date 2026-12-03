@@ -155,6 +155,59 @@ extension Enumerator {
         return (files, changes, nil)
     }
 
+    ///
+    /// A depth-1 listing with the local state stored after the write, in the server's order.
+    ///
+    /// The fresh conversions carry the server defaults for the local-only fields, so the system would render pinned or downloaded children as neither. Each listed item keeps the listed state, its name, version and encryption included, and takes the local state from its stored row as the paged writer merges it, plus the stored transfer status with its upload flag: the write leaves a row with a pending or failed transfer as it was, and another write can change a row before it is read back. A lock token is kept only while the item stays where it is stored, as the depth-1 write does for the children it rewrites. A row at the listed location in the same stored remote state and encryption keeps its stamp when that is newer than the listing's. A child without a stored row in the listed folder, and an item whose row is a tombstone or waits at a holding path, is handed over as converted.
+    ///
+    /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
+    ///
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:preserveDeletedTarget:log:)`` returns it.
+    ///
+    static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
+        guard let directory = files.first, directory.directory else {
+            return files
+        }
+
+        var storedByOcId = Dictionary(
+            dbManager.immediateChildItems(directoryMetadata: directory).map { ($0.ocId, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        if let storedDirectory = dbManager.itemMetadata(ocId: directory.ocId) {
+            storedByOcId[directory.ocId] = storedDirectory
+        }
+
+        return files.map { converted in
+            guard let stored = storedByOcId[converted.ocId],
+                  !stored.deleted,
+                  !stored.isAtHoldingPath
+            else {
+                return converted
+            }
+
+            let isDirectoryRead = converted.ocId == directory.ocId
+            var handedOver = stored.mergingRemoteMetadata(
+                converted,
+                preserveVisitedDirectory: !isDirectoryRead,
+                preserveDownloadState: true,
+                lock: stored.hasSameLocation(as: converted) ? .preserveLocal : .clear
+            )
+            handedOver.status = stored.status
+            handedOver.uploaded = stored.uploaded
+            // A row a later write moved or changed in its remote state or its encryption keeps the listing's stamp, so that state is not dated as handed over.
+            if stored.hasSameLocation(as: converted), stored.isInSameDatabaseStoreableRemoteState(converted), stored.e2eEncrypted == converted.e2eEncrypted {
+                handedOver.syncTime = max(converted.syncTime, stored.syncTime)
+            }
+
+            if isDirectoryRead {
+                handedOver.keepPermissionsListedByParent(from: stored)
+            }
+
+            return handedOver
+        }
+    }
+
     /// READ THIS CAREFULLY.
     ///
     /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.

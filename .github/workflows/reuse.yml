@@ -7,7 +7,7 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 
-name: REUSE Compliance Check
+name: REUSE
 
 on:
   pull_request:
@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   reuse-compliance-check:
+    name: Compliance
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest-low
     steps:
