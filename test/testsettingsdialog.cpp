@@ -36,6 +36,7 @@
 
 using namespace Qt::StringLiterals;
 
+#ifdef Q_OS_MACOS
 namespace
 {
 QAction *actionWithText(const QToolBar *toolbar, const QString &text)
@@ -47,6 +48,7 @@ QAction *actionWithText(const QToolBar *toolbar, const QString &text)
     return it != actions.cend() ? *it : nullptr;
 }
 }
+#endif
 
 class TestSettingsDialog : public QObject
 {
