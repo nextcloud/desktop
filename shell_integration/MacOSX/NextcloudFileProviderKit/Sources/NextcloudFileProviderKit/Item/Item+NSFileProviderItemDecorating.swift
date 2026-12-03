@@ -89,7 +89,7 @@ extension Item: NSFileProviderItemDecorating {
     }
 }
 
-private extension Optional where Wrapped == String {
+private extension String? {
     var nonEmpty: String? {
         guard let self, !self.isEmpty else {
             return nil
