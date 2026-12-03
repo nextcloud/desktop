@@ -204,10 +204,11 @@ struct PaginatedEnumerationTests {
         }
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
 
-        try await observer.enumerateItems()
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await observer.enumerateItems() }
 
-        #expect(observer.observedPages.count == 2, "The listing stopped after two of the three pages.")
-        #expect(observer.items.count == 5, "Two pages carry five of the seven children.")
+        #expect(observer.page != nil, "The listing does not end, so the system drops none of the children it was not given.")
+        #expect(observer.observedPages.count == 1, "The second of the three pages ended the listing with an error.")
+        #expect(observer.items.count == 2, "Only the first page reached the system.")
         for ocId in ["f5", "f6"] {
             #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "\(ocId) was on the page never received, so it is no deletion.")
         }
@@ -230,8 +231,9 @@ struct PaginatedEnumerationTests {
         }
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
 
-        try await observer.enumerateItems()
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await observer.enumerateItems() }
 
+        #expect(observer.page != nil, "The listing does not end, so the system drops none of the children it was not given.")
         #expect(observer.items.isEmpty)
         for ocId in ["f0", "f6", "gone", "goneDir", "deep"] {
             #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "An answer without the folder itself is no listing of it.")
@@ -253,9 +255,10 @@ struct PaginatedEnumerationTests {
         }
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
 
-        try await observer.enumerateItems()
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await observer.enumerateItems() }
 
-        #expect(observer.observedPages.count == 3)
+        #expect(observer.page != nil, "The listing does not end, so the system drops none of the children it was not given.")
+        #expect(observer.observedPages.count == 2, "The third page ended the listing with an error.")
         #expect(observer.items.count == 5, "The folder and five children came before the empty page.")
         for ocId in ["f5", "f6", "f7", "f8", "gone", "goneDir", "deep"] {
             #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "Six of the ten entries the server counted do not show that \(ocId) is gone.")

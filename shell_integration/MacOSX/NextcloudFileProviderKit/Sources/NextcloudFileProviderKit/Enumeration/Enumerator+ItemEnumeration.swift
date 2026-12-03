@@ -188,11 +188,18 @@ extension Enumerator {
             }
 
             // Every listing holds the directory itself on its first page, and pages short of the total the server reported lost entries on the way. A proxy's login page served with status 200 is read as a successful listing without a single entry.
-            if cursor.index == 0, entriesReturned == 0 {
+            let answeredWithoutEntry = cursor.index == 0 && entriesReturned == 0
+            let fellShortOfTheTotal = serverItemTotal.map { cursor.index * pageItemCount + entriesReturned < $0 } ?? false
+            if answeredWithoutEntry || fellShortOfTheTotal {
                 listingReachedTheEnd = false
             }
-            if let serverItemTotal, cursor.index * pageItemCount + entriesReturned < serverItemTotal {
-                listingReachedTheEnd = false
+            let pageSummary = "page \(cursor.index) returned \(entriesReturned) of \(pageItemCount) entries, server total \(serverItemTotal.map(String.init) ?? "unknown")"
+
+            // The system takes a finished listing for the whole container and drops the children it did not return, which the store keeps.
+            if pageSettings != nil, answeredWithoutEntry || (nextPage == nil && fellShortOfTheTotal) {
+                logger.error("Finishing enumeration with an error: the listing stopped before the end the server reported.", [.url: serverUrl, .name: pageSummary])
+                observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
+                return
             }
             nextPage?.startedAt = listingStart
 
@@ -204,7 +211,7 @@ extension Enumerator {
                         "Concluding no deletion: the listing stopped before the end the server reported.",
                         [
                             .url: serverUrl,
-                            .name: "page \(cursor.index) returned \(entriesReturned) of \(pageItemCount) entries, server total \(serverItemTotal.map(String.init) ?? "unknown")"
+                            .name: pageSummary
                         ]
                     )
                 }
