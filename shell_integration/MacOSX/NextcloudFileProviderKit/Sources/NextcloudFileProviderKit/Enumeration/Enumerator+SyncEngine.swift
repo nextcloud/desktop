@@ -83,6 +83,11 @@ extension Enumerator {
             return (metadatas, nil, error)
         }
 
+        // The parser can return the folder at a normalized form of the path read, which its stored children carry.
+        let listedServerUrl = account.davResponseForms(of: serverUrl).first { form in
+            files.contains { files.isDirectoryToRead($0, directoryToRead: form) }
+        } ?? serverUrl
+
         // Non-paginated path (older servers / change enumeration): conversion is parallelized and the
         // persist is a single batched transaction. Signpost each so its cost is comparable, in a trace,
         // against the paginated path.
@@ -92,7 +97,7 @@ extension Enumerator {
             id: signposter.makeSignpostID(),
             "serverUrl=\(serverUrl, privacy: .public) files=\(files.count)"
         )
-        let convertedDirectory = await files.toSendableDirectoryMetadata(account: account, directoryToRead: serverUrl)
+        let convertedDirectory = await files.toSendableDirectoryMetadata(account: account, directoryToRead: listedServerUrl)
         signposter.endInterval("ConvertDirectoryMetadata", convDirState)
 
         guard var (directory, _, files) = convertedDirectory else {
@@ -132,7 +137,7 @@ extension Enumerator {
             )
             let changes = dbManager.depth1ReadUpdateItemMetadatas(
                 account: account.ncKitAccount,
-                serverUrl: serverUrl,
+                serverUrl: listedServerUrl,
                 updatedMetadatas: files,
                 keepExistingDownloadState: true,
                 preserveDeletedTarget: preserveDeletedTarget,

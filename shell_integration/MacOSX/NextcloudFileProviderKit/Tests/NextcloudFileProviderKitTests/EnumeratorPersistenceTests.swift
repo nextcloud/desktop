@@ -202,24 +202,7 @@ struct EnumeratorPersistenceTests {
             MockHTTPURLProtocol.removeResponse(for: parsedURL)
         }
 
-        let remote = NextcloudKit()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockHTTPURLProtocol.self]
-        let session = NKSession(
-            nkCommonInstance: remote.nkCommonInstance,
-            urlBase: account.serverUrl,
-            user: account.username,
-            userId: account.id,
-            password: account.password,
-            account: account.ncKitAccount,
-            userAgent: "FileProvider-test",
-            groupIdentifier: "",
-            httpMaximumConnectionsPerHost: 1,
-            httpMaximumConnectionsPerHostInDownload: 1,
-            httpMaximumConnectionsPerHostInUpload: 1,
-            sessionDataOverride: Alamofire.Session(configuration: configuration)
-        )
-        remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
+        let remote = Self.makeParsingRemote(for: account)
         let initialRead = await remote.enumerate(remotePath: configuredURL.absoluteString, depth: .target, account: account)
         try #require(initialRead.error == .success)
         let metadata = try #require(initialRead.files.first).toItemMetadata()
@@ -240,6 +223,68 @@ struct EnumeratorPersistenceTests {
         #expect(MockHTTPURLProtocol.requests(for: parsedURL).map(\.httpMethod) == ["PROPFIND"])
         #expect(result.error == nil)
         #expect(result.metadatas?.map(\.ocId) == [ocId])
+    }
+
+    @Test func workingSetListsTheFilesRootAtThePathProducedByTheDAVResponseParser() async throws {
+        let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(user: "login", id: "user-id", serverUrl: origin + "/instance//nextcloud", password: "test")
+        let filesRootPath = "/instance//nextcloud" + Account.webDavFilesUrlSuffix + account.id
+        let parsedFilesRoot = origin + "/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id
+        let rootURL = try #require(URL(string: account.davFilesUrl))
+        let folderURL = try #require(URL(string: parsedFilesRoot + "/folder"))
+
+        func serve(rootETag: String, folderETag: String, fileETag: String) {
+            MockHTTPURLProtocol.setResponse(for: rootURL, statusCode: 207, body: Self.multistatus([
+                (filesRootPath + "/", "files-root", rootETag, true),
+                (filesRootPath + "/folder/", "folder", folderETag, true),
+                (filesRootPath + "/top.txt", "top", "top-v1", false)
+            ]))
+            MockHTTPURLProtocol.setResponse(for: folderURL, statusCode: 207, body: Self.multistatus([
+                (folderURL.path + "/", "folder", folderETag, true),
+                (folderURL.path + "/file.txt", "file", fileETag, false)
+            ]))
+        }
+        serve(rootETag: "root-v1", folderETag: "folder-v1", fileETag: "file-v1")
+        defer {
+            MockHTTPURLProtocol.removeResponse(for: rootURL)
+            MockHTTPURLProtocol.removeResponse(for: folderURL)
+        }
+
+        // Store the children as a previous listing did: the folder visited, the files downloaded.
+        let remote = Self.makeParsingRemote(for: account)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        for url in [rootURL, folderURL] {
+            let listing = await remote.enumerate(remotePath: url.absoluteString, depth: .targetAndDirectChildren, account: account)
+            try #require(listing.error == .success)
+            for file in listing.files.dropFirst() {
+                var metadata = file.toItemMetadata()
+                metadata.downloaded = !metadata.directory
+                metadata.visitedDirectory = metadata.directory
+                manager.addItemMetadata(metadata)
+            }
+        }
+        try #require(manager.itemMetadata(ocId: "top")?.serverUrl == parsedFilesRoot)
+        serve(rootETag: "root-v2", folderETag: "folder-v2", fileETag: "file-v2")
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+
+        let pass = await workingSet.scanMaterialisedItemsForRemoteChanges()
+
+        #expect(pass.failedListingCount == 0)
+        #expect(MockHTTPURLProtocol.requests(for: folderURL).map(\.httpMethod) == ["PROPFIND"], "The root is listed and the changed folder below it is descended into.")
+        #expect(pass.updated.first { $0.ocId == "file" }?.etag == "file-v2")
+        #expect(!pass.updated.contains { $0.ocId == "top" })
+        #expect(pass.deleted.isEmpty)
+        for ocId in ["folder", "top", "file"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false)
+        }
+        #expect(manager.itemMetadata(ocId: "folder")?.visitedDirectory == true)
+        #expect(manager.itemMetadata(ocId: "top")?.downloaded == true)
     }
 
     @Test func workingSetSkipsAStaleURLThatWouldReturn404() async throws {
@@ -601,6 +646,54 @@ struct EnumeratorPersistenceTests {
             depth: .targetAndDirectChildren,
             log: FileProviderLogMock()
         )
+    }
+
+    /// NextcloudKit with a session for the account whose requests the mock protocol answers, so listings pass the DAV response parser.
+    private static func makeParsingRemote(for account: Account) -> NextcloudKit {
+        let remote = NextcloudKit()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let session = NKSession(
+            nkCommonInstance: remote.nkCommonInstance,
+            urlBase: account.serverUrl,
+            user: account.username,
+            userId: account.id,
+            password: account.password,
+            account: account.ncKitAccount,
+            userAgent: "FileProvider-test",
+            groupIdentifier: "",
+            httpMaximumConnectionsPerHost: 1,
+            httpMaximumConnectionsPerHostInDownload: 1,
+            httpMaximumConnectionsPerHostInUpload: 1,
+            sessionDataOverride: Alamofire.Session(configuration: configuration)
+        )
+        remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
+        return remote
+    }
+
+    private static func multistatus(_ responses: [(href: String, ocId: String, etag: String, directory: Bool)]) -> Data {
+        let elements = responses.map { response in
+            """
+            <d:response>
+              <d:href>\(response.href)</d:href>
+              <d:propstat>
+                <d:prop>
+                  <oc:id>\(response.ocId)</oc:id>
+                  <oc:fileid>\(response.ocId)</oc:fileid>
+                  <d:getetag>"\(response.etag)"</d:getetag>
+                  <d:getlastmodified>Tue, 01 Dec 2026 10:00:00 GMT</d:getlastmodified>
+                  <d:resourcetype>\(response.directory ? "<d:collection/>" : "")</d:resourcetype>
+                </d:prop>
+                <d:status>HTTP/1.1 200 OK</d:status>
+              </d:propstat>
+            </d:response>
+            """
+        }
+        return Data("""
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+        \(elements.joined(separator: "\n"))
+        </d:multistatus>
+        """.utf8)
     }
 
     private func makeEnumerator(_ identifier: NSFileProviderItemIdentifier) throws -> Enumerator {
