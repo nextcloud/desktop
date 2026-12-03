@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QLocale>
+#include <QPointer>
 #include <QTimer>
 
 #include "common/syncfilestatus.h"
@@ -72,7 +73,7 @@ private:
 
     QFileInfo _fileInfo;
     QFileSystemWatcher _fileWatcher;
-    Folder *_folder = nullptr;
+    QPointer<Folder> _folder;
     SyncJournalFileRecord _fileRecord;
     SyncJournalFileLockInfo _filelockState;
     QByteArray _numericFileId;
