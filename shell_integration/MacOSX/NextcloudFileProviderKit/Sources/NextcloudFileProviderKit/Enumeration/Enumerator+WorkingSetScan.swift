@@ -296,13 +296,18 @@ extension Enumerator {
 
         var allDescentsSucceeded = true
 
-        for child in listedRows.dropFirst() where child.directory {
-            guard !isLockFileName(child.fileName), state.listedOcIds.insert(child.ocId).inserted else {
+        for child in listedRows.dropFirst() where child.directory && !isLockFileName(child.fileName) {
+            let childPath = child.remotePath()
+            let canonicalChildPath = childPath.precomposedStringWithCanonicalMapping
+            let remoteState = FilesDatabaseManager.scanRemoteState(of: child)
+
+            // A directory is considered once per pass. Reached again at another path or in another state, it moved or changed meanwhile, so this directory is left unreconciled and the next pass lists it again.
+            if let reached = state.reachedDirectories[child.ocId] {
+                allDescentsSucceeded = allDescentsSucceeded && reached == (canonicalChildPath, remoteState)
                 continue
             }
 
-            let childPath = child.remotePath()
-            let canonicalChildPath = childPath.precomposedStringWithCanonicalMapping
+            state.reachedDirectories[child.ocId] = (canonicalChildPath, remoteState)
             // A failed read descends: better one listing too many than a subtree never checked.
             let holdsMaterialisedItem = dbManager.hasMaterialisedItem(below: childPath) ?? true
 
@@ -313,7 +318,6 @@ extension Enumerator {
                 continue
             }
 
-            let remoteState = FilesDatabaseManager.scanRemoteState(of: child)
             let reconciledState = state.scannedRemoteStates[child.ocId]
             let alwaysListed = state.alwaysListedPrefixes.contains { canonicalChildPath == $0 || canonicalChildPath.hasPrefix($0 + "/") }
 

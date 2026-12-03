@@ -15,8 +15,8 @@ struct WorkingSetScanState {
     /// Canonical paths of directories which are listed on every pass whatever their state, with everything below them.
     var alwaysListedPrefixes: [String]
 
-    /// Directories listed in this pass, so a directory reached twice is listed once.
-    var listedOcIds: Set<String> = []
+    /// The canonical path and remote state at which each directory was first reached in this pass, keyed by identifier, so a directory reached twice is considered once.
+    var reachedDirectories: [String: (path: String, remoteState: String)] = [:]
 
     /// Rows the listings reported as created or updated, in listing order.
     var createdAndUpdated: [SendableItemMetadata] = []

@@ -144,6 +144,9 @@ the scan lists the account root and descends only where that is needed:
   directory's etag stores it without looking below the directory, so the
   stored etag cannot stand in for "subtree reconciled". A directory the scan
   never reconciled is therefore listed once, whatever its etag.
+- A directory is considered once per pass. One reached again at another path
+  or in another state moved or changed during the pass, so the directory where
+  it was reached again is not recorded as reconciled, and the next pass lists it.
 - A directory on an external storage, and everything below it, is listed on
   every pass: the server notices changes made behind its back only when the
   directory is read.

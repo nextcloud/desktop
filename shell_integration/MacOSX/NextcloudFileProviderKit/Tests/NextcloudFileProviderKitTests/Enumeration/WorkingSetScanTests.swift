@@ -389,6 +389,40 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.deleted ?? true)
     }
 
+    @Test func aDirectoryMovedAndChangedDuringAPassIsListedAtItsNewPlaceNextPass() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let d = makeFolder("d", in: p)
+        let f = makeFile("f", in: d)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        seed(d, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        f.changeVersion(to: "f-v2")
+        q.bumpVersion()
+        // After the pass read the directory at its old place, it moves and changes before its new parent is read.
+        var moved = false
+        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+            recorder.add(remotePath)
+            if remotePath.hasSuffix("/q"), !moved {
+                moved = true
+                d.move(to: q)
+                f.changeVersion(to: "f-v3")
+            }
+        }
+        let during = try await pass(from: warmAnchor)
+        #expect(during.paths.prefix(4) == ["", "/p", "/p/d", "/q"])
+        #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
+
+        let next = try await pass(from: #require(during.anchor))
+
+        #expect(next.paths.contains("/q/d"), "The pass which saw the directory at its new place did not list it there, so the new parent is not reconciled.")
+        #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v3")
+    }
+
     // MARK: - Failures
 
     @Test func aFailedListingForgetsTheChainAndIsListedAgainNextPass() async throws {
