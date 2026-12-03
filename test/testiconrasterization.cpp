@@ -19,7 +19,7 @@
 using namespace Qt::StringLiterals;
 
 /**
- * @brief Checks that Qt Svg draws the four icons it once drew wrongly, and that the state icons the build renders match their SVG files.
+ * @brief Checks that Qt Svg draws the four icons it once drew wrongly, and that the icons the build renders match their SVG files.
  *
  * Qt Svg skips the SVG features it does not implement without reporting an error, so only the picture shows the problem.
  */
@@ -144,7 +144,7 @@ private Q_SLOTS:
         QVERIFY2(share <= maximumDifferingPixelShare, qPrintable(u"%1 % of the pixels differ from the raster icon"_s.arg(share * 100)));
     }
 
-    void testStateIconPngMatchesSvg_data()
+    void testEmbeddedPngMatchesSvg_data()
     {
         QTest::addColumn<QString>("iconPath");
         QTest::addColumn<int>("size");
@@ -159,9 +159,15 @@ private Q_SLOTS:
                 }
             }
         }
+
+        const auto applicationIconPath = u"%1colored/%2-icon"_s.arg(QLatin1StringView(OCC::Theme::themePrefix), QLatin1StringView(APPLICATION_ICON_NAME));
+
+        for (const auto size : {16, 24, 32, 48, 64, 128, 256, 512, 1024}) {
+            QTest::addRow("%s-%d", qUtf8Printable(applicationIconPath), size) << applicationIconPath << size;
+        }
     }
 
-    void testStateIconPngMatchesSvg()
+    void testEmbeddedPngMatchesSvg()
     {
         QFETCH(QString, iconPath);
         QFETCH(int, size);
