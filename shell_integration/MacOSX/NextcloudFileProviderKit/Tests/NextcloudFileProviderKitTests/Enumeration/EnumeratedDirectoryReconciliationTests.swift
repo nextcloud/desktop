@@ -334,6 +334,26 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(stamp(a) == nil, "The listing reported the permissions before the change.")
     }
 
+    @Test func aListingWhichLeftAChildInTransferAsItWasIsLeftToTheScan() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let f = makeFile("f", in: a)
+        for directory in [rootItem, a] {
+            try await enumerate(directory)
+        }
+        let stored = try #require(manager.itemMetadata(ocId: f.identifier))
+        _ = manager.setStatusForItemMetadata(stored, status: .downloading)
+
+        // A newer version arrives while the download runs, and the download is then cancelled.
+        f.changeVersion(to: "f-v2")
+        try await enumerate(a)
+        _ = manager.setStatusForItemMetadata(stored, status: .normal)
+
+        #expect(stamp(a) == "a-v1|RGDNVW", "The listing did not store the newer version.")
+        let changed = try await pass()
+        #expect(changed.paths == ["", "/a"])
+        #expect(manager.itemMetadata(ocId: f.identifier)?.etag == "f-v2")
+    }
+
     @Test func theRootContainerIsNeverReconciledByItsEnumeration() async throws {
         makeFolder("a", in: rootItem)
 

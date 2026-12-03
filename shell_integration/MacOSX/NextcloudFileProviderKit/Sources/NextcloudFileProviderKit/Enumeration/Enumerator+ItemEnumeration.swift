@@ -239,7 +239,9 @@ extension Enumerator {
             // The server saying that no page follows is what ends the listing here: a page which could not be encoded ends the enumeration too, but then nothing was compared.
             if nextPage == nil {
                 if pageSettings == nil {
-                    reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                    if storesListedChildren(items) {
+                        reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                    }
                 } else if let listingStart {
                     // A listing which stopped short of the end compared nothing: it neither concludes a deletion nor
                     // reconciles the directory, because recording it would leave the scan skipping a directory whose
@@ -318,6 +320,26 @@ extension Enumerator {
         }
 
         reconcile(directory, listedBy: parent)
+    }
+
+    ///
+    /// Whether every child of a depth-1 listing is stored in the remote state listed.
+    ///
+    /// The depth-1 write leaves a child with a transfer in progress as it is, so its listed state reaches the store only with a later listing, which the scan has to make should the transfer end without it.
+    ///
+    /// - Parameter listing: The listing, the directory read first.
+    ///
+    private func storesListedChildren(_ listing: [SendableItemMetadata]) -> Bool {
+        guard let stored = dbManager.itemMetadatas(ocIds: listing.map(\.ocId)) else {
+            return false
+        }
+
+        guard listing.dropFirst().allSatisfy({ stored[$0.ocId]?.isInSameDatabaseStoreableRemoteState($0) == true }) else {
+            logger.debug("Leaving a directory with a child its listing did not store to the working-set scan.", [.item: enumeratedItemIdentifier, .url: serverUrl])
+            return false
+        }
+
+        return true
     }
 
     private func storedParent(of directory: SendableItemMetadata) -> SendableItemMetadata? {
