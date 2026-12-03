@@ -146,7 +146,18 @@ public:
     static QString escapeAlias(const QString &);
     static QString unescapeAlias(const QString &);
 
+    /** The socket API serving the file manager integration, or nullptr while it is stopped */
     SocketApi *socketApi();
+
+    /** Starts the socket API if it is not running and registers all folders with it */
+    void startSocketApi();
+
+    /**
+     * Starts or stops the file manager integration at runtime.
+     *
+     * The socket API keeps running while a folder uses OpenVFS, which hydrates files through it.
+     */
+    void setShellIntegrationEnabled(bool enabled);
 
 #ifdef Q_OS_WIN
     NavigationPaneHelper &navigationPaneHelper() { return _navigationPaneHelper; }
@@ -261,6 +272,11 @@ Q_SIGNALS:
      */
     void wipeDone(OCC::AccountState *account, bool success);
 
+    /**
+     * Emitted after the socket API was started or stopped; socketApi() returns the new instance.
+     */
+    void socketApiChanged();
+
 public Q_SLOTS:
 
     /**
@@ -353,6 +369,8 @@ private:
 
     // makes the folder known to the socket api
     void registerFolderWithSocketApi(Folder *folder);
+    void connectFolderToSocketApi(Folder *folder);
+    void stopSocketApi();
 
     // restarts the application (Linux only)
     void restartApplication();

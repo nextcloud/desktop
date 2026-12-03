@@ -127,6 +127,9 @@ private:
     void setupConfigFile();
     void setupAccountsAndFolders();
 
+    // Routes the requests of the current socket API, if any, to the GUI and the FinderSync service
+    void connectSocketApi();
+
     void showMainDialogRemoteCommand();
     void parseOptionsRemoteCommand(const QStringList &options);
 

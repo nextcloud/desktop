@@ -604,7 +604,13 @@ void Folder::startVfs()
     vfsParams.journal = &_journal;
     vfsParams.providerName = Theme::instance()->appNameGUI();
     vfsParams.providerVersion = Theme::instance()->version();
-    vfsParams.socketPath = FolderMan::instance()->socketApi()->socketPath();
+    if (_definition.virtualFilesMode == Vfs::OpenVFS) {
+        // OpenVFS hydrates files through the socket API, even without file manager integration
+        FolderMan::instance()->startSocketApi();
+    }
+    if (const auto socketApi = FolderMan::instance()->socketApi()) {
+        vfsParams.socketPath = socketApi->socketPath();
+    }
     vfsParams.multipleAccountsRegistered = AccountManager::instance()->accounts().size() > 1;
 
     connect(_vfs.data(), &Vfs::beginHydrating, this, &Folder::slotHydrationStarts);
@@ -1143,7 +1149,9 @@ void Folder::wipeForRemoval()
     slotDiscardDownloadProgress();
 
     // Unregister the socket API so it does not keep the .sync_journal file open
-    FolderMan::instance()->socketApi()->slotUnregisterPath(alias());
+    if (const auto socketApi = FolderMan::instance()->socketApi()) {
+        socketApi->slotUnregisterPath(alias());
+    }
     // Close the sync journal.  Do NOT call any methods that fetch data from it
     // after this point, otherwise the journal is re-opened.  On some systems
     // (Windows) this prevents the removal of the db file as it's open again...

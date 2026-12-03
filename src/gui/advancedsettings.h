@@ -34,6 +34,7 @@ public Q_SLOTS:
 private Q_SLOTS:
     void saveMiscSettings();
     void slotShowInExplorerNavigationPane(bool checked);
+    void slotShellIntegrationToggled(bool enabled);
     void slotIgnoreFilesEditor();
     void slotCreateDebugArchive();
     void loadMiscSettings();

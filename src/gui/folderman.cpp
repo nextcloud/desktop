@@ -37,6 +37,8 @@
 #include <QSet>
 #include <QNetworkProxy>
 
+#include <algorithm>
+
 namespace {
 constexpr auto settingsAccountsC = "Accounts";
 constexpr auto settingsFoldersC = "Folders";
@@ -62,11 +64,11 @@ FolderMan::FolderMan(QObject *parent)
     , _navigationPaneHelper(this)
 #endif
 {
-    _socketApi.reset(new SocketApi);
-    // folder watcher
-    connect(this, &FolderMan::folderSyncStateChange, _socketApi.data(), &SocketApi::slotUpdateFolderView);
-
     ConfigFile cfg;
+    if (cfg.shellIntegrationEnabled()) {
+        startSocketApi();
+    }
+
     std::chrono::milliseconds polltime = cfg.remotePollInterval();
     qCInfo(lcFolderMan) << "setting remote poll timer interval to" << polltime.count() << "msec";
     _etagPollTimer.setInterval(polltime.count());
@@ -127,7 +129,13 @@ void FolderMan::unloadFolder(Folder *f)
         return;
     }
 
-    _socketApi->slotUnregisterPath(f->alias());
+    if (_socketApi) {
+        _socketApi->slotUnregisterPath(f->alias());
+        disconnect(&f->syncEngine().syncFileStatusTracker(),
+                   &SyncFileStatusTracker::fileStatusChanged,
+                   _socketApi.data(),
+                   &SocketApi::broadcastStatusPushMessage);
+    }
 
     _folderMap.remove(f->alias());
 
@@ -141,8 +149,6 @@ void FolderMan::unloadFolder(Folder *f)
         this, &FolderMan::slotFolderSyncPaused);
     disconnect(f, &Folder::canSyncChanged,
         this, &FolderMan::slotFolderCanSyncChanged);
-    disconnect(&f->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::fileStatusChanged,
-        _socketApi.data(), &SocketApi::broadcastStatusPushMessage);
     disconnect(f, &Folder::watchedFileChangedExternally,
         &f->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::slotPathTouched);
 }
@@ -173,7 +179,7 @@ int FolderMan::unloadAndDeleteAllFolders()
 
 void FolderMan::registerFolderWithSocketApi(Folder *folder)
 {
-    if (!folder) {
+    if (!folder || !_socketApi) {
         return;
     }
     if (!QDir(folder->path()).exists()) {
@@ -313,7 +319,9 @@ void FolderMan::setupFoldersHelper(QSettings &settings, AccountStatePtr account,
 
                 folderDefinition.journalPath = defaultJournalPath;
 
-                socketApi()->slotUnregisterPath(folderAlias);
+                if (_socketApi) {
+                    _socketApi->slotUnregisterPath(folderAlias);
+                }
                 auto settings = account->settings();
 
                 auto journalFileMoveSuccess = true;
@@ -565,6 +573,62 @@ SocketApi *FolderMan::socketApi()
     return this->_socketApi.data();
 }
 
+void FolderMan::startSocketApi()
+{
+    if (_socketApi) {
+        return;
+    }
+
+    qCInfo(lcFolderMan) << "Starting the socket API for the file manager integration";
+    _socketApi.reset(new SocketApi);
+    connect(this, &FolderMan::folderSyncStateChange, _socketApi.data(), &SocketApi::slotUpdateFolderView);
+    for (const auto folder : std::as_const(_folderMap)) {
+        connectFolderToSocketApi(folder);
+        registerFolderWithSocketApi(folder);
+    }
+    Q_EMIT socketApiChanged();
+}
+
+void FolderMan::stopSocketApi()
+{
+    if (!_socketApi) {
+        return;
+    }
+
+    qCInfo(lcFolderMan) << "Stopping the socket API for the file manager integration";
+    // Lets connected file managers remove the status icons before the connections close
+    for (const auto folder : std::as_const(_folderMap)) {
+        _socketApi->slotUnregisterPath(folder->alias());
+    }
+    _socketApi.reset();
+    Q_EMIT socketApiChanged();
+}
+
+void FolderMan::setShellIntegrationEnabled(bool enabled)
+{
+    if (enabled) {
+        startSocketApi();
+        return;
+    }
+
+    const auto usesOpenVfs = std::ranges::any_of(std::as_const(_folderMap), [](const Folder *folder) {
+        return folder->vfs().mode() == Vfs::OpenVFS;
+    });
+    if (usesOpenVfs) {
+        qCInfo(lcFolderMan) << "Keeping the socket API running because OpenVFS folders hydrate files through it";
+        return;
+    }
+    stopSocketApi();
+}
+
+void FolderMan::connectFolderToSocketApi(Folder *folder)
+{
+    connect(&folder->syncEngine().syncFileStatusTracker(),
+            &SyncFileStatusTracker::fileStatusChanged,
+            _socketApi.data(),
+            &SocketApi::broadcastStatusPushMessage);
+}
+
 QString FolderMan::unescapeAlias(const QString &alias)
 {
     QString a(alias);
@@ -765,6 +829,9 @@ void FolderMan::slotFolderCanSyncChanged()
 {
     auto folder = qobject_cast<Folder *>(sender());
     ASSERT(folder);
+    if (!_socketApi) {
+        return;
+    }
     if (folder->canSync()) {
         _socketApi->slotRegisterPath(folder->alias());
     } else {
@@ -856,7 +923,9 @@ void FolderMan::scheduleFolder(Folder *f)
     if (!_scheduledFolders.contains(f)) {
         if (!f->canSync()) {
             qCInfo(lcFolderMan) << "Folder is not ready to sync, not scheduled!";
-            _socketApi->slotUpdateFolderView(f);
+            if (_socketApi) {
+                _socketApi->slotUpdateFolderView(f);
+            }
             return;
         }
 
@@ -1522,8 +1591,9 @@ Folder *FolderMan::addFolderInternal(
     connect(folder, &Folder::syncStateChange, this, &FolderMan::slotForwardFolderSyncStateChange);
     connect(folder, &Folder::syncPausedChanged, this, &FolderMan::slotFolderSyncPaused);
     connect(folder, &Folder::canSyncChanged, this, &FolderMan::slotFolderCanSyncChanged);
-    connect(&folder->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::fileStatusChanged,
-        _socketApi.data(), &SocketApi::broadcastStatusPushMessage);
+    if (_socketApi) {
+        connectFolderToSocketApi(folder);
+    }
     connect(folder, &Folder::watchedFileChangedExternally,
         &folder->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::slotPathTouched);
 

@@ -408,6 +408,47 @@
         </layout>
        </widget>
       </item>
+      <item>
+       <widget class="QFrame" name="shellIntegrationSeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="shellIntegrationRow">
+        <item>
+         <widget class="QLabel" name="shellIntegrationLabel">
+          <property name="text">
+           <string>Show sync status and actions in the &amp;file manager</string>
+          </property>
+          <property name="buddy">
+           <cstring>shellIntegrationCheckBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="shellIntegrationSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="OCC::SettingsSwitch" name="shellIntegrationCheckBox">
+          <property name="toolTip">
+           <string>Shows sync status icons and context menu entries, such as sharing, in the file manager. Turn this off if the file manager becomes slow or conflicts with other tools.</string>
+          </property>
+          <property name="accessibleName">
+           <string>Show sync status and actions in the file manager</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
      </layout>
     </widget>
    </item>
@@ -475,6 +516,7 @@
   <tabstop>newExternalStorage</tabstop>
   <tabstop>moveFilesToTrashCheckBox</tabstop>
   <tabstop>showInExplorerNavigationPaneCheckBox</tabstop>
+  <tabstop>shellIntegrationCheckBox</tabstop>
   <tabstop>ignoredFilesButton</tabstop>
   <tabstop>debugArchiveButton</tabstop>
  </tabstops>

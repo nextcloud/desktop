@@ -9,6 +9,7 @@
  */
 
 #include <QDesktopServices>
+#include <QLocalSocket>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -696,6 +697,101 @@ private Q_SLOTS:
 
         QCOMPARE(FolderMan::instance()->map().count(), 0);
     }
+
+    void testShellIntegrationSettingControlsSocketApi()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        const auto resetFolderMan = qScopeGuard([] {
+            FolderMan::resetInstance();
+        });
+
+        QVERIFY(ConfigFile().shellIntegrationEnabled());
+        FolderMan::resetInstance();
+        QVERIFY(FolderMan::instance()->socketApi());
+
+        ConfigFile().setShellIntegrationEnabled(false);
+        QVERIFY(!ConfigFile().shellIntegrationEnabled());
+        FolderMan::resetInstance();
+        const auto folderMan = FolderMan::instance();
+        QVERIFY(!folderMan->socketApi());
+
+        // Folders are added, paused, resumed and removed without a socket API
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto folder = folderMan->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+        QVERIFY(folder);
+        QVERIFY(folder->canSync());
+        folder->setSyncPaused(true);
+        folder->setSyncPaused(false);
+
+        const auto socketApiChanged = QSignalSpy(folderMan, &FolderMan::socketApiChanged);
+        folderMan->setShellIntegrationEnabled(false);
+        QVERIFY(!folderMan->socketApi());
+        QCOMPARE(socketApiChanged.count(), 0);
+
+        folderMan->setShellIntegrationEnabled(true);
+        QVERIFY(folderMan->socketApi());
+        QCOMPARE(socketApiChanged.count(), 1);
+        folderMan->setShellIntegrationEnabled(true);
+        QCOMPARE(socketApiChanged.count(), 1);
+
+        folderMan->setShellIntegrationEnabled(false);
+        QVERIFY(!folderMan->socketApi());
+        QCOMPARE(socketApiChanged.count(), 2);
+
+        folderMan->removeFolder(folder);
+        QVERIFY(folderMan->map().isEmpty());
+    }
+
+#ifndef Q_OS_MACOS
+    // macOS serves the file manager integration over XPC, without a local socket
+    void testShellIntegrationToggleReachesFileManagerClients()
+    {
+        constexpr auto connectTimeoutMs = 1000;
+
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        const auto resetFolderMan = qScopeGuard([] {
+            FolderMan::resetInstance();
+        });
+        const auto folderMan = FolderMan::instance();
+
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto folder = folderMan->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+        QVERIFY(folder);
+        QVERIFY(folder->canSync());
+        const auto cleanupFolders = qScopeGuard([folderMan] {
+            folderMan->unloadAndDeleteAllFolders();
+        });
+        const auto nativeFolderPath = QDir::toNativeSeparators(QFileInfo(QDir::cleanPath(folder->path())).absoluteFilePath()).toUtf8();
+        const auto registerMessage = QByteArray{"REGISTER_PATH:" + nativeFolderPath + '\n'};
+        const auto unregisterMessage = QByteArray{"UNREGISTER_PATH:" + nativeFolderPath + '\n'};
+
+        QVERIFY(folderMan->socketApi());
+        const auto socketPath = folderMan->socketApi()->socketPath();
+        folderMan->setShellIntegrationEnabled(false);
+        QLocalSocket refusedClient;
+        refusedClient.connectToServer(socketPath);
+        QVERIFY(!refusedClient.waitForConnected(connectTimeoutMs));
+
+        folderMan->setShellIntegrationEnabled(true);
+        QLocalSocket client;
+        auto received = QByteArray{};
+        connect(&client, &QLocalSocket::readyRead, this, [&client, &received] {
+            received += client.readAll();
+        });
+        client.connectToServer(socketPath);
+        QVERIFY(client.waitForConnected(connectTimeoutMs));
+        QTRY_VERIFY(received.contains(registerMessage));
+
+        folderMan->setShellIntegrationEnabled(false);
+        QTRY_VERIFY(received.contains(unregisterMessage));
+        QTRY_COMPARE(client.state(), QLocalSocket::UnconnectedState);
+    }
+#endif
 
     void testMacFileProviderModeEnabledConfig()
     {

@@ -359,6 +359,12 @@ SocketApi::~SocketApi()
 {
     qCDebug(lcSocketApi) << "dtor";
 #if !defined(Q_OS_MACOS) || !defined(BUILD_FILE_PROVIDER_MODULE)
+    // Deliver queued messages, such as UNREGISTER_PATH, before the connections close
+    for (const auto &listener : std::as_const(_listeners)) {
+        if (const auto socket = qobject_cast<QLocalSocket *>(listener->socket.data())) {
+            socket->flush();
+        }
+    }
     _localServer.close();
     // All remaining sockets will be destroyed with _localServer, their parent
     ASSERT(_listeners.isEmpty() || _listeners.first()->socket->parent() == &_localServer)

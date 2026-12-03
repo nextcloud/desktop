@@ -196,6 +196,10 @@ public:
     [[nodiscard]] bool showInExplorerNavigationPane() const;
     void setShowInExplorerNavigationPane(bool show);
 
+    /** Whether file managers get sync status icons and context menu actions through the socket API */
+    [[nodiscard]] bool shellIntegrationEnabled() const;
+    void setShellIntegrationEnabled(bool enabled);
+
     [[nodiscard]] int timeout() const;
     [[nodiscard]] qint64 chunkSize() const;
     [[nodiscard]] qint64 maxChunkSize() const;
@@ -348,6 +352,7 @@ public:
     static constexpr char showQuotaWarningNotificationsC[] = "showQuotaWarningNotifications";
     static constexpr char showChatNotificationsC[] = "showChatNotifications";
     static constexpr char showInExplorerNavigationPaneC[] = "showInExplorerNavigationPane";
+    static constexpr char shellIntegrationEnabledC[] = "shellIntegrationEnabled";
     static constexpr char confirmExternalStorageC[] = "confirmExternalStorage";
     static constexpr char useNewBigFolderSizeLimitC[] = "useNewBigFolderSizeLimit";
     static constexpr char newBigFolderSizeLimitC[] = "newBigFolderSizeLimit";

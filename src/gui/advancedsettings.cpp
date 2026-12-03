@@ -224,6 +224,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->newExternalStorageLabel->setWordWrap(true);
     _ui->moveFilesToTrashLabel->setWordWrap(true);
     _ui->showInExplorerNavigationPaneLabel->setWordWrap(true);
+    _ui->shellIntegrationLabel->setWordWrap(true);
 
     _ui->newFolderLimitRow->setStretch(0, 1);
     _ui->existingFolderLimitRow->setStretch(0, 1);
@@ -232,6 +233,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->newExternalStorageRow->setStretch(0, 1);
     _ui->moveFilesToTrashRow->setStretch(0, 1);
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
+    _ui->shellIntegrationRow->setStretch(0, 1);
 
     //: Name of the Advanced settings feature.
     auto *advancedActionsLabel = new QLabel(tr("Advanced"), this);
@@ -247,6 +249,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
+    connect(_ui->shellIntegrationCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShellIntegrationToggled);
     connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
     connect(_ui->debugArchiveButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotCreateDebugArchive);
@@ -304,6 +307,7 @@ void AdvancedSettings::loadMiscSettings()
     _ui->moveFilesToTrashCheckBox->setChecked(cfgFile.moveToTrash());
     updateMoveFilesToTrashVfsWarningVisibility();
     _ui->showInExplorerNavigationPaneCheckBox->setChecked(cfgFile.showInExplorerNavigationPane());
+    _ui->shellIntegrationCheckBox->setChecked(cfgFile.shellIntegrationEnabled());
 
     auto newFolderLimit = cfgFile.newBigFolderSizeLimit();
     _ui->newFolderLimitCheckBox->setChecked(newFolderLimit.first);
@@ -405,6 +409,16 @@ void AdvancedSettings::slotShowInExplorerNavigationPane(bool checked)
 #ifdef Q_OS_WIN
     FolderMan::instance()->navigationPaneHelper().setShowInExplorerNavigationPane(checked);
 #endif
+}
+
+void AdvancedSettings::slotShellIntegrationToggled(bool enabled)
+{
+    if (_currentlyLoading) {
+        return;
+    }
+
+    ConfigFile().setShellIntegrationEnabled(enabled);
+    FolderMan::instance()->setShellIntegrationEnabled(enabled);
 }
 
 void AdvancedSettings::slotIgnoreFilesEditor()
