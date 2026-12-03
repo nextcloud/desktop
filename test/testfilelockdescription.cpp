@@ -185,16 +185,16 @@ private Q_SLOTS:
     void testFormatTime()
     {
         const auto locale = QLocale::c();
-        QCOMPARE(FileLockDescription::formatTime(lockTime, now, locale), u"10:42"_s);
+        QCOMPARE(FileLockDescription::formatTime(lockTime, now, locale), shortTime(lockTime));
 
         const auto endOfDay = QDateTime(now.date(), QTime(23, 59));
-        QCOMPARE(FileLockDescription::formatTime(endOfDay, now, locale), u"23:59"_s);
+        QCOMPARE(FileLockDescription::formatTime(endOfDay, now, locale), shortTime(endOfDay));
 
         const auto previousDay = QDateTime(now.date().addDays(-1), QTime(23, 59));
         const auto previousDayText = FileLockDescription::formatTime(previousDay, now, locale);
         QCOMPARE(previousDayText, locale.toString(previousDay, QLocale::ShortFormat));
-        QVERIFY(previousDayText.contains(u"23:59"_s));
-        QVERIFY(previousDayText != u"23:59"_s);
+        QVERIFY(previousDayText.contains(shortTime(previousDay)));
+        QVERIFY(previousDayText != shortTime(previousDay));
     }
 };
 
