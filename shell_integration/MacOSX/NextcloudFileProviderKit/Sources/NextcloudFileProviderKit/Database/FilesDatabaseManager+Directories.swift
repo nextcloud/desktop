@@ -319,6 +319,18 @@ extension FilesDatabaseManager {
             .fetchRecord(db, logger: logger)
     }
 
+    /// Whether a live directory other than the deleted directory took its location, so what is below that location belongs to that directory. A file cannot hold anything, so one at the location leaves what is below to the deleted directory.
+    func isRecreated(_ deletedDirectory: any ItemMetadata, in db: Database) throws -> Bool {
+        try ItemMetadataRecord
+            .filter(
+                ItemMetadataRecord.hasLocation(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName)
+                    && ItemMetadataRecord.Columns.directory == true
+                    && ItemMetadataRecord.Columns.deleted == false
+                    && ItemMetadataRecord.Columns.ocId != deletedDirectory.ocId
+            )
+            .fetchCount(db) > 0
+    }
+
     ///
     /// Put `incoming`, a directory about to be written, at its location without mixing up the contents of folders.
     ///

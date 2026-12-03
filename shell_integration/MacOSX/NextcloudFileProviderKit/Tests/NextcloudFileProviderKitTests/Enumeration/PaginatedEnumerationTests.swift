@@ -74,6 +74,12 @@ struct PaginatedEnumerationTests {
         )
     }
 
+    /// Store the deletions as one working-set delivery and report them, without acknowledging them yet.
+    private func reportDeletions(_ deleted: [SendableItemMetadata]) throws -> Int {
+        #expect(manager.createChangeDeliverySession(sessionId: "s", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: [], deleted: deleted, incomplete: false, hardRemoveDeleted: true))
+        return try #require(manager.prepareChangeDeliveryBatch(sessionId: "s", maxItems: 10) { "a\($0)" }).endSequence
+    }
+
     @Test func theLastPageTombstonesTheChildrenNoPageReturned() async throws {
         _ = seedStaleChildren()
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
@@ -121,6 +127,59 @@ struct PaginatedEnumerationTests {
         let afterAcknowledgement = try #require(manager.pendingWorkingSetChanges(since: acknowledgedAt))
         #expect(!afterAcknowledgement.deleted.map(\.ocId).contains("gone"), "An acknowledged deletion is not reported again.")
         #expect(manager.itemMetadata(ocId: "gone") == nil)
+    }
+
+    @Test func anAcknowledgedFolderDeletionRemovesItsContents() async throws {
+        _ = seedStaleChildren()
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "The folder was tombstoned alone.")
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        #expect(!pending.deleted.map(\.ocId).contains("deep"))
+
+        let endSequence = try reportDeletions(pending.deleted)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        for ocId in ["goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId) == nil, "The system removed \(ocId) with the folder.")
+        }
+        let workingSet = try MockEnumerationObserver(enumerator: Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: FileProviderLogMock()
+        ))
+        try await workingSet.enumerateItems()
+        #expect(workingSet.items.map(\.itemIdentifier.rawValue).contains(folder.identifier), "No row is left without its parent, so the working set lists again.")
+    }
+
+    @Test func anAcknowledgedFolderDeletionKeepsAnUploadBelowIt() async throws {
+        _ = seedStaleChildren()
+        var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
+        uploading.status = Status.uploading.rawValue
+        seed(uploading)
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+
+        let endSequence = try reportDeletions(pending.deleted)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        #expect(manager.itemMetadata(ocId: "deep") == nil)
+        #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "An upload in transit outlives the folder, as the recursive tombstone keeps it.")
+    }
+
+    @Test func aFolderListedAgainBeforeTheAcknowledgementKeepsItsContents() async throws {
+        _ = seedStaleChildren()
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        let endSequence = try reportDeletions(pending.deleted)
+
+        folder.addChild(MockRemoteItem(
+            identifier: "goneDir", name: "GoneDir", remotePath: folder.remotePath + "/GoneDir", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        ))
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "goneDir")?.deleted == false)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        #expect(manager.itemMetadata(ocId: "goneDir")?.deleted == false, "A folder which came back keeps its row.")
+        #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "The contents of a folder which came back stay with it.")
     }
 
     @Test func nothingIsTombstonedBeforeTheLastPage() async throws {

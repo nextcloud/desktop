@@ -1362,15 +1362,7 @@ public final class FilesDatabaseManager: Sendable {
 
             // Look for deleted children recursively. Only rows marked deleted themselves are reported, as a deletion keeps a pending upload live. A folder parked at a holding path keeps its children for the placement to come, so it is reported alone. A deleted directory whose name a live directory took was recreated: what is below the name now belongs to the new directory.
             for deletedDirectory in deletedItems.filter(\.directory) where !deletedDirectory.isAtHoldingPath {
-                let recreated = try ItemMetadataRecord
-                    .filter(
-                        ItemMetadataRecord.hasLocation(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName)
-                            && ItemMetadataRecord.Columns.directory == true
-                            && ItemMetadataRecord.Columns.deleted == false
-                            && ItemMetadataRecord.Columns.ocId != deletedDirectory.ocId
-                    )
-                    .fetchCount(db) > 0
-                guard !recreated else {
+                guard try !isRecreated(deletedDirectory, in: db) else {
                     continue
                 }
 
