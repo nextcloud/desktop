@@ -257,11 +257,6 @@ public:
     [[nodiscard]] QString clientPreviousVersionString() const;
     void setClientPreviousVersionString(const QString &version);
 
-    /** If the option 'Launch on system startup' is set
-        Updated by configVersionMigration() at client startup. */
-    [[nodiscard]] bool launchOnSystemStartup() const;
-    void setLaunchOnSystemStartup(const bool autostart);
-
     [[nodiscard]] bool serverHasValidSubscription() const;
     void setServerHasValidSubscription(bool valid);
 
@@ -340,7 +335,6 @@ public:
     static constexpr char clientVersionC[] = "clientVersion";
 
     static constexpr char isVfsEnabledC[] = "isVfsEnabled";
-    static constexpr char launchOnSystemStartupC[] = "launchOnSystemStartup";
     static constexpr char monoIconsC[] = "monoIcons";
     static constexpr char optionalServerNotificationsC[] = "optionalServerNotifications";
     static constexpr char promptDeleteC[] = "promptDeleteAllFiles";
