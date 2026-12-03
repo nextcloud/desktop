@@ -93,8 +93,8 @@ public final class FilesDatabaseManager: Sendable {
     /// Set by a working-set pass which stopped at its budget, consumed when its last batch is acknowledged. Kept here, with the domain, because the framework may deliver that batch through another enumerator.
     let workingSetResumeRequest = ResumeRequest()
 
-    /// The directories a working-set pass did not start at its budget, for the next pass of the domain to list first, whichever enumerator runs it.
-    let postponedListings = PostponedListings()
+    /// See ``WorkingSetScanProgress``.
+    let workingSetScanProgress = WorkingSetScanProgress()
 
     ///
     /// Open the domain's database, creating, importing or migrating it as needed.

@@ -198,13 +198,15 @@ deletions, because it cannot tell a deletion from a move into a part it did
 not reach: it revives the tombstones it wrote and forgets the directories
 which wrote them, and the next pass decides. The directories on the
 unfinished chains keep no reconciled state, so the next pass resumes there
-and skips what the previous one completed. The directories the pass did not
-start are walked before their siblings by the next pass, so a listing which
-outlasts the budget every time does not keep them waiting. Once the last
-batch of the pass is acknowledged, the extension signals the working set
-itself after a delay (5 seconds), so the folder enumerations the framework
-queued meanwhile get their turn first. The request and the directories not
-started are kept with the domain's database manager, so an enumerator which
+and skips what the previous one completed. Each directory a pass listed is
+recorded with the pass since which its subtree has been listed as far as the
+scan descends (`WorkingSetScanProgress`), and the next pass walks the
+children of a directory least recently covered first, so listings which
+outlast the budget every time do not keep their siblings waiting. Once the
+last batch of the pass is acknowledged, the extension signals the working
+set itself after a delay (5 seconds), so the folder enumerations the
+framework queued meanwhile get their turn first. The request and the record
+are kept with the domain's database manager, so an enumerator which
 replaces another, as the framework may do between batches, goes on where
 that one stopped. They live in memory: after a restart of the extension the
 rest waits for the next signal from the app, and the next pass walks in

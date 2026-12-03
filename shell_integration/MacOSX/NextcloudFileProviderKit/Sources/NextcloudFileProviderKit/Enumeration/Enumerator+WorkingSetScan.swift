@@ -172,7 +172,7 @@ extension Enumerator {
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             deadline: ContinuousClock.now + scanLimits.listingBudget
         )
-        state.listFirst = dbManager.postponedListings.take()
+        (state.pass, state.coveredBefore) = dbManager.workingSetScanProgress.begin()
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
         _ = await listDirectory(
@@ -203,7 +203,7 @@ extension Enumerator {
         }
 
         var deletions = expandMissingDirectories(state: &state)
-        dbManager.postponedListings.store(state.postponed)
+        dbManager.workingSetScanProgress.end(coverage: state.coverage, stoppedEarly: state.stoppedAtDeadline)
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
         var seenUpdatedOcIds = Set<String>()
@@ -321,6 +321,7 @@ extension Enumerator {
             return false
         }
 
+        state.coverage[ocId] = state.pass
         let changes = readResult.changes ?? ChangeSet()
         state.createdAndUpdated.append(contentsOf: changes.created + changes.updated)
         state.missing.append(contentsOf: changes.deleted)
@@ -348,9 +349,13 @@ extension Enumerator {
 
         var allDescentsSucceeded = true
         var descendedBelowThisDirectory = false
-        let children = listedRows.dropFirst()
+        var coveredSince = state.pass
+        // Least recently covered first, so listings which outlast the budget on every pass do not keep their siblings waiting; ties keep the listing order.
+        let children = listedRows.dropFirst().enumerated().sorted {
+            (state.coveredBefore[$0.element.ocId] ?? 0, $0.offset) < (state.coveredBefore[$1.element.ocId] ?? 0, $1.offset)
+        }.map(\.element)
 
-        for child in children.filter({ state.listFirst.contains($0.ocId) }) + children.filter({ !state.listFirst.contains($0.ocId) }) where child.directory && !isLockFileName(child.fileName) {
+        for child in children where child.directory && !isLockFileName(child.fileName) {
             let childPath = child.remotePath()
             let canonicalChildPath = childPath.precomposedStringWithCanonicalMapping
             let remoteState = FilesDatabaseManager.scanRemoteState(of: child)
@@ -385,8 +390,9 @@ extension Enumerator {
             guard !descendedBelowThisDirectory || ContinuousClock.now < state.deadline else {
                 logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: childPath])
                 state.stoppedAtDeadline = true
-                state.postponed.insert(child.ocId)
                 allDescentsSucceeded = false
+                // The children left are covered no more recently than this one.
+                coveredSince = min(coveredSince, state.coveredBefore[child.ocId] ?? 0)
                 break
             }
 
@@ -400,7 +406,10 @@ extension Enumerator {
                 state: &state
             )
             allDescentsSucceeded = allDescentsSucceeded && descended
+            coveredSince = min(coveredSince, state.coverage[child.ocId] ?? 0)
         }
+
+        state.coverage[ocId] = coveredSince
 
         if allDescentsSucceeded, let remoteStateAsListed {
             state.reconciled[ocId] = remoteStateAsListed

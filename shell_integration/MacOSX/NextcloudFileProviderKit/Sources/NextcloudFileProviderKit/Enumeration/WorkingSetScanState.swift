@@ -18,11 +18,14 @@ struct WorkingSetScanState {
     /// Whether the pass stopped starting listings at its deadline, with directories left to list.
     var stoppedAtDeadline = false
 
-    /// The directories the previous pass did not start at its deadline. They are walked before their siblings, so every pass moves on.
-    var listFirst: Set<String> = []
+    /// The number of this pass; see ``WorkingSetScanProgress``.
+    var pass = 0
 
-    /// The directories this pass did not start at its deadline.
-    var postponed: Set<String> = []
+    /// Per directory, the pass since which earlier passes covered its subtree. Children are walked least recently covered first, so every pass moves on.
+    var coveredBefore: [String: Int] = [:]
+
+    /// Per directory this pass listed, the pass since which its subtree is covered: this one, or an earlier one for a part below it this pass did not list.
+    var coverage: [String: Int] = [:]
 
     /// The directories whose listings tombstoned a live row, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and the next pass decides.
     var tombstoningChains: Set<String> = []
@@ -52,9 +55,10 @@ struct WorkingSetScanState {
     var skippedCount = 0
     var failedCount = 0
 
-    /// Forget the state of a directory and its ancestors, so the next pass descends to it again from the root.
+    /// Forget the state of a directory and its ancestors, so the next pass descends to it again from the root. The directory, whose listing did not come through, keeps the coverage of earlier passes.
     mutating func forget(_ ocId: String, ancestors ancestorOcIds: [String]) {
         forgotten.formUnion(ancestorOcIds)
         forgotten.insert(ocId)
+        coverage[ocId] = coveredBefore[ocId] ?? 0
     }
 }

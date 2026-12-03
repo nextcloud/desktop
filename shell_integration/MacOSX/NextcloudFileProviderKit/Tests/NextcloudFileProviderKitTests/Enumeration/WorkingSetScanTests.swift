@@ -861,6 +861,31 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
     }
 
+    @Test func twoListingsWhichOutlastTheBudgetEveryPassDoNotKeepAThirdSiblingWaiting() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        // a and b are listed on every pass; with a zero budget every listing outlasts it, so a pass lists one chain.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        makeFile("g", in: c)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var anchor = anchor
+        var listedTopLevel: [String] = []
+        var reported = false
+
+        for _ in 0 ..< 3 where !reported {
+            let cut = try await pass(from: anchor, limits: limits)
+            listedTopLevel.append(contentsOf: cut.paths.dropFirst().prefix(1))
+            reported = cut.reported.contains("g")
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(listedTopLevel == ["/a", "/b", "/c"], "Each sibling gets its turn within as many passes as there are siblings.")
+        #expect(reported, "The new file in c is found.")
+    }
+
     @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
         let a = makeFolder("a", in: rootItem)
         let c = makeFolder("c", in: rootItem)
