@@ -14,6 +14,8 @@
 
 #include <QTest>
 #include <QAbstractItemModelTester>
+#include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
 #include <QLocale>
 
@@ -103,6 +105,42 @@ private Q_SLOTS:
         QCOMPARE(model.data(model.index(0), static_cast<int>(SyncConflictsModel::SyncConflictRoles::ConflictPreviewUrl)), QVariant::fromValue(QUrl{QStringLiteral("image://tray-image-provider/:/fileicon%1%2").arg(fakeFolder.localPath(), conflicts.constFirst())}));
         QCOMPARE(model.data(model.index(0), static_cast<int>(SyncConflictsModel::SyncConflictRoles::ExistingSelected)), false);
         QCOMPARE(model.data(model.index(0), static_cast<int>(SyncConflictsModel::SyncConflictRoles::ConflictSelected)), false);
+
+        const auto index = model.index(0);
+        QVERIFY(model.flags(index).testFlag(Qt::ItemIsEditable));
+        QVERIFY(model.setData(index, true, static_cast<int>(SyncConflictsModel::SyncConflictRoles::ConflictSelected)));
+        QCOMPARE(model.data(index, static_cast<int>(SyncConflictsModel::SyncConflictRoles::ConflictSelected)), true);
+    }
+
+    void testKeepLocalVersionReplacesChosenPath()
+    {
+        auto dir = QTemporaryDir {};
+        QVERIFY(dir.isValid());
+
+        const auto localPath = dir.filePath(QStringLiteral("local-version.txt"));
+        const auto targetPath = dir.filePath(QStringLiteral("chosen-path.txt"));
+        const auto localContent = QByteArrayLiteral("local-content");
+        const auto previousContent = QByteArrayLiteral("previous-content");
+
+        QFile localFile { localPath };
+        QVERIFY(localFile.open(QIODevice::WriteOnly));
+        QCOMPARE(localFile.write(localContent), static_cast<qint64>(localContent.size()));
+        localFile.close();
+
+        QFile targetFile { targetPath };
+        QVERIFY(targetFile.open(QIODevice::WriteOnly));
+        QCOMPARE(targetFile.write(previousContent), static_cast<qint64>(previousContent.size()));
+        targetFile.close();
+
+        ConflictSolver solver;
+        solver.setLocalVersionFilename(localPath);
+        solver.setRemoteVersionFilename(targetPath);
+        QVERIFY(solver.exec(ConflictSolver::KeepLocalVersion));
+
+        QVERIFY(!QFileInfo::exists(localPath));
+        QFile result { targetPath };
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), localContent);
     }
 };
 
