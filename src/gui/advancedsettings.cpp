@@ -237,6 +237,10 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
 
     _ui->parallelNetworkJobsSpinBox->setRange(SyncOptions::parallelNetworkJobsAutomatic, SyncOptions::parallelNetworkJobsLimitMax);
+    // QSpinBox sizes itself too narrow for its special value text on some styles, such as macOS, which clips that text.
+    const auto parallelNetworkJobsSpinBox = _ui->parallelNetworkJobsSpinBox;
+    parallelNetworkJobsSpinBox->setMinimumWidth(parallelNetworkJobsSpinBox->sizeHint().width()
+                                                + parallelNetworkJobsSpinBox->fontMetrics().horizontalAdvance(u"  "_s));
 
     //: Name of the Advanced settings feature.
     auto *advancedActionsLabel = new QLabel(tr("Advanced"), this);
