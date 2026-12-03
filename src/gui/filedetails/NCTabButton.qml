@@ -16,11 +16,31 @@ TabButton {
     id: tabButton
 
     property string svgCustomColorSource: ""
+    // Draws the button as a text-only segment of a segmented control, like NSSegmentedControl on macOS
+    property bool segmented: false
+
+    // Lightening factor that turns the button colour into the raised segment colour; white stays white
+    readonly property real selectedSegmentLightness: 2.8
 
     padding: Style.smallSpacing
+    // Segments share one minimum width so that short labels still give comfortable click targets
+    leftPadding: segmented ? Math.max(Style.standardSpacing, (Style.segmentedTabMinimumWidth - implicitContentWidth) / 2) : padding
+    rightPadding: leftPadding
+    topPadding: segmented ? Style.extraSmallSpacing : padding
+    bottomPadding: segmented ? Style.extraSmallSpacing : padding
+
     background: Rectangle {
-        radius: Style.slightlyRoundedButtonRadius
-        color: tabButton.pressed ? palette.highlight : "transparent"
+        radius: tabButton.segmented ? height / 2 : Style.slightlyRoundedButtonRadius
+        color: {
+            if (tabButton.segmented && tabButton.checked) {
+                return Qt.lighter(palette.button, tabButton.selectedSegmentLightness);
+            } else if (tabButton.segmented) {
+                return tabButton.pressed ? Qt.alpha(palette.windowText, Style.separatorOpacity) : "transparent";
+            }
+            return tabButton.pressed ? palette.highlight : "transparent";
+        }
+        border.width: tabButton.segmented && tabButton.checked ? Style.normalBorderWidth : 0
+        border.color: Qt.alpha(palette.shadow, Style.separatorOpacity)
     }
 
     contentItem: ColumnLayout {
@@ -35,6 +55,7 @@ TabButton {
             Layout.fillWidth: true
             Layout.fillHeight: true
             height: 20
+            visible: !tabButton.segmented
 
             Image {
                 id: iconItemImage
@@ -55,7 +76,7 @@ TabButton {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             text: tabButton.text
-            font.bold: tabButton.checked
+            font.bold: tabButton.checked && !tabButton.segmented
         }
 
         Rectangle {
@@ -71,6 +92,7 @@ TabButton {
             Layout.fillWidth: true
             implicitWidth: textWidth + Style.standardSpacing * 2
             implicitHeight: 2
+            visible: !tabButton.segmented
 
             color: tabButton.checked || tabButton.hovered ?  palette.highlight : palette.base
         }

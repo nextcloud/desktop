@@ -22,6 +22,7 @@
 #include "theme.h"
 
 #include <QGuiApplication>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -34,6 +35,7 @@ using namespace OCC;
 using namespace Qt::StringLiterals;
 
 constexpr auto notFoundStatusCode = 404;
+constexpr auto imageLoadingStatus = 2; // QQuickImageBase::Loading
 
 namespace
 {
@@ -53,7 +55,25 @@ void recordQmlTypeErrors(const QtMsgType type, const QMessageLogContext &context
     }
 }
 
-/** @brief Creates the local report file, answers every server request with an error and returns a guard that closes all windows and folders. */
+/** @brief Finds the item named @p objectName among the visual descendants of @p item. */
+QQuickItem *findItem(QQuickItem *item, const QString &objectName)
+{
+    const auto childItems = item->childItems();
+    for (const auto child : childItems) {
+        if (child->objectName() == objectName) {
+            return child;
+        }
+        if (const auto found = findItem(child, objectName)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/** @brief Creates the local report file, answers every server request with an error and returns a guard that closes all windows and folders.
+ *
+ * The guard waits for the header images to finish loading first, so that no image provider thread outlives the test.
+ */
 auto setUpReportFolder(FakeFolder &fakeFolder)
 {
     fakeFolder.localModifier().mkdir(u"Documents"_s);
@@ -67,6 +87,15 @@ auto setUpReportFolder(FakeFolder &fakeFolder)
     return qScopeGuard([] {
         const auto windows = QGuiApplication::topLevelWindows();
         for (const auto window : windows) {
+            if (const auto quickWindow = qobject_cast<QQuickWindow *>(window)) {
+                for (const auto &imageName : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
+                    if (const auto image = findItem(quickWindow->contentItem(), imageName)) {
+                        QTest::qWaitFor([image] {
+                            return image->property("status").toInt() != imageLoadingStatus;
+                        });
+                    }
+                }
+            }
             window->close();
         }
         FolderMan::instance()->unloadAndDeleteAllFolders();
@@ -226,6 +255,86 @@ private Q_SLOTS:
         Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusNone));
         QCOMPARE(syncStatusChangedSpy.count(), 3);
         QVERIFY(fileDetails.syncStatusString().isEmpty());
+    }
+
+    void viewSwitchShowsActivityAndSharing()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        const auto localPath = fakeFolder.localPath() + reportPath;
+        Systray::instance()->createFileActivityDialog(localPath);
+        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        QVERIFY(fileDetailsWindow);
+
+        const auto contentItem = fileDetailsWindow->contentItem();
+        const auto swipeView = findItem(contentItem, u"fileDetailsSwipeView"_s);
+        const auto activityTab = findItem(contentItem, u"fileDetailsActivityTab"_s);
+        const auto sharingTab = findItem(contentItem, u"fileDetailsSharingTab"_s);
+        QVERIFY(swipeView);
+        QVERIFY(activityTab);
+        QVERIFY(sharingTab);
+
+#ifdef Q_OS_MACOS
+        constexpr auto expectSegmentedControl = true;
+#else
+        constexpr auto expectSegmentedControl = false;
+#endif
+        QCOMPARE(activityTab->property("segmented").toBool(), expectSegmentedControl);
+        QCOMPARE(sharingTab->property("segmented").toBool(), expectSegmentedControl);
+        QVERIFY(sharingTab->property("visible").toBool());
+
+        QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
+        QVERIFY(activityTab->property("checked").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(sharingTab, "clicked"));
+        QCOMPARE(swipeView->property("currentIndex").toInt(), 1);
+        QVERIFY(sharingTab->property("checked").toBool());
+        QVERIFY(!activityTab->property("checked").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(activityTab, "clicked"));
+        QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
+        QVERIFY(activityTab->property("checked").toBool());
+        QVERIFY(!sharingTab->property("checked").toBool());
+    }
+
+    void headerFallsBackToFileIconAndFollowsPalette()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        const auto localPath = fakeFolder.localPath() + reportPath;
+        Systray::instance()->createFileActivityDialog(localPath);
+        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        QVERIFY(fileDetailsWindow);
+
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(localPath);
+
+        const auto contentItem = fileDetailsWindow->contentItem();
+        const auto thumbnailImage = findItem(contentItem, u"fileDetailsThumbnailImage"_s);
+        const auto iconImage = findItem(contentItem, u"fileDetailsIconImage"_s);
+        QVERIFY(thumbnailImage);
+        QVERIFY(iconImage);
+        QCOMPARE(thumbnailImage->property("source").toUrl().toString(), fileDetails.thumbnailUrl());
+        QCOMPARE(iconImage->property("source").toUrl().toString(), fileDetails.iconUrl());
+
+        // The account is not known to the image provider, so it finishes without a preview and the type icon stays.
+        QTRY_VERIFY(thumbnailImage->property("status").toInt() != imageLoadingStatus);
+        QCOMPARE(thumbnailImage->property("implicitWidth").toReal(), 0.0);
+        QVERIFY(iconImage->property("visible").toBool());
+        QVERIFY(!thumbnailImage->property("visible").toBool());
+
+        const auto page = findItem(contentItem, u"fileDetailsPage"_s);
+        QVERIFY(page);
+#ifdef Q_OS_MACOS
+        constexpr auto expectedBackgroundRole = QPalette::Window;
+#else
+        constexpr auto expectedBackgroundRole = QPalette::Base;
+#endif
+        QCOMPARE(page->property("backgroundColor").value<QColor>(), fileDetailsWindow->property("palette").value<QPalette>().color(expectedBackgroundRole));
     }
 
 private:
