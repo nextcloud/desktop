@@ -474,6 +474,93 @@ private Q_SLOTS:
         QVERIFY2(durationMsecs < maximumDurationMsecs, qPrintable(u"took %1 ms"_s.arg(durationMsecs)));
     }
 
+    void testPreviewData_syncedFilesAddedOutOfOrder_newestPreviewed()
+    {
+        const auto model = testingALM();
+        const auto accountName = accountState->account()->displayName();
+        const auto accountUrl = accountState->account()->url();
+        const auto baseTime = QDateTime::currentDateTime();
+        const auto addSyncedFile = [&](const QString &fileName, const int secondsAfterBase) {
+            auto syncedFile = exampleSyncFileItemActivity(accountName, accountUrl, model->rowCount() + 1);
+            syncedFile._file = fileName;
+            syncedFile._dateTime = baseTime.addSecs(secondsAfterBase);
+            model->addSyncFileItemToActivityList(syncedFile);
+        };
+        const auto activityAt = [&model](const int row) {
+            return model->index(row).data(OCC::ActivityListModel::ActivityRole).value<OCC::Activity>();
+        };
+        // The listed rows must hold the previewed activities
+        const auto previewedFiles = [&model, &activityAt]() {
+            auto files = QStringList{};
+            for (const auto &entry : model->recentActivityPreviewData()) {
+                const auto map = entry.toMap();
+                const auto file = activityAt(map.value(u"activityIndex"_s).toInt())._file;
+                files.append(file == map.value(u"title"_s).toString() ? file : u"<wrong row>"_s);
+            }
+            return files;
+        };
+
+        addSyncedFile(u"t10.txt"_s, 10);
+        addSyncedFile(u"t30.txt"_s, 30);
+        addSyncedFile(u"t20.txt"_s, 20);
+        addSyncedFile(u"t50.txt"_s, 50);
+        addSyncedFile(u"t40.txt"_s, 40);
+        QCOMPARE(previewedFiles(), (QStringList{u"t50.txt"_s, u"t40.txt"_s, u"t30.txt"_s, u"t20.txt"_s, u"t10.txt"_s}));
+
+        // Older than every previewed file
+        addSyncedFile(u"t5.txt"_s, 5);
+        QCOMPARE(previewedFiles(), (QStringList{u"t50.txt"_s, u"t40.txt"_s, u"t30.txt"_s, u"t20.txt"_s, u"t10.txt"_s}));
+
+        // Between previewed files; the same time as an earlier row lists the earlier row first
+        addSyncedFile(u"t35.txt"_s, 35);
+        addSyncedFile(u"t40b.txt"_s, 40);
+        QCOMPARE(previewedFiles(), (QStringList{u"t50.txt"_s, u"t40.txt"_s, u"t40b.txt"_s, u"t35.txt"_s, u"t30.txt"_s}));
+
+        // A sync issue is not previewed
+        auto ignoredFile = exampleFileIgnoredActivity(accountName, {}, model->rowCount() + 1);
+        ignoredFile._dateTime = baseTime.addSecs(60);
+        model->addErrorToActivityList(ignoredFile, OCC::ActivityListModel::ErrorType::SyncError);
+        QCOMPARE(previewedFiles(), (QStringList{u"t50.txt"_s, u"t40.txt"_s, u"t40b.txt"_s, u"t35.txt"_s, u"t30.txt"_s}));
+
+        // Removing a previewed file shows the next newest one, and later additions still merge correctly
+        model->removeActivitiesFromActivityList({activityAt(3)});
+        QCOMPARE(previewedFiles(), (QStringList{u"t40.txt"_s, u"t40b.txt"_s, u"t35.txt"_s, u"t30.txt"_s, u"t20.txt"_s}));
+        addSyncedFile(u"t45.txt"_s, 45);
+        QCOMPARE(previewedFiles(), (QStringList{u"t45.txt"_s, u"t40.txt"_s, u"t40b.txt"_s, u"t35.txt"_s, u"t30.txt"_s}));
+    }
+
+    // A first sync can upload hundreds of thousands of files, each added on its own
+    void testPreviewData_manySyncedFiles_benchmark()
+    {
+        constexpr auto syncedFileCount = 5000;
+        constexpr auto maximumDurationMsecs = 2000;
+
+        const auto model = testingALM();
+        model->addNotificationToActivityList(testNotificationActivity);
+        const auto accountName = accountState->account()->displayName();
+        const auto accountUrl = accountState->account()->url();
+        const auto baseTime = QDateTime::currentDateTime();
+
+        auto timer = QElapsedTimer{};
+        timer.start();
+        for (auto i = 0; i < syncedFileCount; ++i) {
+            auto syncedFile = exampleSyncFileItemActivity(accountName, accountUrl, 100 + i);
+            syncedFile._file = u"file%1.txt"_s.arg(i);
+            syncedFile._dateTime = baseTime.addMSecs(i);
+            model->addSyncFileItemToActivityList(syncedFile);
+        }
+        const auto durationMsecs = timer.elapsed();
+        QTest::setBenchmarkResult(static_cast<qreal>(durationMsecs), QTest::WalltimeMilliseconds);
+
+        QCOMPARE(model->rowCount(), syncedFileCount + 1);
+        const auto preview = model->recentActivityPreviewData();
+        QCOMPARE(preview.size(), 5);
+        QCOMPARE(preview.first().toMap().value(u"activityIndex"_s).toInt(), syncedFileCount);
+        QCOMPARE(preview.last().toMap().value(u"activityIndex"_s).toInt(), syncedFileCount - 4);
+        QCOMPARE(model->notificationPreviewData().size(), 1);
+        QVERIFY2(durationMsecs < maximumDurationMsecs, qPrintable(u"took %1 ms"_s.arg(durationMsecs)));
+    }
+
     void testRemoveActivities_someListed_removesOnlyThose()
     {
         const auto model = testingALM();
