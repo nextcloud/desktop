@@ -99,9 +99,9 @@ value built earlier. When the handed state is the stored state, the row is
 marked at its current revision. Otherwise the framework holds something else
 than the database, so the mark is set below every revision and the row is
 stamped with the current time, which brings it past every anchor taken before.
-A row without a mark is one no page or reply handed over. When the mark of a
-page cannot be written, the page is not handed over and the enumeration fails
-with `cannotSynchronize`.
+A row without a mark is treated as one the framework never received. When the
+mark of a page cannot be written, the page is not handed over and the
+enumeration fails with `cannotSynchronize`.
 
 The working-set derivation reports a materialised row changed after the anchor
 only while its `revision` is newer than its mark, and the direct children of
