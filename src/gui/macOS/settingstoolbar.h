@@ -80,6 +80,16 @@ public:
     /** @brief Returns the SF Symbol name for the theme icon at @p iconPath, or an empty string if there is none. */
     [[nodiscard]] static QString symbolNameForIconPath(const QString &iconPath);
 
+    /**
+     * @brief Returns @p content laid out as a toolbar item image for a screen with @p devicePixelRatio.
+     *
+     * Preference toolbars scale every item image to fill a fixed square, but draw their SF Symbols
+     * smaller than that. The result is that square with @p content scaled into its centre at the
+     * size of the symbols, so e.g. an avatar is as large as the symbols next to it.
+     * Returns a null image for a null @p content.
+     */
+    [[nodiscard]] static QImage itemImage(const QImage &content, qreal devicePixelRatio);
+
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 

@@ -291,6 +291,41 @@ private Q_SLOTS:
         QVERIFY(OCC::Mac::SettingsToolbar::symbolNameForIconPath({}).isEmpty());
     }
 
+    void macToolbarItemImage()
+    {
+        constexpr auto devicePixelRatio = 2.0;
+        constexpr auto imagePixels = 64;
+        constexpr auto symbolPixels = 40;
+        constexpr auto margin = (imagePixels - symbolPixels) / 2;
+        const auto transparent = QColor(Qt::transparent).rgba();
+        const auto red = QColor(Qt::red).rgba();
+
+        auto avatar = QImage(QSize(128, 128), QImage::Format_ARGB32_Premultiplied);
+        avatar.fill(Qt::red);
+        const auto image = OCC::Mac::SettingsToolbar::itemImage(avatar, devicePixelRatio);
+        QCOMPARE(image.size(), QSize(imagePixels, imagePixels));
+        QCOMPARE(image.devicePixelRatio(), devicePixelRatio);
+        QCOMPARE(image.deviceIndependentSize(), QSizeF(32, 32));
+        QCOMPARE(image.pixel(imagePixels / 2, imagePixels / 2), red);
+        QCOMPARE(image.pixel(margin, margin), red);
+        QCOMPARE(image.pixel(imagePixels - margin - 1, imagePixels - margin - 1), red);
+        QCOMPARE(image.pixel(margin - 1, imagePixels / 2), transparent);
+        QCOMPARE(image.pixel(imagePixels / 2, margin - 1), transparent);
+        QCOMPARE(image.pixel(imagePixels - margin, imagePixels / 2), transparent);
+        QCOMPARE(image.pixel(imagePixels / 2, imagePixels - margin), transparent);
+
+        auto wideIcon = QImage(QSize(20, 10), QImage::Format_ARGB32_Premultiplied);
+        wideIcon.fill(Qt::red);
+        const auto wideImage = OCC::Mac::SettingsToolbar::itemImage(wideIcon, devicePixelRatio);
+        QCOMPARE(wideImage.size(), QSize(imagePixels, imagePixels));
+        QCOMPARE(wideImage.pixel(margin, imagePixels / 2), red);
+        QCOMPARE(wideImage.pixel(imagePixels / 2, margin), transparent);
+
+        QCOMPARE(OCC::Mac::SettingsToolbar::itemImage(avatar, 1.0).size(), QSize(32, 32));
+        QVERIFY(OCC::Mac::SettingsToolbar::itemImage({}, devicePixelRatio).isNull());
+        QVERIFY(OCC::Mac::SettingsToolbar::itemImage(avatar, 0.0).isNull());
+    }
+
     void macWindowHeightFollowsPage()
     {
         OCC::SettingsDialog dialog(nullptr);

@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QPainter>
 #include <QToolBar>
 #include <QWidget>
 #include <QWindow>
@@ -21,8 +22,10 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr auto toolbarIdentifier = @"com.nextcloud.desktopclient.settings";
-// Point size of custom item images; matches the symbol images of preference toolbars.
-constexpr CGFloat itemImagePointSize = 24.0;
+// Preference toolbars scale item images to fill a square of itemImagePointSize points,
+// but draw their SF Symbols itemSymbolPointSize points tall.
+constexpr qreal itemImagePointSize = 32.0;
+constexpr qreal itemSymbolPointSize = 20.0;
 
 NSString *itemIdentifier(int index)
 {
@@ -38,7 +41,8 @@ NSImage *nsImageFromQImage(const QImage &image)
     if (!cgImage) {
         return nil;
     }
-    auto *const nsImage = [[NSImage alloc] initWithCGImage:cgImage size:NSMakeSize(itemImagePointSize, itemImagePointSize)];
+    const auto pointSize = image.deviceIndependentSize();
+    auto *const nsImage = [[NSImage alloc] initWithCGImage:cgImage size:NSMakeSize(pointSize.width(), pointSize.height())];
     CGImageRelease(cgImage);
     return nsImage;
 }
@@ -144,6 +148,28 @@ QString SettingsToolbar::symbolNameForIconPath(const QString &iconPath)
         {u":/client/theme/info.svg"_s, u"info.circle"_s},
     };
     return symbolNames.value(iconPath);
+}
+
+QImage SettingsToolbar::itemImage(const QImage &content, qreal devicePixelRatio)
+{
+    if (content.isNull() || devicePixelRatio <= 0) {
+        return {};
+    }
+
+    const auto imagePixels = qRound(itemImagePointSize * devicePixelRatio);
+    const auto symbolPixels = qRound(itemSymbolPointSize * devicePixelRatio);
+    auto image = QImage(imagePixels, imagePixels, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+
+    auto contentRect = QRect(QPoint(), content.size().scaled(symbolPixels, symbolPixels, Qt::KeepAspectRatio));
+    contentRect.moveCenter(image.rect().center());
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(contentRect, content);
+    painter.end();
+
+    image.setDevicePixelRatio(devicePixelRatio);
+    return image;
 }
 
 QList<QAction *> SettingsToolbar::visibleActions() const
@@ -330,9 +356,12 @@ void SettingsToolbar::updateNativeItems()
             image = [NSImage imageWithSystemSymbolName:toolbarItem.symbolName.toNSString() accessibilityDescription:label];
         }
         if (!image) {
-            const auto customImage = _itemImages.value(action);
-            const auto pixelSize = qRound(itemImagePointSize * (_window ? _window->devicePixelRatioF() : 1.0));
-            image = nsImageFromQImage(customImage.isNull() ? action->icon().pixmap(QSize(pixelSize, pixelSize)).toImage() : customImage);
+            const auto devicePixelRatio = _window ? _window->devicePixelRatioF() : 1.0;
+            auto content = _itemImages.value(action);
+            if (content.isNull()) {
+                content = action->icon().pixmap(QSizeF(itemSymbolPointSize, itemSymbolPointSize).toSize(), devicePixelRatio).toImage();
+            }
+            image = nsImageFromQImage(itemImage(content, devicePixelRatio));
             image.accessibilityDescription = label;
         }
         item.image = image;
