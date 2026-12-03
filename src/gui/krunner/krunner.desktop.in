@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Desktop Entry]
+Type=Service
+Name=@APPLICATION_NAME@
+Comment=Find files on your @APPLICATION_NAME@ server
+Icon=@APPLICATION_ICON_NAME@
+X-KDE-ServiceTypes=Plasma/Runner
+X-KDE-PluginInfo-Name=@LINUX_APPLICATION_ID@
+X-KDE-PluginInfo-EnabledByDefault=true
+X-KDE-PluginInfo-License=GPL-2.0-or-later
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=@KRUNNER_DBUS_SERVICE@*
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true
