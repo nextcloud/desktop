@@ -134,6 +134,8 @@ add_test(NAME AddPngFromSvgTest
 nextcloud_add_test(NotificationSoundPlayer)
 nextcloud_add_test(SetUserStatusDialog)
 nextcloud_add_test(TrayAccountMenuPolicy)
+nextcloud_add_test(FileDetailsWindow)
+set_tests_properties(FileDetailsWindowTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 if(NOT APPLE)
     nextcloud_add_test(TrayAccountMenuQt)
     # The offscreen platform defaults to an 800x800 screen, too narrow for the wide-style menus on some fonts.

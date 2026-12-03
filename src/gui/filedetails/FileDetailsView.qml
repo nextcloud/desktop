@@ -19,6 +19,7 @@ StackView {
     property alias localPath: fileDetailsPage.localPath
     property alias showCloseButton: fileDetailsPage.showCloseButton
     property alias accentColor: fileDetailsPage.accentColor
+    readonly property alias fileDetails: fileDetailsPage.fileDetails
     property bool backgroundsVisible: true
 
     background: Rectangle {
