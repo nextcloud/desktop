@@ -32,8 +32,8 @@ extension NKFile {
         let rootRequiresFixup = listedRootServerUrl != nil || serverUrl == rootServerUrl && fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
         let ocId = rootRequiresFixup ? NSFileProviderItemIdentifier.rootContainer.rawValue : ocId
         let directory = rootRequiresFixup ? true : directory
-        let serverUrl = rootRequiresFixup ? listedRootServerUrl ?? rootServerUrl : serverUrl
-        let fileName = rootRequiresFixup ? NextcloudKit.shared.nkCommonInstance.rootFileName : fileName
+        let itemServerUrl = rootRequiresFixup ? listedRootServerUrl ?? rootServerUrl : serverUrl
+        let itemFileName = rootRequiresFixup ? NextcloudKit.shared.nkCommonInstance.rootFileName : fileName
 
         return SendableItemMetadata(
             ocId: ocId,
@@ -51,8 +51,8 @@ extension NKFile {
             etag: etag,
             favorite: favorite,
             fileId: fileId,
-            fileName: fileName,
-            fileNameView: fileName,
+            fileName: itemFileName,
+            fileNameView: itemFileName,
             hasPreview: hasPreview,
             hidden: hidden,
             iconName: iconName,
@@ -76,7 +76,7 @@ extension NKFile {
             quotaAvailableBytes: quotaAvailableBytes,
             resourceType: resourceType,
             richWorkspace: richWorkspace,
-            serverUrl: serverUrl,
+            serverUrl: itemServerUrl,
             sharePermissionsCollaborationServices: sharePermissionsCollaborationServices,
             sharePermissionsCloudMesh: sharePermissionsCloudMesh,
             shareType: shareType,
