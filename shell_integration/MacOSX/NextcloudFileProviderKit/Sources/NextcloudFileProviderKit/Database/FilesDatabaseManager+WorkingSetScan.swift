@@ -70,12 +70,13 @@ extension FilesDatabaseManager {
         }
     }
 
-    /// Whether a live row with another identifier occupies the logical address, as after a delete and re-create under the same name, or `nil` when the read fails.
-    func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String) -> Bool? {
+    /// Whether a live directory with another identifier occupies the logical address, as after a delete and re-create under the same name, or `nil` when the read fails.
+    func liveDirectoryOccupies(serverUrl: String, fileName: String, otherThan ocId: String) -> Bool? {
         read("Could not look up the occupant of a logical address.", [.url: serverUrl, .name: fileName]) { db in
             try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
+                        && ItemMetadataRecord.Columns.directory == true
                         && ItemMetadataRecord.Columns.deleted == false
                         && ItemMetadataRecord.Columns.ocId != ocId
                 )

@@ -302,6 +302,33 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "d-new")?.deleted == false)
     }
 
+    @Test func aDirectoryReplacedByAFileTakesItsChildrenAlong() async throws {
+        let old = makeFolder("d", in: rootItem)
+        let sub = makeFolder("sub", in: old)
+        let f = makeFile("f", in: sub)
+        seed(rootItem, visited: true)
+        seed(old, visited: true)
+        seed(sub)
+        seed(f, downloaded: true)
+        _ = try await warmUp()
+
+        rootItem.removeChild(old)
+        let replacement = makeFile("d", in: rootItem)
+        replacement.identifier = "d-file"
+        rootItem.bumpVersion()
+        // The scan alone, so the local derivation of a lost batch is checked too.
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: FileProviderLogMock()
+        )
+        let scanned = await enumerator.scanMaterialisedItemsForRemoteChanges()
+
+        #expect(Set(scanned.deleted.map(\.ocId)) == ["d", "sub", "f"], "A file under the name cannot hold the old children.")
+        #expect(scanned.updated.contains { $0.ocId == "d-file" })
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true)
+        let rederived = try #require(manager.pendingWorkingSetChanges(since: Date(timeIntervalSinceNow: -300)))
+        #expect(Set(rederived.deleted.map(\.ocId)) == ["d", "sub", "f"])
+    }
+
     @Test func aDirectoryMovedToAnotherVisitedParentKeepsItsMaterialisedChildren() async throws {
         let p = makeFolder("p", in: rootItem)
         let q = makeFolder("q", in: rootItem)

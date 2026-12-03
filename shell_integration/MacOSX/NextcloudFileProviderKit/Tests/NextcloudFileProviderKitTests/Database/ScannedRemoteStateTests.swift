@@ -104,12 +104,16 @@ extension DatabaseTestSuites {
             var old = makeDirectory(ocId: "d-old", fileName: "d")
             old.deleted = true
             try manager.insertForTesting(old)
-            #expect(manager.liveItemOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == false)
+            #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == false)
 
+            try manager.insertForTesting(DatabaseTestSuites.makeFile(ocId: "d-file", fileName: "d", serverUrl: root))
+            #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == false, "A file cannot hold the old directory's children.")
+
+            manager.deleteItemMetadata(ocId: "d-file")
             try manager.insertForTesting(makeDirectory(ocId: "d-new", fileName: "d"))
 
-            #expect(manager.liveItemOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == true)
-            #expect(manager.liveItemOccupies(serverUrl: root, fileName: "d", otherThan: "d-new") == false, "The row itself does not count.")
+            #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == true)
+            #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-new") == false, "The row itself does not count.")
         }
 
         @Test func failedReadsAnswerNilAndFailedWritesAreLogged() throws {
@@ -119,7 +123,7 @@ extension DatabaseTestSuites {
 
             #expect(manager.scannedRemoteStates() == nil)
             #expect(manager.hasMaterialisedItem(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)
-            #expect(manager.liveItemOccupies(serverUrl: DatabaseTestSuites.account.davFilesUrl, fileName: "a", otherThan: "x") == nil)
+            #expect(manager.liveDirectoryOccupies(serverUrl: DatabaseTestSuites.account.davFilesUrl, fileName: "a", otherThan: "x") == nil)
             manager.recordScannedRemoteStates(["a": "b"], forgetting: ["a"])
             manager.recordScannedRemoteStates([:], forgetting: [])
         }

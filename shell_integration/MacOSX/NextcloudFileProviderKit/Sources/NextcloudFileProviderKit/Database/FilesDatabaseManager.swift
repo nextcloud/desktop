@@ -1344,6 +1344,7 @@ public final class FilesDatabaseManager: Sendable {
                 let recreated = try ItemMetadataRecord
                     .filter(
                         ItemMetadataRecord.hasLocation(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName)
+                            && ItemMetadataRecord.Columns.directory == true
                             && ItemMetadataRecord.Columns.deleted == false
                             && ItemMetadataRecord.Columns.ocId != deletedDirectory.ocId
                     )

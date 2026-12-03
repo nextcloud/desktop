@@ -400,7 +400,7 @@ extension Enumerator {
                 continue
             }
 
-            let recreated = dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) ?? false
+            let recreated = dbManager.liveDirectoryOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) ?? false
             if recreated {
                 logger.debug("A deleted directory was recreated under its name; only the old directory is reported.", [.item: missing.ocId, .url: missing.remotePath()])
                 if dbManager.itemMetadata(ocId: missing.ocId)?.deleted != true {
