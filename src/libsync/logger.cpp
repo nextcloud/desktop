@@ -222,13 +222,18 @@ void Logger::setLogFlush(bool flush)
 
 void Logger::setLogDebug(bool debug)
 {
-    const auto rules = debug ? QSet<QString>{u"nextcloud.*.debug=true"_s, u"sync.vfs.openvfs=true"_s} : QSet<QString>{};
-    if (debug) {
-        addLogRule(rules);
-    } else {
-        removeLogRule(rules);
-    }
     _logDebug = debug;
+    applyDebugLogRules(_logDebug || _temporaryFolderLogDir);
+}
+
+void Logger::applyDebugLogRules(bool enabled)
+{
+    const auto debugRules = QSet<QString>{u"nextcloud.*.debug=true"_s, u"sync.vfs.openvfs=true"_s};
+    if (enabled) {
+        addLogRule(debugRules);
+    } else {
+        removeLogRule(debugRules);
+    }
 }
 
 QString Logger::temporaryFolderLogDirPath() const
@@ -247,8 +252,8 @@ void Logger::setupTemporaryFolderLogDir()
     QFile::Permissions perm = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
     QFile file(dir);
     file.setPermissions(perm);
-    
-    setLogDebug(true);
+
+    applyDebugLogRules(true);
     setLogExpire(4 /*hours*/);
     setLogDir(dir);
     _temporaryFolderLogDir = true;
@@ -259,6 +264,7 @@ void Logger::disableTemporaryFolderLogDir()
     if (!_temporaryFolderLogDir) {
         return;
     }
+    applyDebugLogRules(_logDebug);
 
     enterNextLogFile("nextcloud.log", LogType::Log);
     setLogDir(QString());
