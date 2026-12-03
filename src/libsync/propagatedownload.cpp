@@ -26,6 +26,7 @@
 #include <QFileInfo>
 #include <QDir>
 
+#include <QtConcurrentRun>
 #include <cmath>
 
 namespace OCC {
@@ -1145,13 +1146,38 @@ void PropagateDownloadFile::finalizeDownload()
 {
     if (isEncrypted()) {
         if (_downloadEncryptedHelper->decryptFile(_tmpFile)) {
-            downloadFinished();
+            flushDownloadToDisk();
         } else {
             done(SyncFileItem::NormalError, _downloadEncryptedHelper->errorString(), ErrorCategory::GenericError);
         }
     } else {
-        downloadFinished();
+        flushDownloadToDisk();
     }
+}
+
+void PropagateDownloadFile::flushDownloadToDisk()
+{
+    // The journal must never record a file whose data could still be lost in a crash.
+    connect(
+        &_flushWatcher,
+        &QFutureWatcherBase::finished,
+        this,
+        [this] {
+            if (const auto result = _flushWatcher.result(); !result) {
+                qCWarning(lcPropagateDownload) << "Could not flush" << _tmpFile.fileName() << "to disk:" << result.error();
+                done(SyncFileItem::SoftError, result.error(), ErrorCategory::GenericError);
+                return;
+            }
+            downloadFinished();
+        },
+        Qt::SingleShotConnection);
+    _flushWatcher.setFuture(QtConcurrent::run([fileName = _tmpFile.fileName()]() -> Result<void, QString> {
+        QString errorString;
+        if (!FileSystem::flushFileToDisk(fileName, &errorString)) {
+            return errorString;
+        }
+        return {};
+    }));
 }
 
 void PropagateDownloadFile::downloadFinished()
@@ -1318,6 +1344,10 @@ void PropagateDownloadFile::downloadFinished()
     }
 
     FileSystem::setFileHidden(filename, false);
+
+    if (const auto folderPath = QFileInfo{filename}.absolutePath(); !FileSystem::flushFolderToDisk(folderPath, &error)) {
+        qCWarning(lcPropagateDownload) << "Could not flush" << folderPath << "to disk:" << error;
+    }
 
     if (_needParentFolderRestorePermissions) {
         FileSystem::setFolderPermissions(QString::fromStdWString(_parentPath.wstring()), FileSystem::FolderPermissions::ReadOnly);

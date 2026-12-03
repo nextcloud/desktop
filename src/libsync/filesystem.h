@@ -143,6 +143,22 @@ namespace FileSystem {
     bool OWNCLOUDSYNC_EXPORT uncheckedRenameReplace(const QString &originFileName,
                                                     const QString &destinationFileName,
                                                     QString *errorString);
+
+    /**
+     * Writes the data of the file \a fileName through to the storage device,
+     * so that it survives a crash or power loss.
+     *
+     * The file must be writable on Windows.
+     */
+    bool OWNCLOUDSYNC_EXPORT flushFileToDisk(const QString &fileName, QString *errorString);
+
+    /**
+     * Writes the entries of the folder \a folderPath, such as a file renamed
+     * into it, through to the storage device.
+     *
+     * Windows cannot flush folders, so this does nothing there.
+     */
+    bool OWNCLOUDSYNC_EXPORT flushFolderToDisk(const QString &folderPath, QString *errorString);
 }
 
 /** @} */
