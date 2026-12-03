@@ -15,6 +15,7 @@
 #include "logger.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 #define EXCLUDE_LIST_FILE SOURCEDIR "/../../sync-exclude.lst"
 
@@ -66,6 +67,16 @@ static auto check_dir_traversal(const char *path)
     return excludedFiles->traversalPatternMatch(path, ItemTypeDirectory);
 }
 
+static void writeFile(const QString &filePath, const QByteArray &content, const QDateTime &modificationTime = {})
+{
+    QFile file(filePath);
+    QVERIFY(file.open(QFile::WriteOnly | QFile::Truncate));
+    QCOMPARE(file.write(content), content.size());
+    QVERIFY(file.flush());
+    if (modificationTime.isValid()) {
+        QVERIFY(file.setFileTime(modificationTime, QFileDevice::FileModificationTime));
+    }
+}
 
 private Q_SLOTS:
     void initTestCase()
@@ -831,6 +842,168 @@ private Q_SLOTS:
         excludedFiles->addExcludeFilePath(existingFilePath);
         QCOMPARE(excludedFiles->reloadExcludeFiles(), true);
         QCOMPARE(excludedFiles->_allExcludes.size(), 1);
+    }
+
+    void testPerFolderExcludeLists_nestedListsApplyToTheirOwnFolders()
+    {
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        const auto rootPath = syncRoot.path() + u'/';
+        QVERIFY(QDir(rootPath).mkpath(u"a/b"_s));
+        writeFile(rootPath + u"a/.sync-exclude.lst"_s, "foo\n");
+        writeFile(rootPath + u"a/b/.sync-exclude.lst"_s, "bar\n]remove*\n");
+
+        excludedFiles.reset(new ExcludedFiles(rootPath));
+        excludedFiles->addExcludeFilePath(EXCLUDE_LIST_FILE);
+        QVERIFY(excludedFiles->reloadExcludeFiles());
+
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"foo"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/foo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/bar"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/b"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/b/bar"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/b/removeme"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_AND_REMOVE);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/b/baz"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+
+        QCOMPARE(excludedFiles->fullPatternMatch(u"a/b/foo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->fullPatternMatch(u"a/b/bar"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->fullPatternMatch(u"a/bar"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->fullPatternMatch(u"a/b~"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+
+        // A full reload yields the same patterns as the lists found while traversing.
+        const auto traversalPatterns = excludedFiles->_allExcludes;
+        QVERIFY(excludedFiles->reloadExcludeFiles());
+        QCOMPARE(excludedFiles->_allExcludes, traversalPatterns);
+    }
+
+    void testPerFolderExcludeLists_otherListsAreNotReread()
+    {
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        const auto rootPath = syncRoot.path() + u'/';
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        const auto globalListPath = configDir.path() + u"/sync-exclude.lst"_s;
+        writeFile(globalListPath, "*.old\n");
+        QVERIFY(QDir(rootPath).mkpath(u"a"_s));
+        QVERIFY(QDir(rootPath).mkpath(u"b"_s));
+        const auto aListPath = QString(rootPath + u"a/.sync-exclude.lst"_s);
+        writeFile(aListPath, "foo\n");
+        writeFile(rootPath + u"b/.sync-exclude.lst"_s, "bar\n");
+
+        excludedFiles.reset(new ExcludedFiles(rootPath));
+        excludedFiles->addExcludeFilePath(globalListPath);
+        QVERIFY(excludedFiles->reloadExcludeFiles());
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+
+        // Changes to lists outside the visited folder only take effect on the next full reload.
+        writeFile(globalListPath, "*.new\n");
+        writeFile(aListPath, "fooo\n");
+
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"b"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"b/bar"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"x.old"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"x.new"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/foo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/fooo"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+
+        QVERIFY(excludedFiles->reloadExcludeFiles());
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"x.old"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"x.new"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/fooo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+    }
+
+    void testPerFolderExcludeList_revisitedFolderReadsListOnlyWhenChanged()
+    {
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        const auto rootPath = syncRoot.path() + u'/';
+        QVERIFY(QDir(rootPath).mkpath(u"a"_s));
+        const auto listPath = QString(rootPath + u"a/.sync-exclude.lst"_s);
+        writeFile(listPath, "foo\n");
+
+        excludedFiles.reset(new ExcludedFiles(rootPath));
+        excludedFiles->addExcludeFilePath(EXCLUDE_LIST_FILE);
+        QVERIFY(excludedFiles->reloadExcludeFiles());
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/foo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+
+        // Same size and modification time: the list counts as unchanged and is not read again.
+        const auto loadedModificationTime = QFileInfo(listPath).lastModified();
+        writeFile(listPath, "fop\n", loadedModificationTime);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/foo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/fop"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+
+        writeFile(listPath, "changed\n", loadedModificationTime.addSecs(1));
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/foo"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/changed"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+
+        // A list without patterns no longer excludes anything in its folder.
+        writeFile(listPath, "# only a comment\n");
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/changed"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/b~"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+
+        // A removed list no longer excludes anything in its folder.
+        writeFile(listPath, "changed\n");
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/changed"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QVERIFY(QFile::remove(listPath));
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/changed"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/b~"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+    }
+
+    void testPerFolderExcludeList_appliesWithoutGlobalExcludes()
+    {
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        const auto rootPath = syncRoot.path() + u'/';
+        QVERIFY(QDir(rootPath).mkpath(u"a"_s));
+        writeFile(rootPath + u"a/.sync-exclude.lst"_s, "foo\n");
+
+        excludedFiles.reset(new ExcludedFiles(rootPath));
+        QVERIFY(excludedFiles->reloadExcludeFiles());
+        QVERIFY(excludedFiles->_allExcludes.isEmpty());
+
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"foo"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a"_s, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/foo"_s, ItemTypeFile), CSYNC_FILE_EXCLUDE_LIST);
+        QCOMPARE(excludedFiles->traversalPatternMatch(u"a/bar"_s, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+    }
+
+    // Discovery of a tree in which every folder carries its own exclude list.
+    void check_csync_excluded_performance_perFolderLists()
+    {
+        constexpr auto folderCount = 200;
+
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        const auto rootPath = syncRoot.path() + u'/';
+        for (auto i = 0; i < folderCount; ++i) {
+            const auto folder = u"folder%1"_s.arg(i);
+            QVERIFY(QDir(rootPath).mkpath(folder));
+            writeFile(rootPath + folder + u"/.sync-exclude.lst"_s, "*.log\nbuild/\n]cache*\n");
+        }
+
+        auto excludedCount = 0;
+        QBENCHMARK {
+            excludedFiles.reset(new ExcludedFiles(rootPath));
+            excludedFiles->addExcludeFilePath(EXCLUDE_LIST_FILE);
+            QVERIFY(excludedFiles->reloadExcludeFiles());
+            excludedCount = 0;
+            for (auto i = 0; i < folderCount; ++i) {
+                const auto folder = u"folder%1"_s.arg(i);
+                QCOMPARE(excludedFiles->traversalPatternMatch(folder, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
+                if (excludedFiles->traversalPatternMatch(folder + u"/debug.log"_s, ItemTypeFile) == CSYNC_FILE_EXCLUDE_LIST) {
+                    ++excludedCount;
+                }
+            }
+        }
+        QCOMPARE(excludedCount, folderCount);
     }
 };
 
