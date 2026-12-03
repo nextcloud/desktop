@@ -173,6 +173,24 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "back")?.deleted == false, "Only a row still marked deleted is removed.")
         }
 
+        @Test func acknowledgingWithHardRemovalKeepsARowDeletedAgainSince() throws {
+            var tombstone = DatabaseTestSuites.makeFile(ocId: "again", fileName: "again.txt")
+            tombstone.deleted = true
+            try manager.insertForTesting(tombstone)
+            #expect(manager.createChangeDeliverySession(sessionId: "s", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: [], deleted: [tombstone], incomplete: false, hardRemoveDeleted: true))
+            let batch = try #require(try prepare("s", maxItems: 1))
+
+            // The item reappeared and was deleted again before the batch was acknowledged, and the batch carrying the second deletion is not stored yet.
+            var alive = tombstone
+            alive.deleted = false
+            manager.addItemMetadata(alive)
+            manager.addItemMetadata(tombstone)
+
+            #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: batch.endSequence))
+
+            #expect(manager.itemMetadata(ocId: "again")?.deleted == true, "The second deletion stays to be reported.")
+        }
+
         @Test func removingTheSessionsOfAContainerRemovesTheirItems() throws {
             #expect(manager.createChangeDeliverySession(sessionId: "s1", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: makeRows(count: 2), deleted: [], incomplete: false, hardRemoveDeleted: false))
             #expect(manager.createChangeDeliverySession(sessionId: "s2", containerKey: "other", anchorKey: "b0", finalAnchorRawValue: Data(), updated: makeRows(count: 1), deleted: [], incomplete: false, hardRemoveDeleted: false))

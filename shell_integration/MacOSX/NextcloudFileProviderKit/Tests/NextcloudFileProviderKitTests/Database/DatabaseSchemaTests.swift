@@ -48,7 +48,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "2c47862325099c167f89bc51828af8c5e73026c5c7c85d990acf8145125f2e8e", "Schema:\n\(schema)")
+            #expect(digest == "0f5c6ba56bd3416d8d2c1667f13d753f8f0a3153b689b61d196549c52fad2509", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
