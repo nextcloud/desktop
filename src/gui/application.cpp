@@ -21,6 +21,7 @@
 #include "pushnotifications.h"
 #include "socketapi/socketapi.h"
 #include "theme.h"
+#include "uilanguages.h"
 #include "urischemehandler.h"
 
 #if defined(BUILD_UPDATER)
@@ -104,27 +105,6 @@ static const char optionsC[] =
     "  --isvfsenabled <0|1>             Create a non-VFS (0) or VFS (1) sync folder.\n"
     "  --remotedirpath <path>           Optional remote subfolder path.\n"
     "  --serverurl <url>                Server URL for the new account.\n";
-
-    QString applicationTrPath()
-    {
-        QString devTrPath = qApp->applicationDirPath() + QString::fromLatin1("/../src/gui/");
-        if (QDir(devTrPath).exists()) {
-            // might miss Qt, QtKeyChain, etc.
-            qCWarning(lcApplication) << "Running from build location! Translations may be incomplete!";
-            return devTrPath;
-        }
-#if defined(Q_OS_WIN)
-        return QApplication::applicationDirPath() + QLatin1String("/i18n/");
-#elif defined(Q_OS_MACOS)
-        return QApplication::applicationDirPath() + QLatin1String("/../Resources/Translations"); // path defaults to app dir.
-#elif defined(Q_OS_UNIX)
-        if (qEnvironmentVariableIsSet("APPIMAGE")) {
-            return QApplication::applicationDirPath() + QLatin1String("/../share/" APPLICATION_EXECUTABLE "/i18n/");
-        } else {
-            return QString::fromLatin1(SHAREDIR "/" APPLICATION_EXECUTABLE "/i18n/");
-        }
-#endif
-    }
 
 #if defined(Q_OS_MACOS)
     /**
@@ -1274,7 +1254,7 @@ void Application::setupTranslations()
     auto qtTranslator = std::make_unique<QTranslator>();
     auto qtkeychainTranslator = std::make_unique<QTranslator>();
 
-    const auto trPath = applicationTrPath();
+    const auto trPath = UiLanguages::translationsPath();
     const auto trFolder = QDir{trPath};
     if (!trFolder.exists()) {
         qCWarning(lcApplication()) << trPath << "folder containing translations is missing. Impossible to load translations";

@@ -166,6 +166,8 @@ set(client_SRCS
     syncrunfilelog.cpp
     systray.h
     systray.cpp
+    uilanguages.h
+    uilanguages.cpp
     userinfo.h
     userinfo.cpp
     vfsdownloaderrordialog.h

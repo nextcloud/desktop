@@ -17,9 +17,11 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QFrame>
 #include <QGroupBox>
 #include <QLabel>
+#include <QLocale>
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QSignalSpy>
@@ -255,6 +257,72 @@ private Q_SLOTS:
 
         moveToTrashSwitch->setChecked(false);
         QVERIFY(banner->isHidden());
+    }
+    void languageSelectionIsStored()
+    {
+        using namespace Qt::StringLiterals;
+
+        OCC::ConfigFile().setLanguage({});
+        const auto resetLanguage = qScopeGuard([] {
+            OCC::ConfigFile().setLanguage({});
+        });
+
+        OCC::SettingsDialog dialog(nullptr);
+        const auto comboBox = dialog.findChild<QComboBox *>(u"languageComboBox"_s);
+        const auto label = dialog.findChild<QLabel *>(u"languageLabel"_s);
+        const auto restartNotice = dialog.findChild<QLabel *>(u"languageRestartLabel"_s);
+        QVERIFY(comboBox);
+        QVERIFY(label);
+        QVERIFY(restartNotice);
+        QCOMPARE(label->buddy(), comboBox);
+        QCOMPARE(comboBox->currentIndex(), 0);
+        QVERIFY(comboBox->currentData().toString().isEmpty());
+        QVERIFY(restartNotice->isHidden());
+
+        const auto englishIndex = comboBox->findData(u"en"_s);
+        QVERIFY(englishIndex > 0);
+        comboBox->setCurrentIndex(englishIndex);
+        QCOMPARE(OCC::ConfigFile().language(), u"en"_s);
+        QVERIFY(!restartNotice->isHidden());
+        QVERIFY(!restartNotice->text().isEmpty());
+
+        comboBox->setCurrentIndex(0);
+        QVERIFY(OCC::ConfigFile().language().isEmpty());
+        QVERIFY(restartNotice->isHidden());
+    }
+
+    void languageSelectionShowsConfiguredLanguage_data()
+    {
+        using namespace Qt::StringLiterals;
+
+        QTest::addColumn<QString>("configured");
+        QTest::addColumn<QString>("displayName");
+
+        QTest::newRow("shipped") << u"en"_s << QLocale(u"en"_s).nativeLanguageName();
+        QTest::newRow("unknown") << u"xx"_s << u"xx"_s;
+    }
+
+    void languageSelectionShowsConfiguredLanguage()
+    {
+        using namespace Qt::StringLiterals;
+
+        QFETCH(QString, configured);
+        QFETCH(QString, displayName);
+
+        OCC::ConfigFile().setLanguage(configured);
+        const auto resetLanguage = qScopeGuard([] {
+            OCC::ConfigFile().setLanguage({});
+        });
+
+        OCC::SettingsDialog dialog(nullptr);
+        const auto comboBox = dialog.findChild<QComboBox *>(u"languageComboBox"_s);
+        const auto restartNotice = dialog.findChild<QLabel *>(u"languageRestartLabel"_s);
+        QVERIFY(comboBox);
+        QVERIFY(restartNotice);
+        QCOMPARE(comboBox->currentData().toString(), configured);
+        QCOMPARE(comboBox->currentText(), displayName);
+        QVERIFY(restartNotice->isHidden());
+        QCOMPARE(OCC::ConfigFile().language(), configured);
     }
 };
 

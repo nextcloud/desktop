@@ -42,9 +42,11 @@ private Q_SLOTS:
     void slotToggleCallNotifications(bool);
     void slotToggleQuotaWarningNotifications(bool);
     void slotFileProviderSwitchClicked(bool checked);
+    void slotLanguageChanged(int index);
     void loadMiscSettings();
 
 private:
+    void loadLanguages();
     void customizeStyle();
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -54,6 +56,8 @@ private:
 
     Ui::GeneralSettings *_ui;
     bool _currentlyLoading = false;
+    /// Language setting when the panel was opened, compared with the selection to tell whether a restart is needed.
+    QString _languageOnOpen;
 };
 
 } // namespace OCC

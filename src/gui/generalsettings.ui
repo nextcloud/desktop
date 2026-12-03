@@ -114,6 +114,54 @@
         </layout>
        </widget>
       </item>
+      <item>
+       <widget class="QFrame" name="languageSeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="languageRow">
+        <item>
+         <widget class="QLabel" name="languageLabel">
+          <property name="text">
+           <string>Lan&amp;guage</string>
+          </property>
+          <property name="buddy">
+           <cstring>languageComboBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="languageSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="languageRestartLabel">
+          <property name="text">
+           <string/>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="languageComboBox">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Maximum" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
      </layout>
     </widget>
    </item>
@@ -340,6 +388,7 @@
  <tabstops>
   <tabstop>autostartCheckBox</tabstop>
   <tabstop>monoIconsCheckBox</tabstop>
+  <tabstop>languageComboBox</tabstop>
   <tabstop>fileProviderCheckBox</tabstop>
   <tabstop>serverNotificationsCheckBox</tabstop>
   <tabstop>chatNotificationsCheckBox</tabstop>

@@ -13,6 +13,7 @@
 #include "owncloudgui.h"
 #include "settingspanelstyle.h"
 #include "theme.h"
+#include "uilanguages.h"
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "account.h"
@@ -24,6 +25,7 @@
 #endif
 
 #include <QAbstractButton>
+#include <QComboBox>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -62,6 +64,7 @@ GeneralSettings::GeneralSettings(QWidget *parent)
     }
 
     loadMiscSettings();
+    loadLanguages();
 
     connect(_ui->monoIconsCheckBox, &QAbstractButton::toggled, this, &GeneralSettings::saveMiscSettings);
 
@@ -144,6 +147,31 @@ void GeneralSettings::loadMiscSettings()
         }
     }
 #endif
+}
+
+void GeneralSettings::loadLanguages()
+{
+    _languageOnOpen = ConfigFile().language();
+
+    // The configured language is listed even without a shipped catalog, so the selection reflects the setting.
+    const auto languages = UiLanguages::entries(UiLanguages::availableCodes(UiLanguages::translationsPath()) << _languageOnOpen);
+    for (const auto &language : languages) {
+        _ui->languageComboBox->addItem(language.displayName, language.code);
+    }
+    _ui->languageComboBox->setCurrentIndex(_ui->languageComboBox->findData(_languageOnOpen));
+
+    //: %1 is the application name, e.g. "Nextcloud"
+    _ui->languageRestartLabel->setText(tr("Restart %1 to apply the new language.").arg(Theme::instance()->appNameGUI()));
+    _ui->languageRestartLabel->setVisible(false);
+
+    connect(_ui->languageComboBox, &QComboBox::currentIndexChanged, this, &GeneralSettings::slotLanguageChanged);
+}
+
+void GeneralSettings::slotLanguageChanged(int index)
+{
+    const auto language = _ui->languageComboBox->itemData(index).toString();
+    ConfigFile().setLanguage(language);
+    _ui->languageRestartLabel->setVisible(language != _languageOnOpen);
 }
 
 void GeneralSettings::saveMiscSettings()
