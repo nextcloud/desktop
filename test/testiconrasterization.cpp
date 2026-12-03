@@ -8,6 +8,7 @@
 
 #include <QColor>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QImage>
 #include <QPainter>
@@ -63,6 +64,20 @@ private:
         auto painter = QPainter(&image);
         renderer.render(&painter);
         return image;
+    }
+
+    /** @brief Returns whether a PNG file in the theme directory has exactly the pixels of the image, as a PNG file a brand provides does. */
+    static bool isProvidedPng(const QImage &image)
+    {
+        auto files = QDirIterator(themePath({}), {u"*.png"_s}, QDir::Files, QDirIterator::Subdirectories);
+
+        while (files.hasNext()) {
+            if (QImage(files.next()) == image) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     static bool isWhite(const QColor &color)
@@ -175,12 +190,8 @@ private Q_SLOTS:
         const auto png = QImage(u"%1-%2.png"_s.arg(iconPath).arg(size));
         QCOMPARE(png.size(), QSize(size, size));
 
-        // A brand with the PNG icon set may provide its own PNG files, which need not match the SVG files.
-        if (QByteArray(APPLICATION_ICON_SET).toUpper() == "SVG"_ba) {
-            const auto rendered = render(iconPath + ".svg"_L1, size);
-            QVERIFY(!rendered.isNull());
-            QCOMPARE(png, rendered);
-        }
+        // The build embeds a PNG file a brand provides instead of rendering the SVG file.
+        QVERIFY2(png == render(iconPath + ".svg"_L1, size) || isProvidedPng(png), "the PNG file must be a render of the SVG file or a provided PNG file");
     }
 
     void testMacOSAppIconShowsLogo()
