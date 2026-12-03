@@ -95,6 +95,34 @@ struct PaginatedEnumerationTests {
         #expect(Set(pending.deleted.map(\.ocId)).isSuperset(of: ["gone", "goneDir"]), "The working set learns of the deletions by date.")
     }
 
+    @Test func aDeletionIsListedAgainUntilItsDeliveryIsAcknowledged() async throws {
+        _ = seedStaleChildren()
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let tombstone = try #require(manager.itemMetadata(ocId: "gone"))
+        #expect(tombstone.deleted)
+
+        // No batch carrying the deletion is stored, as when the extension stops right after the listing.
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+
+        let relisted = try #require(manager.itemMetadata(ocId: "gone"))
+        #expect(relisted.deleted)
+        #expect(relisted.syncTime > tombstone.syncTime, "The listing stamps the deletion again.")
+        let pending = try #require(manager.pendingWorkingSetChanges(since: tombstone.syncTime))
+        #expect(pending.deleted.map(\.ocId).contains("gone"), "A deletion no delivered batch acknowledged is reported again.")
+
+        #expect(manager.createChangeDeliverySession(sessionId: "s", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: [], deleted: [relisted], incomplete: false, hardRemoveDeleted: true))
+        let batch = try #require(manager.prepareChangeDeliveryBatch(sessionId: "s", maxItems: 10) { "a\($0)" })
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: batch.endSequence))
+        #expect(manager.itemMetadata(ocId: "gone") == nil)
+        let acknowledgedAt = Date()
+
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+
+        let afterAcknowledgement = try #require(manager.pendingWorkingSetChanges(since: acknowledgedAt))
+        #expect(!afterAcknowledgement.deleted.map(\.ocId).contains("gone"), "An acknowledged deletion is not reported again.")
+        #expect(manager.itemMetadata(ocId: "gone") == nil)
+    }
+
     @Test func nothingIsTombstonedBeforeTheLastPage() async throws {
         _ = seedStaleChildren()
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())

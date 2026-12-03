@@ -206,9 +206,9 @@ public extension FilesDatabaseManager {
     }
 
     ///
-    /// Tombstone the live children of a directory which a complete paginated listing did not return.
+    /// Tombstone the children of a directory which a complete paginated listing did not return.
     ///
-    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows. Every row a page writes carries a fresh `syncTime`, so a live child whose `syncTime` predates the listing's first request was in no page: the server no longer has it there. Rows the server never confirmed, rows in transit and lock files of local origin are left alone, as the depth-1 write leaves them, and a directory is tombstoned alone, as there, so a folder the server moved keeps its contents for the listing which finds it at its new parent. Every tombstone is stamped with one time, so the working-set derivation finds the deletions by date.
+    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows. Every row a page writes carries a fresh `syncTime`, so a child whose `syncTime` predates the listing's first request was in no page: the server no longer has it there. A row already marked deleted is returned and stamped again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row. Rows the server never confirmed, rows in transit and lock files of local origin are left alone, as the depth-1 write leaves them, and a directory is tombstoned alone, as there, so a folder the server moved keeps its contents for the listing which finds it at its new parent. Every tombstone is stamped with one time, so the working-set derivation finds the deletions by date.
     ///
     /// - Parameters:
     ///   - directoryServerUrl: The directory's full remote path.
@@ -222,7 +222,6 @@ public extension FilesDatabaseManager {
                 .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
                 .filter(ItemMetadataRecord.Columns.account == account)
                 .filter(ItemMetadataRecord.Columns.uploaded == true)
-                .filter(ItemMetadataRecord.Columns.deleted == false)
                 .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
                 .filter(ItemMetadataRecord.Columns.status == Status.normal.rawValue)
                 .filter(ItemMetadataRecord.syncedBefore(listingStart))
