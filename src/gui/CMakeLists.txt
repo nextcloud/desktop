@@ -417,6 +417,14 @@ IF( APPLE )
         socketapi/socketapi_mac.mm
         APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc
     )
+    if(BUILD_MACOS_SWIFTUI_SETTINGS)
+        list(APPEND client_SRCS
+            macOS/generalsettingspage.h
+            macOS/generalsettingspage_mac.cpp
+            macOS/swiftuisettingspage.h
+            macOS/swiftuisettingspage_mac.mm)
+        set_property(SOURCE macOS/swiftuisettingspage_mac.mm APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
+    endif()
     if (BUILD_FILE_PROVIDER_MODULE)
         list(APPEND client_SRCS
             # XPC Protocol files from shell_integration/MacOSX/NextcloudIntegration/
@@ -636,6 +644,16 @@ target_link_libraries(nextcloudCore
   KF6::Archive
   KDAB::kdsingleapplication
   )
+
+if(APPLE AND BUILD_MACOS_SWIFTUI_SETTINGS)
+    # The SwiftUI views of the settings pages, which the Objective-C++ host in
+    # macOS/swiftuisettingspage_mac.mm creates through the generated NextcloudSettingsUI-Swift.h.
+    add_apple_swift_static_library(nextcloudSettingsUI
+        MODULE_NAME NextcloudSettingsUI
+        SOURCES ${MACOS_SWIFTUI_SETTINGS_SOURCES})
+    target_link_libraries(nextcloudCore PUBLIC nextcloudSettingsUI)
+    target_compile_definitions(nextcloudCore PUBLIC BUILD_MACOS_SWIFTUI_SETTINGS)
+endif()
 
 if(KF6GuiAddons_FOUND)
   target_link_libraries(nextcloudCore
