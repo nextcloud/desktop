@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: nextcloudcmd provisioning tests
+name: nextcloudcmd
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, closed]
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
-    name: nextcloudcmd provisioning tests
+    name: Provisioning Tests
     runs-on: ubuntu-latest
     container: ghcr.io/nextcloud/continuous-integration-client-qt6:client-sid-6.10.2-2
     steps:
