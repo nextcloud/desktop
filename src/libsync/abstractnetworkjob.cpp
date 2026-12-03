@@ -58,7 +58,13 @@ void AbstractNetworkJob::setReply(QNetworkReply *reply)
 
     QNetworkReply *old = _reply;
     _reply = reply;
-    delete old;
+    if (reply && old && old->isFinished()) {
+        // A follow-up request can replace the reply from inside its finished signal.
+        old->disconnect(this);
+        old->deleteLater();
+    } else {
+        delete old;
+    }
 }
 
 void AbstractNetworkJob::setTimeout(qint64 msec)
@@ -86,7 +92,7 @@ void AbstractNetworkJob::setupConnections(QNetworkReply *reply)
     connect(reply, &QNetworkReply::finished, this, &AbstractNetworkJob::slotFinished);
     connect(reply, &QNetworkReply::errorOccurred, this, &AbstractNetworkJob::maybeTimedOut);
     connect(reply, &QNetworkReply::encrypted, this, &AbstractNetworkJob::networkActivity);
-    connect(reply->manager(), &QNetworkAccessManager::proxyAuthenticationRequired, this, &AbstractNetworkJob::networkActivity);
+    connect(reply->manager(), &QNetworkAccessManager::proxyAuthenticationRequired, this, &AbstractNetworkJob::networkActivity, Qt::UniqueConnection);
     connect(reply, &QNetworkReply::sslErrors, this, &AbstractNetworkJob::networkActivity);
     connect(reply, &QNetworkReply::metaDataChanged, this, &AbstractNetworkJob::networkActivity);
     connect(reply, &QNetworkReply::downloadProgress, this, &AbstractNetworkJob::networkActivity);

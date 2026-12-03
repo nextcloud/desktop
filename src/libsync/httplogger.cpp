@@ -46,6 +46,8 @@ void logHttp(const QByteArray &verb, const QString &url, const QByteArray &id, c
         if (it.first == "Authorization") {
             stream << (it.second.startsWith("Bearer ") ? "Bearer" : "Basic");
             stream << " [redacted]";
+        } else if (it.first.compare("X-NC-Paginate-Token", Qt::CaseInsensitive) == 0) {
+            stream << "[redacted]";
         } else {
             stream << it.second;
         }

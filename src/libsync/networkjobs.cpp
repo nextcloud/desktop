@@ -491,6 +491,14 @@ void LsColJob::propertyMapToRemoteInfo(const QMap<QString, QString> &map, Remote
 
 void LsColJob::start()
 {
+    // Older pagination caches can lose the collection type on continuation pages (server#53674).
+    const auto version = account()->serverVersionInt();
+    _requestPagination =
+        version >= Account::makeServerVersion(32, 0, 2) || (version >= Account::makeServerVersion(31, 0, 11) && version < Account::makeServerVersion(32, 0, 0));
+    if (!_url.isValid()) {
+        _url = makeDavUrl(path());
+    }
+
     QList<QByteArray> properties = _properties;
 
     if (properties.isEmpty()) {
@@ -511,28 +519,65 @@ void LsColJob::start()
         }
     }
 
-    QNetworkRequest req;
-    req.setDecompressedSafetyCheckThreshold(-1); // TODO: make use of Nextcloud 31+'s pagination feature and re-enable this
-    req.setRawHeader("Depth", "1");
-    QByteArray xml("<?xml version=\"1.0\" ?>\n"
+    _requestBody = "<?xml version=\"1.0\" ?>\n"
                    "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\n"
                    "  <d:prop>\n"
         + propStr + "  </d:prop>\n"
-                    "</d:propfind>\n");
-    auto *buf = new QBuffer(this);
-    buf->setData(xml);
-    buf->open(QIODevice::ReadOnly);
-    if (_url.isValid()) {
-        sendRequest("PROPFIND", _url, req, buf);
-    } else {
-        sendRequest("PROPFIND", makeDavUrl(path()), req, buf);
-    }
+                    "</d:propfind>\n";
+    startRequest();
     AbstractNetworkJob::start();
 }
 
-// TODO: Instead of doing all in this slot, we should iteratively parse in readyRead(). This
-// would allow us to be more asynchronous in processing while data is coming from the network,
-// not all in one big blob at the end.
+namespace
+{
+constexpr auto listingPageSize = qsizetype{500};
+constexpr auto paginateHeader = "X-NC-Paginate";
+constexpr auto paginateCountHeader = "X-NC-Paginate-Count";
+constexpr auto paginateOffsetHeader = "X-NC-Paginate-Offset";
+constexpr auto paginateTokenHeader = "X-NC-Paginate-Token";
+constexpr auto paginateTotalHeader = "X-NC-Paginate-Total";
+}
+
+void LsColJob::startRequest()
+{
+    auto req = QNetworkRequest{};
+    req.setRawHeader("Depth", "1");
+    if (_requestPagination) {
+        req.setRawHeader(paginateHeader, "true");
+        req.setRawHeader(paginateCountHeader, QByteArray::number(listingPageSize));
+        if (!_paginationToken.isEmpty()) {
+            req.setRawHeader(paginateTokenHeader, _paginationToken);
+            req.setRawHeader(paginateOffsetHeader, QByteArray::number(_listingEntries.size()));
+        }
+    } else {
+        // Large unpaginated listings can exceed Qt's compression ratio limit.
+        req.setRawHeader("Accept-Encoding", "identity");
+    }
+    auto *buf = new QBuffer(this);
+    buf->setData(_requestBody);
+    buf->open(QIODevice::ReadOnly);
+    sendRequest("PROPFIND", _url, req, buf);
+}
+
+bool LsColJob::parsePage(bool paginated)
+{
+    auto parser = LsColXMLParser{};
+    connect(&parser, &LsColXMLParser::directoryListingSubfolders, this, [this](const QStringList &folders) {
+        _subfolders.append(folders);
+    });
+    if (paginated) {
+        connect(&parser, &LsColXMLParser::directoryListingIterated, this, [this](const QString &href, const QMap<QString, QString> &properties) {
+            _listingEntries.append({href, properties});
+            _listingPaths.insert(href);
+        });
+    } else {
+        connect(&parser, &LsColXMLParser::directoryListingIterated, this, &LsColJob::directoryListingIterated);
+    }
+
+    const auto expectedPath = reply()->request().url().path();
+    return parser.parse(reply()->readAll(), &_folderInfos, expectedPath);
+}
+
 bool LsColJob::finished()
 {
     qCInfo(lcLsColJob) << "LSCOL of" << reply()->request().url() << "FINISHED WITH STATUS"
@@ -545,30 +590,78 @@ bool LsColJob::finished()
                                   contentType.contains("text/xml; charset=utf-8") ||
                                   contentType.contains("text/xml; charset=\"utf-8\"");
 
-    if (httpCode == 207 && validContentType) {
-        LsColXMLParser parser;
-        connect(&parser, &LsColXMLParser::directoryListingSubfolders,
-            this, &LsColJob::directoryListingSubfolders);
-        connect(&parser, &LsColXMLParser::directoryListingIterated,
-            this, &LsColJob::directoryListingIterated);
-        connect(&parser, &LsColXMLParser::finishedWithError,
-            this, &LsColJob::finishedWithError);
-        connect(&parser, &LsColXMLParser::finishedWithoutError,
-            this, &LsColJob::finishedWithoutError);
-
-        const auto expectedPath = reply()->request().url().path(); // something like "/owncloud/remote.php/dav/folder"
-        if (!parser.parse(reply()->readAll(), &_folderInfos, expectedPath)) {
-            // XML parse error
-            Q_EMIT finishedWithError(reply());
-        }
-    } else {
-        // wrong content type, wrong HTTP code or any other network error
+    const auto fail = [this] {
         Q_EMIT finishedWithError(reply());
+        deleteLater();
+        return false;
+    };
+    if (reply()->error() != QNetworkReply::NoError || httpCode != 207 || !validContentType) {
+        return fail();
     }
 
-    this->deleteLater();
+    const auto continuation = !_paginationToken.isEmpty();
+    const auto paginated = reply()->rawHeader(paginateHeader) == "true";
+    const auto token = reply()->rawHeader(paginateTokenHeader);
+    const auto total = reply()->rawHeader(paginateTotalHeader);
+    const auto hasPaginationMetadata = paginated || !token.isEmpty() || !total.isEmpty();
+    if (!_requestPagination && hasPaginationMetadata) {
+        qCWarning(lcLsColJob) << "Unexpected pagination headers on an unpaginated request";
+        return fail();
+    }
+    if (continuation && (!paginated || (!token.isEmpty() && token != _paginationToken))) {
+        // A server without the cached snapshot can return a newly queried slice.
+        qCInfo(lcLsColJob) << "Pagination snapshot unavailable, requesting the complete listing";
+        _requestPagination = false;
+        _paginationToken.clear();
+        _listingEntries.clear();
+        _listingPaths.clear();
+        _subfolders.clear();
+        _folderInfos.clear();
+        startRequest();
+        return false;
+    }
 
-    // fix crash on random deletion mess in the parent class, we never discard this job but always delete it inside this method
+    if (!continuation && hasPaginationMetadata) {
+        auto ok = false;
+        _paginationTotal = total.toLongLong(&ok);
+        if (!paginated || token.isEmpty() || !ok || _paginationTotal <= 0) {
+            qCWarning(lcLsColJob) << "Invalid pagination headers on the first page";
+            return fail();
+        }
+        _paginationToken = token;
+        _firstPageTimestamp = _responseTimestamp;
+        _url = reply()->request().url();
+    } else if (continuation && !total.isEmpty() && total != QByteArray::number(_paginationTotal)) {
+        qCWarning(lcLsColJob) << "Pagination total changed during listing";
+        return fail();
+    }
+
+    const auto offset = _listingEntries.size();
+    if (!parsePage(paginated)) {
+        return fail();
+    }
+    if (paginated) {
+        const auto expectedCount = qMin(listingPageSize, _paginationTotal - offset);
+        if (_listingEntries.size() - offset != expectedCount || _listingPaths.size() != _listingEntries.size()) {
+            qCWarning(lcLsColJob) << "Invalid entries on folder listing page at offset" << offset;
+            return fail();
+        }
+        if (_listingEntries.size() < _paginationTotal) {
+            startRequest();
+            return false;
+        }
+
+        _responseTimestamp = _firstPageTimestamp;
+        _listingPaths.clear();
+        for (auto &[href, properties] : _listingEntries) {
+            const auto entryProperties = std::move(properties);
+            Q_EMIT directoryListingIterated(href, entryProperties);
+        }
+    }
+
+    Q_EMIT directoryListingSubfolders(_subfolders);
+    Q_EMIT finishedWithoutError();
+    deleteLater();
     return false;
 }
 

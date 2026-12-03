@@ -16,6 +16,7 @@
 #include "common/result.h"
 
 #include <QBuffer>
+#include <QSet>
 #include <QUrlQuery>
 
 class QUrl;
@@ -170,8 +171,19 @@ private Q_SLOTS:
     bool finished() override;
 
 private:
+    void startRequest();
+    bool parsePage(bool paginated);
+
     QList<QByteArray> _properties;
-    QUrl _url; // Used instead of path() if the url is specified in the constructor
+    QUrl _url;
+    QByteArray _requestBody;
+    bool _requestPagination = false;
+    QByteArray _paginationToken;
+    qsizetype _paginationTotal = 0;
+    QByteArray _firstPageTimestamp;
+    QStringList _subfolders;
+    QList<QPair<QString, QMap<QString, QString>>> _listingEntries;
+    QSet<QString> _listingPaths;
 };
 
 /**
