@@ -10,14 +10,44 @@
 
 #include "syncenginetestutils.h"
 
-#ifdef Q_OS_LINUX
 #include "common/vfs.h"
+#include "csync.h"
+
+#ifdef Q_OS_LINUX
 #include <QScopeGuard>
 #endif
 
 #include <QtTest>
 
 using namespace OCC;
+
+namespace
+{
+
+/// Reports the local folders with the given names as virtual directories, like Windows
+/// placeholder folders whose content is not (fully) on disk.
+class VirtualDirectoryVfs : public VfsOff
+{
+public:
+    explicit VirtualDirectoryVfs(const QSet<QByteArray> &virtualDirectoryNames)
+        : _virtualDirectoryNames(virtualDirectoryNames)
+    {
+    }
+
+    bool statTypeVirtualFile(csync_file_stat_t *stat, void *) override
+    {
+        if (!_virtualDirectoryNames.contains(stat->path)) {
+            return false;
+        }
+        stat->type = ItemTypeVirtualDirectory;
+        return true;
+    }
+
+private:
+    QSet<QByteArray> _virtualDirectoryNames;
+};
+
+} // namespace
 
 #ifdef Q_OS_LINUX
 using namespace Qt::StringLiterals;
@@ -88,6 +118,76 @@ private Q_SLOTS:
         fakeFolder.localModifier().insert("B/b1");
         QVERIFY(fakeFolder.syncOnce());
         QVERIFY(fakeFolder.currentRemoteState().find("B/b1"));
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+    void testVirtualDirectoryWithoutDbEntryKeepsLocalData_data()
+    {
+        QTest::addColumn<QStringList>("localFiles");
+
+        QTest::newRow("file") << QStringList{QStringLiteral("moved/report.pdf")};
+        QTest::newRow("nested-virtual-directory") << QStringList{QStringLiteral("moved/nested/report.pdf")};
+        QTest::newRow("several-files") << QStringList{QStringLiteral("moved/report.pdf"), QStringLiteral("moved/nested/notes.txt")};
+    }
+
+    void testVirtualDirectoryWithoutDbEntryKeepsLocalData()
+    {
+        QFETCH(QStringList, localFiles);
+
+        // A folder moved in from another cloud provider can look like one of our placeholder
+        // folders, but it has no db record and holds the user's data.
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.switchToVfs(QSharedPointer<VirtualDirectoryVfs>::create(QSet<QByteArray>{"moved", "nested"}));
+        ItemCompletedSpy completeSpy(fakeFolder);
+
+        for (const auto &file : std::as_const(localFiles)) {
+            const auto folder = file.left(file.lastIndexOf(QLatin1Char('/')));
+            fakeFolder.localModifier().mkdir(folder);
+            fakeFolder.localModifier().insert(file);
+        }
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        QCOMPARE(completeSpy.findItem(QStringLiteral("moved"))->_instruction, CSYNC_INSTRUCTION_NEW);
+        for (const auto &file : std::as_const(localFiles)) {
+            QVERIFY(QFileInfo::exists(fakeFolder.localPath() + file));
+            QVERIFY(fakeFolder.currentRemoteState().find(file));
+        }
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+    void testUnlistedVirtualDirectoryWithoutDbEntryIsKept()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.switchToVfs(QSharedPointer<VirtualDirectoryVfs>::create(QSet<QByteArray>{"moved"}));
+        ItemCompletedSpy completeSpy(fakeFolder);
+
+        fakeFolder.localModifier().mkdir(QStringLiteral("moved"));
+        fakeFolder.localModifier().insert(QStringLiteral("moved/report.pdf"));
+        fakeFolder.localModifier().insert(QStringLiteral("A/new.txt"));
+        // Only "A" is read from disk: the content of "moved" is unknown in this sync
+        fakeFolder.syncEngine().setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {QStringLiteral("A/new.txt")});
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        QVERIFY(completeSpy.findItem(QStringLiteral("moved"))->_instruction != CSYNC_INSTRUCTION_REMOVE);
+        QVERIFY(QFileInfo::exists(fakeFolder.localPath() + QStringLiteral("moved/report.pdf")));
+    }
+
+    void testEmptyVirtualDirectoryWithoutDbEntryIsRemoved()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.switchToVfs(QSharedPointer<VirtualDirectoryVfs>::create(QSet<QByteArray>{"stale"}));
+        ItemCompletedSpy completeSpy(fakeFolder);
+
+        // A stale placeholder folder that is not on the server any more and holds nothing
+        fakeFolder.localModifier().mkdir(QStringLiteral("stale"));
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        QCOMPARE(completeSpy.findItem(QStringLiteral("stale"))->_instruction, CSYNC_INSTRUCTION_REMOVE);
+        QVERIFY(!QFileInfo::exists(fakeFolder.localPath() + QStringLiteral("stale")));
+        QVERIFY(!fakeFolder.currentRemoteState().find(QStringLiteral("stale")));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
