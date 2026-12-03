@@ -52,6 +52,9 @@ public:
 
     explicit SendToTalkModel(QObject *parent = nullptr);
 
+    /// Whether a server with @p capabilities accepts files shared into Talk conversations.
+    [[nodiscard]] static bool serverSupportsSendingToTalk(const Capabilities &capabilities);
+
     /// Whether the synced item described by @p record can be shared into a Talk conversation on a server with @p capabilities.
     [[nodiscard]] static bool canSendToTalk(const Capabilities &capabilities, const SyncJournalFileRecord &record);
 

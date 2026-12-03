@@ -329,6 +329,15 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
+        // Talk receives the item as a room share, which needs the reshare permission ("R") like the
+        // classic sync context menu entry. End-to-end encrypted items cannot be shared this way.
+        userInfoDict["displaySendToTalk"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+            && metadata.permissions.uppercased().contains("R")
+            && !metadata.isTrashed
+            && !metadata.isLockFileOfLocalOrigin
+            && !metadata.e2eEncrypted
+            && metadata.uploaded
+
         // https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html
         if metadata.permissions.uppercased().contains("R") /* Shareable */, ![.rootContainer, .trashContainer].contains(itemIdentifier) {
             userInfoDict["displayShare"] = true

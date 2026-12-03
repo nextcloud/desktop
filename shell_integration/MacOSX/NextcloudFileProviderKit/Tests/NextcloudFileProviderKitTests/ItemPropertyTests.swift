@@ -1515,4 +1515,55 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
             "Pinned but undownloaded items have nothing to evict and must not qualify."
         )
     }
+
+    func testItemUserInfoDisplaySendToTalk() {
+        var shareable = SendableItemMetadata(ocId: "test-id", fileName: "report.odt", account: Self.account)
+        shareable.permissions = "RGDNVW"
+        shareable.uploaded = true
+
+        var folder = shareable
+        folder.directory = true
+        var notReshareable = shareable
+        notReshareable.permissions = "GDNVW"
+        var encrypted = shareable
+        encrypted.e2eEncrypted = true
+        var lockFile = shareable
+        lockFile.isLockFileOfLocalOrigin = true
+        var notUploaded = shareable
+        notUploaded.uploaded = false
+
+        for (name, metadata, expected) in [
+            ("reshareable file", shareable, true),
+            ("reshareable folder", folder, true),
+            ("no reshare permission", notReshareable, false),
+            ("end-to-end encrypted", encrypted, false),
+            ("lock file of local origin", lockFile, false),
+            ("not uploaded", notUploaded, false)
+        ] {
+            let item = Item(
+                metadata: metadata,
+                parentItemIdentifier: .rootContainer,
+                account: Self.account,
+                remoteInterface: MockRemoteInterface(account: Self.account),
+                dbManager: Self.dbManager
+            )
+            XCTAssertEqual(item.userInfo?["displaySendToTalk"] as? Bool, expected, name)
+
+            // Cross-check the activation rule from `FileProviderExt/Info.plist`: one item only.
+            let activationPredicate = NSPredicate(
+                format: "fileproviderItems.@count == 1 && SUBQUERY ( fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo.displaySendToTalk == true ).@count == 1"
+            )
+            XCTAssertEqual(activationPredicate.evaluate(with: ["fileproviderItems": [item]]), expected, name)
+            XCTAssertFalse(activationPredicate.evaluate(with: ["fileproviderItems": [item, item]]), name)
+        }
+
+        let root = Item.rootContainer(
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account),
+            dbManager: Self.dbManager,
+            remoteSupportsTrash: false,
+            log: FileProviderLogMock()
+        )
+        XCTAssertEqual(root.userInfo?["displaySendToTalk"] as? Bool, false)
+    }
 }

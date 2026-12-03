@@ -228,6 +228,8 @@ private Q_SLOTS:
         QCOMPARE(_conversationsRequestCount, 0);
         QCOMPARE(model->rowCount(), 0);
         QVERIFY(!model->busy());
+        QVERIFY(!OCC::SendToTalkModel::serverSupportsSendingToTalk(_account->capabilities()));
+        QVERIFY(!model->errorMessage().isEmpty());
     }
 
     void testShareFile_sendsRoomShareWithCaption()

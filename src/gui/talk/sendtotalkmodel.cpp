@@ -54,10 +54,14 @@ SendToTalkModel::SendToTalkModel(QObject *parent)
 {
 }
 
+bool SendToTalkModel::serverSupportsSendingToTalk(const Capabilities &capabilities)
+{
+    return capabilities.shareAPI() && capabilities.talkFeatureAvailable(conversationsApiFeature) && Theme::instance()->userGroupSharing();
+}
+
 bool SendToTalkModel::canSendToTalk(const Capabilities &capabilities, const SyncJournalFileRecord &record)
 {
-    return capabilities.shareAPI() && capabilities.talkFeatureAvailable(conversationsApiFeature) && Theme::instance()->userGroupSharing() && record.isValid()
-        && !record.isE2eEncrypted() && record._e2eMangledName.isEmpty()
+    return serverSupportsSendingToTalk(capabilities) && record.isValid() && !record.isE2eEncrypted() && record._e2eMangledName.isEmpty()
         && (record._remotePerm.isNull() || record._remotePerm.hasPermission(RemotePermissions::CanReshare));
 }
 
@@ -200,8 +204,15 @@ void SendToTalkModel::fetchConversations()
     setErrorMessage({});
     _fetchJob.clear();
 
-    if (!_account || !_account->capabilities().talkFeatureAvailable(conversationsApiFeature)) {
+    if (!_account) {
         setBusy(false);
+        return;
+    }
+
+    if (!serverSupportsSendingToTalk(_account->capabilities())) {
+        setBusy(false);
+        // The macOS File Provider action is offered without knowing the server capabilities.
+        setErrorMessage(tr("This server does not support sharing files into Talk conversations."));
         return;
     }
 
