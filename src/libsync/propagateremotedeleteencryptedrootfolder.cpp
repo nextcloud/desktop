@@ -96,6 +96,7 @@ void PropagateRemoteDeleteEncryptedRootFolder::slotUpdateMetadataJobFinished(int
 {
     Q_UNUSED(message);
     if (statusCode != 200) {
+        _item->_httpErrorCode = statusCode;
         taskFailed();
         return;
     }

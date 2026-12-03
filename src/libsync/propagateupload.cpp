@@ -249,9 +249,10 @@ void PropagateUploadFileCommon::start()
     _uploadEncryptedHelper = new PropagateUploadEncrypted(propagator(), remoteParentPath, _item, this);
     connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::finalized,
             this, &PropagateUploadFileCommon::setupEncryptedFile);
-    connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::error, [this] {
-        qCWarning(lcPropagateUpload) << "Error setting up encryption.";
-        done(SyncFileItem::FatalError, tr("Failed to upload encrypted file."));
+    connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::error, this, [this](const int httpErrorCode) {
+        qCWarning(lcPropagateUpload) << "Error setting up encryption." << httpErrorCode;
+        _item->_httpErrorCode = httpErrorCode;
+        done(EncryptedFolderMetadataHandler::itemErrorStatus(httpErrorCode), tr("Failed to upload encrypted file."));
     });
     _uploadEncryptedHelper->start();
 }
