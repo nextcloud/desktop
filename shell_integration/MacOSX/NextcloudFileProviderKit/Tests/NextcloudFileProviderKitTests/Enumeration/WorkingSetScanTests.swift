@@ -780,7 +780,8 @@ struct WorkingSetScanTests {
         remoteInterface.enumerateLatencyBySuffix = [:]
         let resumed = try await pass(from: cut.anchor)
 
-        #expect(resumed.paths == ["", "/p", "/q"])
+        #expect(resumed.paths.prefix(2) == ["", "/q"], "q, which the cut pass did not start, comes first.")
+        #expect(resumed.paths.contains("/p"))
         #expect(resumed.deleted.isEmpty, "d was met alive under q.")
         #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
     }
@@ -847,23 +848,46 @@ struct WorkingSetScanTests {
         // d moves from p to q on the server, and p's listing outlasts the budget on every pass.
         d.move(to: q)
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
-            scanLimits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero), log: FileProviderLogMock()
-        )
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
 
-        recorder.reset()
-        let cut = MockChangeObserver(enumerator: enumerator)
-        try await cut.enumerateChanges(from: warmAnchor)
-        #expect(recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") } == ["", "/p"])
+        let cut = try await pass(from: warmAnchor, limits: limits)
+        #expect(cut.paths == ["", "/p"])
 
-        recorder.reset()
-        let resumed = MockChangeObserver(enumerator: enumerator)
-        try await resumed.enumerateChanges(from: #require(cut.finishes.last?.anchor))
+        // Every pass runs on an enumerator of its own, as the framework may create one for each.
+        let resumed = try await pass(from: cut.anchor, limits: limits)
 
-        #expect(recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") }.prefix(2) == ["", "/q"], "q, which the first pass did not start, is listed first.")
-        #expect(resumed.deletedItemIdentifiers.isEmpty, "d was met alive under q.")
+        #expect(resumed.paths.prefix(2) == ["", "/q"], "q, which the first pass did not start, is listed first.")
+        #expect(resumed.deleted.isEmpty, "d was met alive under q.")
         #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
+    }
+
+    @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        makeFile("g", in: c)
+        seedTree()
+        // Two changes in a, the one chain a zero budget still lists; c is the sibling it refuses.
+        makeFile("h", in: a)
+        makeFile("i", in: a)
+        let signals = SignalCount()
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let first = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: limits, log: FileProviderLogMock()
+        )
+        let replacement = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: limits, changeNotificationInterface: MockChangeNotificationInterface { signals.increment() }, log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: first)
+        observer.suggestedBatchSize = 1
+        // The framework may invalidate an enumerator after an intermediate batch and ask a new one for the rest.
+        observer.beforeFinishEnumeratingChanges = { [unowned observer] in observer.enumerator = replacement }
+
+        try await observer.enumerateChanges(from: anchor)
+
+        #expect(observer.finishes.count >= 2, "Two changes at one per batch.")
+        try await waitUntil("The replacement delivers the last batch and asks for the next pass.") { signals.value == 1 }
     }
 
     @Test func thePassAsksForTheNextOneOnlyAfterItsLastBatch() async throws {

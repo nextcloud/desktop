@@ -50,9 +50,7 @@ extension Enumerator {
                 logger.debug("Working-set change buffer not primed for anchor \(anchorKey); deriving changes.", [.account: account])
 
                 let serverChanges = await scanMaterialisedItemsForRemoteChanges()
-                if serverChanges.stoppedAtDeadline {
-                    resumeRequest.request()
-                }
+                dbManager.workingSetResumeRequest.record(serverChanges.stoppedAtDeadline)
                 let localChanges = dbManager.pendingWorkingSetChanges(since: date)
                 let pendingLocalChanges = localChanges ?? ([], [])
                 // Only a failed local read keeps the incoming anchor: the pending local changes are derived from the anchor date, so advancing past a read which failed would lose them. A failed remote read does not hold the anchor back. Remote changes are found by comparing the server with the stored rows, not by date, and a directory whose listing failed is forgotten by the scan, so it is listed again on the next pass either way. Keeping the anchor made the next pass re-derive and re-deliver everything since the old date.
@@ -174,7 +172,7 @@ extension Enumerator {
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             deadline: ContinuousClock.now + scanLimits.listingBudget
         )
-        state.listFirst = postponedListings.take()
+        state.listFirst = dbManager.postponedListings.take()
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
         _ = await listDirectory(
@@ -205,7 +203,7 @@ extension Enumerator {
         }
 
         var deletions = expandMissingDirectories(state: &state)
-        postponedListings.store(state.postponed)
+        dbManager.postponedListings.store(state.postponed)
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
         var seenUpdatedOcIds = Set<String>()

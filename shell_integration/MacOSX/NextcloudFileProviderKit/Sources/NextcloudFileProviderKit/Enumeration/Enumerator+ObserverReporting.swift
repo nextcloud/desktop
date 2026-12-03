@@ -246,7 +246,7 @@ extension Enumerator {
                     changeBuffer.acknowledgeBatch(acknowledgement)
 
                     // The enumeration is no longer outstanding from here on; a pass which stopped early asks for the next one now.
-                    if !moreComing, resumeRequest.consume() {
+                    if !moreComing, enumeratedItemIdentifier == .workingSet, dbManager.workingSetResumeRequest.consume() {
                         resumeAfterDelay()
                     }
                 }

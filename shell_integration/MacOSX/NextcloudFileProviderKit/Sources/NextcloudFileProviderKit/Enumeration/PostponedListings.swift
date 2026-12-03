@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The directories a working-set pass which stopped at its listing budget did not start; see ``WorkingSetScanLimits``.
 ///
-/// Like ``ResumeRequest`` it lives with the enumerator instance. An enumerator replaced in between forgets it, and its next pass walks in listing order.
+/// Like ``ResumeRequest`` it lives with the domain, so the next pass uses it whichever enumerator runs it. After a restart of the extension the next pass walks in listing order.
 ///
 final class PostponedListings: @unchecked Sendable {
     private let lock = NSLock()

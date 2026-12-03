@@ -64,12 +64,6 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     /// Signals the working set when a pass stopped at its budget; `nil` without a domain, as in tests which do not pass one.
     let changeNotificationInterface: ChangeNotificationInterface?
 
-    /// Set by a working-set pass which stopped at its budget, consumed when its last batch is acknowledged.
-    let resumeRequest = ResumeRequest()
-
-    /// The directories a working-set pass did not start at its budget, for the next pass on this enumerator to list first.
-    let postponedListings = PostponedListings()
-
     /// Default number of items reported per page/batch when the system does not suggest one. Mirrors the
     /// per-page item budget used for paginated item enumeration (``pageItemCount``).
     static let defaultBatchSize = 1000
