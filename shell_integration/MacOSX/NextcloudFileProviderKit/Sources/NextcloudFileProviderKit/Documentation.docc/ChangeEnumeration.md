@@ -262,6 +262,11 @@ either way. Keeping the incoming anchor instead, as earlier versions did, made
 the next pass derive and deliver every change since the old date again, and
 on a server which fails one read in thousands the anchor never moved.
 
+A listing which returns another directory than the one the parent's listing
+showed at that path counts as failed as well. Another directory took the path
+between the two requests, and a directory moved within its storage keeps its
+etag, so recording that etag would skip the directory at its new location.
+
 A listing the store could not persist counts the same way: the read reports
 `metadataDatabaseWriteFailed`, the item is skipped for the pass and read
 again on the next one. Only the store itself being unreadable keeps the

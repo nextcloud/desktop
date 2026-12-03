@@ -538,6 +538,40 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
     }
 
+    @Test func aDirectoryReplacedAtItsPathDuringAPassIsNotReconciled() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let a = makeFolder("a", in: p)
+        let f = makeFile("f", in: a)
+        let b = makeFolder("b", in: q)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        seed(a, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        f.changeVersion(to: "f-v2")
+        // After the parent's listing showed `a` at /p/a, `a` moves away with its etag and `b` takes its path.
+        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+            recorder.add(remotePath)
+            if remotePath.hasSuffix("/p/a"), a.parent === p {
+                a.move(to: q)
+                b.move(to: p, renamingTo: "a")
+            }
+        }
+        let replaced = try await pass(from: warmAnchor)
+
+        #expect(replaced.paths == ["", "/p", "/p/a"])
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil, "The listing read another directory, so it reconciled nothing below `a`.")
+
+        let afterMove = try await pass(from: #require(replaced.anchor))
+
+        #expect(afterMove.paths.contains("/q/a"), "The moved directory kept its etag but was never reconciled, so it is listed at its new location.")
+        #expect(afterMove.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
+    }
+
     @Test func aPassWhoseBatchIsNotStoredLeavesItsDirectoriesToBeListedAgain() async throws {
         let parent = makeFolder("parent", in: rootItem)
         let kept = makeFile("kept", in: parent)

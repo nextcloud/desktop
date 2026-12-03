@@ -235,18 +235,20 @@ extension Enumerator {
         logger.debug("Listing a directory for working-set changes.", [.url: remotePath])
         state.listedCount += 1
 
+        let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
+
+        // Another directory can take the path between the parent's listing and this one; its listing says nothing about this directory.
         let readResult = await Enumerator.readServerUrl(
             remotePath,
             account: account,
             sourceMetadata: metadata,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
+            expectedDirectoryOcId: isRoot ? nil : ocId,
             depth: .targetAndDirectChildren,
             recordVisit: false,
             log: logger.log
         )
-
-        let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
 
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
