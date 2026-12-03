@@ -121,6 +121,10 @@ target_link_libraries(IconRasterizationTest PRIVATE Qt::Gui Qt::Svg)
 nextcloud_add_test(SvgToPng)
 target_compile_definitions(SvgToPngTest PRIVATE SVGTOPNG_EXECUTABLE="$<TARGET_FILE:svgtopng>")
 add_dependencies(SvgToPngTest svgtopng)
+add_test(NAME AddPngFromSvgTest
+    COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/addpngfromsvg" "${CMAKE_CURRENT_BINARY_DIR}/addpngfromsvg"
+        --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options "-DNEXTCLOUD_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 nextcloud_add_test(NotificationSoundPlayer)
 nextcloud_add_test(SetUserStatusDialog)
 nextcloud_add_test(TrayAccountMenuPolicy)

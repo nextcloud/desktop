@@ -6,8 +6,8 @@
 include(ECMAddAppIcon)
 
 # Adds a build step that renders <svg_path> to the square PNG file <png_path> of <size> pixels.
-# A brand with APPLICATION_ICON_SET "PNG" may provide a PNG file with the file name of <png_path> next to the SVG file,
-# or in the optional directory <provided_dir>, which is then copied instead.
+# A brand may provide a PNG file with the file name of <png_path> next to the SVG file, or in the optional directory
+# <provided_dir>, which is then copied instead. It is used when APPLICATION_ICON_SET is "PNG" or <svg_path> does not exist.
 function(add_png_from_svg svg_path size png_path)
   get_filename_component(png_dir "${png_path}" DIRECTORY)
   get_filename_component(png_name "${png_path}" NAME)
@@ -19,7 +19,7 @@ function(add_png_from_svg svg_path size png_path)
 
   set(provided_png "${provided_dir}/${png_name}")
 
-  if (APPLICATION_ICON_SET MATCHES "PNG" AND EXISTS "${provided_png}")
+  if ((APPLICATION_ICON_SET MATCHES "PNG" OR NOT EXISTS "${svg_path}") AND EXISTS "${provided_png}")
     add_custom_command(OUTPUT "${png_path}"
       COMMAND "${CMAKE_COMMAND}" -E copy "${provided_png}" "${png_path}"
       DEPENDS "${provided_png}"
@@ -27,11 +27,12 @@ function(add_png_from_svg svg_path size png_path)
     return()
   endif()
 
-  set(svg_to_png_command svgtopng)
+  # The emulator is empty unless a cross build runs the tool through one.
+  set(svg_to_png_command ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:svgtopng>)
 
   if (CMAKE_HOST_WIN32)
     # Windows has no run path: the tool finds the Qt libraries through PATH only.
-    set(svg_to_png_command "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" $<TARGET_FILE:svgtopng>)
+    set(svg_to_png_command "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" ${svg_to_png_command})
   endif()
 
   # Makefile generators do not create the directory of an output file.
