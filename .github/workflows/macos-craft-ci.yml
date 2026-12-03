@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-name: macOS CI
+name: macOS
 
 on:
   pull_request:
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   setup_craft:
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
-    name: Set up Craft and install dependencies
+    name: Craft and Dependencies
     timeout-minutes: 60
     runs-on: macos-15
     env:
@@ -97,7 +97,7 @@ jobs:
 
   build:
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
-    name: Build and test ${{ matrix.buildFileProviderModule == 'True' && 'File Provider' || 'classic' }} client
+    name: Test ${{ matrix.buildFileProviderModule == 'True' && 'File Provider' || 'Classic Only' }} Client
     needs: setup_craft
     strategy:
       fail-fast: false

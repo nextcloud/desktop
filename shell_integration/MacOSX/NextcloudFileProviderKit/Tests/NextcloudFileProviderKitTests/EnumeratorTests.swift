@@ -920,6 +920,215 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(retrievedItemA.isUploaded, true)
     }
 
+    ///
+    /// On servers without pagination the folder listing is written in one depth-1 pass. The items handed to the
+    /// observer must carry the stored local flags, not the server defaults of the fresh conversion.
+    ///
+    func testFolderEnumerationHandsOverTheStoredLocalState() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        XCTAssertFalse(remoteInterface.capabilities.contains(##""major": 31"##), "The non-paginated path is under test.")
+
+        var folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
+        folderMetadata.keepDownloaded = true
+        Self.dbManager.addItemMetadata(folderMetadata)
+
+        // Unchanged on the server, so the depth-1 write leaves the row alone.
+        var pinnedItemA = remoteItemA.toItemMetadata(account: Self.account)
+        pinnedItemA.keepDownloaded = true
+        pinnedItemA.downloaded = true
+        pinnedItemA.lockToken = "token-a"
+        Self.dbManager.addItemMetadata(pinnedItemA)
+
+        // Changed on the server, so the depth-1 write rewrites the row and merges the flags.
+        var pinnedItemB = remoteItemB.toItemMetadata(account: Self.account)
+        pinnedItemB.etag = "STALE"
+        pinnedItemB.keepDownloaded = true
+        pinnedItemB.downloaded = true
+        Self.dbManager.addItemMetadata(pinnedItemB)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+        XCTAssertNil(observer.error)
+
+        let handedFolder = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteFolder.identifier }) as? Item)
+        XCTAssertTrue(handedFolder.metadata.keepDownloaded)
+        XCTAssertTrue(handedFolder.metadata.visitedDirectory)
+
+        let handedItemA = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteItemA.identifier }) as? Item)
+        XCTAssertTrue(handedItemA.metadata.keepDownloaded)
+        XCTAssertTrue(handedItemA.isDownloaded)
+        XCTAssertEqual(handedItemA.metadata.lockToken, "token-a")
+
+        let handedItemB = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteItemB.identifier }) as? Item)
+        XCTAssertEqual(handedItemB.metadata.etag, remoteItemB.versionIdentifier)
+        XCTAssertTrue(handedItemB.metadata.keepDownloaded)
+        XCTAssertTrue(handedItemB.isDownloaded)
+        XCTAssertEqual(handedItemB.metadata, try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItemB.identifier)))
+    }
+
+    ///
+    /// The depth-1 write leaves a row whose download failed as it was. When the server renamed the item since, the
+    /// system must still receive the listed name and version, with the stored local state.
+    ///
+    func testFolderEnumerationHandsOverTheListedNameOfAnItemWhoseDownloadFailed() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        var failedItemB = remoteItemB.toItemMetadata(account: Self.account)
+        failedItemB.apply(fileName: "itemB-before-rename")
+        failedItemB.etag = "STALE"
+        failedItemB.keepDownloaded = true
+        failedItemB.lockToken = "token-b"
+        failedItemB.status = Status.downloadError.rawValue
+        Self.dbManager.addItemMetadata(failedItemB)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+        XCTAssertNil(observer.error)
+
+        let handedItemB = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteItemB.identifier }) as? Item)
+        XCTAssertEqual(handedItemB.metadata.fileName, remoteItemB.name)
+        XCTAssertEqual(handedItemB.metadata.etag, remoteItemB.versionIdentifier)
+        XCTAssertTrue(handedItemB.metadata.keepDownloaded)
+        XCTAssertNil(handedItemB.metadata.lockToken, "A token held at the old path does not follow the rename.")
+        XCTAssertEqual(handedItemB.metadata.status, Status.downloadError.rawValue)
+    }
+
+    ///
+    /// The depth-1 write leaves a row alone when the state it compares is unchanged, so a stored row can lag behind
+    /// the listing in other fields. An item the server marked as encrypted without a new ETag is handed over as
+    /// listed, so the enumeration leaves it out.
+    ///
+    func testStoredRowsHandOverTheListedEncryption() {
+        let storedFolder = remoteFolder.toItemMetadata(account: Self.account)
+        var storedA = remoteItemA.toItemMetadata(account: Self.account)
+        var listedA = storedA
+        listedA.e2eEncrypted = true
+        // A later read stored the item as unencrypted, with the same ETag and a newer stamp.
+        storedA.syncTime = listedA.syncTime.addingTimeInterval(60)
+        Self.dbManager.addItemMetadata(storedFolder)
+        Self.dbManager.addItemMetadata(storedA)
+        var listedFolder = storedFolder
+        listedFolder.e2eEncrypted = true
+
+        let handedOver = Enumerator.storedRows(for: [listedFolder, listedA], dbManager: Self.dbManager)
+
+        XCTAssertTrue(handedOver[0].e2eEncrypted)
+        XCTAssertTrue(handedOver[1].e2eEncrypted)
+        XCTAssertEqual(handedOver[1].syncTime, listedA.syncTime, "The encrypted state the system skips does not take the stamp of the unencrypted one stored later.")
+    }
+
+    ///
+    /// An upload which starts between the depth-1 write and the read-back is handed over with its status and its
+    /// upload flag together, never as in transit and complete at once.
+    ///
+    func testStoredRowsHandOverTheTransferStatusWithItsUploadFlag() {
+        let folder = remoteFolder.toItemMetadata(account: Self.account)
+        var listedB = remoteItemB.toItemMetadata(account: Self.account)
+        listedB.uploaded = true
+        Self.dbManager.addItemMetadata(folder)
+        var uploadingB = listedB
+        uploadingB.status = Status.uploading.rawValue
+        uploadingB.uploaded = false
+        Self.dbManager.addItemMetadata(uploadingB)
+
+        let handedOver = Enumerator.storedRows(for: [folder, listedB], dbManager: Self.dbManager)
+
+        XCTAssertEqual(handedOver[1].status, Status.uploading.rawValue)
+        XCTAssertFalse(handedOver[1].uploaded)
+    }
+
+    ///
+    /// A row at the listed location in the same stored remote state, stamped after the listing was converted, keeps its
+    /// stamp, so the state handed over is not taken for older than the store holds. An older row takes the listing's stamp.
+    ///
+    func testStoredRowsKeepTheNewerStampOfARowInTheListedState() {
+        let folder = remoteFolder.toItemMetadata(account: Self.account)
+        var listedA = remoteItemA.toItemMetadata(account: Self.account)
+        var listedB = remoteItemB.toItemMetadata(account: Self.account)
+        let listingTime = Date()
+        listedA.syncTime = listingTime
+        listedB.syncTime = listingTime
+        Self.dbManager.addItemMetadata(folder)
+        var stampedLaterA = listedA
+        stampedLaterA.syncTime = listingTime.addingTimeInterval(60)
+        Self.dbManager.addItemMetadata(stampedLaterA)
+        var stampedEarlierB = listedB
+        stampedEarlierB.syncTime = listingTime.addingTimeInterval(-60)
+        Self.dbManager.addItemMetadata(stampedEarlierB)
+
+        let handedOver = Enumerator.storedRows(for: [folder, listedA, listedB], dbManager: Self.dbManager)
+
+        XCTAssertEqual(handedOver[1].syncTime, try XCTUnwrap(Self.dbManager.itemMetadata(ocId: listedA.ocId)).syncTime)
+        XCTAssertEqual(handedOver[2].syncTime, listingTime)
+    }
+
+    ///
+    /// Another write can change the stored rows between the depth-1 write and the read-back. The listed names are
+    /// kept, so two items never reach the system under one name.
+    ///
+    func testStoredRowsKeepTheListedNamesWhenTheStoreChangedSinceTheWrite() {
+        let folder = remoteFolder.toItemMetadata(account: Self.account)
+        let listedA = remoteItemA.toItemMetadata(account: Self.account)
+        let listedB = remoteItemB.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(folder)
+
+        // A later write recorded that itemA was deleted and itemB took its name.
+        var deletedA = listedA
+        deletedA.deleted = true
+        Self.dbManager.addItemMetadata(deletedA)
+        var renamedB = listedB
+        renamedB.apply(fileName: listedA.fileName)
+        renamedB.keepDownloaded = true
+        renamedB.syncTime = listedB.syncTime.addingTimeInterval(60)
+        Self.dbManager.addItemMetadata(renamedB)
+
+        let handedOver = Enumerator.storedRows(for: [folder, listedA, listedB], dbManager: Self.dbManager)
+
+        XCTAssertEqual(handedOver.map(\.fileName), [folder.fileName, listedA.fileName, listedB.fileName])
+        XCTAssertTrue(handedOver[2].keepDownloaded)
+        XCTAssertEqual(handedOver[2].syncTime, listedB.syncTime, "The listed name goes over with the listing's stamp, not the later write's.")
+    }
+
+    ///
+    /// The folder read keeps its listed name and version, takes the permissions its parent listed, and keeps its
+    /// stored local state, when the write left its row as it was.
+    ///
+    func testStoredRowsHandOverTheListedFolderWithThePermissionsItsParentListed() throws {
+        var listedFolder = remoteFolder.toItemMetadata(account: Self.account)
+        listedFolder.visitedDirectory = true
+
+        var storedFolder = listedFolder
+        storedFolder.apply(fileName: "folder-before-rename")
+        storedFolder.etag = "STALE"
+        storedFolder.permissions = "RGD"
+        storedFolder.keepDownloaded = true
+        storedFolder.status = Status.downloading.rawValue
+        Self.dbManager.addItemMetadata(storedFolder)
+
+        let handedFolder = try XCTUnwrap(Enumerator.storedRows(for: [listedFolder], dbManager: Self.dbManager).first)
+
+        XCTAssertEqual(handedFolder.fileName, listedFolder.fileName)
+        XCTAssertEqual(handedFolder.etag, listedFolder.etag)
+        XCTAssertEqual(handedFolder.permissions, "RGD")
+        XCTAssertTrue(handedFolder.keepDownloaded)
+        XCTAssertEqual(handedFolder.status, Status.downloading.rawValue)
+    }
+
     func testEnumerateFile() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 

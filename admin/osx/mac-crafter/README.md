@@ -40,7 +40,12 @@ To see a full reference, run `mac-crafter --help` or `mac-crafter <subcommand> -
   ```
 
 - **Sparkle Auto-Updater:**
-  If enabled (default), the tool downloads and unpacks the Sparkle framework used for client auto-updates. With `--disable-auto-updater`, this step is skipped and the client is built with `BUILD_UPDATER=OFF`, so it contains no updater at all. The tool passes `BUILD_UPDATER` through the client blueprint's `args` option, which replaces any `args` set for that blueprint in Craft's settings.
+  If enabled (default), the tool downloads and unpacks the Sparkle framework used for client auto-updates. With `--disable-auto-updater`, this step is skipped and the client is built with `BUILD_UPDATER=OFF`, so it contains no updater at all.
+
+- **Command-Line Client:**
+  The client is built with `nextcloudcmd` by default. With `--disable-command-line-client`, it is built with `BUILD_COMMAND_LINE_CLIENT=OFF` and the app bundle does not contain it. A Mac App Store build needs this, because the sandbox would leave `nextcloudcmd` unusable.
+
+  The tool passes `BUILD_UPDATER` and `BUILD_COMMAND_LINE_CLIENT` through the client blueprint's `args` option, which replaces any `args` set for that blueprint in Craft's settings.
 
 - **Notarisation:**
   For signing and notarisation on macOS, appropriate options for Apple ID and password can be provided.
