@@ -23,6 +23,58 @@ func chunkedUploadRemotePathComponents(from remotePath: String) -> (serverUrl: S
     )
 }
 
+///
+/// The body of a WebDAV `SEARCH` request for the files and folders of `userId` whose name contains `term`.
+///
+/// The server compares names ignoring case. The request selects the properties a `PROPFIND` reads, so each match converts to the same metadata as a listed item.
+///
+func fileNameSearchRequestBody(term: String, limit: Int, userId: String, options: NKRequestOptions) -> String {
+    let properties = NKProperties.properties(createProperties: options.createProperties, removeProperties: options.removeProperties)
+    let scope = ("/files/" + userId).urlEncoded ?? ""
+
+    return """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+        <d:basicsearch>
+            <d:select>
+                <d:prop>\(properties)</d:prop>
+            </d:select>
+            <d:from>
+                <d:scope>
+                    <d:href>\(scope.xmlEscaped)</d:href>
+                    <d:depth>infinity</d:depth>
+                </d:scope>
+            </d:from>
+            <d:where>
+                <d:like>
+                    <d:prop><d:displayname/></d:prop>
+                    <d:literal>%\(term.xmlEscaped)%</d:literal>
+                </d:like>
+            </d:where>
+            <d:orderby>
+                <d:order>
+                    <d:prop><d:getlastmodified/></d:prop>
+                    <d:descending/>
+                </d:order>
+            </d:orderby>
+            <d:limit>
+                <d:nresults>\(limit)</d:nresults>
+            </d:limit>
+        </d:basicsearch>
+    </d:searchrequest>
+    """
+}
+
+private extension String {
+    var xmlEscaped: String {
+        replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
+    }
+}
+
 extension NextcloudKit: RemoteInterface {
     public func setDelegate(_ delegate: any NextcloudKitDelegate) {
         setup(delegate: delegate)
@@ -271,6 +323,25 @@ extension NextcloudKit: RemoteInterface {
                 continuation.resume(returning: (account, files ?? [], data, error))
             }
         }
+    }
+
+    public func searchFiles(
+        nameContaining term: String,
+        limit: Int,
+        account: Account,
+        options: NKRequestOptions = .init(),
+        taskHandler: @escaping (URLSessionTask) -> Void = { _ in }
+    ) async -> (account: String, files: [NKFile], error: NKError) {
+        let (_, files, _, error) = await searchBodyRequestAsync(
+            serverUrl: account.serverUrl,
+            requestBody: fileNameSearchRequestBody(term: term, limit: limit, userId: account.id, options: options),
+            showHiddenFiles: false,
+            account: account.ncKitAccount,
+            options: options,
+            taskHandler: taskHandler
+        )
+
+        return (account.ncKitAccount, files ?? [], error)
     }
 
     public func delete(

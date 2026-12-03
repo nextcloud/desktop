@@ -677,6 +677,20 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var enumerateErrorBySuffix: [String: NKError] = [:]
     public var enumerateResponseStatusCode = 200
 
+    private let searchRequestsLock = NSLock()
+    private var lockedSearchRequests: [(term: String, limit: Int)] = []
+
+    /// The term and limit of every file search, in the order they were sent.
+    public var searchRequests: [(term: String, limit: Int)] {
+        searchRequestsLock.withLock { lockedSearchRequests }
+    }
+
+    /// When set, every file search returns this error without reading the mock tree.
+    public var searchError: NKError?
+
+    /// Optional hook awaited after a file search is recorded and before it is answered.
+    public var searchHandler: (@Sendable () async -> Void)?
+
     public init(
         account: Account,
         rootItem: MockRemoteItem? = nil,
@@ -1377,6 +1391,36 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 }
                 return generateReturn(files: files)
         }
+    }
+
+    public func searchFiles(
+        nameContaining term: String,
+        limit: Int,
+        account: Account,
+        options _: NKRequestOptions = .init(),
+        taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
+    ) async -> (account: String, files: [NKFile], error: NKError) {
+        searchRequestsLock.withLock { lockedSearchRequests.append((term, limit)) }
+
+        if let searchHandler {
+            await searchHandler()
+        }
+
+        if let searchError {
+            return (account.ncKitAccount, [], searchError)
+        }
+
+        var matches = [MockRemoteItem]()
+        var queue = rootItem?.children ?? []
+        while !queue.isEmpty {
+            let item = queue.removeFirst()
+            if !item.name.hasPrefix("."), item.name.localizedCaseInsensitiveContains(term) {
+                matches.append(item)
+            }
+            queue.append(contentsOf: item.children)
+        }
+
+        return (account.ncKitAccount, matches.prefix(limit).map { $0.toNKFile() }, .success)
     }
 
     public func delete(

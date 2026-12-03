@@ -118,6 +118,16 @@ public struct TestableRemoteInterface: RemoteInterface, @unchecked Sendable {
         ("", [], nil, .invalidResponseError)
     }
 
+    public func searchFiles(
+        nameContaining _: String,
+        limit _: Int,
+        account _: Account,
+        options _: NKRequestOptions,
+        taskHandler _: @Sendable @escaping (URLSessionTask) -> Void
+    ) async -> (account: String, files: [NKFile], error: NKError) {
+        ("", [], .invalidResponseError)
+    }
+
     public func delete(
         remotePath _: String,
         account _: Account,

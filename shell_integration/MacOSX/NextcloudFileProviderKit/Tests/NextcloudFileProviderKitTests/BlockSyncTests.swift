@@ -6,6 +6,7 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import Testing
+import TestInterface
 import UniformTypeIdentifiers
 
 ///
@@ -146,6 +147,51 @@ struct BlockSyncTests {
         #expect(throws: NSFileProviderError(.notAuthenticated)) {
             _ = try makeExtension().enumerator(for: .workingSet, request: NSFileProviderRequest())
         }
+    }
+
+    @available(macOS 26.0, *)
+    @Test("Searching is refused as unreachable.")
+    func searchIsRefused() async {
+        UserDefaults.standard.set(true, forKey: Self.key)
+
+        let enumerator = makeExtension().searchEnumerator(for: StubSearchRequest())
+
+        await #expect(throws: NSFileProviderError(.serverUnreachable)) {
+            _ = try await MockSearchEnumerationObserver().results(of: enumerator)
+        }
+    }
+
+    @available(macOS 26.0, *)
+    @Test("Searching without the key set reaches the account guard.")
+    func searchWithoutBlockingReachesAccountGuard() async {
+        let enumerator = makeExtension().searchEnumerator(for: StubSearchRequest())
+
+        await #expect(throws: NSFileProviderError(.notAuthenticated)) {
+            _ = try await MockSearchEnumerationObserver().results(of: enumerator)
+        }
+    }
+
+    @available(macOS 26.0, *)
+    @Test("Searching with an account and a database is not refused.")
+    func searchWithAccountIsNotRefused() throws {
+        let account = Account(user: "alice", id: "alice", serverUrl: "https://cloud.example.com", password: "password")
+        let fileProviderExtension = makeExtension()
+        defer { fileProviderExtension.invalidate() }
+        let dbManager = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: NextcloudFileProviderKitTestCase.makeDatabaseDirectory(),
+            fileProviderDomainIdentifier: fileProviderExtension.domain.identifier,
+            log: FileProviderLogMock()
+        )
+        fileProviderExtension.ncAccount = account
+        fileProviderExtension.dbManager = dbManager
+
+        let enumerator = try #require(fileProviderExtension.searchEnumerator(for: StubSearchRequest()) as? SearchEnumerator)
+
+        #expect(enumerator.query == "report")
+        #expect(enumerator.desiredNumberOfResults == 7)
+        #expect(enumerator.account == account)
+        #expect(enumerator.dbManager === dbManager)
     }
 
     ///
