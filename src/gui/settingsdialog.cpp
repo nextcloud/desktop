@@ -104,11 +104,12 @@ constexpr auto TOOLBAR_CSS = QLatin1String(
 );
 
 const float buttonSizeRatio = 1.618f; // golden ratio
-constexpr auto settingsDialogDefaultWidth = 950;
 constexpr auto settingsDialogDefaultHeight = 500;
 #ifdef Q_OS_MACOS
 // Without the navigation sidebar, the pages alone set the width of the window.
 constexpr auto settingsDialogMacWidth = 720;
+#else
+constexpr auto settingsDialogDefaultWidth = 950;
 #endif
 const auto settingsNavigationIconTextSpacing = QLatin1String("  ");
 
