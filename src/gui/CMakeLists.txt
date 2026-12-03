@@ -210,6 +210,12 @@ set(client_SRCS
     filedetails/shareemodel.cpp
     filedetails/sortedsharemodel.h
     filedetails/sortedsharemodel.cpp
+    filecomments/filecomment.h
+    filecomments/filecomment.cpp
+    filecomments/filecommentsmodel.h
+    filecomments/filecommentsmodel.cpp
+    filecomments/filecommentsprotocol.h
+    filecomments/filecommentsprotocol.cpp
     governance/governancenetworkjob.h
     governance/governancenetworkjob.cpp
     governance/getgovernancelabels.h

@@ -68,5 +68,7 @@
         <file>src/gui/macOS/ui/FileProviderFileDelegate.qml</file>
         <file>src/gui/integration/FileActionsWindow.qml</file>
         <file>src/gui/GovernanceLabelsDialog.qml</file>
+        <file>src/gui/filecomments/FileCommentsDialog.qml</file>
+        <file>src/gui/filecomments/FileCommentDelegate.qml</file>
     </qresource>
 </RCC>

@@ -9,6 +9,7 @@ import QtQml
 
 QtObject {
     function createResolveConflictsDialog(conflicts) {}
+    function destroyDialog(dialog) {}
     function openSettingsForSandboxReapproval() {}
     function presentFileActionsViewInSystray(path) {}
     function presentShareViewInTray(path) {}

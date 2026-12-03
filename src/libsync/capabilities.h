@@ -58,6 +58,8 @@ public:
     [[nodiscard]] bool bulkUpload() const;
     [[nodiscard]] bool filesLockAvailable() const;
     [[nodiscard]] bool filesLockTypeAvailable() const;
+    /// Whether the server offers file comments (the comments app, Nextcloud 20 and later)
+    [[nodiscard]] bool filesCommentsAvailable() const;
     [[nodiscard]] bool userStatus() const;
     [[nodiscard]] bool userStatusSupportsEmoji() const;
     [[nodiscard]] bool userStatusSupportsBusy() const;

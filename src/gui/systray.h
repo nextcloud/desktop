@@ -138,6 +138,7 @@ public Q_SLOTS:
     void destroyEditFileLocallyLoadingDialog();
     void createResolveConflictsDialog(const OCC::ActivityList &allConflicts);
     void createGovernanceLabelsDialog(AccountPtr account, const QString &fileName, const QString &fileId);
+    void createFileCommentsDialog(const OCC::AccountPtr &account, const QString &localPath, const QString &fileId);
     void createEncryptionTokenDiscoveryDialog();
     void destroyEncryptionTokenDiscoveryDialog();
 
