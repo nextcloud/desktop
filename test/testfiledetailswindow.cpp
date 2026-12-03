@@ -210,6 +210,20 @@ private Q_SLOTS:
         QCOMPARE(query.queryItemValue(u"a"_s), u"true"_s);
     }
 
+    void thumbnailUrlIsEmptyAfterTheFolderWasRemoved()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(fakeFolder.localPath() + reportPath);
+        QVERIFY(!fileDetails.thumbnailUrl().isEmpty());
+
+        FolderMan::instance()->unloadAndDeleteAllFolders();
+        QVERIFY(fileDetails.thumbnailUrl().isEmpty());
+    }
+
     void thumbnailUrlIsEmptyWithoutServerPreview()
     {
         FakeFolder fakeFolder{FileInfo{}};
