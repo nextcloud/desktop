@@ -20,6 +20,7 @@ set( APPLICATION_CONFIG_NAME "${APPLICATION_EXECUTABLE}" )
 set( APPLICATION_DOMAIN     "nextcloud.com" )
 set( APPLICATION_VENDOR     "Nextcloud GmbH" )
 set( APPLICATION_UPDATE_URL "https://updates.nextcloud.org/client/" CACHE STRING "URL for updater" )
+set(APPLICATION_SPARKLE_PUBLIC_ED_KEY "c3RcfDWDayvsYSZW8FhZN1UOJhvPVN30zleb4zOqbtU=" CACHE STRING "Base64-encoded Sparkle EdDSA public key for macOS updates")
 set( APPLICATION_HELP_URL   "" CACHE STRING "URL for the help menu" )
 
 if(APPLE AND APPLICATION_NAME STREQUAL "Nextcloud" AND EXISTS "${CMAKE_SOURCE_DIR}/theme/colored/Nextcloud-macOS-icon.svg")
