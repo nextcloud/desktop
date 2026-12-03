@@ -2444,6 +2444,17 @@ void SyncJournalDb::setSelectiveSyncList(SyncJournalDb::SelectiveSyncListType ty
         return;
     }
 
+    QStringList removedFromBlackList;
+    if (type == SelectiveSyncBlackList) {
+        auto ok = false;
+        const auto oldList = getSelectiveSyncList(type, &ok);
+        for (const auto &path : oldList) {
+            if (!list.contains(path)) {
+                removedFromBlackList.append(path);
+            }
+        }
+    }
+
     startTransaction();
 
     //first, delete all entries of this type
@@ -2461,6 +2472,11 @@ void SyncJournalDb::setSelectiveSyncList(SyncJournalDb::SelectiveSyncListType ty
         if (!insQuery.exec()) {
             qCWarning(lcDb) << "SQL error when inserting into selective sync" << type << path << delQuery.error();
         }
+    }
+
+    for (const auto &path : std::as_const(removedFromBlackList)) {
+        qCInfo(lcDb) << "Path removed from the selective sync black list, scheduling its tree for remote discovery:" << path;
+        scheduleTreeForRemoteDiscovery(path.toUtf8());
     }
 
     commitInternal(QStringLiteral("setSelectiveSyncList"));
@@ -2551,6 +2567,31 @@ void SyncJournalDb::schedulePathForRemoteDiscovery(const QByteArray &fileName)
     // parent folders for this sync
     argument.append('/');
     _etagStorageFilter.append(argument);
+}
+
+void SyncJournalDb::scheduleTreeForRemoteDiscovery(const QByteArray &path)
+{
+    QMutexLocker locker(&_mutex);
+
+    if (!checkConnect()) {
+        return;
+    }
+
+    schedulePathForRemoteDiscovery(path);
+
+    auto argument = path;
+    if (argument.endsWith('/')) {
+        argument.chop(1);
+    }
+
+    SqlQuery query(_db);
+    query.prepare("UPDATE metadata SET md5='_invalid_' WHERE " IS_PREFIX_PATH_OF("?1", "path") " AND type == ?2;");
+    query.bindValue(1, argument);
+    query.bindValue(2, static_cast<int>(ItemTypeDirectory));
+
+    if (!query.exec()) {
+        sqlFail(QStringLiteral("scheduleTreeForRemoteDiscovery path: %1").arg(QString::fromUtf8(path)), query);
+    }
 }
 
 void SyncJournalDb::clearEtagStorageFilter()

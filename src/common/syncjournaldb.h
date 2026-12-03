@@ -173,7 +173,12 @@ public:
     };
     /* return the specified list from the database */
     QStringList getSelectiveSyncList(SelectiveSyncListType type, bool *ok);
-    /* Write the selective sync list (remove all other entries of that list */
+    /* Write the selective sync list (remove all other entries of that list)
+     *
+     * Folders that are removed from the black list are scheduled for a full remote
+     * discovery of their whole tree: their records were not kept up to date while
+     * they were excluded, so they must not be trusted to describe the server state.
+     */
     void setSelectiveSyncList(SelectiveSyncListType type, const QStringList &list);
 
     QStringList addSelectiveSyncLists(SelectiveSyncListType type, const QString &path);
@@ -419,6 +424,9 @@ private:
 
     // Same as forceRemoteDiscoveryNextSync but without acquiring the lock
     void forceRemoteDiscoveryNextSyncLocked();
+
+    // Like schedulePathForRemoteDiscovery, but also invalidates the etags of all folders below path
+    void scheduleTreeForRemoteDiscovery(const QByteArray &path);
 
     // Returns the integer id of the checksum type
     //
