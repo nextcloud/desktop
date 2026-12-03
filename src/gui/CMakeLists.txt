@@ -358,6 +358,12 @@ IF( APPLE )
         macOS/findersyncxpc_mac.mm
         macOS/findersyncservice.h
         macOS/findersyncservice.mm
+        macOS/syncstatuswidgetcenter.h
+        macOS/syncstatuswidgetcenter_mac.mm
+        macOS/syncstatuswidgetcommandobserver.h
+        macOS/syncstatuswidgetcommandobserver_mac.mm
+        macOS/syncstatuswidgetpublisher.h
+        macOS/syncstatuswidgetpublisher.cpp
         foregroundbackground_interface.h
         foregroundbackground_mac.mm
         foregroundbackground_cocoa.mm
@@ -395,6 +401,8 @@ IF( APPLE )
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
         macOS/findersyncbrokerregistrar_mac.mm
+        macOS/syncstatuswidgetcenter_mac.mm
+        macOS/syncstatuswidgetcommandobserver_mac.mm
         macOS/fileprovider_mac.mm
         macOS/fileproviderdomainmanager.mm
         macOS/fileprovidereditlocallyjob_mac.mm
@@ -629,6 +637,55 @@ target_link_libraries(nextcloudCore
   KF6::Archive
   KDAB::kdsingleapplication
   )
+
+if(APPLE)
+    # WidgetKit can only be driven from Swift, so the few calls the client needs are compiled
+    # into a small static library of their own, one slice per architecture.
+    set(syncstatuswidgetcenter_source ${CMAKE_CURRENT_SOURCE_DIR}/macOS/syncstatuswidgetcenter.swift)
+    set(syncstatuswidgetcenter_library ${CMAKE_CURRENT_BINARY_DIR}/libsyncstatuswidgetcenter.a)
+    set(syncstatuswidgetcenter_deployment_target ${CMAKE_OSX_DEPLOYMENT_TARGET})
+    if(NOT syncstatuswidgetcenter_deployment_target)
+        # Without a deployment target the C++ compiler targets the SDK version, so match it.
+        execute_process(COMMAND xcrun --sdk macosx --show-sdk-version
+            OUTPUT_VARIABLE syncstatuswidgetcenter_deployment_target
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+    endif()
+    set(syncstatuswidgetcenter_architectures ${CMAKE_OSX_ARCHITECTURES})
+    if(NOT syncstatuswidgetcenter_architectures)
+        set(syncstatuswidgetcenter_architectures ${CMAKE_HOST_SYSTEM_PROCESSOR})
+    endif()
+
+    set(syncstatuswidgetcenter_slices)
+    foreach(architecture IN LISTS syncstatuswidgetcenter_architectures)
+        set(slice ${CMAKE_CURRENT_BINARY_DIR}/syncstatuswidgetcenter-${architecture}.a)
+        add_custom_command(OUTPUT ${slice}
+            COMMAND xcrun --sdk macosx swiftc
+                -parse-as-library -O -swift-version 6
+                -module-name NextcloudSyncStatusWidgetCenter
+                -target ${architecture}-apple-macos${syncstatuswidgetcenter_deployment_target}
+                -emit-library -static -o ${slice}
+                ${syncstatuswidgetcenter_source}
+            DEPENDS ${syncstatuswidgetcenter_source}
+            COMMENT "Compiling the WidgetKit bridge for ${architecture}"
+            VERBATIM)
+        list(APPEND syncstatuswidgetcenter_slices ${slice})
+    endforeach()
+
+    add_custom_command(OUTPUT ${syncstatuswidgetcenter_library}
+        COMMAND lipo -create -output ${syncstatuswidgetcenter_library} ${syncstatuswidgetcenter_slices}
+        DEPENDS ${syncstatuswidgetcenter_slices}
+        VERBATIM)
+    add_custom_target(syncstatuswidgetcenter_swift DEPENDS ${syncstatuswidgetcenter_library})
+
+    # Imported, so that CMake keeps linking with the C++ toolchain instead of switching to swiftc.
+    # The Swift runtime the library links against ships with macOS.
+    add_library(syncstatuswidgetcenter STATIC IMPORTED)
+    set_target_properties(syncstatuswidgetcenter PROPERTIES
+        IMPORTED_LOCATION ${syncstatuswidgetcenter_library}
+        INTERFACE_LINK_DIRECTORIES /usr/lib/swift)
+    add_dependencies(syncstatuswidgetcenter syncstatuswidgetcenter_swift)
+    target_link_libraries(nextcloudCore PUBLIC syncstatuswidgetcenter)
+endif()
 
 if(KF6GuiAddons_FOUND)
   target_link_libraries(nextcloudCore

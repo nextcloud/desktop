@@ -36,6 +36,10 @@ struct Codesign: AsyncParsableCommand {
             "FileProviderExt.appex": URL(fileURLWithPath: fileProviderEntitlements),
             "FileProviderUIExt.appex": URL(fileURLWithPath: fileProviderUIEntitlements),
             "FinderSyncExt.appex": URL(fileURLWithPath: finderSyncEntitlements),
+            // CMake writes the manifests of all extensions into the same directory.
+            "SyncStatusWidget.appex": URL(fileURLWithPath: finderSyncEntitlements)
+                .deletingLastPathComponent()
+                .appendingPathComponent("SyncStatusWidget.entitlements"),
         ]
 
         // The FinderSync broker login item has a branded filename derived from its
