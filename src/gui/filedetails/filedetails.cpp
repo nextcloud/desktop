@@ -4,14 +4,23 @@
  */
 
 #include <QDateTime>
+#include <QUrlQuery>
 
 #include "accountstate.h"
 #include "filedetails.h"
 #include "folderman.h"
+#include "syncengine.h"
+#include "syncfilestatustracker.h"
 
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcFileDetails, "nextcloud.gui.filedetails", QtInfoMsg)
+
+namespace
+{
+// Edge length requested from the server; the image provider scales it down to the displayed size.
+constexpr auto thumbnailPixelSize = 256;
+}
 
 FileDetails::FileDetails(QObject *parent)
     : QObject(parent)
@@ -60,6 +69,12 @@ void FileDetails::setLocalPath(const QString &localPath)
     }
 
     const auto file = _localPath.mid(_folder->cleanPath().length() + 1);
+
+    auto &fileStatusTracker = _folder->syncEngine().syncFileStatusTracker();
+    disconnect(_fileStatusConnection);
+    _fileStatusConnection = connect(&fileStatusTracker, &SyncFileStatusTracker::fileStatusChanged, this, &FileDetails::slotFileStatusChanged);
+    _syncStatus = fileStatusTracker.fileStatus(file);
+    Q_EMIT syncStatusChanged();
 
     if (!_folder->journalDb()->getFileRecord(file, &_fileRecord)) {
         qCWarning(lcFileDetails) << "Invalid file record for path:"
@@ -135,6 +150,56 @@ QString FileDetails::lastChangedString() const
 QString FileDetails::iconUrl() const
 {
     return QStringLiteral("image://tray-image-provider/:/fileicon") + _localPath;
+}
+
+QString FileDetails::thumbnailUrl() const
+{
+    if (!_folder || !_fileRecord.isValid() || _fileRecord.isDirectory() || !_folder->accountState()) {
+        return {};
+    }
+
+    const auto account = _folder->accountState()->account();
+    if (!account) {
+        return {};
+    }
+
+    const auto previewSize = QString::number(thumbnailPixelSize);
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("fileId"), QString::fromUtf8(_fileRecord.numericFileId()));
+    query.addQueryItem(QStringLiteral("x"), previewSize);
+    query.addQueryItem(QStringLiteral("y"), previewSize);
+    query.addQueryItem(QStringLiteral("a"), QStringLiteral("true")); // Keep aspect ratio
+    const auto previewUrl = Utility::concatUrlPath(account->url(), QStringLiteral("index.php/core/preview"), query);
+    return QStringLiteral("image://tray-image-provider/") + previewUrl.toString();
+}
+
+QString FileDetails::syncStatusString() const
+{
+    switch (_syncStatus.tag()) {
+    case SyncFileStatus::StatusSync:
+        return tr("Syncing", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusWarning:
+        return tr("Synced with warnings", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusUpToDate:
+        return tr("Synced", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusError:
+        return tr("Sync error", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusExcluded:
+        return tr("Excluded from sync", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusNone:
+        break;
+    }
+    return {};
+}
+
+void FileDetails::slotFileStatusChanged(const QString &systemFileName, const SyncFileStatus fileStatus)
+{
+    if (systemFileName != _localPath || fileStatus == _syncStatus) {
+        return;
+    }
+
+    _syncStatus = fileStatus;
+    Q_EMIT syncStatusChanged();
 }
 
 QString FileDetails::lockExpireString() const
