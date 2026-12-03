@@ -424,6 +424,87 @@ struct WorkingSetScanTests {
         #expect(manager.scannedRemoteStateForTesting(ocId: "c") != nil)
     }
 
+    @Test func aListedDirectoryWhichAnswersNotFoundIsListedAgainNextPass() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        let f = makeFile("f", in: b)
+        seed(rootItem, visited: true)
+        seed(a, visited: true)
+        seed(b, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        f.changeVersion(to: "f-v2")
+        remoteInterface.enumerateErrorBySuffix = ["/a/b": NKError(statusCode: 404, fallbackDescription: "Not Found")]
+        let notFound = try await pass(from: warmAnchor)
+
+        #expect(notFound.paths == ["", "/a", "/a/b"])
+        #expect(notFound.deleted.isEmpty, "The parent listed the directory in the same pass.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil)
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let next = try await pass(from: #require(notFound.anchor))
+
+        #expect(next.paths == ["", "/a", "/a/b"])
+        #expect(next.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
+    }
+
+    @Test func aDirectoryDeletedBetweenItsParentsListingAndItsOwnIsReportedDeleted() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        let f = makeFile("f", in: b)
+        seed(rootItem, visited: true)
+        seed(a, visited: true)
+        seed(b, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        f.changeVersion(to: "f-v2")
+        var deleted = false
+        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+            recorder.add(remotePath)
+            if remotePath.hasSuffix("/a/b"), !deleted {
+                deleted = true
+                a.removeChild(b)
+            }
+        }
+        let during = try await pass(from: warmAnchor)
+        #expect(during.paths == ["", "/a", "/a/b"])
+
+        let next = try await pass(from: #require(during.anchor))
+
+        #expect(next.paths == ["", "/a"])
+        #expect(Set(during.deleted).union(next.deleted) == ["b", "f"])
+        #expect(manager.itemMetadata(ocId: "f")?.deleted ?? true)
+    }
+
+    @Test func aListedDirectoryWhoseListingLacksItIsListedAgainNextPass() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        let f = makeFile("f", in: b)
+        seed(rootItem, visited: true)
+        seed(a, visited: true)
+        seed(b, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        f.changeVersion(to: "f-v2")
+        remoteInterface.enumerateErrorBySuffix = ["/a/b": .success]
+        let empty = try await pass(from: warmAnchor)
+
+        #expect(empty.paths == ["", "/a", "/a/b"])
+        #expect(!empty.reported.contains("f"))
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil)
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let next = try await pass(from: #require(empty.anchor))
+
+        #expect(next.paths == ["", "/a", "/a/b"])
+        #expect(next.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
+    }
+
     @Test func aPassWhoseBatchIsNotStoredLeavesItsDirectoriesToBeListedAgain() async throws {
         let parent = makeFolder("parent", in: rootItem)
         let kept = makeFile("kept", in: parent)

@@ -674,6 +674,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// Test hook: force `enumerate` to fail for remote paths ending with a given suffix, returning the
     /// associated error instead of reading the mock tree. Lets tests reproduce a working-set scan in
     /// which one folder's PROPFIND fails (e.g. a large container timing out) while the rest succeed.
+    /// `.success` answers with a successful response which lists nothing.
     public var enumerateErrorBySuffix: [String: NKError] = [:]
     public var enumerateResponseStatusCode = 200
 

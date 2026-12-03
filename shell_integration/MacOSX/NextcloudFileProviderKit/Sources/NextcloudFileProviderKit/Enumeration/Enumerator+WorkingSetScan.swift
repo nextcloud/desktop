@@ -115,8 +115,9 @@ extension Enumerator {
     /// their state.
     ///
     /// The reconciled state is remembered per directory in `scannedRemoteState`, and only for
-    /// directories whose descended children all succeeded. A failed listing forgets the state of the
-    /// directory and its ancestors, so the next pass descends there again from the root. The scan
+    /// directories whose descended children all succeeded. A listing which fails, answers 404 or lacks
+    /// the directory forgets the state of the directory and its ancestors, so the next pass descends
+    /// there again from the root. The scan
     /// returns these states instead of writing them; the caller records them with
     /// ``FilesDatabaseManager/recordScannedRemoteStates(_:forgetting:)`` once the batch carrying the
     /// changes is stored. Directories on external storages are listed on every pass, because the
@@ -253,15 +254,10 @@ extension Enumerator {
         let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
 
         if readResult.error?.errorCode == 404, !isRoot {
-            // The directory is gone; its subtree is expanded once the pass is over and moves are known.
-            logger.debug("Directory is gone from the server; its subtree is reported deleted.", [.url: remotePath])
-            if var gone = metadata {
-                gone.deleted = true
-                gone.syncTime = Date()
-                state.missing.append(gone)
-                state.notFoundOcIds.insert(ocId)
-            }
-            return true
+            // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
+            logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
+            state.forget(ocId, ancestors: ancestorOcIds)
+            return false
         }
 
         if let readError = readResult.error, readError != .success {
@@ -273,8 +269,7 @@ extension Enumerator {
                 [.error: readError, .url: remotePath]
             )
             state.failedCount += 1
-            state.forgotten.formUnion(ancestorOcIds)
-            state.forgotten.insert(ocId)
+            state.forget(ocId, ancestors: ancestorOcIds)
             return false
         }
 
@@ -288,7 +283,10 @@ extension Enumerator {
               case let listedRows = Enumerator.storedRows(for: rows, dbManager: dbManager),
               let listedTarget = listedRows.first
         else {
-            return true
+            logger.error("Directory listing did not return the directory; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
+            state.failedCount += 1
+            state.forget(ocId, ancestors: ancestorOcIds)
+            return false
         }
 
         // An item any successful listing returned exists on the server, whatever a read of it at an
@@ -365,13 +363,10 @@ extension Enumerator {
             // since, or which the user has started uploading to, is not what the listing concluded about.
             let current = dbManager.itemMetadata(ocId: missing.ocId)
 
-            // A 404 is about the path which was read, so any move away from it makes the answer stale.
-            // A listing's own conclusion is about the children the server returned, which an ancestor
+            // A listing's conclusion is about the children the server returned, which an ancestor
             // renamed meanwhile does not put in doubt; a rename of the row itself does, because the
             // listing did not look for that name.
-            let movedSince = state.notFoundOcIds.contains(missing.ocId)
-                ? current.map { !$0.hasSameRemotePath(as: missing.remotePath()) }
-                : current.map { $0.fileName != missing.fileName }
+            let movedSince = current.map { $0.fileName != missing.fileName }
 
             if movedSince == true, let current {
                 logger.debug("Ignoring the deletion of an item which has since moved.", [.item: missing.ocId, .url: missing.remotePath()])

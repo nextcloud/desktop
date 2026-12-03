@@ -152,7 +152,7 @@ the scan lists the account root and descends only where that is needed:
 
 The listings write the rows they return like a folder enumeration does, so a
 file which changed is persisted and reported by its parent's listing. A
-directory missing from its parent's listing, or answering 404 itself, is
+directory missing from its parent's listing is
 expanded to everything stored below it after the pass, once the moves of the
 pass are known: a directory met alive elsewhere in the same pass was moved,
 and a deleted directory whose name a live directory took is reported alone,
@@ -244,7 +244,9 @@ The working-set scan continues after a listing fails. The failed directory and
 its ancestors forget their reconciled state, so the next pass descends there
 again from the root whatever else changed, while the rest of the pass keeps
 its state. The changes found elsewhere are still delivered, and the anchor
-advances as after a clean pass.
+advances as after a clean pass. A directory which answers 404, or whose listing
+lacks it, although its parent listed it in the same pass, is treated alike: the
+next listing of the parent settles whether it is gone.
 
 Nothing is lost by advancing. Remote changes are found by comparing the server
 with the stored rows, not by date, so the forgotten directories are retried

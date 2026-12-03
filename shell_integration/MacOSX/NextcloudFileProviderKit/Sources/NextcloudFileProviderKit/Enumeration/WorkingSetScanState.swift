@@ -24,19 +24,22 @@ struct WorkingSetScanState {
     /// Identifiers a listing of this pass returned; a tombstone with one of these was a move, not a deletion.
     var survivingOcIds: Set<String> = []
 
-    /// Tombstones the listings wrote, and directories whose own listing answered 404.
+    /// Tombstones the listings wrote.
     var missing: [SendableItemMetadata] = []
-
-    /// The directories whose own listing answered 404, where the path the parent gave may be stale.
-    var notFoundOcIds: Set<String> = []
 
     /// Directories reconciled in this pass with the state to remember, committed together after the pass.
     var reconciled: [String: String] = [:]
 
-    /// Directories whose listing failed, and their ancestors: forgotten so the next pass descends there again.
+    /// Directories whose listing failed or did not show them, and their ancestors: forgotten so the next pass descends there again.
     var forgotten: Set<String> = []
 
     var listedCount = 0
     var skippedCount = 0
     var failedCount = 0
+
+    /// Forget the state of a directory and its ancestors, so the next pass descends to it again from the root.
+    mutating func forget(_ ocId: String, ancestors ancestorOcIds: [String]) {
+        forgotten.formUnion(ancestorOcIds)
+        forgotten.insert(ocId)
+    }
 }
