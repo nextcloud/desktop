@@ -604,7 +604,7 @@ void SettingsDialog::customizeStyle()
                                  " min-height: 18px;"
                                  " max-height: 20px;"
                                  " }"
-                                 "#startupSeparator, #serverNotificationsSeparator, #chatNotificationsSeparator,"
+                                 "#startupSeparator, #languageSeparator, #serverNotificationsSeparator, #chatNotificationsSeparator,"
                                  "#callNotificationsSeparator, #existingFolderLimitSeparator,"
                                  "#stopExistingFolderNowBigSyncSeparator, #remotePollIntervalSeparator,"
                                  "#moveFilesToTrashSeparator, #showInExplorerNavigationPaneSeparator,"
