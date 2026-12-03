@@ -91,6 +91,7 @@ void markForDehydration(FakeFolder &folder, const QByteArray &path)
 QSharedPointer<Vfs> setupVfs(FakeFolder &folder)
 {
     auto suffixVfs = QSharedPointer<Vfs>(createVfsFromPlugin(Vfs::WithSuffix).release());
+    ENFORCE(suffixVfs, "the suffix VFS plugin could not be loaded");
     folder.switchToVfs(suffixVfs);
 
     // Using this directly doesn't recursively unpin everything and instead leaves
@@ -111,6 +112,10 @@ private Q_SLOTS:
         OCC::Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+#ifdef Q_OS_MACOS
+        // The suffix VFS plugin is in the build output directory, not in the test bundle.
+        QCoreApplication::addLibraryPath(QStringLiteral(OWNCLOUD_BIN_PATH));
+#endif
     }
 
 #ifndef Q_OS_WIN
