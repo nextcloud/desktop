@@ -1,0 +1,53 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ is not running. It will be opened to upload the files." : {
+      "comment" : "Shown in the upload sheet when the desktop client is not running. %@ is the application name, e.g. Nextcloud"
+    },
+    "Account:" : {
+      "comment" : "Label of the account picker in the upload sheet of the Share extension"
+    },
+    "Cancel" : {
+      "comment" : "Button that closes the upload sheet without uploading"
+    },
+    "Copy share link after upload" : {
+      "comment" : "Toggle in the upload sheet: create a public share link for the uploaded files and copy it to the clipboard"
+    },
+    "Folder:" : {
+      "comment" : "Label of the sync folder picker in the upload sheet"
+    },
+    "There is no sync folder yet. Set up an account in %@ first." : {
+      "comment" : "Shown in the upload sheet when the desktop client has no sync folders. %@ is the application name, e.g. Nextcloud"
+    },
+    "Upload" : {
+      "comment" : "Button that hands the shared files to the desktop client for upload"
+    },
+    "Upload %lld file(s) to %@" : {
+      "comment" : "Title of the upload sheet. %lld is the number of shared files, %@ the application name, e.g. Nextcloud",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Upload %lld file to %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Upload %lld files to %@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "“%@” is a folder. Only files can be uploaded." : {
+      "comment" : "Error in the upload sheet when a folder was shared. %@ is the folder name"
+    }
+  },
+  "version" : "1.0"
+}

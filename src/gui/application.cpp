@@ -44,9 +44,10 @@
 #include "macOS/fileprovider.h"
 #include "macOS/fileprovidersettingscontroller.h"
 #include "macOS/findersyncbrokerregistrar.h"
-#include "macOS/findersyncxpc.h"
 #include "macOS/findersyncservice.h"
+#include "macOS/findersyncxpc.h"
 #include "macOS/lowpowergpu_mac.h"
+#include "macOS/shareextensioninbox.h"
 #endif
 
 #include <QLocale>
@@ -652,6 +653,16 @@ Application::Application(int &argc, char **argv)
     });
 
     qCInfo(lcApplication) << "FinderSync XPC initialized";
+
+    if (const auto inboxLocation = Mac::ShareExtensionInbox::defaultLocation(); !inboxLocation.isEmpty()) {
+        _shareExtensionInbox = std::make_unique<Mac::ShareExtensionInbox>(inboxLocation);
+        connect(_shareExtensionInbox.get(), &Mac::ShareExtensionInbox::notificationRequested, this, [](const QString &title, const QString &message) {
+            Systray::instance()->showMessage(title, message);
+        });
+        _shareExtensionInbox->start();
+    } else {
+        qCWarning(lcApplication) << "No App Group container; files sent with the Share extension will not be received";
+    }
 #endif
 }
 

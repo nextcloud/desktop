@@ -69,6 +69,26 @@ if(APPLE)
         COMMENT building macOS FinderSync broker login item
         VERBATIM)
 
+    # The Share extension behind "Share → Nextcloud". It hands files to the client through the
+    # App Group container, so its bundle identifier and group must match the client's as well.
+    add_custom_target( mac_shareextension ALL
+        xcodebuild
+        ARCHS=${CMAKE_OSX_ARCHITECTURES}
+        ONLY_ACTIVE_ARCH=NO
+        -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
+        -target ShareExt
+        -configuration ${XCODE_TARGET_CONFIGURATION}
+        "SYMROOT=${CMAKE_CURRENT_BINARY_DIR}"
+        "COMPILER_INDEX_STORE_ENABLE=NO"
+        "MARKETING_VERSION=${MIRALL_VERSION}"
+        "CURRENT_PROJECT_VERSION=${MIRALL_VERSION_BUILD}"
+        "OC_OEM_SHARE_ICNS=${OC_OEM_SHARE_ICNS}"
+        "OC_APPLICATION_NAME=${APPLICATION_NAME}"
+        "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
+        "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
+        COMMENT building macOS Share extension
+        VERBATIM)
+
     if (BUILD_FILE_PROVIDER_MODULE)
         add_custom_target( mac_fileproviderplugin ALL
             xcodebuild
@@ -117,6 +137,7 @@ if(APPLE)
     # Serialize against the other xcodebuild targets: they all drive the same .xcodeproj with
     # the same SYMROOT, and concurrent invocations race on the shared build database.
     add_dependencies(mac_findersyncbroker mac_overlayplugin)
+    add_dependencies(mac_shareextension mac_findersyncbroker)
 
     if (BUILD_OWNCLOUD_OSX_BUNDLE)
         # Set debug entitlements conditionally based on build type
@@ -158,6 +179,12 @@ if(APPLE)
 
         install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/${OSX_FINDERSYNC_BROKER_TARGET}.app/
             DESTINATION ${OWNCLOUD_OSX_BUNDLE}/Contents/Library/LoginItems/${OSX_FINDERSYNC_BROKER_BUNDLE_ID}.app
+            USE_SOURCE_PERMISSIONS)
+
+        configure_file(ShareExt.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/ShareExt.entitlements)
+
+        install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/ShareExt.appex
+            DESTINATION ${OSX_PLUGINS_INSTALL_DIR}
             USE_SOURCE_PERMISSIONS)
 
         if (BUILD_FILE_PROVIDER_MODULE)
