@@ -327,6 +327,7 @@ bool SyncJournalDb::checkConnect()
         qCWarning(lcDb) << "Error opening the db:" << error;
         return false;
     }
+    _totalChangesAfterStaleFlagsCleanup.reset();
 
     if (!QFile::exists(_dbFile)) {
         qCWarning(lcDb) << "Database file" << _dbFile << "does not exist";
@@ -2230,10 +2231,16 @@ void SyncJournalDb::deleteStaleFlagsEntries()
         return;
     }
 
+    if (_totalChangesAfterStaleFlagsCleanup == sqlite3_total_changes(_db.sqliteDb())) {
+        return;
+    }
+
     SqlQuery delQuery("DELETE FROM flags WHERE path != '' AND path NOT IN (SELECT path from metadata);", _db);
     if (!delQuery.exec()) {
         sqlFail(QStringLiteral("deleteStaleFlagsEntries"), delQuery);
+        return;
     }
+    _totalChangesAfterStaleFlagsCleanup = sqlite3_total_changes(_db.sqliteDb());
 }
 
 int SyncJournalDb::errorBlackListEntryCount()
@@ -2682,7 +2689,7 @@ QByteArray SyncJournalDb::dataFingerprint()
 void SyncJournalDb::setDataFingerprint(const QByteArray &dataFingerprint)
 {
     QMutexLocker locker(&_mutex);
-    if (!checkConnect()) {
+    if (!checkConnect() || this->dataFingerprint() == dataFingerprint) {
         return;
     }
 

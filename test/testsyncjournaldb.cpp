@@ -685,6 +685,104 @@ private Q_SLOTS:
         QVERIFY(!_db.hasFileIds({fileId}, "other-instance"_ba));
     }
 
+    void testDataFingerprintOnlyWrittenWhenChanged()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"fingerprint.db"_s));
+        QVERIFY(journal.checkConnect());
+        const auto totalChanges = [&journal] {
+            return sqlite3_total_changes(journal._db.sqliteDb());
+        };
+
+        auto changesBefore = totalChanges();
+        journal.setDataFingerprint({});
+        QCOMPARE(totalChanges(), changesBefore);
+        QVERIFY(journal.dataFingerprint().isEmpty());
+
+        journal.setDataFingerprint("fingerprint-1"_ba);
+        QVERIFY(totalChanges() > changesBefore);
+        QCOMPARE(journal.dataFingerprint(), "fingerprint-1"_ba);
+
+        changesBefore = totalChanges();
+        journal.setDataFingerprint("fingerprint-1"_ba);
+        QCOMPARE(totalChanges(), changesBefore);
+
+        journal.setDataFingerprint("fingerprint-2"_ba);
+        QVERIFY(totalChanges() > changesBefore);
+        QCOMPARE(journal.dataFingerprint(), "fingerprint-2"_ba);
+
+        journal.close();
+        QVERIFY(journal.checkConnect());
+        changesBefore = totalChanges();
+        journal.setDataFingerprint("fingerprint-2"_ba);
+        QCOMPARE(totalChanges(), changesBefore);
+        QCOMPARE(journal.dataFingerprint(), "fingerprint-2"_ba);
+
+        journal.setDataFingerprint({});
+        QVERIFY(totalChanges() > changesBefore);
+        QVERIFY(journal.dataFingerprint().isEmpty());
+    }
+
+    void testStaleFlagsCleanupSkippedWithoutChanges()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"stale-flags.db"_s));
+        QVERIFY(journal.checkConnect());
+
+        QByteArrayList statements;
+        const auto traceStatement = [](unsigned, void *context, void *statement, void *) -> int {
+            static_cast<QByteArrayList *>(context)->append(sqlite3_sql(static_cast<sqlite3_stmt *>(statement)));
+            return 0;
+        };
+        sqlite3_trace_v2(journal._db.sqliteDb(), SQLITE_TRACE_STMT, traceStatement, &statements);
+        const auto cleanupScanCount = [&statements] {
+            return std::count_if(statements.cbegin(), statements.cend(), [](const QByteArray &sql) {
+                return sql.startsWith("DELETE FROM flags");
+            });
+        };
+
+        SyncJournalFileRecord record;
+        record._path = "kept"_ba;
+        record._modtime = QDateTime::currentSecsSinceEpoch();
+        record._type = ItemTypeFile;
+        record._etag = "etag"_ba;
+        record._fileId = "fileid"_ba;
+        QVERIFY(journal.setFileRecord(record));
+        auto pinStates = journal.internalPinStates();
+        pinStates.setForPath("kept"_ba, PinState::AlwaysLocal);
+        pinStates.setForPath("orphan"_ba, PinState::OnlineOnly);
+
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 1);
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+        QCOMPARE(*pinStates.rawForPath("kept"_ba), PinState::AlwaysLocal);
+
+        // nothing was written since the last cleanup, so nothing can have become stale
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 1);
+
+        pinStates.setForPath("new-orphan"_ba, PinState::OnlineOnly);
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 2);
+        QCOMPARE(*pinStates.rawForPath("new-orphan"_ba), PinState::Inherited);
+
+        QVERIFY(journal.deleteFileRecord(u"kept"_s));
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 3);
+        QCOMPARE(*pinStates.rawForPath("kept"_ba), PinState::Inherited);
+
+        // a new connection does not know what happened while the database was closed
+        journal.close();
+        {
+            SqlDatabase otherConnection;
+            QVERIFY(otherConnection.openOrCreateReadWrite(journal.databaseFilePath()));
+            SqlQuery query(otherConnection);
+            query.prepare("INSERT INTO flags (path, pinState) VALUES ('orphan-while-closed', 1);");
+            QVERIFY(query.exec());
+        }
+        QVERIFY(journal.checkConnect());
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(*pinStates.rawForPath("orphan-while-closed"_ba), PinState::Inherited);
+    }
+
 private:
     SyncJournalDb _db;
 };

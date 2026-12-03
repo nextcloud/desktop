@@ -104,9 +104,6 @@ SyncEngine::SyncEngine(AccountPtr account,
     _clearTouchedFilesTimer.setSingleShot(true);
     _clearTouchedFilesTimer.setInterval(30 * 1000);
     connect(&_clearTouchedFilesTimer, &QTimer::timeout, this, &SyncEngine::slotClearTouchedFiles);
-    connect(this, &SyncEngine::finished, [this](bool /* finished */) {
-        _journal->keyValueStoreSet("last_sync", QDateTime::currentSecsSinceEpoch());
-    });
 }
 
 SyncEngine::~SyncEngine()
@@ -756,14 +753,12 @@ void SyncEngine::startSync()
             singleItemDiscoveryOptions().discoveryDirItem,
             {},
             localQueryMode,
-            _journal->keyValueStoreGetInt("last_sync", 0),
             _discoveryPhase.get()
         );
     } else {
         discoveryJob = new ProcessDirectoryJob(
             _discoveryPhase.get(),
             PinState::AlwaysLocal,
-            _journal->keyValueStoreGetInt("last_sync", 0),
             _discoveryPhase.get()
         );
     }
