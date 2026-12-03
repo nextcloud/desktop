@@ -27,12 +27,12 @@ extension NKFile {
         // Don't ask me why, NextcloudKit renames and moves the root folder details
         // Also don't ask me why, but, NextcloudKit marks the NKFile for this as not a directory
         let rootServerUrl = urlBase + Account.webDavFilesUrlSuffix + userId
-        // Behind a webroot, NextcloudKit leaves the files root as a directory named after the user.
-        let isFilesRootBehindWebroot = fileName == userId && rootServerUrl == "\(serverUrl)/\(fileName)"
-        let rootRequiresFixup = isFilesRootBehindWebroot || serverUrl == rootServerUrl && fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
+        // Behind a webroot, NextcloudKit leaves the files root as a directory named after the user, at the path its parser returns, which the root's children carry.
+        let listedRootServerUrl = fileName == userId ? Account.davResponseForms(of: rootServerUrl, below: urlBase).first { $0 == "\(serverUrl)/\(fileName)" } : nil
+        let rootRequiresFixup = listedRootServerUrl != nil || serverUrl == rootServerUrl && fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
         let ocId = rootRequiresFixup ? NSFileProviderItemIdentifier.rootContainer.rawValue : ocId
         let directory = rootRequiresFixup ? true : directory
-        let serverUrl = rootRequiresFixup ? rootServerUrl : serverUrl
+        let serverUrl = rootRequiresFixup ? listedRootServerUrl ?? rootServerUrl : serverUrl
         let fileName = rootRequiresFixup ? NextcloudKit.shared.nkCommonInstance.rootFileName : fileName
 
         return SendableItemMetadata(

@@ -250,8 +250,9 @@ struct EnumeratorPersistenceTests {
         #expect(fixture.manager.itemMetadata(ocId: "top")?.downloaded == true)
     }
 
-    @Test func workingSetReportsAChangeBelowTheFilesRootBehindAWebroot() async throws {
-        let fixture = try await Self.changedFilesRoot(webroot: "/instance/nextcloud")
+    @Test(arguments: ["/instance/nextcloud", "/instance//nextcloud"])
+    func workingSetReportsAChangeBelowTheFilesRootBehindAWebroot(webroot: String) async throws {
+        let fixture = try await Self.changedFilesRoot(webroot: webroot)
         defer { fixture.servedURLs.forEach(MockHTTPURLProtocol.removeResponse) }
         let workingSet = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
@@ -637,7 +638,7 @@ struct EnumeratorPersistenceTests {
     ///
     /// A files root behind the webroot, holding `top.txt` and `folder/file.txt`, which the server changed since it was last listed.
     ///
-    /// The rows are stored as the earlier listings left them through the DAV response parser: the directories visited and the files downloaded. The server then answers with new etags for `file.txt` and every directory above it. The caller removes the responses for `servedURLs`.
+    /// The rows are stored as the earlier listings left them through the DAV response parser: the directories visited and only `top.txt` downloaded, so a walk reaches `folder` by its visit alone. The server then answers with new etags for `file.txt` and every directory above it. The caller removes the responses for `servedURLs`.
     ///
     private static func changedFilesRoot(webroot: String) async throws -> (account: Account, manager: FilesDatabaseManager, remote: NextcloudKit, folderURL: URL, servedURLs: [URL]) {
         let origin = "https://\(UUID().uuidString.lowercased()).example.invalid"
@@ -666,7 +667,7 @@ struct EnumeratorPersistenceTests {
             try #require(listing.error == .success)
             for file in listing.files {
                 var metadata = file.toItemMetadata()
-                metadata.downloaded = !metadata.directory
+                metadata.downloaded = metadata.ocId == "top"
                 metadata.visitedDirectory = metadata.directory
                 metadata.syncTime = Date(timeIntervalSinceNow: -120)
                 manager.addItemMetadata(metadata)

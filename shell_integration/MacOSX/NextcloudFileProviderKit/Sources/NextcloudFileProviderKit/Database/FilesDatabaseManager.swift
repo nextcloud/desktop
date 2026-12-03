@@ -1172,8 +1172,12 @@ public final class FilesDatabaseManager: Sendable {
     ) -> NSFileProviderItemIdentifier? {
         let homeServerFilesUrl = metadata.urlBase + Account.webDavFilesUrlSuffix + metadata.userId
         let trashServerFilesUrl = metadata.urlBase + Account.webDavTrashUrlSuffix + metadata.userId + "/trash"
+        // Children of the files root can carry the path the DAV response parser normalized, and only a path ending like the files root can be that.
+        let isInFilesRoot = metadata.serverUrl == homeServerFilesUrl
+            || metadata.serverUrl.hasSuffix(Account.webDavFilesUrlSuffix + metadata.userId)
+            && Account.davResponseForms(of: homeServerFilesUrl, below: metadata.urlBase).contains(metadata.serverUrl)
 
-        if metadata.serverUrl == homeServerFilesUrl {
+        if isInFilesRoot {
             return .rootContainer
         } else if metadata.serverUrl == trashServerFilesUrl {
             return .trashContainer
