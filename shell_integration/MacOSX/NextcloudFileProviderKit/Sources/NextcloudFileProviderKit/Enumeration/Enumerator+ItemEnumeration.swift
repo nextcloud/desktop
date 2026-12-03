@@ -237,7 +237,7 @@ extension Enumerator {
 
             // A few milliseconds of store work before the last page is handed over, so the observer's finish means the store is reconciled. Only a listing which compared the children with the stored rows reconciles: the depth-1 write did, a paginated listing only once its by-date drop ran.
             // The server saying that no page follows is what ends the listing here: a page which could not be encoded ends the enumeration too, but then nothing was compared.
-            if nextPage == nil {
+            if nextPage == nil, storesDirectoryAtListedPath() {
                 if pageSettings == nil {
                     if storesListedChildren(items) {
                         reconcileEnumeratedDirectory(stateAtListingStart: listingState)
@@ -320,6 +320,20 @@ extension Enumerator {
         }
 
         reconcile(directory, listedBy: parent)
+    }
+
+    ///
+    /// Whether the directory is still stored at the path its pages were read from.
+    ///
+    /// Every page of the listing is requested at the enumerator's path, and a server answers the pages after the first from the cache of the listing the first one started. A directory moved meanwhile is stored elsewhere while its later pages still list its children at the old path, so neither the cleanup nor the reconciliation is about the children the store holds for it.
+    ///
+    private func storesDirectoryAtListedPath() -> Bool {
+        guard enumeratingSystemIdentifier || dbManager.itemMetadata(enumeratedItemIdentifier)?.hasSameRemotePath(as: serverUrl) == true else {
+            logger.info("Concluding nothing: the directory moved while its pages were read.", [.item: enumeratedItemIdentifier, .url: serverUrl])
+            return false
+        }
+
+        return true
     }
 
     ///

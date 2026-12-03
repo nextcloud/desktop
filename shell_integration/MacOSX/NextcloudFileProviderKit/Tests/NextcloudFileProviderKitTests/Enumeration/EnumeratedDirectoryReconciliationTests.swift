@@ -363,6 +363,36 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(manager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)?.visitedDirectory == true)
     }
 
+    @Test func aDirectoryMovedWhileItsPagesWereReadIsLeftToTheScan() async throws {
+        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let x = makeFolder("x", in: rootItem)
+        for index in 0 ..< 7 {
+            makeFile("f\(index)", in: x)
+        }
+        let rootEnumerator = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer, account: account, remoteInterface: paginating, dbManager: manager, log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: rootEnumerator).enumerateItems()
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(x.identifier), account: account, remoteInterface: paginating,
+            dbManager: manager, pageSize: 3, log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        // While the server answers the last page from the cache of the listing at the old path, a listing of the root stores x renamed, with its ETag and permissions.
+        let parentPath = try #require(manager.itemMetadata(ocId: x.identifier)).serverUrl
+        paginating.enumerateHandler = { [manager, ocId = x.identifier] in
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: ocId, newServerUrl: parentPath, newFileName: "y")
+        }
+        try? await observer.enumerateItemsPage(page: #require(observer.page))
+
+        #expect(observer.isComplete)
+        #expect(stamp(x) == nil, "The last page listed the children at the old path.")
+    }
+
     @Test func aPaginatedEnumerationReconcilesOnItsLastPage() async throws {
         let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
         paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
