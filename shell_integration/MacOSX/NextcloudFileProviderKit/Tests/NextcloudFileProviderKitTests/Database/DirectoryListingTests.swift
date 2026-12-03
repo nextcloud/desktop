@@ -136,5 +136,23 @@ extension DatabaseTestSuites {
                 #expect(row.syncTime == stamp)
             }
         }
+
+        @Test func aDeletedSubtreeReportsNoUploadItKept() throws {
+            var directory = makeDirectory(ocId: "dir", fileName: "Dir")
+            directory.visitedDirectory = true
+            let child = makeChild(ocId: "child", fileName: "child.txt", of: directory)
+            var uploading = makeChild(ocId: "uploading", fileName: "uploading.txt", of: directory)
+            uploading.status = Status.uploading.rawValue
+            uploading.syncTime = Date(timeIntervalSinceReferenceDate: 4000) // The upload wrote its row after the anchor.
+            for row in [directory, child, uploading] {
+                try manager.insertForTesting(row)
+            }
+
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "dir", stampingSyncTime: Date(timeIntervalSinceReferenceDate: 5000))
+
+            #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "The deletion keeps the upload.")
+            let pending = try #require(manager.pendingWorkingSetChanges(since: Date(timeIntervalSinceReferenceDate: 2000)))
+            #expect(Set(pending.deleted.map(\.ocId)) == ["dir", "child"])
+        }
     }
 }

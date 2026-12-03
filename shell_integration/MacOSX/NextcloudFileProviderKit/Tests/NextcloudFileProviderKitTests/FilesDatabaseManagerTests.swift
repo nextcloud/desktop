@@ -1870,9 +1870,10 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         childOfDeletedDirOld.downloaded = true
         Self.dbManager.addItemMetadata(childOfDeletedDirOld)
 
-        // Child of deleted folder with RECENT sync time - should be included in deleted
+        // Child of deleted folder tombstoned with it, with RECENT sync time - should be included in deleted
         var childOfDeletedDirRecent = SendableItemMetadata(ocId: "childOfDeletedRecent", fileName: "childDelRecent.txt", account: Self.account)
         childOfDeletedDirRecent.serverUrl = Self.account.davFilesUrl + "/DeletedDir"
+        childOfDeletedDirRecent.deleted = true
         childOfDeletedDirRecent.syncTime = recentSyncDate
         childOfDeletedDirRecent.downloaded = false // Not materialised
         Self.dbManager.addItemMetadata(childOfDeletedDirRecent)
@@ -1882,12 +1883,14 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         nestedFolderInDeleted.directory = true
         nestedFolderInDeleted.visitedDirectory = false
         nestedFolderInDeleted.serverUrl = Self.account.davFilesUrl + "/DeletedDir"
+        nestedFolderInDeleted.deleted = true
         nestedFolderInDeleted.syncTime = recentSyncDate
         Self.dbManager.addItemMetadata(nestedFolderInDeleted)
 
         // Deep nested item under deleted structure
         var deepNestedInDeleted = SendableItemMetadata(ocId: "deepNestedInDeleted", fileName: "deepNested.txt", account: Self.account)
         deepNestedInDeleted.serverUrl = Self.account.davFilesUrl + "/DeletedDir/NestedFolder"
+        deepNestedInDeleted.deleted = true
         deepNestedInDeleted.syncTime = recentSyncDate
         deepNestedInDeleted.downloaded = false
         Self.dbManager.addItemMetadata(deepNestedInDeleted)
@@ -1953,7 +1956,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         // Should include the deleted materialized directory
         XCTAssertTrue(deletedIds.contains("deletedDir"), "Deleted materialized directory should be included")
 
-        // Should include children/descendants with recent sync under deleted paths
+        // Should include tombstoned children/descendants with recent sync under deleted paths
         XCTAssertTrue(deletedIds.contains("childOfDeletedRecent"), "Child of deleted dir with recent sync should be included")
         XCTAssertTrue(deletedIds.contains("nestedFolderInDeleted"), "Nested folder under deleted dir should be included")
         XCTAssertTrue(deletedIds.contains("deepNestedInDeleted"), "Deep nested item under deleted structure should be included")
