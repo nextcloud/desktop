@@ -32,7 +32,7 @@ struct GuiNotificationContext {
     QString localPath;
     /// Web page the notification is about.
     QUrl link;
-    /// User ID, on the account's server, of the person the notification comes from.
+    /// User ID, on the account's server, of the person the notification comes from or is about.
     QString senderUserId;
 };
 

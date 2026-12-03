@@ -110,6 +110,7 @@ void ServerNotificationHandler::slotNotificationsReceived(const QJsonDocument &j
         activity._type = Activity::NotificationType;
         activity._id = json.value("notification_id"_L1).toInteger();
 
+        activity._subjectRich = json.value("subjectRich"_L1).toString();
         if (json.contains("subjectRichParameters")) {
             const auto richParams = json.value("subjectRichParameters"_L1).toObject();
             const auto richParamsKeys = richParams.keys();
