@@ -411,6 +411,36 @@ struct PaginatedEnumerationTests {
         }
     }
 
+    @Test func aClockSetBackDuringTheListingKeepsTheListedChildren() async throws {
+        _ = seedStaleChildren()
+        seed(folder.children[2].toItemMetadata(account: account))
+        // One entry per page, so the first page holds the folder alone and every child is written after the clock was set back.
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: manager, pageSize: 1, log: FileProviderLogMock()
+        )
+        let observer = try MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let handedPage = try #require(observer.page)
+        var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
+        // The first page was requested before the clock was set back.
+        let clockSetBack: TimeInterval = 600
+        token["startedAt"] = Date(timeIntervalSinceNow: clockSetBack).timeIntervalSinceReferenceDate
+
+        try await observer.enumerateItemsPage(page: NSFileProviderPage(JSONSerialization.data(withJSONObject: token)))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(observer.isComplete)
+        for index in 0 ..< 7 {
+            #expect(manager.itemMetadata(ocId: "f\(index)")?.deleted == false, "f\(index) was listed.")
+        }
+        for ocId in ["gone", "goneDir"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == true, "\(ocId) was in no page.")
+        }
+    }
+
     @Test func aDownloadFinishingDuringTheListingDoesNotLoseTheRow() async throws {
         _ = seedStaleChildren()
         // The third file sits on the second of three pages; its row predates the listing like the stale ones.

@@ -91,7 +91,7 @@ extension Enumerator {
             let pageWorkStart = pageWorkClock.now
 
             let cursor = paginationCursor(from: page)
-            // Rows a page writes carry a fresh `syncTime`, so the last page can tell the children no page returned by this moment. A continuation from a build which did not record it reconciles nothing.
+            // Rows a page writes carry a `syncTime` no earlier than this moment, even when the clock is set back meanwhile, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing.
             var listingStart: Date? = cursor.index == 0 ? Date() : cursor.startedAt
 
             // Check server version to determine if pagination should be enabled.
@@ -120,6 +120,7 @@ extension Enumerator {
                     serverUrl,
                     pageSettings: pageSettings,
                     cachedSince: cachedSince,
+                    listingStart: listingStart,
                     account: account,
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
