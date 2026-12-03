@@ -130,6 +130,23 @@ private Q_SLOTS:
             return missing;
         };
 
+        // New and modified files are reported as kept, so the client lists them as not synchronized.
+        // Excluded files keep their own ignore reason and stay unlisted like every excluded file.
+        auto completeSpy = ItemCompletedSpy{fakeFolder};
+        const auto checkReportedKeptItems = [&completeSpy] {
+            for (const auto &file : {QStringLiteral("A/new.txt"), QStringLiteral("A/sub/new.txt"), QStringLiteral("A/a2")}) {
+                const auto item = completeSpy.findItem(file);
+                QVERIFY2(item, qPrintable(file));
+                QCOMPARE(item->_instruction, CSYNC_INSTRUCTION_IGNORE);
+                QCOMPARE(item->_status, SyncFileItem::FileIgnored);
+                QVERIFY2(item->_isKeptInsideRemotelyDeletedFolder, qPrintable(file));
+                QVERIFY(!item->_errorString.isEmpty());
+            }
+            const auto excludedItem = completeSpy.findItem(QStringLiteral("A/excluded.ignored"));
+            QVERIFY(excludedItem);
+            QVERIFY(!excludedItem->_isKeptInsideRemotelyDeletedFolder);
+        };
+
         fakeFolder.remoteModifier().remove(QStringLiteral("A"));
         if (!discoverLocalDirectories) {
             fakeFolder.syncEngine().setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
@@ -140,11 +157,18 @@ private Q_SLOTS:
         QVERIFY(!existsLocally(QStringLiteral("A/sub/s1")));
         QVERIFY(!existsLocally(QStringLiteral("A/nested/deeper/d1")));
         QVERIFY(!fakeFolder.currentRemoteState().find(QStringLiteral("A")));
+        checkReportedKeptItems();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
 
-        // The kept files stay local only: a follow-up sync neither deletes nor uploads them.
+        // The kept files stay local only: a follow-up sync neither deletes nor uploads them,
+        // and still reports them.
+        completeSpy.clear();
         QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(missingKeptFiles(), QStringList{});
         QVERIFY(!fakeFolder.currentRemoteState().find(QStringLiteral("A")));
+        checkReportedKeptItems();
     }
 
     void issue1329()

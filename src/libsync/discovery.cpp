@@ -2735,6 +2735,7 @@ bool ProcessDirectoryJob::keepLocalItemInsideRemotelyDeletedFolder(const SyncFil
     item->_direction = SyncFileItem::None;
     item->_status = SyncFileItem::FileIgnored;
     item->_errorString = tr("The folder of this item was removed from the server. The local copy is kept and not synchronized.");
+    item->_isKeptInsideRemotelyDeletedFolder = true;
     _childIgnored = true;
     Q_EMIT _discoveryData->itemDiscovered(item);
     return true;
