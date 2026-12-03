@@ -918,7 +918,7 @@ struct WorkingSetScanTests {
         new.identifier = "f-new"
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/p"])
         #expect(cut.deleted == ["f-old"], "Revived, the old file would share its path with the new one.")
