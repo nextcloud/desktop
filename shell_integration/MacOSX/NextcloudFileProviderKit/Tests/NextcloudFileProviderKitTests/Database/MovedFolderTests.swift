@@ -188,6 +188,52 @@ extension DatabaseTestSuites {
             #expect(!changes.created.contains { $0.ocId == "x" })
         }
 
+        /// A listing requested while a folder was stored at the path it reads may be older than a write which moved the folder away since, so it writes nothing, whether it lists the folder or its old parent.
+        @Test func aListingRequestedBeforeAFolderMovedAwayWritesNothing() {
+            store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
+            store(metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x"))
+            let listings = [
+                [metadata("a", "a", at: filesUrl, directory: true), metadata("x", "x", at: filesUrl + "/a", directory: true)],
+                [metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x")]
+            ]
+            let storedAtListingStarts = listings.map { listing in (time: Date(), paths: manager.remotePathsStored(atOrDirectlyBelow: listing[0].remotePath()) ?? [:]) }
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "x", newServerUrl: filesUrl + "/b", newFileName: "x")
+
+            for (listing, storedAtListingStart) in zip(listings, storedAtListingStarts) {
+                let changes = manager.depth1ReadUpdateItemMetadatas(
+                    account: account.ncKitAccount,
+                    serverUrl: listing[0].remotePath(),
+                    updatedMetadatas: listing,
+                    keepExistingDownloadState: true,
+                    storedAtListingStart: storedAtListingStart
+                )
+
+                #expect(changes == nil)
+                #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/b")
+                #expect(manager.itemMetadata(ocId: "f")?.serverUrl == filesUrl + "/b/x")
+            }
+        }
+
+        /// A folder another write carried along with its parent since a listing was requested is moved by that listing, which found it where it was not stored when it was requested.
+        @Test func aListingMovesAFolderCarriedElsewhereSinceItWasRequested() {
+            store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
+            store(metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x"))
+            let storedAtListingStart = (time: Date(), paths: manager.remotePathsStored(atOrDirectlyBelow: filesUrl + "/b") ?? [:])
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "a", newServerUrl: filesUrl, newFileName: "c")
+
+            let changes = manager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: filesUrl + "/b",
+                updatedMetadatas: [metadata("b", "b", at: filesUrl, directory: true), metadata("x", "x", at: filesUrl + "/b", directory: true)],
+                keepExistingDownloadState: true,
+                storedAtListingStart: storedAtListingStart
+            )
+
+            #expect(changes != nil)
+            #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/b")
+            #expect(manager.itemMetadata(ocId: "f")?.serverUrl == filesUrl + "/b/x")
+        }
+
         @Test func cancellationRollsBackCompletedMoveReconciliation() async {
             seedFolderBelowSource()
             let sourcePath = filesUrl + "/src/Ontwerp"

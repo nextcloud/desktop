@@ -166,6 +166,10 @@ the scan lists the account root and descends only where that is needed:
   subtree answered first. Two subtrees read at the same time cannot see each
   other's listings, so a directory which moved into both of them during the
   pass is listed by each; the listings agree, and the item is reported once.
+  A listing which would move back an item that was stored at the path read
+  when the listing was requested, and that another write moved away since,
+  writes nothing, because it may be older than that write: it counts as
+  failed, and the directory is listed again on the next pass.
 - An item enumeration the framework asked for reconciles the directory it
   listed, when its pages compared the children with the stored rows and
   stored every child as listed, no child directory is left for the scan to

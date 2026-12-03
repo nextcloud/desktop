@@ -472,6 +472,49 @@ struct WorkingSetScanTests {
         #expect(try manager.childItems(directoryMetadata: #require(manager.itemMetadata(ocId: "p"))).isEmpty)
     }
 
+    ///
+    /// A listing of the old parent answered before a move and written after the listing of the new parent leaves the folder where the newer listing put it.
+    ///
+    @Test func aListingAnsweredBeforeAMoveDoesNotUndoItWhenWrittenLast() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        let x = makeFolder("x", in: a)
+        let f = makeFile("f", in: x)
+        let g = makeFile("g", in: b)
+        seed(rootItem, visited: true)
+        seed(a, visited: true)
+        seed(b, visited: true)
+        seed(c)
+        seed(x, visited: true)
+        seed(f, downloaded: true)
+        seed(g, downloaded: true)
+        // Moved on the server from c into a; the store still has it below c, so the listing of a checks c/y before it is written.
+        let y = makeFolder("y", in: a)
+        var storedY = y.toItemMetadata(account: account)
+        storedY.serverUrl = c.remotePath
+        storedY.syncTime = oldSyncTime
+        manager.addItemMetadata(storedY)
+        // a is answered at once and written once the check of c/y is answered; x moves to b before b is answered.
+        remoteInterface.enumerateLatencyBySuffix = ["/b": .milliseconds(300), "/c/y": .milliseconds(600)]
+        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+            recorder.add(remotePath)
+            if remotePath.hasSuffix("/b"), x.parent === a {
+                x.move(to: b)
+            }
+        }
+
+        let raced = try await pass()
+
+        #expect(raced.observer.error == nil)
+        #expect(manager.itemMetadata(ocId: "x")?.serverUrl == b.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == x.remotePath)
+        let reportedX = try #require(raced.observer.changedItems.first { $0.itemIdentifier.rawValue == "x" })
+        #expect(reportedX.parentItemIdentifier.rawValue == "b", "The folder is reported below its new parent.")
+        #expect(!raced.deleted.contains("x"))
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil, "The listing which was not written leaves a to be listed again.")
+    }
+
     @Test func aRenamedDirectoryIsNotListedAgain() async throws {
         let p = makeFolder("p", in: rootItem)
         let d = makeFolder("d", in: p)

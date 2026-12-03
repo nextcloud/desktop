@@ -41,6 +41,30 @@ public extension FilesDatabaseManager {
         } ?? []
     }
 
+    /// The remote path of every row stored at `serverUrl` or directly below it, keyed by identifier, or `nil` when the read fails.
+    func remotePathsStored(atOrDirectlyBelow serverUrl: String) -> [String: String]? {
+        guard let slash = serverUrl.lastIndex(of: "/") else {
+            return [:]
+        }
+
+        return read("Could not read the rows stored at a path.", [.url: serverUrl]) { db in
+            var paths: [String: String] = [:]
+            let rows = try Row.fetchCursor(
+                db,
+                ItemMetadataRecord
+                    .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
+                    .filter(
+                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
+                            || ItemMetadataRecord.hasLocation(serverUrl: String(serverUrl[..<slash]), fileName: String(serverUrl[serverUrl.index(after: slash)...]))
+                    )
+            )
+            while let row = try rows.next() {
+                paths[row[0]] = (row[1] as String) + "/" + (row[2] as String)
+            }
+            return paths
+        }
+    }
+
     ///
     /// The number of **direct** children of a directory, as vended by `Item.childItemCount`,
     /// excluding tombstones, other accounts' rows and the container's own row, which for the root

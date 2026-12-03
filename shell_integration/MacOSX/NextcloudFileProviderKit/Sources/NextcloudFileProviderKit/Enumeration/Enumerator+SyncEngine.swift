@@ -77,6 +77,7 @@ extension Enumerator {
         preserveDeletedTarget: Bool,
         recordVisit: Bool = true,
         listedWithoutStoredRow: Set<String> = [],
+        storedAtListingStart: (time: Date, paths: [String: String])?,
         log: any FileProviderLogging
     ) async -> (
         metadatas: [SendableItemMetadata]?,
@@ -154,7 +155,8 @@ extension Enumerator {
                 keepExistingDownloadState: true,
                 preserveDeletedTarget: preserveDeletedTarget,
                 recordVisit: recordVisit,
-                listedWithoutStoredRow: listedWithoutStoredRow
+                listedWithoutStoredRow: listedWithoutStoredRow,
+                storedAtListingStart: storedAtListingStart
             )
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
@@ -186,7 +188,7 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:log:)`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -322,6 +324,10 @@ extension Enumerator {
             }
         }
 
+        // What is stored at the path read when it is requested, so the write can tell a listing older than a move made meanwhile.
+        let storedAtListingStart = depth == .targetAndDirectChildren && pageSettings == nil
+            ? await dbManager.perform { manager in manager.remotePathsStored(atOrDirectlyBelow: serverUrl).map { (time: Date(), paths: $0) } }
+            : nil
         let (_, enumeratedFiles, data, error) = await remoteInterface.enumerate(
             remotePath: serverUrl,
             depth: depth,
@@ -456,6 +462,7 @@ extension Enumerator {
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
                 recordVisit: recordVisit,
                 listedWithoutStoredRow: listedWithoutStoredRow,
+                storedAtListingStart: storedAtListingStart,
                 log: logger.log
             )
 
