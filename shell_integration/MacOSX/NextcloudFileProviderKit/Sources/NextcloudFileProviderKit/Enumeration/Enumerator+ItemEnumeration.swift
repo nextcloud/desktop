@@ -90,6 +90,7 @@ extension Enumerator {
             let pageWorkStart = pageWorkClock.now
 
             let cursor = paginationCursor(from: page)
+            let listingStart = cursor.index == 0 ? Date() : cursor.startedAt
 
             // Check server version to determine if pagination should be enabled.
             // Pagination was fixed in Nextcloud 31 (server bug: https://github.com/nextcloud/server/issues/53674)
@@ -113,6 +114,7 @@ extension Enumerator {
             let readResult = await Self.readServerUrl(
                 serverUrl,
                 pageSettings: pageSettings,
+                cachedSince: cursor.startedAt,
                 account: account,
                 sourceMetadata: enumeratedItemMetadata,
                 remoteInterface: remoteInterface,
@@ -144,6 +146,7 @@ extension Enumerator {
             let serverItemTotal = nextPage?.total ?? cursor.total
             // Cached follow-up pages omit X-NC-Paginate-Total; keep it so the stop check below still fires.
             nextPage?.total = serverItemTotal
+            nextPage?.startedAt = listingStart
             if let pendingPage = nextPage, let serverItemTotal, pendingPage.index * pageItemCount >= serverItemTotal {
                 // Server will sometimes provide a valid next page data even though there are no
                 // items to enumerate anymore
@@ -193,24 +196,24 @@ extension Enumerator {
     ///
     /// The framework's default initial pages are not valid Nextcloud pagination tokens, so they —
     /// and any page that fails to decode — map to a fresh first-page cursor `(index: 0, total: nil,
-    /// page: nil)`. A decoded continuation returns its stored index and total alongside the original
-    /// page, which the server needs as the pagination token.
+    /// page: nil, startedAt: nil)`. A decoded continuation returns its stored index, total and listing
+    /// start alongside the original page, which the server needs as the pagination token.
     ///
     private func paginationCursor(
         from page: NSFileProviderPage
-    ) -> (index: Int, total: Int?, page: NSFileProviderPage?) {
+    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?) {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (index: 0, total: nil, page: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (index: 0, total: nil, page: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil)
         }
 
-        return (index: response.index, total: response.total, page: page)
+        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt)
     }
 
     ///

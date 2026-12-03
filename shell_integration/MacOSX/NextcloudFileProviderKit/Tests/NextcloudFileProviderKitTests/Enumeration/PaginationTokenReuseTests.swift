@@ -1,0 +1,96 @@
+//  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+//  SPDX-License-Identifier: GPL-2.0-or-later
+
+@preconcurrency import FileProvider
+import Foundation
+@testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
+import Testing
+import TestInterface
+
+///
+/// Follow-up pages of a folder enumeration requested with the token the server issued for the first page, which it can answer from the result set it cached then.
+///
+/// Every test has its own database and mock server with pagination on and three entries per page: the folder, `f0` and `f1` on the first, `f2` to `f4` on the second. An earlier listing stored the folder and its children.
+///
+@Suite("Pagination token reuse")
+struct PaginationTokenReuseTests {
+    /// An account of its own, so the capabilities which other tests cached for their account do not decide how this one paginates.
+    let account = Account(user: "testUser-\(UUID().uuidString)", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd")
+    let manager: FilesDatabaseManager
+    let rootItem: MockRemoteItem
+    let remoteInterface: MockRemoteInterface
+    let folder: MockRemoteItem
+    let old = Date(timeIntervalSinceNow: -600)
+    static let pageSize = 3
+
+    init() {
+        manager = DatabaseTestSuites.makeManager(account: account)
+        rootItem = MockRemoteItem.rootItem(account: account)
+        remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 33"##)
+        folder = MockRemoteItem(
+            identifier: "folder", versionIdentifier: "folder-v1", name: "folder", remotePath: rootItem.remotePath + "/folder", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        rootItem.addChild(folder)
+        for index in 0 ..< 7 {
+            let file = MockRemoteItem(
+                identifier: "f\(index)", name: "f\(index).txt", remotePath: folder.remotePath + "/f\(index).txt", data: Data([UInt8(index)]),
+                account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+            )
+            folder.addChild(file)
+        }
+        for item in [folder] + folder.children {
+            var row = item.toItemMetadata(account: account)
+            row.uploaded = true
+            row.syncTime = old
+            manager.addItemMetadata(row)
+        }
+    }
+
+    private func makeObserver() throws -> MockEnumerationObserver {
+        try MockEnumerationObserver(enumerator: Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: manager, pageSize: Self.pageSize, log: FileProviderLogMock()
+        ))
+    }
+
+    /// Enumerate the first page, apply a change to the server and store it with a fresh listing of the folder, as a working-set scan does, then enumerate the remaining pages from the server's cache.
+    private func enumerate(changingTheServerAfterTheFirstPage change: () -> Void) async throws -> MockEnumerationObserver {
+        remoteInterface.omitsTokenOnFollowUpPages = true
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        change()
+        let scan = await Enumerator.readServerUrl(folder.remotePath, account: account, remoteInterface: remoteInterface, dbManager: manager, recordVisit: false, log: FileProviderLogMock())
+        #expect(scan.error == nil)
+
+        while let page = observer.page {
+            try await observer.enumerateItemsPage(page: page)
+        }
+        return observer
+    }
+
+    @Test func aCachedPageKeepsARenameStoredSinceTheListingStarted() async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f3" })
+
+        let observer = try await enumerate { item.move(to: folder, renamingTo: "renamed.txt") }
+
+        #expect(manager.itemMetadata(ocId: "f3")?.fileName == "renamed.txt", "The cached page still lists the name f3 had when the first page was requested.")
+        let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f3" }
+        #expect(reported.map(\.filename) == ["renamed.txt"])
+        #expect(observer.items.count == 7, "Every other child is listed as the cache holds it.")
+    }
+
+    @Test func aCachedPageKeepsADeletionStoredSinceTheListingStarted() async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f3" })
+
+        let observer = try await enumerate { folder.removeChild(item) }
+
+        #expect(manager.itemMetadata(ocId: "f3")?.deleted == true, "The cached page still lists f3.")
+        #expect(!observer.items.contains { $0.itemIdentifier.rawValue == "f3" })
+        #expect(observer.items.count == 6)
+    }
+}

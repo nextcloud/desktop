@@ -8,6 +8,7 @@ extension Enumerator {
     static func handlePagedReadResults(
         files: [NKFile],
         pageIndex: Int,
+        cachedSince: Date? = nil,
         dbManager: FilesDatabaseManager,
         log: any FileProviderLogging
     ) -> (metadatas: [SendableItemMetadata]?, error: NKError?) {
@@ -39,7 +40,7 @@ extension Enumerator {
 
         let children = files.dropFirst(isFirstPage ? 1 : 0).map { $0.toItemMetadata() }
         let dbStart = clock.now
-        guard let metadatas = dbManager.persistPaginatedMetadata(target: target, children: children) else {
+        guard let metadatas = dbManager.persistPaginatedMetadata(target: target, children: children, cachedSince: cachedSince) else {
             return (nil, .metadataDatabaseWriteFailed)
         }
 
@@ -63,6 +64,7 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         files: [NKFile],
         pageIndex: Int?,
+        cachedSince: Date? = nil,
         preserveDeletedTarget: Bool,
         recordVisit: Bool = true,
         log: any FileProviderLogging
@@ -78,7 +80,7 @@ extension Enumerator {
         if let pageIndex {
             // Persist off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
             let (metadatas, error) = await dbManager.perform { dbManager in
-                handlePagedReadResults(files: files, pageIndex: pageIndex, dbManager: dbManager, log: log)
+                handlePagedReadResults(files: files, pageIndex: pageIndex, cachedSince: cachedSince, dbManager: dbManager, log: log)
             }
             return (metadatas, nil, error)
         }
@@ -173,7 +175,7 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:preserveDeletedTarget:recordVisit:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:preserveDeletedTarget:recordVisit:log:)`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -224,6 +226,7 @@ extension Enumerator {
     /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.
     /// Paginated reads is used by enumerateItems, non-paginated reads is used by enumerateChanges.
     /// Pass the source row for stored URLs so a parser-normalized base can be checked against the row's account.
+    /// Pass the listing's start as `cachedSince` for a follow-up page the server can cut from the result set it cached for the first one: a row stored since then is newer than the page and stays as it is.
     ///
     /// Paginated reads WILL NOT HANDLE REMOVAL OF REMOTELY DELETED ITEMS FROM THE LOCAL DATABASE.
     /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
@@ -236,6 +239,7 @@ extension Enumerator {
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
+        cachedSince: Date? = nil,
         account: Account,
         sourceMetadata: SendableItemMetadata? = nil,
         remoteInterface: RemoteInterface,
@@ -428,6 +432,7 @@ extension Enumerator {
                 dbManager: dbManager,
                 files: files,
                 pageIndex: pageSettings?.index,
+                cachedSince: cachedSince,
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
                 recordVisit: recordVisit,
                 log: logger.log
@@ -441,7 +446,7 @@ extension Enumerator {
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
-                files: files, pageIndex: pageIndex, dbManager: dbManager, log: log
+                files: files, pageIndex: pageIndex, cachedSince: cachedSince, dbManager: dbManager, log: log
             )
             return RemoteReadResult(metadatas: metadatas, nextPage: nextPage, error: error)
         } else {

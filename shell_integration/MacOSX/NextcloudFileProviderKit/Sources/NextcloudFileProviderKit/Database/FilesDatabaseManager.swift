@@ -953,7 +953,9 @@ public final class FilesDatabaseManager: Sendable {
 
     /// Stores a page and its optional target in one transaction, preserving local metadata.
     /// Returns the metadata for the children after commit, or `nil` if the transaction fails.
-    func persistPaginatedMetadata(target: SendableItemMetadata?, children: [SendableItemMetadata]) -> [SendableItemMetadata]? {
+    ///
+    /// `cachedSince` is when the server listed the result set the page is cut from. A child whose row was stored after it is newer than the page: the row stays as it is and is returned as stored, unless it is a tombstone, which is left out.
+    func persistPaginatedMetadata(target: SendableItemMetadata?, children: [SendableItemMetadata], cachedSince: Date? = nil) -> [SendableItemMetadata]? {
         var currentItem: SendableItemMetadata?
         do {
             return try write(durability: .relaxed) { db in
@@ -966,8 +968,11 @@ public final class FilesDatabaseManager: Sendable {
                     )
                 }
 
-                let savedChildren = try children.map { child in
+                let savedChildren = try children.compactMap { child -> SendableItemMetadata? in
                     currentItem = child
+                    if let cachedSince, let stored = try itemMetadata(ocId: child.ocId, in: db), stored.syncTime > cachedSince {
+                        return stored.deleted ? nil : stored.metadata
+                    }
                     return try addItemMetadataPreservingLocalState(child, in: db)
                 }
                 currentItem = nil

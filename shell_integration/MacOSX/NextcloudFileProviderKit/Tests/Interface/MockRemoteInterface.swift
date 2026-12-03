@@ -609,6 +609,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var forceNextPageOnLastContentPage: Bool = false
     /// When `true`, pages requested with a token answer without `X-NC-Paginate-Token` and keep accepting that token, like servers that serve follow-up pages from their cache.
     public var omitsTokenOnFollowUpPages = false
+    /// When `true`, pages requested with a token are cut from the listing the first page of the account was cut from, like the result set the server caches for its token, instead of from the live tree.
+    public var servesFollowUpPagesFromTheFirstListing = false
+    private var firstPageListings: [String: [NKFile]] = [:]
 
     private let readOperationCountLock = NSLock()
     private var lockedReadOperationCount = 0
@@ -1349,6 +1352,14 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                options.paginateToken != expectedEnumerationPaginationTokens[account.ncKitAccount]
             {
                 return (account.ncKitAccount, [], nil, .invalidData)
+            }
+            var files = files
+            if servesFollowUpPagesFromTheFirstListing, pagination, options.paginate {
+                if options.paginateToken == nil {
+                    firstPageListings[account.ncKitAccount] = files
+                } else if let firstListing = firstPageListings[account.ncKitAccount] {
+                    files = firstListing
+                }
             }
             guard !forceNextPageOnLastContentPage || firstItem < files.count else {
                 let responseData = generateResponse(itemCount: files.count, finalPage: true)
