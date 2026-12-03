@@ -289,6 +289,11 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         secondObserver.beforeFinishEnumeratingChanges = {
             secondFinishExpectation.fulfill()
         }
+        // A batch is handed over on the main actor, which the first observer holds. The capabilities the conversion of the replayed batch fetches release it, as the replay is prepared from the pending batch by then.
+        await RetrievedCapabilitiesActor.shared.reset()
+        remoteInterface.capabilitiesHandler = { _, _ in
+            releaseFinish.signal()
+        }
         // The first observer deliberately blocks the main actor until its acknowledgement is released.
         // Start the replacement enumerator from a background queue so it can observe the durable pending
         // batch while that callback is still blocked, matching File Provider's independent callbacks.
