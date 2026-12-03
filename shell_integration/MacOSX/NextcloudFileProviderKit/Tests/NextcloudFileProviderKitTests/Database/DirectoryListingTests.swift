@@ -65,12 +65,13 @@ extension DatabaseTestSuites {
 
             let tombstoned = try #require(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: listingStart))
 
-            #expect(Set(tombstoned.map(\.ocId)) == ["gone", "goneDir", "deep"])
-            for ocId in ["gone", "goneDir", "deep"] {
+            #expect(Set(tombstoned.map(\.ocId)) == ["gone", "goneDir"])
+            for ocId in ["gone", "goneDir"] {
                 let row = try #require(manager.itemMetadata(ocId: ocId))
                 #expect(row.deleted)
                 #expect(row.syncTime >= listingStart, "Stamped, so the working-set derivation finds the deletion by date.")
             }
+            #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "A directory is tombstoned alone, as the depth-1 write does.")
             for ocId in ["kept", "local", "uploading", "lock"] {
                 #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "\(ocId) is not the server's to drop.")
             }

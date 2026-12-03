@@ -208,7 +208,7 @@ public extension FilesDatabaseManager {
     ///
     /// Tombstone the live children of a directory which a complete paginated listing did not return.
     ///
-    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows. Every row a page writes carries a fresh `syncTime`, so a live child whose `syncTime` predates the listing's first request was in no page: the server no longer has it there. Rows the server never confirmed, rows in transit and lock files of local origin are left alone, as the depth-1 write leaves them, and a directory takes its subtree along. Every tombstone is stamped with one time, so the working-set derivation finds the deletions by date.
+    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows. Every row a page writes carries a fresh `syncTime`, so a live child whose `syncTime` predates the listing's first request was in no page: the server no longer has it there. Rows the server never confirmed, rows in transit and lock files of local origin are left alone, as the depth-1 write leaves them, and a directory is tombstoned alone, as there, so a folder the server moved keeps its contents for the listing which finds it at its new parent. Every tombstone is stamped with one time, so the working-set derivation finds the deletions by date.
     ///
     /// - Parameters:
     ///   - directoryServerUrl: The directory's full remote path.
@@ -232,11 +232,6 @@ public extension FilesDatabaseManager {
             var deleted: [SendableItemMetadata] = []
 
             for var row in missing {
-                if row.directory {
-                    deleted += try deleteDirectoryAndSubdirectoriesMetadata(ocId: row.ocId, stampingSyncTime: deletionTime, in: db) ?? []
-                    continue
-                }
-
                 deleted.append(row.metadata)
                 row.deleted = true
                 row.syncTime = deletionTime

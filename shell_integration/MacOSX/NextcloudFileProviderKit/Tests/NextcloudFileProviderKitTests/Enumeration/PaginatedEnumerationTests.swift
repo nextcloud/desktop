@@ -82,16 +82,17 @@ struct PaginatedEnumerationTests {
 
         #expect(observer.items.count == 7)
         #expect(observer.observedPages.count == 3, "Seven files at three per page.")
-        for ocId in ["gone", "goneDir", "deep"] {
+        for ocId in ["gone", "goneDir"] {
             let row = try #require(manager.itemMetadata(ocId: ocId))
             #expect(row.deleted, "\(ocId) was in no page.")
             #expect(row.syncTime > old)
         }
+        #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "A folder is tombstoned alone, so its contents can move with it should it turn up elsewhere.")
         for index in 0 ..< 7 {
             #expect(manager.itemMetadata(ocId: "f\(index)")?.deleted == false)
         }
         let pending = try #require(manager.pendingWorkingSetChanges(since: old))
-        #expect(Set(pending.deleted.map(\.ocId)).isSuperset(of: ["gone", "goneDir", "deep"]), "The working set learns of the deletions by date.")
+        #expect(Set(pending.deleted.map(\.ocId)).isSuperset(of: ["gone", "goneDir"]), "The working set learns of the deletions by date.")
     }
 
     @Test func nothingIsTombstonedBeforeTheLastPage() async throws {
@@ -216,7 +217,7 @@ struct PaginatedEnumerationTests {
 
         #expect(observer.items.count == 7, "Every child is listed.")
         #expect(remoteInterface.readOperationCount == 3, "Seven files and the folder at three per page.")
-        for ocId in ["gone", "goneDir", "deep"] {
+        for ocId in ["gone", "goneDir"] {
             #expect(manager.itemMetadata(ocId: ocId)?.deleted == true, "The listing reached its end, so \(ocId) is known to be gone.")
         }
     }
@@ -372,6 +373,50 @@ struct PaginatedEnumerationTests {
 
         #expect(manager.itemMetadata(ocId: "gone")?.deleted == false)
         #expect(manager.scannedRemoteStateForTesting(ocId: folder.identifier) == nil, "Nothing compared the stale file with the server; the scan has to.")
+    }
+
+    @Test func aFolderMovedToAParentListedLaterKeepsItsContents() async throws {
+        let destination = MockRemoteItem(
+            identifier: "destination", name: "destination", remotePath: rootItem.remotePath + "/destination", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        rootItem.addChild(destination)
+        let moving = MockRemoteItem(
+            identifier: "moving", name: "moving", remotePath: folder.remotePath + "/moving", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        folder.addChild(moving)
+        let inside = MockRemoteItem(
+            identifier: "inside", name: "inside.txt", remotePath: moving.remotePath + "/inside.txt", data: Data([1]),
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        moving.addChild(inside)
+        var folderRow = folder.toItemMetadata(account: account)
+        folderRow.visitedDirectory = true
+        seed(folderRow)
+        seed(destination.toItemMetadata(account: account))
+        var movingRow = moving.toItemMetadata(account: account)
+        movingRow.visitedDirectory = true
+        seed(movingRow)
+        var insideRow = inside.toItemMetadata(account: account)
+        insideRow.downloaded = true
+        seed(insideRow)
+        _ = await remoteInterface.move(remotePathSource: moving.remotePath, remotePathDestination: destination.remotePath + "/moving", account: account)
+
+        // The old parent is listed before the new one.
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "moving")?.deleted == true, "The old parent no longer lists the folder.")
+        let destinationEnumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(destination.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: manager, pageSize: Self.pageSize, log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: destinationEnumerator).enumerateItems()
+
+        #expect(manager.itemMetadata(ocId: "moving")?.deleted == false)
+        let row = try #require(manager.itemMetadata(ocId: "inside"))
+        #expect(!row.deleted, "The file moved with its folder.")
+        #expect(row.serverUrl == destination.remotePath + "/moving")
+        #expect(row.downloaded)
     }
 
     @Test func aChildWhichArrivesOnALaterPageIsKept() async throws {
