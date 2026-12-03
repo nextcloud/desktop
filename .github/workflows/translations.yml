@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: Check translations
+name: Translations
 
 on:
   pull_request:
@@ -14,24 +14,26 @@ concurrency:
 permissions: read-all
 
 jobs:
-  checkGermanTranslations:
+  check-german:
+    name: Check German
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check German
+      - name: Find
         run: |
           [[ $(grep "Benötigt keine Übersetzung" translations/client_de.ts -c) -gt 0 ]] && exit 1 || exit 0
 
-  checkTranslations:
+  check-ellipsis:
+    name: Check Ellipsis
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     container: ghcr.io/nextcloud/continuous-integration-translations-desktop:latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check Elipsis
+      - name: Find
         run: |
           lupdate -no-obsolete src/gui/ src/cmd/ src/common/ $crashreporter src/csync/ src/libsync/ $resources -ts ../ci-client.ts
           if [ $(grep '\.\.\.' ../ci-client.ts | wc -l) -ne 0 ]; then
