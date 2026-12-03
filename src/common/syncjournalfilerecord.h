@@ -100,7 +100,9 @@ public:
         /// Normal errors have no special behavior
         Normal = 0,
         /// These get a special summary message
-        InsufficientRemoteStorage
+        InsufficientRemoteStorage,
+        /// The local file changed during upload; further local changes do not lift the entry
+        LocalFileChanged,
     };
 
     /// The number of times the operation was unsuccessful so far.
