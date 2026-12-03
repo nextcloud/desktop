@@ -37,6 +37,7 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         let dbManager: FilesDatabaseManager
         let recorder: EnumeratePathRecorder
         let changedLeafFile: MockRemoteItem
+        let unvisitedDirectoryFiles: [MockRemoteItem]
         let itemCount: Int
     }
 
@@ -132,12 +133,14 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
             metadata.downloaded = true
             dbManager.addItemMetadata(metadata)
         }
+        // The system holds everything the user browsed, so none of it is a pending change.
+        dbManager.markReported(dbManager.itemMetadatas(account: Self.account.ncKitAccount))
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let recorder = EnumeratePathRecorder()
         recorder.record(on: remoteInterface)
 
-        return Fixture(remoteInterface: remoteInterface, dbManager: dbManager, recorder: recorder, changedLeafFile: changedLeafFile!, itemCount: itemCount)
+        return Fixture(remoteInterface: remoteInterface, dbManager: dbManager, recorder: recorder, changedLeafFile: changedLeafFile!, unvisitedDirectoryFiles: unvisitedDirectoryFiles, itemCount: itemCount)
     }
 
     /// One working-set change pass from `anchor`.
@@ -169,6 +172,9 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         var coldRequests: [Int] = []
         var idleRequests: [Int] = []
         var changedRequests: [Int] = []
+        var coldUpdates: [Int] = []
+        var idleUpdates: [Int] = []
+        var changedUpdates: [Int] = []
         var itemCount = 0
         let clock = ContinuousClock()
 
@@ -180,12 +186,20 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
             let cold = try await runPass(fixture, from: Enumerator.syncAnchor(at: Date(), storeIdentity: fixture.dbManager.storeIdentity))
             coldDurations.append(clock.now - start)
             coldRequests.append(fixture.recorder.count)
+            coldUpdates.append(cold.changedItems.count)
 
             fixture.recorder.reset()
             start = clock.now
             let idle = try await runPass(fixture, from: XCTUnwrap(cold.finishes.last?.anchor))
             idleDurations.append(clock.now - start)
             idleRequests.append(fixture.recorder.count)
+            idleUpdates.append(idle.changedItems.count)
+            // A single-item read reports an existing row as updated, so the downloaded files outside visited directories are delivered on every pass.
+            let unvisitedDirectoryFileIds = Set(fixture.unvisitedDirectoryFiles.map(\.identifier))
+            XCTAssertTrue(
+                idle.deletedItemIdentifiers.isEmpty && idle.changedItems.allSatisfy { unvisitedDirectoryFileIds.contains($0.itemIdentifier.rawValue) },
+                "An idle pass must deliver nothing but the downloaded files outside visited directories."
+            )
 
             fixture.changedLeafFile.changeVersion(to: "v2")
             fixture.recorder.reset()
@@ -193,10 +207,13 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
             let changed = try await runPass(fixture, from: XCTUnwrap(idle.finishes.last?.anchor))
             changedDurations.append(clock.now - start)
             changedRequests.append(fixture.recorder.count)
+            changedUpdates.append(changed.changedItems.count)
 
             XCTAssertTrue(
-                changed.changedItems.contains { $0.itemIdentifier.rawValue == fixture.changedLeafFile.identifier },
-                "The changed leaf file must be reported."
+                changed.changedItems.contains {
+                    $0.itemIdentifier.rawValue == fixture.changedLeafFile.identifier && $0.itemVersion?.contentVersion == Data("v2".utf8)
+                },
+                "The changed leaf file must be reported in its new version."
             )
         }
 
@@ -204,8 +221,8 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
             XCTAssertEqual(Set(requests).count, 1, "Every iteration of a pass must send the same number of requests, sent \(requests).")
         }
 
-        BenchmarkReport.print("WorkingSetScanColdPass", items: itemCount, durations: coldDurations, requests: coldRequests)
-        BenchmarkReport.print("WorkingSetScanIdlePass", items: itemCount, durations: idleDurations, requests: idleRequests)
-        BenchmarkReport.print("WorkingSetScanOneChangedLeaf", items: itemCount, durations: changedDurations, requests: changedRequests)
+        BenchmarkReport.print("WorkingSetScanColdPass", items: itemCount, durations: coldDurations, requests: coldRequests, updates: coldUpdates)
+        BenchmarkReport.print("WorkingSetScanIdlePass", items: itemCount, durations: idleDurations, requests: idleRequests, updates: idleUpdates)
+        BenchmarkReport.print("WorkingSetScanOneChangedLeaf", items: itemCount, durations: changedDurations, requests: changedRequests, updates: changedUpdates)
     }
 }
