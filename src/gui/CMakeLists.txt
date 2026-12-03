@@ -186,6 +186,7 @@ set(client_SRCS
     notificationconfirmjob.cpp
     guiutility.h
     guiutility.cpp
+    friendlyocserror.h
     elidedlabel.h
     elidedlabel.cpp
     iconutils.h

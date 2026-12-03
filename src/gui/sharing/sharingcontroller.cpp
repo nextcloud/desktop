@@ -20,6 +20,7 @@
 #include "addsourcejob.h"
 #include "createsharejob.h"
 #include "deletesharejob.h"
+#include "friendlyocserror.h"
 #include "generatesecretjob.h"
 #include "getsharejob.h"
 #include "getsharesjob.h"
@@ -783,17 +784,6 @@ void SharingController::finishShareCreation(const QString &shareId, bool activat
     if (activateAfterCreation) {
         startShareActivation(share);
     }
-}
-
-QString SharingController::friendlyOcsError(int statusCode, const QString &message, const QString &fallback)
-{
-    if (statusCode == 404) {
-        return tr("This file or folder no longer exists on the server. It may have been deleted or moved.");
-    }
-    if (statusCode >= 500) {
-        return tr("The server ran into a problem while sharing. Please try again later. If the problem continues, contact your server administrator.");
-    }
-    return message.isEmpty() ? fallback : message;
 }
 
 void SharingController::failShareCreation(const QString &error, const QString &shareId)

@@ -226,7 +226,6 @@ private:
                                    bool activateAfterCreation);
     void finishShareCreation(const QString &shareId, bool activateAfterCreation);
     void failShareCreation(const QString &error, const QString &shareId = {});
-    [[nodiscard]] static QString friendlyOcsError(int statusCode, const QString &message, const QString &fallback);
     void trackDraftUpdate(const QString &shareId, QObject *job);
     void markDraftUpdateFailed(const QString &shareId);
     void startShareActivation(Share *share);
