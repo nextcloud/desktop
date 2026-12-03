@@ -58,6 +58,10 @@ public:
     {
         return _logDebug;
     }
+    /** Enables or disables debug messages for the client's logging categories.
+     *
+     * They stay enabled while the temporary folder log dir is set up.
+     */
     void setLogDebug(bool debug);
 
     /** Returns where the automatic logdir would be */
@@ -102,6 +106,7 @@ private:
     void enterNextLogFileNoLock(const QString &baseFileName, LogType type);
     void setLogFileNoLock(const QString &name);
     void setPermanentDeleteLogFileNoLock(const QString &name);
+    void applyDebugLogRules(bool enabled);
 
     QFile _logFile;
     bool _doFileFlush = false;
