@@ -41,7 +41,7 @@ extension ItemMetadataRecord {
     /// The revision of the row's current state, raised by a trigger on every write of a record column. Not part of the record.
     static let revisionColumn = Column("revision")
 
-    /// The revision of the row state last handed to the system. Not part of the record, see `FilesDatabaseManager.markReported(_:)`.
+    /// The revision of the row state last handed to the system. Not part of the record, see `FilesDatabaseManager.markReported(_:unless:)`.
     static let reportedRevisionColumn = Column("reportedRevision")
 
     /// The mark of a row the system holds other state of than the database. Below every revision, as revisions start at 1.

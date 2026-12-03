@@ -4,8 +4,10 @@
 @preconcurrency import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
 import NextcloudKit
 import Testing
+@testable import TestInterface
 import UniformTypeIdentifiers
 
 extension DatabaseTestSuites {
@@ -235,6 +237,41 @@ extension DatabaseTestSuites {
             manager.markReported([row])
 
             #expect(try synchronousLevel() == 1, "A lost mark costs one redundant report, so the write is relaxed.")
+        }
+
+        // MARK: - Hand-over
+
+        ///
+        /// The framework can invalidate an enumerator while the marks of its page are written. A page for an
+        /// invalidated enumerator may never be ingested, so the marks must not commit.
+        ///
+        @Test func anInvalidationWhileThePageIsMarkedLeavesItUnmarked() async throws {
+            let account = DatabaseTestSuites.account
+            let rootItem = MockRemoteItem.rootItem(account: account)
+            let folder = MockRemoteItem(identifier: "folder", name: "folder", remotePath: account.davFilesUrl + "/folder", directory: true, account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl)
+            let file = MockRemoteItem(identifier: "file", name: "file", remotePath: account.davFilesUrl + "/folder/file", account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl)
+            rootItem.children = [folder]
+            folder.parent = rootItem
+            folder.children = [file]
+            file.parent = folder
+            manager.addItemMetadata(folder.toItemMetadata(account: account))
+
+            let enumerator = try Enumerator(
+                enumeratedItemIdentifier: .init(folder.identifier),
+                account: account,
+                remoteInterface: MockRemoteInterface(account: account, rootItem: rootItem),
+                dbManager: manager,
+                log: FileProviderLogMock()
+            )
+            try manager.setReportedStateWriteHandlerForTesting { enumerator.invalidate() }
+
+            let observer = MockEnumerationObserver(enumerator: enumerator)
+            try await observer.enumerateItems()
+
+            #expect(observer.items.map(\.itemIdentifier.rawValue).sorted() == [file.identifier, folder.identifier], "The page is still handed over.")
+            for ocId in [folder.identifier, file.identifier] {
+                #expect(manager.revisionsForTesting(ocId: ocId)?.reported == nil, "\(ocId) must stay pending.")
+            }
         }
 
         // MARK: - Derivation

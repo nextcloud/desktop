@@ -136,6 +136,23 @@ extension FilesDatabaseManager {
         }
     }
 
+    /// Run the handler inside the transaction which writes the reported state of a row, before it commits.
+    func setReportedStateWriteHandlerForTesting(_ handler: @escaping @Sendable () -> Void) throws {
+        let function = DatabaseFunction("on_reported_state_write", argumentCount: 0) { _ in
+            handler()
+            return nil
+        }
+        try writer.write { db in
+            db.add(function: function)
+            try db.execute(sql: """
+            CREATE TEMP TRIGGER on_reported_state_write AFTER UPDATE OF reportedRevision ON itemMetadata
+            BEGIN
+                SELECT on_reported_state_write();
+            END
+            """)
+        }
+    }
+
     /// Park the writer on a dispatch queue until the test releases it, with a timeout as a backstop.
     func holdWriterForTesting(until release: DispatchSemaphore) async throws {
         let (entered, continuation) = AsyncStream<Result<Void, any Error>>.makeStream()

@@ -26,29 +26,41 @@ extension FilesDatabaseManager {
     ///
     /// Callers mark in the order the states reach the system, because the system holds the state it received last. Rows which are unknown are left alone. The write is relaxed: a mark lost to a crash costs one redundant report, never state.
     ///
+    /// - Parameter abandoned: Whether the hand-over was abandoned, checked right before the marks commit. When it returns `true`, the marks are rolled back.
+    ///
     /// - Returns: `false` when the write failed, so no row is known to be marked or repaired.
     ///
     @discardableResult
-    public func markReported(_ metadatas: [SendableItemMetadata]) -> Bool {
+    public func markReported(_ metadatas: [SendableItemMetadata], unless abandoned: () -> Bool = { false }) -> Bool {
         guard !metadatas.isEmpty else {
             return true
         }
 
         let marked: Void? = write("Could not record the reported item state.", [.name: "\(metadatas.count) item(s)"], durability: .relaxed) { db in
-            let now = Date().timeIntervalSinceReferenceDate
+            try db.inSavepoint {
+                let now = Date().timeIntervalSinceReferenceDate
 
-            for metadata in metadatas {
-                guard let row = try Row.fetchOne(db, sql: Self.storedStateSQL, arguments: [metadata.ocId]),
-                      let stored = ItemMetadataRecord.decode(row, logger: logger)
-                else {
-                    continue
+                for metadata in metadatas {
+                    guard let row = try Row.fetchOne(db, sql: Self.storedStateSQL, arguments: [metadata.ocId]),
+                          let stored = ItemMetadataRecord.decode(row, logger: logger)
+                    else {
+                        continue
+                    }
+
+                    if metadata.deliversSameState(as: stored) {
+                        try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [row["revision"] as Int64, metadata.ocId])
+                    } else {
+                        try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [ItemMetadataRecord.otherStateReportedRevision, now, metadata.ocId])
+                    }
                 }
 
-                if metadata.deliversSameState(as: stored) {
-                    try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [row["revision"] as Int64, metadata.ocId])
-                } else {
-                    try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [ItemMetadataRecord.otherStateReportedRevision, now, metadata.ocId])
+                // shortcut: a hand-over abandoned after this check keeps its marks, make abandoning wait for the commit and the hand-over if that window matters.
+                guard !abandoned() else {
+                    logger.debug("Not recording the reported item state because the hand-over was abandoned.", [.name: "\(metadatas.count) item(s)"])
+                    return .rollback
                 }
+
+                return .commit
             }
         }
 

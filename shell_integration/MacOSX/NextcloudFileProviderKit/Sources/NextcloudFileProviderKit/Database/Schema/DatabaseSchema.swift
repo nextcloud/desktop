@@ -7,7 +7,7 @@ import GRDB
 ///
 /// Tables and indexes of the metadata database, applied through a `DatabaseMigrator`.
 ///
-/// Every table mirrors one record type under `Database/Records`, with one exception: `itemMetadata.revision` and `itemMetadata.reportedRevision` stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
+/// Every table mirrors one record type under `Database/Records`, with one exception: `itemMetadata.revision` and `itemMetadata.reportedRevision` stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
 ///
 enum DatabaseSchema {
     /// File extension of the database next to the domain's logs.

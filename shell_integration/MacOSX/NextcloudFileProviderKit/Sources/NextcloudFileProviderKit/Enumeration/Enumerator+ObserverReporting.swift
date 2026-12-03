@@ -20,7 +20,9 @@ extension Enumerator {
     /// Right before the observer takes the page, every item of it is marked as reported, including the rows
     /// the conversion leaves out on purpose, which are never handed over at all. A parent recovered for
     /// the page is not marked: it is not a child of the enumerated container. When the mark cannot be
-    /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`.
+    /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`. A page for
+    /// an invalidated enumerator may never be ingested, so it is handed over unmarked, also when the
+    /// invalidation lands while the marks are written.
     ///
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
@@ -44,9 +46,7 @@ extension Enumerator {
 
                 await MainActor.run {
                     // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
-                    if invalidation.isSet {
-                        logger.debug("Not marking the page as reported because the enumerator was invalidated.", [.item: enumeratedItemIdentifier])
-                    } else if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }) {
+                    if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
                         logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
                         observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
                         return
