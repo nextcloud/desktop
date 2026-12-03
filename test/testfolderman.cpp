@@ -354,7 +354,11 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
+        // Deleting the account sends a request to delete its app token. The reply
+        // must finish while fakeQnam still exists, or it reaches a deleted manager.
+        QSignalSpy appTokenDeletionFinished(fakeQnam.data(), &QNetworkAccessManager::finished);
         OCC::AccountManager::instance()->deleteAccount(accountState);
+        QVERIFY(appTokenDeletionFinished.wait());
     }
 
     void testCheckPathValidityForNewFolder()
