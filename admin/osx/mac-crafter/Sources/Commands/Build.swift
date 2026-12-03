@@ -30,23 +30,11 @@ struct Build: AsyncParsableCommand {
     @Option(name: [.long], help: "CraftMaster Git URL.")
     var craftMasterGitUrl = "https://github.com/KDE/craftmaster.git"
     
-    @Option(name: [.long], help: "KDE Craft blueprints Git URL.")
-    var kdeBlueprintsGitUrl = "https://github.com/nextcloud/craft-blueprints-kde.git"
-    
-    @Option(name: [.long], help: "KDE Craft blueprints git ref/branch")
-    var kdeBlueprintsGitRef = "stable-35.0"
-    
-    @Option(name: [.long], help: "Nextcloud Desktop Client craft blueprints Git URL.")
-    var clientBlueprintsGitUrl = "https://github.com/nextcloud/craft-blueprints-nextcloud.git"
-    
-    @Option(name: [.long], help: "Nextcloud Desktop Client craft blueprints Git ref/branch.")
-    var clientBlueprintsGitRef = "stable-35.0"
-    
     @Option(name: [.long], help: "Nextcloud Desktop Client craft blueprint name.")
     var craftBlueprintName = "nextcloud-client"
-    
-    @Option(name: [.long], help: "Build type (e.g. Release, RelWithDebInfo, MinSizeRel, Debug).")
-    var buildType = "RelWithDebInfo"
+
+    @Option(name: [.long], help: "Override the build type from craftmaster.ini.")
+    var buildType: String?
     
     @Option(name: [.long], help: "The application's branded name.")
     var appName = "Nextcloud"
@@ -80,9 +68,9 @@ struct Build: AsyncParsableCommand {
     
     @Flag(help: "Run build offline (i.e. do not update craft)")
     var offline = false
-    
-    @Flag(help: "Build test suite.")
-    var buildTests = false
+
+    @Flag(inversion: .prefixedNo, help: "Override whether to build the test suite from craftmaster.ini.")
+    var buildTests: Bool?
     
     @Flag(name: [.long], help: "Do not build App Bundle.")
     var disableAppBundle = false
@@ -105,8 +93,36 @@ struct Build: AsyncParsableCommand {
     @Flag(help: "Create an installer package.")
     var package = false
     
-    @Flag(help: "Build in developer mode.")
+    @Flag(help: "Build in developer mode using DeveloperBuildType from craftmaster.ini by default.")
     var dev = false
+
+    var craftBuildTypeOptions: [String] {
+        guard let buildType else { return [] }
+        return ["--buildtype", buildType]
+    }
+
+    var craftBuildTestsOptions: [String] {
+        guard let buildTests else { return [] }
+        return ["--options", "\(craftBlueprintName).buildTests=\(buildTests ? "True" : "False")"]
+    }
+
+    func readBuildSettings(
+        at file: URL,
+        target: String,
+        craftMasterDirectory: URL
+    ) throws -> (configuration: CraftMasterConfiguration, buildType: String) {
+        let variable = dev ? "DeveloperBuildType" : "BuildType"
+        let configuration = try CraftMasterConfiguration(
+            at: file,
+            target: target,
+            craftMasterDirectory: craftMasterDirectory,
+            buildTypeVariable: buildType == nil ? variable : nil
+        )
+        guard let selectedBuildType = buildType ?? configuration.buildType else {
+            throw MacCrafterError.craftError("Set [Variables] \(variable) in \(file.path).")
+        }
+        return (configuration, selectedBuildType)
+    }
     
     ///
     /// Download the Sparkle framework archive with URLSession.
@@ -118,7 +134,7 @@ struct Build: AsyncParsableCommand {
         
         return file
     }
-    
+
     ///
     /// Craft options which build the client with or without the updater and the command-line client.
     ///
@@ -179,12 +195,14 @@ struct Build: AsyncParsableCommand {
         let craftMasterIni = repoRootURL.appendingPathComponent("craftmaster.ini")
         let craftMasterPy = craftMasterDir.appendingPathComponent("CraftMaster.py")
         let craftTarget = archToCraftTarget(arch)
-        let craftCommand = "python3 \(craftMasterPy.path) --config \(craftMasterIni.path) --target \(craftTarget) -c"
+        let craftTargetURL = buildURL.appendingPathComponent(craftTarget)
+        let hasCraftMaster = fm.fileExists(atPath: craftMasterDir.path)
+        let configureCraft = reconfigureCraft || !hasCraftMaster || !fm.fileExists(atPath: craftTargetURL.path)
 
-        if !fm.fileExists(atPath: craftMasterDir.path) || reconfigureCraft {
+        if configureCraft {
             stopwatch.record("KDE Craft Setup")
 
-            if fm.fileExists(atPath: craftMasterDir.path) {
+            if hasCraftMaster {
                 Log.info("KDE Craft is already cloned.")
             } else {
                 Log.info("Cloning KDE Craft...")
@@ -192,29 +210,51 @@ struct Build: AsyncParsableCommand {
                     throw MacCrafterError.gitError("The referenced CraftMaster repository could not be cloned from \(craftMasterGitUrl) to \(craftMasterDir.path)")
                 }
             }
-            
+        }
+
+        let (settings, selectedBuildType) = try readBuildSettings(
+            at: craftMasterIni,
+            target: craftTarget,
+            craftMasterDirectory: craftMasterDir
+        )
+        let craftMasterArguments = [
+            "python3",
+            craftMasterPy.path,
+            "--config",
+            craftMasterIni.path,
+            "--target",
+            craftTarget,
+            "-c",
+        ]
+        let offlineOptions = offline ? ["--offline"] : []
+
+        func craft(_ arguments: [String]) async -> Int32 {
+            await mac_crafter.run("/usr/bin/env", craftMasterArguments + offlineOptions + arguments)
+        }
+
+        if configureCraft {
             Log.info("Configuring required KDE Craft blueprint repositories...")
             stopwatch.record("Craft Blueprints Configuration")
 
-            guard await shell("\(craftCommand) --add-blueprint-repository '\(kdeBlueprintsGitUrl)|\(kdeBlueprintsGitRef)|'") == 0 else {
+            guard await craft(["--add-blueprint-repository", settings.kdeBlueprintsRepository]) == 0 else {
                 throw MacCrafterError.craftError("Error adding KDE blueprint repository.")
             }
 
-            guard await shell("\(craftCommand) --add-blueprint-repository '\(clientBlueprintsGitUrl)|\(clientBlueprintsGitRef)|'") == 0 else {
+            guard await craft(["--add-blueprint-repository", settings.clientBlueprintsRepository]) == 0 else {
                 throw MacCrafterError.craftError("Error adding Nextcloud Client blueprint repository.")
             }
-            
+
             Log.info("Crafting KDE Craft...")
             stopwatch.record("Craft Crafting")
 
-            guard await shell("\(craftCommand) craft") == 0 else {
+            guard await craft(["craft"]) == 0 else {
                 throw MacCrafterError.craftError("Error crafting KDE Craft.")
             }
             
             Log.info("Crafting Nextcloud Desktop Client dependencies...")
             stopwatch.record("Nextcloud Client Dependencies Crafting")
 
-            guard await shell("\(craftCommand) --install-deps \(craftBlueprintName)") == 0 else {
+            guard await craft(["--install-deps"] + craftBuildTestsOptions + [craftBlueprintName]) == 0 else {
                 throw MacCrafterError.craftError("Error installing dependencies.")
             }
         } else {
@@ -224,11 +264,11 @@ struct Build: AsyncParsableCommand {
         var craftOptions = [
             "\(craftBlueprintName).srcDir=\(repoRootURL.path)",
             "\(craftBlueprintName).osxArchs=\(arch)",
-            "\(craftBlueprintName).buildTests=\(buildTests ? "True" : "False")",
+            "\(craftBlueprintName).buildType=\(selectedBuildType)",
             "\(craftBlueprintName).buildMacOSBundle=\(disableAppBundle ? "False" : "True")",
             "\(craftBlueprintName).buildFileProviderModule=\(buildFileProviderModule ? "True" : "False")"
         ]
-        
+
         if let overrideServerUrl {
             craftOptions.append("\(craftBlueprintName).overrideServerUrl=\(overrideServerUrl)")
             craftOptions.append("\(craftBlueprintName).forceOverrideServerUrl=\(forceOverrideServerUrl ? "True" : "False")")
@@ -268,8 +308,7 @@ struct Build: AsyncParsableCommand {
             buildCommandLineClient: disableCommandLineClient == false
         )
         
-        let clientBuildURL = buildURL
-            .appendingPathComponent(craftTarget)
+        let clientBuildURL = craftTargetURL
             .appendingPathComponent("build")
             .appendingPathComponent(craftBlueprintName)
 
@@ -310,11 +349,11 @@ struct Build: AsyncParsableCommand {
             }
         }
         
-        let buildMode = fullRebuild ? "-i" : disableAppBundle ? "--compile" : "--compile --install"
-        let offlineMode = offline ? "--offline" : ""
-        let allOptionsString = craftOptions.map({ "--options \"\($0)\"" }).joined(separator: " ")
+        let buildMode = fullRebuild ? ["-i"] : disableAppBundle ? ["--compile"] : ["--compile", "--install"]
+        let options = craftOptions.flatMap { ["--options", $0] } + craftBuildTestsOptions
+        let buildArguments = craftBuildTypeOptions + buildMode + options + [craftBlueprintName]
 
-        guard await shell("\(craftCommand) --buildtype \(buildType) \(buildMode) \(offlineMode) \(allOptionsString) \(craftBlueprintName)") == 0 else {
+        guard await craft(buildArguments) == 0 else {
             // Troubleshooting: This can happen because a CraftMaster repository was cloned which does not contain the commit defined in craftmaster.ini of this project due to use of customized forks.
             throw MacCrafterError.craftError("Error crafting Nextcloud Desktop Client.")
         }
@@ -322,7 +361,7 @@ struct Build: AsyncParsableCommand {
         // MARK: Debug Symbols
 
         let clientAppURL = clientBuildURL
-            .appendingPathComponent("image-\(buildType)-master")
+            .appendingPathComponent("image-\(selectedBuildType)-master")
             .appendingPathComponent("\(appName).app")
 
         // When building in dev mode, copy dSYM bundles into the build directory
@@ -340,7 +379,7 @@ struct Build: AsyncParsableCommand {
 
         if dev {
             let dSYM = clientBuildURL
-                .appendingPathComponent("image-\(buildType)-master-dbg")
+                .appendingPathComponent("image-\(selectedBuildType)-master-dbg")
                 .appendingPathComponent("\(appName).app.dSYM")
 
             let dSYMDestination = buildURL.appendingPathComponent("\(appName).app.dSYM")
@@ -368,7 +407,7 @@ struct Build: AsyncParsableCommand {
                 .appendingPathComponent("build")
                 .appendingPathComponent("shell_integration")
                 .appendingPathComponent("MacOSX")
-                .appendingPathComponent(buildType)
+                .appendingPathComponent(selectedBuildType)
 
             guard fm.fileExists(atPath: shellIntegrationBuildDir.path) else {
                 Log.info("Shell integration build directory not found, skipping extension dSYM copy: \(shellIntegrationBuildDir.path)")
