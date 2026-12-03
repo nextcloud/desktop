@@ -320,6 +320,15 @@ private Q_SLOTS:
         }
     }
 
+    void testFromJsonReadsApp()
+    {
+        const auto sharingActivity = OCC::Activity::fromActivityJson(QJsonObject{{u"app"_s, u"files_sharing"_s}}, account);
+        QCOMPARE(sharingActivity._app, u"files_sharing"_s);
+
+        const auto activityWithoutApp = OCC::Activity::fromActivityJson(QJsonObject{}, account);
+        QVERIFY(activityWithoutApp._app.isEmpty());
+    }
+
     void testRichParametersWithDashKeyeee()
     {
         QJsonParseError parseError;
