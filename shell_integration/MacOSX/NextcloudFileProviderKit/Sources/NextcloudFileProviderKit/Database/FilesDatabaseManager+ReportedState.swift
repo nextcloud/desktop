@@ -121,7 +121,12 @@ extension FilesDatabaseManager {
 extension ItemMetadata {
     /// Whether handing this value to the system delivers the state of `stored`, as far as the system can see it.
     func deliversSameState(as stored: any ItemMetadata) -> Bool {
-        hasSameLocation(as: stored)
+        // The system receives the type derived from the raw one, which a MIME type leaves to the file name.
+        guard contentType == stored.contentType || Item.contentType(for: self) == Item.contentType(for: stored) else {
+            return false
+        }
+
+        return hasSameLocation(as: stored)
             && isInSameDatabaseStoreableRemoteState(stored)
             && e2eEncrypted == stored.e2eEncrypted
             && downloaded == stored.downloaded

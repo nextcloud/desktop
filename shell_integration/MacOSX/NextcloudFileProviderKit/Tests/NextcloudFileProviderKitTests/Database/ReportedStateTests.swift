@@ -6,6 +6,7 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudKit
 import Testing
+import UniformTypeIdentifiers
 
 extension DatabaseTestSuites {
     ///
@@ -174,6 +175,43 @@ extension DatabaseTestSuites {
 
             #expect(manager.pendingWorkingSetChanges(since: passedAnchor)?.updated.map(\.ocId) == ["row"])
             #expect(manager.itemMetadata(ocId: "row")?.etag == "newer")
+        }
+
+        ///
+        /// A download can store a detected content type for a version whose listing carries another one. The listing
+        /// hands over its own type, so the system does not hold the stored state.
+        ///
+        @Test func aHandOverOfAnotherContentTypeLeavesTheStoredStatePending() throws {
+            var alias = makeRow(syncTime: 1000)
+            alias.contentType = UTType.aliasFile.identifier
+            manager.addItemMetadata(alias)
+            var relisted = alias
+            relisted.contentType = "application/octet-stream"
+            relisted.syncTime = Date(timeIntervalSinceReferenceDate: 1100)
+            let handed = try #require(manager.persistPaginatedMetadata(target: nil, children: [relisted])?.first)
+            #expect(handed.contentType == relisted.contentType)
+            #expect(manager.itemMetadata(ocId: "row")?.contentType == alias.contentType)
+
+            manager.markReported([handed])
+
+            let passedAnchor = Date(timeIntervalSinceReferenceDate: 1200)
+            #expect(manager.pendingWorkingSetChanges(since: passedAnchor)?.updated.map(\.contentType) == [alias.contentType])
+        }
+
+        ///
+        /// Raw content types the system receives as the same type deliver the same state: a MIME type is not a
+        /// type identifier, so the system derives the type of both from the file name.
+        ///
+        @Test func rawContentTypesTheSystemReceivesAlikeDeliverTheSameState() throws {
+            var row = makeRow(syncTime: 1000)
+            row.contentType = ""
+            try manager.insertForTesting(row)
+            var listed = row
+            listed.contentType = "text/plain"
+
+            manager.markReported([listed])
+
+            #expect(manager.isReportedForTesting(ocId: "row"))
         }
 
         @Test func markingAnUnknownItemOrNothingWritesNothing() throws {
