@@ -36,6 +36,12 @@ public:
         ++checkConnectivityCount;
     }
 
+    // Records a failed check, which starts the retry backoff.
+    void failConnectivityCheck()
+    {
+        slotConnectionValidatorResult(ConnectionValidator::Timeout, {});
+    }
+
     int checkConnectivityCount = 0;
 };
 
@@ -94,6 +100,23 @@ private Q_SLOTS:
 
         QCOMPARE(accountState.state(), AccountState::Disconnected);
         QCOMPARE(accountState.checkConnectivityCount, checksAfterCreation + 1);
+    }
+
+    void networkChangeChecksConnectivityDuringRetryBackoff()
+    {
+        ConnectivityCountingAccountState accountState(createPushAccount());
+        QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
+        accountState.failConnectivityCheck();
+        QCOMPARE(accountState.state(), AccountState::NetworkError);
+        const auto checksAfterFailure = accountState.checkConnectivityCount;
+
+        // The periodic check waits for the backoff to expire.
+        QVERIFY(QMetaObject::invokeMethod(&accountState, "slotCheckConnection"));
+        QCOMPARE(accountState.checkConnectivityCount, checksAfterFailure);
+
+        accountState.systemOnlineConfigurationChanged();
+        QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
+        QCOMPARE(accountState.checkConnectivityCount, checksAfterFailure + 1);
     }
 
     void connectedAccountWithReadyPushSkipsPeriodicCheck()

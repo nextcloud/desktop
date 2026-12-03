@@ -281,6 +281,8 @@ void AccountState::trySignIn()
 
 void AccountState::systemOnlineConfigurationChanged()
 {
+    // A network that just became reachable is checked right away instead of after the retry backoff.
+    _lastCheckConnectionTimer.invalidate();
     QMetaObject::invokeMethod(this, "slotCheckConnection", Qt::QueuedConnection);
 }
 
