@@ -30,6 +30,9 @@ struct WorkingSetScanState {
     /// Per item an earlier pass which stopped early found missing but could not decide about, the pass which first found it missing.
     var deletionCandidates: [String: Int] = [:]
 
+    /// The deletion candidates whose tombstones could not be revived. A listing does not take them for deletions concluded earlier.
+    var unrevivedCandidates: Set<String> = []
+
     /// The directories whose listings tombstoned a live row, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and a later pass decides.
     var tombstoningChains: Set<String> = []
 

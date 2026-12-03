@@ -114,12 +114,14 @@ extension FilesDatabaseManager {
     ///
     /// A row the system had right before its tombstone keeps its mark across the revive, so the derivation does not report it again.
     ///
-    func reviveTombstones(ocIds: [String]) {
+    /// - Returns: Whether the write succeeded.
+    ///
+    func reviveTombstones(ocIds: [String]) -> Bool {
         guard !ocIds.isEmpty else {
-            return
+            return true
         }
 
-        write("Could not revive the tombstones of a pass which stopped early.", durability: .relaxed) { db in
+        return write("Could not revive the tombstones of a pass which stopped early.", durability: .relaxed) { db in
             for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
                 try ItemMetadataRecord
                     .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.Columns.deleted == true)
@@ -130,7 +132,8 @@ extension FilesDatabaseManager {
                     .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn - 2)
                     .updateAll(db, ItemMetadataRecord.reportedRevisionColumn.set(to: ItemMetadataRecord.revisionColumn))
             }
-        }
+            return true
+        } ?? false
     }
 
     /// Whether a live materialized item is stored anywhere below the directory at `remotePath`, or `nil` when the read fails.

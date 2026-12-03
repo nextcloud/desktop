@@ -205,7 +205,8 @@ children of a directory least recently covered first, so listings which
 outlast the budget every time do not keep their siblings waiting. An item a
 cut pass found missing is reported deleted by a later pass which finds it
 missing again once the whole tree has been covered since the first: had it
-moved, a listing since would have returned it. Once the
+moved, a listing since would have returned it. A tombstone the pass could
+not revive is kept out of the delivered changes until a revive succeeds. Once the
 last batch of the pass is acknowledged, the extension signals the working
 set itself after a delay (5 seconds), so the folder enumerations the
 framework queued meanwhile get their turn first. The request and the record

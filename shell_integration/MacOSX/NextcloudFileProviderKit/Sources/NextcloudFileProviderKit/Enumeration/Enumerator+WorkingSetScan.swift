@@ -52,7 +52,11 @@ extension Enumerator {
                 let serverChanges = await scanMaterialisedItemsForRemoteChanges()
                 dbManager.workingSetResumeRequest.record(serverChanges.stoppedAtDeadline)
                 let localChanges = dbManager.pendingWorkingSetChanges(since: date)
-                let pendingLocalChanges = localChanges ?? ([], [])
+                // A tombstone which a pass that stopped early could not revive is not a deletion.
+                let unrevived = dbManager.workingSetScanProgress.unrevived
+                let pendingLocalChanges = localChanges.map { changes in
+                    (updated: changes.updated, deleted: changes.deleted.filter { !unrevived.contains($0.ocId) })
+                } ?? (updated: [], deleted: [])
                 // Only a failed local read keeps the incoming anchor: the pending local changes are derived from the anchor date, so advancing past a read which failed would lose them. A failed remote read does not hold the anchor back. Remote changes are found by comparing the server with the stored rows, not by date, and a directory whose listing failed is forgotten by the scan, so it is listed again on the next pass either way. Keeping the anchor made the next pass re-derive and re-deliver everything since the old date.
                 let hadFailure = serverChanges.storeUnreadable || localChanges == nil
 
@@ -174,7 +178,7 @@ extension Enumerator {
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             deadline: ContinuousClock.now + scanLimits.listingBudget
         )
-        (state.pass, state.coveredBefore, state.deletionCandidates) = dbManager.workingSetScanProgress.begin()
+        (state.pass, state.coveredBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
         _ = await listDirectory(
@@ -187,6 +191,7 @@ extension Enumerator {
         )
 
         var deletionCandidates: [String: Int] = [:]
+        var unrevived = state.unrevivedCandidates
 
         if state.stoppedAtDeadline {
             // A tombstone whose name a live item with another identifier took is decided now: revived, it would put two items at one path.
@@ -202,7 +207,12 @@ extension Enumerator {
 
             if !undecided.isEmpty {
                 logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count)"])
-                dbManager.reviveTombstones(ocIds: undecided.map(\.ocId))
+                let undecidedOcIds = Set(undecided.map(\.ocId))
+                if dbManager.reviveTombstones(ocIds: Array(undecidedOcIds)) {
+                    unrevived.subtract(undecidedOcIds)
+                } else {
+                    unrevived.formUnion(undecidedOcIds)
+                }
                 state.forgotten.formUnion(state.tombstoningChains)
             }
 
@@ -213,10 +223,13 @@ extension Enumerator {
             for missing in undecided where !state.survivingOcIds.contains(missing.ocId) {
                 deletionCandidates[missing.ocId] = state.deletionCandidates[missing.ocId] ?? state.pass
             }
+            unrevived.formIntersection(deletionCandidates.keys)
         }
 
         var deletions = expandMissingDirectories(state: &state)
-        dbManager.workingSetScanProgress.end(coverage: state.coverage, deletionCandidates: deletionCandidates, stoppedEarly: state.stoppedAtDeadline)
+        dbManager.workingSetScanProgress.end(
+            coverage: state.coverage, deletionCandidates: deletionCandidates, unrevived: unrevived, stoppedEarly: state.stoppedAtDeadline
+        )
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
         var seenUpdatedOcIds = Set<String>()
@@ -338,8 +351,10 @@ extension Enumerator {
         let changes = readResult.changes ?? ChangeSet()
         state.createdAndUpdated.append(contentsOf: changes.created + changes.updated)
         state.missing.append(contentsOf: changes.deleted)
-        state.alreadyDeletedOcIds.formUnion(changes.alreadyDeletedOcIds)
-        if changes.deleted.contains(where: { !changes.alreadyDeletedOcIds.contains($0.ocId) }) {
+        // A tombstone which a pass that stopped early could not revive is that pass's, not a deletion concluded earlier.
+        let alreadyDeletedOcIds = changes.alreadyDeletedOcIds.subtracting(state.unrevivedCandidates)
+        state.alreadyDeletedOcIds.formUnion(alreadyDeletedOcIds)
+        if changes.deleted.contains(where: { !alreadyDeletedOcIds.contains($0.ocId) }) {
             state.tombstoningChains.formUnion(ancestorOcIds + [ocId])
         }
 

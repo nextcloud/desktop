@@ -10,6 +10,8 @@ import Foundation
 ///
 /// An item which such a pass found missing, and could not tell deleted from moved into a part it did not list, is a deletion candidate, recorded with the pass which first found it missing. A later pass which finds it missing again reports it deleted once the whole tree has been covered since that pass: had it moved, a listing since would have returned it at its new place. A pass which did not stop early decides every deletion itself and clears the record.
 ///
+/// A candidate whose tombstone could not be revived keeps it in the store. Until a revive succeeds, its tombstone is neither delivered as a deletion nor taken by a listing for one concluded earlier.
+///
 /// Like ``ResumeRequest`` it lives with the domain, so the next pass uses it whichever enumerator runs it. After a restart of the extension the next pass walks in listing order and decides its candidates afresh.
 ///
 final class WorkingSetScanProgress: @unchecked Sendable {
@@ -17,20 +19,27 @@ final class WorkingSetScanProgress: @unchecked Sendable {
     private var lastPass = 0
     private var coveredSince: [String: Int] = [:]
     private var deletionCandidates: [String: Int] = [:]
+    private var unrevivedCandidates: Set<String> = []
 
-    /// Number a new pass, and return per directory the pass since which earlier passes covered its subtree, and per deletion candidate the pass which first found it missing.
-    func begin() -> (pass: Int, coveredSince: [String: Int], deletionCandidates: [String: Int]) {
+    /// The deletion candidates whose tombstones stand in the store.
+    var unrevived: Set<String> {
+        lock.withLock { unrevivedCandidates }
+    }
+
+    /// Number a new pass, and return per directory the pass since which earlier passes covered its subtree, per deletion candidate the pass which first found it missing, and the candidates whose tombstones stand.
+    func begin() -> (pass: Int, coveredSince: [String: Int], deletionCandidates: [String: Int], unrevived: Set<String>) {
         lock.withLock {
             lastPass += 1
-            return (lastPass, coveredSince, deletionCandidates)
+            return (lastPass, coveredSince, deletionCandidates, unrevivedCandidates)
         }
     }
 
     /// Record the coverage of the directories the pass just ended listed and the deletion candidates it leaves, or clear the record when it did not stop early.
-    func end(coverage: [String: Int], deletionCandidates: [String: Int], stoppedEarly: Bool) {
+    func end(coverage: [String: Int], deletionCandidates: [String: Int], unrevived: Set<String>, stoppedEarly: Bool) {
         lock.withLock {
             coveredSince = stoppedEarly ? coveredSince.merging(coverage) { _, thisPass in thisPass } : [:]
             self.deletionCandidates = stoppedEarly ? deletionCandidates : [:]
+            unrevivedCandidates = stoppedEarly ? unrevived : []
         }
     }
 }

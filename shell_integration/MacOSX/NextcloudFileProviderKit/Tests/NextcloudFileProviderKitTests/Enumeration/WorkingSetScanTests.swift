@@ -938,6 +938,36 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
     }
 
+    @Test func aTombstoneWhichAPassStoppingEarlyCouldNotReviveIsNotReportedAsADeletion() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        let f = makeFile("f", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one top-level directory, and c comes third.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        f.move(to: c)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        try manager.setRevivalFailureForTesting(true)
+
+        let first = try await pass(limits: limits)
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The revive failed.")
+        #expect(!first.deleted.contains("f"), "The tombstone of the root's listing is not delivered.")
+
+        let second = try await pass(from: first.anchor, limits: limits)
+        #expect(second.paths == ["", "/b"])
+        #expect(!second.deleted.contains("f"), "The standing tombstone is not taken for a deletion concluded earlier.")
+
+        try manager.setRevivalFailureForTesting(false)
+        let third = try await pass(from: second.anchor, limits: limits)
+        #expect(third.paths == ["", "/c"])
+        #expect(!third.deleted.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == c.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
+    }
+
     @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
         let a = makeFolder("a", in: rootItem)
         let c = makeFolder("c", in: rootItem)
