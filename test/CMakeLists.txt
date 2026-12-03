@@ -65,10 +65,7 @@ if (APPLE)
     add_subdirectory(macOS)
 endif()
 
-if (NOT APPLE)
-    nextcloud_add_test(SyncEngine)
-endif()
-
+nextcloud_add_test(SyncEngine)
 nextcloud_add_test(SyncVirtualFiles)
 add_dependencies(SyncVirtualFilesTest nextcloudsync_vfs_suffix)
 
