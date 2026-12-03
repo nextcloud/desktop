@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QMessageBox>
 #include <QScopeGuard>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -180,6 +181,23 @@ private Q_SLOTS:
 
         QVERIFY(!dialogShown);
         QVERIFY(QDir(destinationDir.path()).isEmpty());
+    }
+
+    void startupSyncDelaySpinBoxRoundTrips()
+    {
+        ConfigFile cfgFile;
+        cfgFile.setStartupSyncDelay(std::chrono::seconds(90));
+
+        AdvancedSettings settings;
+        const auto spinBox = settings.findChild<QSpinBox *>(u"startupSyncDelaySpinBox"_s);
+        QVERIFY(spinBox);
+        QCOMPARE(spinBox->value(), 90);
+
+        spinBox->setValue(120);
+        QCOMPARE(ConfigFile().startupSyncDelay().count(), 120000);
+
+        spinBox->setValue(0);
+        QCOMPARE(ConfigFile().startupSyncDelay().count(), 0);
     }
 
     void completionAfterSettingsAreGoneIsIgnored()

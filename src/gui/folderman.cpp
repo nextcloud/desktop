@@ -1046,6 +1046,15 @@ void FolderMan::startScheduledSyncSoon()
     // Time since the last sync run counts against the delay
     msDelay = qMax(1ll, msDelay - msSinceLastSync);
 
+    if (!_startupSyncDelayApplied) {
+        _startupSyncDelayApplied = true;
+        const auto startupDelay = ConfigFile().startupSyncDelay();
+        if (startupDelay > std::chrono::milliseconds(0)) {
+            qCInfo(lcFolderMan) << "Delaying the first sync after startup by" << startupDelay.count() << "milliseconds";
+            msDelay = qMax(msDelay, static_cast<qint64>(startupDelay.count()));
+        }
+    }
+
     if (_nextSyncShouldStartImmediately) {
         _nextSyncShouldStartImmediately = false;
         qCInfo(lcFolderMan) << "Next sync is marked to start immediately, so setting the delay to '0'";

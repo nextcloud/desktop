@@ -402,6 +402,8 @@ private:
 
     bool _nextSyncShouldStartImmediately = false;
 
+    bool _startupSyncDelayApplied = false;
+
     QScopedPointer<SocketApi> _socketApi;
 #ifdef Q_OS_WIN
     NavigationPaneHelper _navigationPaneHelper;

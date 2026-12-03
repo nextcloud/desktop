@@ -697,6 +697,42 @@ private Q_SLOTS:
         QCOMPARE(FolderMan::instance()->map().count(), 0);
     }
 
+    void testStartupSyncDelay()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        QCOMPARE(ConfigFile().startupSyncDelay().count(), 0);
+        ConfigFile cfgFile;
+        cfgFile.setStartupSyncDelay(std::chrono::seconds(120));
+        QCOMPARE(ConfigFile().startupSyncDelay().count(), 120000);
+
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+        const auto stopTimer = qScopeGuard([this] {
+            _fm->_startScheduledSyncTimer.stop();
+            _fm->_scheduledFolders.clear();
+        });
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto folder = _fm->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+        QVERIFY(folder);
+
+        _fm->_scheduledFolders.enqueue(folder);
+        _fm->startScheduledSyncSoon();
+        QVERIFY(_fm->_startScheduledSyncTimer.isActive());
+        QVERIFY(_fm->_startScheduledSyncTimer.remainingTime() >= 100000);
+
+        _fm->_startScheduledSyncTimer.stop();
+        _fm->_scheduledFolders.enqueue(folder);
+        _fm->startScheduledSyncSoon();
+        QVERIFY(_fm->_startScheduledSyncTimer.isActive());
+        QVERIFY(_fm->_startScheduledSyncTimer.remainingTime() < 5000);
+    }
+
     void testMacFileProviderModeEnabledConfig()
     {
         QTemporaryDir dir;

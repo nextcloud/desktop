@@ -230,6 +230,65 @@
         </layout>
        </widget>
       </item>
+      <item>
+       <widget class="QFrame" name="startupSyncDelaySeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="horizontalLayoutWidget_startupSyncDelay" native="true">
+        <layout class="QHBoxLayout" name="startupSyncDelayRow">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="startupSyncDelayLabel">
+           <property name="text">
+            <string>Delay first sync after startup</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSpinBox" name="startupSyncDelaySpinBox">
+           <property name="minimum">
+            <number>0</number>
+           </property>
+           <property name="maximum">
+            <number>3600</number>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="startupSyncDelayUnitLabel">
+           <property name="text">
+            <string>seconds (0 = no delay)</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="startupSyncDelaySpacer">
+           <property name="orientation">
+            <enum>Qt::Orientation::Horizontal</enum>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+      </item>
      </layout>
     </widget>
    </item>

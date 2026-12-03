@@ -221,6 +221,8 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->existingFolderLimitLabel->setWordWrap(true);
     _ui->stopExistingFolderNowBigSyncLabel->setWordWrap(true);
     _ui->labelInterval->setWordWrap(true);
+    _ui->startupSyncDelayLabel->setWordWrap(true);
+    _ui->startupSyncDelayUnitLabel->setWordWrap(true);
     _ui->newExternalStorageLabel->setWordWrap(true);
     _ui->moveFilesToTrashLabel->setWordWrap(true);
     _ui->showInExplorerNavigationPaneLabel->setWordWrap(true);
@@ -229,6 +231,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->existingFolderLimitRow->setStretch(0, 1);
     _ui->stopExistingFolderNowBigSyncRow->setStretch(0, 1);
     _ui->remotePollIntervalRow->setStretch(2, 1);
+    _ui->startupSyncDelayRow->setStretch(2, 1);
     _ui->newExternalStorageRow->setStretch(0, 1);
     _ui->moveFilesToTrashRow->setStretch(0, 1);
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
@@ -248,6 +251,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
     connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
+    connect(_ui->startupSyncDelaySpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotStartupSyncDelayChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
     connect(_ui->debugArchiveButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotCreateDebugArchive);
 
@@ -353,6 +357,8 @@ void AdvancedSettings::loadMiscSettings()
 
     const auto interval = cfgFile.remotePollInterval();
     _ui->remotePollIntervalSpinBox->setValue(static_cast<int>(interval.count() / 1000));
+    const auto startupDelay = cfgFile.startupSyncDelay();
+    _ui->startupSyncDelaySpinBox->setValue(static_cast<int>(startupDelay.count() / 1000));
     updatePollIntervalVisibility();
 }
 
@@ -455,6 +461,17 @@ void AdvancedSettings::slotRemotePollIntervalChanged(int seconds)
     ConfigFile cfgFile;
     std::chrono::milliseconds interval(seconds * 1000);
     cfgFile.setRemotePollInterval(interval);
+}
+
+void AdvancedSettings::slotStartupSyncDelayChanged(int seconds)
+{
+    if (_currentlyLoading) {
+        return;
+    }
+
+    ConfigFile cfgFile;
+    std::chrono::milliseconds delay(seconds * 1000);
+    cfgFile.setStartupSyncDelay(delay);
 }
 
 void AdvancedSettings::updatePollIntervalVisibility()
