@@ -203,10 +203,8 @@ extension Enumerator {
                 return
             }
 
-            // The state the pages come from: the row the first page wrote while it still holds the ETag that page listed, or what the token carried.
-            let listingState = cursor.index == 0
-                ? dbManager.itemMetadata(enumeratedItemIdentifier).flatMap { $0.etag == readResult.listedEtag ? FilesDatabaseManager.scanRemoteState(of: $0) : nil }
-                : cursor.remoteState
+            // The state the pages come from: the directory as the first page listed it, or what the token carried.
+            let listingState = cursor.index == 0 ? readResult.listedRemoteState : cursor.remoteState
             nextPage?.startedAt = listingStart
             nextPage?.remoteState = listingState
 
@@ -302,7 +300,7 @@ extension Enumerator {
     ///
     /// The listing the system asked for compared the directory's children with the stored rows, like a scan listing does. Deeper levels are covered by their own state and by the server's etag propagation, so the scan can skip the directory until its etag moves. Without this, every directory the system visits stays unreconciled until a change under its parent makes a pass list all of them at once.
     ///
-    /// Only the directory listed is recorded, never an ancestor: an ancestor's stored etag may have been refreshed by a listing of its own parent without its children having been compared, and recording it would hide a change below it for good. Left to the scan as well: the root container, which is listed on every pass; a mount point, whose state the scan keeps as the parent lists it, with the permissions the server rewrites there; a directory whose stored state moved on while its pages were read; and a directory with a child the scan would still descend into, that is a child which is visited or holds something materialised and whose state differs from its own reconciled state, or which has an external storage at or below it.
+    /// Only the directory listed is recorded, never an ancestor: an ancestor's stored etag may have been refreshed by a listing of its own parent without its children having been compared, and recording it would hide a change below it for good. Left to the scan as well: the root container, which is listed on every pass; a mount point, whose state the scan keeps as the parent lists it, with the permissions the server rewrites there; a directory whose stored state, ETag and permissions, is not the state its listing reported; and a directory with a child the scan would still descend into, that is a child which is visited or holds something materialised and whose state differs from its own reconciled state, or which has an external storage at or below it.
     ///
     /// - Parameter stateAtListingStart: The directory's state as the listing's first page reported it; `nil` for a continuation from a build which did not record it.
     ///
@@ -315,7 +313,7 @@ extension Enumerator {
         }
 
         guard let stateAtListingStart, FilesDatabaseManager.scanRemoteState(of: directory) == stateAtListingStart else {
-            logger.debug("Leaving a directory whose stored state moved on while its pages were read to the working-set scan.", [.item: directory.ocId, .url: serverUrl])
+            logger.debug("Leaving a directory whose stored state is not the one its pages listed to the working-set scan.", [.item: directory.ocId, .url: serverUrl])
             return
         }
 

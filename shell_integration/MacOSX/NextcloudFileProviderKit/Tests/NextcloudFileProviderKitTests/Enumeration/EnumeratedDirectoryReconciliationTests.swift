@@ -318,6 +318,22 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(stamp(a) == nil)
     }
 
+    @Test func aDirectoryWhoseRowHoldsPermissionsItsListingDidNotReportIsLeftToTheScan() async throws {
+        let a = makeFolder("a", in: rootItem)
+        makeFile("f", in: a)
+        try await enumerate(rootItem)
+        // The server answered a's listing before a's permissions changed at the same ETag, and a listing of the root stored them before the answer was read.
+        var refreshed = try #require(manager.itemMetadata(ocId: a.identifier))
+        refreshed.permissions = "RGDNV"
+        remoteInterface.enumerateHandler = { [manager, refreshed] in
+            manager.addItemMetadata(refreshed)
+        }
+
+        try await enumerate(a)
+
+        #expect(stamp(a) == nil, "The listing reported the permissions before the change.")
+    }
+
     @Test func theRootContainerIsNeverReconciledByItsEnumeration() async throws {
         makeFolder("a", in: rootItem)
 

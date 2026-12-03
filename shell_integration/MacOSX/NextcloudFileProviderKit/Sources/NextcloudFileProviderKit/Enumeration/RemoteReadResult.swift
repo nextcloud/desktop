@@ -43,9 +43,9 @@ struct RemoteReadResult {
     var entriesListed: Int?
 
     ///
-    /// The ETag the server listed for the directory read, when the response carried the directory itself.
+    /// The remote state of the directory read, its ETag and permissions as the server listed them, when the response carried the directory itself.
     ///
-    var listedEtag: String?
+    var listedRemoteState: String?
 
     init(
         metadatas: [SendableItemMetadata]? = nil,
@@ -53,13 +53,13 @@ struct RemoteReadResult {
         nextPage: EnumeratorPageResponse? = nil,
         error: NKError? = nil,
         entriesListed: Int? = nil,
-        listedEtag: String? = nil
+        listedRemoteState: String? = nil
     ) {
         self.metadatas = metadatas
         self.changes = changes
         self.nextPage = nextPage
         self.error = error
         self.entriesListed = entriesListed
-        self.listedEtag = listedEtag
+        self.listedRemoteState = listedRemoteState
     }
 }
