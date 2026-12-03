@@ -254,6 +254,13 @@ private:
 
     [[nodiscard]] bool checkNewDeleteConflict(const SyncFileItemPtr &item) const;
 
+    /** Keeps a new or modified local item whose folder was removed on the server.
+     *
+     * The item is not uploaded, which would bring the removed folder back, and it is not
+     * deleted, because the server never had this version of it.
+     */
+    [[nodiscard]] bool keepLocalItemInsideRemotelyDeletedFolder(const SyncFileItemPtr &item);
+
     qint64 _lastSyncTimestamp = 0;
 
     QueryMode _queryServer = QueryMode::NormalQuery;

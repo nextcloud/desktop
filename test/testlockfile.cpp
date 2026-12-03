@@ -1239,10 +1239,11 @@ private Q_SLOTS:
 
         cleanUpHelper();
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem, {u"parent"_s, u"parent/child"_s, u"parent/child/.~lock.hello.odt#"_s, u"parent/child/hello.odt"_s});
-        QVERIFY(!fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(nGET, 0);
-        QCOMPARE(nPUT, 1);
-        fakeFolder.syncJournal().wipeErrorBlacklistCategory(OCC::SyncJournalErrorBlacklistRecord::Normal);
+        // the modified file is kept locally instead of being uploaded into the removed folder
+        QCOMPARE(nPUT, 0);
+        QVERIFY(fakeFolder.currentLocalState().find(u"parent/child/hello.odt"_s));
 
         fakeFolder.remoteModifier().mkdir(u"parent/child"_s);
         cleanUpHelper();
