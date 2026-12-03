@@ -1,16 +1,16 @@
-# This workflow is provided via the organization template repository
-#
-# https://github.com/nextcloud/.github
-# https://docs.github.com/en/actions/learn-github-actions/sharing-workflows-with-your-organization
-#
-# SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: MIT
 
-name: Block unconventional commits
+name: Commits
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, closed]
+    types: 
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - closed
 
 permissions:
   contents: read
@@ -20,9 +20,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  block-unconventional-commits:
+  commit-message-check:
+    name: Block Fixup and Squash
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
-    name: Block unconventional commits
+
+    runs-on: ubuntu-latest-low
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Check
+        uses: skjnldsv/block-fixup-merge-action@c138ea99e45e186567b64cf065ce90f7158c236a # v2
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+  block-unconventional-commits:
+    name: Block Unconventional
+    if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
 
     runs-on: ubuntu-latest-low
 

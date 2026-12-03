@@ -15,6 +15,14 @@ nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
 
 if(TARGET nextcloud AND BUILD_OWNCLOUD_OSX_BUNDLE)
+    add_test(NAME CommandLineClientInBundleTest
+        COMMAND ${CMAKE_COMMAND}
+            "-DAPP_EXECUTABLE=$<TARGET_FILE:nextcloud>"
+            "-DCOMMAND_LINE_CLIENT=$<TARGET_FILE_DIR:nextcloud>/${APPLICATION_EXECUTABLE}cmd"
+            "-DEXPECT_COMMAND_LINE_CLIENT=${BUILD_COMMAND_LINE_CLIENT}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/checkcommandlineclient.cmake"
+    )
+
     add_test(NAME SparkleInfoPlistKeysTest
         COMMAND ${CMAKE_COMMAND}
             "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"

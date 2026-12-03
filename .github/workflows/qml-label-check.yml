@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: QML Label component check
+name: QML
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, closed]
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
-    name: QML Label component check
+    name: Label Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
