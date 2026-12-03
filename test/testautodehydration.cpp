@@ -104,8 +104,8 @@ private Q_SLOTS:
         QTest::addColumn<bool>("inUse");
         QTest::addColumn<bool>("selected");
 
-        const auto threshold = std::chrono::duration_cast<std::chrono::seconds>(unusedFor).count();
-        const auto beyond = std::chrono::duration_cast<std::chrono::seconds>(beyondThreshold).count();
+        const qint64 threshold = std::chrono::duration_cast<std::chrono::seconds>(unusedFor).count();
+        const qint64 beyond = std::chrono::duration_cast<std::chrono::seconds>(beyondThreshold).count();
         const auto unspecified = Optional<PinState>(PinState::Unspecified);
 
         QTest::newRow("unused for longer") << unspecified << beyond << true << false << true;
