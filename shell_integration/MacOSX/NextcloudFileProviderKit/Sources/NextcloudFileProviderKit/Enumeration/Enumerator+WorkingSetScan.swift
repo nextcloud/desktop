@@ -133,9 +133,11 @@ extension Enumerator {
     /// unfinished chains are not recorded, so the next pass, asked for once this one's batches are
     /// acknowledged, resumes there. Such a pass cannot tell a deletion from a move into a part it did
     /// not reach, so it revives the tombstones it wrote and forgets the directories which wrote them,
-    /// and the next pass decides. It reports deleted only an item whose name a live item with another
-    /// identifier took, because reviving it would leave two items at one path, and an item whose row
-    /// was a tombstone before the listing, because its deletion was concluded earlier.
+    /// and a later pass decides. It reports deleted only an item whose name a live item with another
+    /// identifier took, because reviving it would leave two items at one path, an item whose row
+    /// was a tombstone before the listing, because its deletion was concluded earlier, and an item
+    /// missing since a pass before the one since which the whole tree is covered
+    /// (``WorkingSetScanProgress``), because a move would have shown since.
     ///
     /// The returned changes are reported to the working-set change observer directly. Relying on
     /// ``FilesDatabaseManager/pendingWorkingSetChanges(since:)`` alone to re-derive the report from
@@ -172,7 +174,7 @@ extension Enumerator {
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             deadline: ContinuousClock.now + scanLimits.listingBudget
         )
-        (state.pass, state.coveredBefore) = dbManager.workingSetScanProgress.begin()
+        (state.pass, state.coveredBefore, state.deletionCandidates) = dbManager.workingSetScanProgress.begin()
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
         _ = await listDirectory(
@@ -184,26 +186,37 @@ extension Enumerator {
             state: &state
         )
 
+        var deletionCandidates: [String: Int] = [:]
+
         if state.stoppedAtDeadline {
             // A tombstone whose name a live item with another identifier took is decided now: revived, it would put two items at one path.
             let replacedOcIds = Set(state.missing.filter { missing in
                 !state.survivingOcIds.contains(missing.ocId)
                     && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) == true
             }.map(\.ocId))
-            let decidedOcIds = replacedOcIds.union(state.alreadyDeletedOcIds)
+            // So is one missing since before the pass since which the whole tree is covered: had it moved, a listing since would have returned it.
+            let treeCoveredSince = state.coverage[NSFileProviderItemIdentifier.rootContainer.rawValue] ?? 0
+            let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
+            let decidedOcIds = replacedOcIds.union(state.alreadyDeletedOcIds).union(settledOcIds)
             let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; the next pass decides what was deleted.", [.name: "\(undecided.count)"])
+                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count)"])
                 dbManager.reviveTombstones(ocIds: undecided.map(\.ocId))
                 state.forgotten.formUnion(state.tombstoningChains)
             }
 
             state.missing.removeAll { !decidedOcIds.contains($0.ocId) }
+
+            // A candidate stays one from the pass which first found it missing until a pass decides it or meets it alive.
+            deletionCandidates = state.deletionCandidates.filter { !decidedOcIds.contains($0.key) && !state.survivingOcIds.contains($0.key) }
+            for missing in undecided where !state.survivingOcIds.contains(missing.ocId) {
+                deletionCandidates[missing.ocId] = state.deletionCandidates[missing.ocId] ?? state.pass
+            }
         }
 
         var deletions = expandMissingDirectories(state: &state)
-        dbManager.workingSetScanProgress.end(coverage: state.coverage, stoppedEarly: state.stoppedAtDeadline)
+        dbManager.workingSetScanProgress.end(coverage: state.coverage, deletionCandidates: deletionCandidates, stoppedEarly: state.stoppedAtDeadline)
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
         var seenUpdatedOcIds = Set<String>()

@@ -27,7 +27,10 @@ struct WorkingSetScanState {
     /// Per directory this pass listed, the pass since which its subtree is covered: this one, or an earlier one for a part below it this pass did not list.
     var coverage: [String: Int] = [:]
 
-    /// The directories whose listings tombstoned a live row, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and the next pass decides.
+    /// Per item an earlier pass which stopped early found missing but could not decide about, the pass which first found it missing.
+    var deletionCandidates: [String: Int] = [:]
+
+    /// The directories whose listings tombstoned a live row, and their ancestors. A pass which stopped early cannot tell a deletion from a move into a part it did not reach, so it revives the tombstones and forgets these, and a later pass decides.
     var tombstoningChains: Set<String> = []
 
     /// Rows of ``missing`` which were tombstones before this pass listed them. Their deletion was concluded earlier, so a pass which stopped early reports it instead of reviving the row.

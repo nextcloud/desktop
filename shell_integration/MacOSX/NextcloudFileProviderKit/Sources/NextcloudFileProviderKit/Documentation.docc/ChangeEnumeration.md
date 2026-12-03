@@ -196,13 +196,16 @@ is still taken, so every pass completes at least one chain. The changes
 found so far are delivered and the anchor advances. Such a pass reports no
 deletions, because it cannot tell a deletion from a move into a part it did
 not reach: it revives the tombstones it wrote and forgets the directories
-which wrote them, and the next pass decides. The directories on the
+which wrote them, and a later pass decides. The directories on the
 unfinished chains keep no reconciled state, so the next pass resumes there
 and skips what the previous one completed. Each directory a pass listed is
 recorded with the pass since which its subtree has been listed as far as the
 scan descends (`WorkingSetScanProgress`), and the next pass walks the
 children of a directory least recently covered first, so listings which
-outlast the budget every time do not keep their siblings waiting. Once the
+outlast the budget every time do not keep their siblings waiting. An item a
+cut pass found missing is reported deleted by a later pass which finds it
+missing again once the whole tree has been covered since the first: had it
+moved, a listing since would have returned it. Once the
 last batch of the pass is acknowledged, the extension signals the working
 set itself after a delay (5 seconds), so the folder enumerations the
 framework queued meanwhile get their turn first. The request and the record

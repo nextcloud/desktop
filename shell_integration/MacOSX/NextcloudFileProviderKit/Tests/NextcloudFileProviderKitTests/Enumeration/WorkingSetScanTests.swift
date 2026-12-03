@@ -886,6 +886,58 @@ struct WorkingSetScanTests {
         #expect(reported, "The new file in c is found.")
     }
 
+    @Test func aDeletionIsReportedWhenEveryPassStopsEarly() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let f = makeFile("f", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        rootItem.removeChild(f)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var anchor = anchor
+        var deletedInPass: Int?
+
+        for passNumber in 1 ... 4 where deletedInPass == nil {
+            let cut = try await pass(from: anchor, limits: limits)
+            #expect(cut.paths.count == 2, "Every pass stops early.")
+            if cut.deleted.contains("f") {
+                deletedInPass = passNumber
+            }
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(deletedInPass == 3, "Once a and b were both listed since f was first found missing, neither can hold it.")
+    }
+
+    @Test func aMoveIntoTheSiblingWhichPassesStoppingEarlyReachLastIsNotReportedAsADeletion() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        let f = makeFile("f", in: rootItem)
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        // The second pass finds f missing again before any pass has reached c.
+        f.move(to: c)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var anchor = anchor
+        var deleted = Set<String>()
+
+        for _ in 1 ... 3 {
+            let cut = try await pass(from: anchor, limits: limits)
+            deleted.formUnion(cut.deleted)
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(!deleted.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == c.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
+    }
+
     @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
         let a = makeFolder("a", in: rootItem)
         let c = makeFolder("c", in: rootItem)
