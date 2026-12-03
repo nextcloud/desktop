@@ -22,7 +22,7 @@ WizardStyledWindow {
     minimizable: true
     width: Style.accountWizardWindowWidth
     height: compactHeight
-    minimumWidth: wizardFrame.implicitWidth
+    minimumWidth: Math.max(Style.accountWizardWidth, wizardFrame.implicitWidth)
     minimumHeight: wizardFrame.implicitHeight
 
     title: ""
