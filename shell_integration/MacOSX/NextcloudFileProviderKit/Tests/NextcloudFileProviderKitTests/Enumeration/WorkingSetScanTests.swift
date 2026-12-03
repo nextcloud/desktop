@@ -999,7 +999,7 @@ struct WorkingSetScanTests {
         p.removeChild(g)
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/p", "/p/s"])
         #expect(!cut.reported.contains("f"), "f was deleted before the pass; reviving it would hand it back as live.")

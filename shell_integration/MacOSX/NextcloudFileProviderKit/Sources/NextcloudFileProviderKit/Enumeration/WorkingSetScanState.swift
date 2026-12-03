@@ -101,6 +101,7 @@ struct WorkingSetScanState {
     mutating func merge(_ subtree: WorkingSetScanState) {
         stoppedAtDeadline = stoppedAtDeadline || subtree.stoppedAtDeadline
         tombstoningChains.formUnion(subtree.tombstoningChains)
+        alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
         reachedDirectories.merge(subtree.reachedDirectories) { earlier, _ in earlier }
         createdAndUpdated.append(contentsOf: subtree.createdAndUpdated)
         survivingOcIds.formUnion(subtree.survivingOcIds)
