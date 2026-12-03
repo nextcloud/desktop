@@ -22,6 +22,8 @@ ItemDelegate {
 
     property bool isFileActivityList: false
 
+    property bool systemListStyle: false
+
     readonly property bool isChatActivity: model.objectType === "chat" || model.objectType === "room" || model.objectType === "call"
     readonly property bool isTalkReplyPossible: root.activityModel !== null && model.conversationToken !== ""
     property bool isTalkReplyOptionVisible: model.messageSent !== ""
@@ -46,6 +48,8 @@ ItemDelegate {
             id: activityContent
 
             adaptiveTextColor: root.activeFocus ? palette.highlightedText : palette.text
+            secondaryTextColor: root.activeFocus || !root.systemListStyle ? adaptiveTextColor : palette.placeholderText
+            systemListStyle: root.systemListStyle
 
             Layout.fillWidth: true
             Layout.minimumHeight: Style.minActivityHeight
