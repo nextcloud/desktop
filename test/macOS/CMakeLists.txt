@@ -9,6 +9,11 @@ nextcloud_add_test(FinderSyncPathNormalization)
 nextcloud_add_test(SystraySyncControlMacOS)
 nextcloud_add_test(MacSandboxUtility)
 
+if(BUILD_MACOS_APP_INTENTS)
+    nextcloud_add_test(SyncIntents)
+    set_source_files_properties(testsyncintents.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
+endif()
+
 nextcloud_add_test(CocoaInitializerMacOS)
 nextcloud_add_test(FinderSyncServiceBranding)
 nextcloud_add_test(LocalNetworkPermissionMacOS)

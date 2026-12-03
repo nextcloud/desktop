@@ -210,6 +210,11 @@ option(BUILD_SHELL_INTEGRATION_DOLPHIN "BUILD_SHELL_INTEGRATION_DOLPHIN" ON)
 # this options builds the nautilus (like) integration plugins
 option(BUILD_SHELL_INTEGRATION_NAUTILUS "BUILD_SHELL_INTEGRATION_NAUTILUS" ON)
 
+if(APPLE)
+    # this option builds the macOS Shortcuts, Siri, Spotlight and Focus filter actions (needs Xcode)
+    option(BUILD_MACOS_APP_INTENTS "BUILD_MACOS_APP_INTENTS" ON)
+endif()
+
 # this option builds the client
 option(BUILD_CLIENT "BUILD_CLIENT" ON)
 
