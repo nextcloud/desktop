@@ -90,9 +90,12 @@ auto setUpReportFolder(FakeFolder &fakeFolder)
             if (const auto quickWindow = qobject_cast<QQuickWindow *>(window)) {
                 for (const auto &imageName : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
                     if (const auto image = findItem(quickWindow->contentItem(), imageName)) {
-                        QTest::qWaitFor([image] {
+                        const auto finishedLoading = QTest::qWaitFor([image] {
                             return image->property("status").toInt() != imageLoadingStatus;
                         });
+                        if (!finishedLoading) {
+                            qWarning() << imageName << "is still loading while its window closes";
+                        }
                     }
                 }
             }
