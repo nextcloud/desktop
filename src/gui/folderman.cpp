@@ -792,6 +792,31 @@ void FolderMan::scheduleAllFolders()
     }
 }
 
+void FolderMan::setSyncPausedForAllFolders(bool paused)
+{
+    // For some reason we get the raw pointer from Folder::accountState()
+    // that's why we need a list of raw pointers for the call to contains
+    // later on...
+    const auto accounts = [=] {
+        const auto ptrList = AccountManager::instance()->accounts();
+        auto result = QList<AccountState *>();
+        result.reserve(ptrList.size());
+        std::transform(std::cbegin(ptrList), std::cend(ptrList), std::back_inserter(result), [](const AccountStatePtr &account) {
+            return account.data();
+        });
+        return result;
+    }();
+    const auto folders = map();
+    for (auto f : folders) {
+        if (accounts.contains(f->accountState())) {
+            f->setSyncPaused(paused);
+            if (paused) {
+                f->slotTerminateSync();
+            }
+        }
+    }
+}
+
 void FolderMan::forceSyncForFolder(Folder *folder)
 {
     // Terminate and reschedule any running sync
