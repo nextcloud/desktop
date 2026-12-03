@@ -10,6 +10,7 @@
 #include <QtConcurrent>
 
 #include "editlocallymanager.h"
+#include "filelockdescription.h"
 #include "folder.h"
 #include "folderman.h"
 #include "syncengine.h"
@@ -518,6 +519,17 @@ void EditLocallyJob::fileAlreadyLocked()
     Q_ASSERT(recordFetched);
     Q_ASSERT(rec.isValid());
     Q_ASSERT(rec._lockstate._locked);
+
+    const auto currentUserId = _accountState->account()->davUser();
+    if (FileLockDescription::isLockedByOthers(rec._lockstate, currentUserId)) {
+        qCInfo(lcEditLocallyJob()) << "File is locked by someone else, showing notification" << _relPath;
+        const auto lockOwner = FileLockDescription::ownerText(rec._lockstate, currentUserId, QDateTime::currentDateTime());
+        //: %1 is the name of the file locked by someone else, e.g. "report.docx"
+        fileLockProcedureComplete(tr("%1 is in use").arg(_fileName),
+                                  lockOwner + u'\n' + tr("Wait until the file is unlocked before you edit it, to avoid conflicting changes."),
+                                  false);
+        return;
+    }
 
     const auto remainingTimeInMinutes = fileLockTimeRemainingMinutes(rec._lockstate._lockTime, rec._lockstate._lockTimeout);
     const auto lockMessage = remainingTimeInMinutes < 0
