@@ -11,6 +11,7 @@
 #include "testhelper.h"
 #include "theme.h"
 
+#include <QDir>
 #include <QJsonArray>
 #include <QPointer>
 #include <QSignalSpy>
@@ -205,7 +206,8 @@ private Q_SLOTS:
         QCOMPARE(decoded->serverPath, target.serverPath);
         QCOMPARE(decoded->webUrl, target.webUrl);
 
-        const auto withoutPath = KRunnerFileMatcher::targetFromMatchId(KRunnerFileMatcher::matchId({.accountId = u"2"_s, .webUrl = target.webUrl}));
+        const auto withoutPath =
+            KRunnerFileMatcher::targetFromMatchId(KRunnerFileMatcher::matchId({.accountId = u"2"_s, .serverPath = {}, .webUrl = target.webUrl}));
         QVERIFY(withoutPath);
         QVERIFY(withoutPath->serverPath.isEmpty());
     }
@@ -234,13 +236,15 @@ private Q_SLOTS:
         QTest::addColumn<QUrl>("expectedUrl");
 
         const auto webUrl = QUrl(u"https://cloud.example/index.php/f/1"_s);
-        const auto localFiles = QStringList{u"/home/user/Nextcloud/Docs/a.pdf"_s, u"/home/user/Other/Docs/a.pdf"_s};
+        // The root path includes the drive on Windows, which keeps these paths absolute on every platform.
+        const auto root = QDir::rootPath();
+        const auto localFiles = QStringList{root + u"home/user/Nextcloud/Docs/a.pdf"_s, root + u"home/user/Other/Docs/a.pdf"_s};
         const auto openFolder = QString(KRunnerFileMatcher::openContainingFolderActionId);
         const auto openInBrowser = QString(KRunnerFileMatcher::openInBrowserActionId);
 
         QTest::newRow("default, local copy") << QString() << localFiles << QUrl::fromLocalFile(localFiles.first());
         QTest::newRow("default, no local copy") << QString() << QStringList() << webUrl;
-        QTest::newRow("folder, local copy") << openFolder << localFiles << QUrl::fromLocalFile(u"/home/user/Nextcloud/Docs"_s);
+        QTest::newRow("folder, local copy") << openFolder << localFiles << QUrl::fromLocalFile(root + u"home/user/Nextcloud/Docs"_s);
         QTest::newRow("folder, no local copy") << openFolder << QStringList() << webUrl;
         QTest::newRow("browser, local copy") << openInBrowser << localFiles << webUrl;
         QTest::newRow("unknown action") << u"delete"_s << localFiles << QUrl();
