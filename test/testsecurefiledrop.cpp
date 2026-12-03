@@ -322,6 +322,23 @@ private Q_SLOTS:
         QCOMPARE(metadata.files().first().encryptedFilename, file.encryptedFilename);
     }
 
+    void testMoveFileDropWithEmptyMimetype()
+    {
+        auto metadata = FolderMetadata(_account, u"/folder"_s, FolderMetadata::FolderType::Root);
+        QSignalSpy setupCompleteSpy(&metadata, &FolderMetadata::setupComplete);
+        QVERIFY(setupCompleteSpy.wait());
+
+        auto dropped = encryptedFile(u"test1.txt"_s, u"dropped"_s);
+        dropped.mimetype.clear();
+        appendFileDropEntry(metadata, dropped);
+
+        QVERIFY(metadata.moveFromFileDropToFiles());
+        QVERIFY(!metadata.isFileDropPresent());
+        QCOMPARE(metadata.files().size(), 1);
+        QCOMPARE(metadata.files().first().originalFilename, u"test1.txt"_s);
+        QCOMPARE(metadata.files().first().mimetype, "application/octet-stream"_ba);
+    }
+
     void testInvalidFileDropIsPreserved_data()
     {
         QTest::addColumn<QString>("originalFilename");
@@ -331,7 +348,6 @@ private Q_SLOTS:
 
         QTest::newRow("empty filename") << QString{} << QByteArray("application/octet-stream") << false << false;
         QTest::newRow("invalid filename") << u"../test1.txt"_s << QByteArray("application/octet-stream") << false << false;
-        QTest::newRow("missing mimetype") << u"test1.txt"_s << QByteArray{} << false << false;
         QTest::newRow("decryption failure") << u"test1.txt"_s << QByteArray("application/octet-stream") << true << false;
         QTest::newRow("valid then invalid entry") << u"../test1.txt"_s << QByteArray("application/octet-stream") << false << true;
     }
