@@ -21,8 +21,9 @@ extension Enumerator {
     /// the conversion leaves out on purpose, which are never handed over at all. A parent recovered for
     /// the page is not marked: it is not a child of the enumerated container. When the mark cannot be
     /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`. A page for
-    /// an invalidated enumerator may never be ingested, so it is handed over unmarked, also when the
-    /// invalidation lands while the marks are written.
+    /// an invalidated enumerator may never be ingested, so it is handed over without marking the rows it
+    /// delivers in their stored state, also when the invalidation lands while the marks are written. Rows it
+    /// delivers in another state are still repaired, as the system may take the page all the same.
     ///
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,

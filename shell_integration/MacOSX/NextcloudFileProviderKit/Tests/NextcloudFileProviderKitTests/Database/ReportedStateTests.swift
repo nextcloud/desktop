@@ -274,6 +274,31 @@ extension DatabaseTestSuites {
             }
         }
 
+        ///
+        /// A page abandoned while its marks are written may still reach the system. Its repairs commit, so a row it
+        /// delivers an older state of is reported again; only the marks of rows it delivers as stored are dropped.
+        ///
+        @Test func anAbandonedHandOverKeepsItsRepairs() throws {
+            let older = makeRow(syncTime: 1000)
+            var newer = older
+            newer.etag = "newer"
+            newer.syncTime = Date(timeIntervalSinceReferenceDate: 1200)
+            manager.addItemMetadata(newer)
+            manager.markReported([newer])
+            let same = makeRow(ocId: "same", syncTime: 1000)
+            try manager.insertForTesting(same)
+            let passedAnchor = Date(timeIntervalSinceReferenceDate: 1300)
+            #expect(try #require(manager.pendingWorkingSetChanges(since: passedAnchor)).updated.isEmpty)
+            let abandoned = InvalidationFlag()
+            try manager.setReportedStateWriteHandlerForTesting { abandoned.set() }
+
+            #expect(manager.markReported([older, same], unless: { abandoned.isSet }))
+
+            #expect(abandoned.isSet)
+            #expect(manager.pendingWorkingSetChanges(since: passedAnchor)?.updated.map(\.ocId) == ["row"])
+            #expect(manager.revisionsForTesting(ocId: "same")?.reported == nil)
+        }
+
         // MARK: - Derivation
 
         private let anchor = Date(timeIntervalSinceReferenceDate: 900)
