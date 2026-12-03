@@ -11,7 +11,7 @@ import TestInterface
 ///
 /// Follow-up pages of a folder enumeration requested with the token the server issued for the first page, which it can answer from the result set it cached then.
 ///
-/// Every test has its own database and mock server with pagination on and three entries per page: the folder, `f0` and `f1` on the first, `f2` to `f4` on the second. An earlier listing stored the folder and its children.
+/// Every test has its own database and a mock server of a release which caches its pages intact, with pagination on and three entries per page: the folder, `f0` and `f1` on the first, `f2` to `f4` on the second. An earlier listing stored the folder and its children.
 ///
 @Suite("Pagination token reuse")
 struct PaginationTokenReuseTests {
@@ -28,7 +28,6 @@ struct PaginationTokenReuseTests {
         manager = DatabaseTestSuites.makeManager(account: account)
         rootItem = MockRemoteItem.rootItem(account: account)
         remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
-        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 33"##)
         folder = MockRemoteItem(
             identifier: "folder", versionIdentifier: "folder-v1", name: "folder", remotePath: rootItem.remotePath + "/folder", directory: true,
             account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
@@ -46,6 +45,16 @@ struct PaginationTokenReuseTests {
             row.uploaded = true
             row.syncTime = old
             manager.addItemMetadata(row)
+        }
+        serve(release: "33.0.0")
+    }
+
+    /// Report the given `major.minor.micro` release in the mock's capabilities.
+    private func serve(release: String) {
+        for (key, value) in zip(["major", "minor", "micro"], release.split(separator: ".")) {
+            remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(
+                of: "\"\(key)\": [0-9]+", with: "\"\(key)\": \(value)", options: .regularExpression
+            )
         }
     }
 
@@ -92,5 +101,16 @@ struct PaginationTokenReuseTests {
         #expect(manager.itemMetadata(ocId: "f3")?.deleted == true, "The cached page still lists f3.")
         #expect(!observer.items.contains { $0.itemIdentifier.rawValue == "f3" })
         #expect(observer.items.count == 6)
+    }
+
+    @Test(arguments: [("31.0.10", false), ("31.0.11", true), ("32.0.1", false), ("32.0.2", true), ("33.0.0", true)])
+    func followUpPagesCarryTheTokenFromTheReleasesWhichCacheFoldersIntact(release: String, reusesToken: Bool) async throws {
+        serve(release: release)
+        let observer = try makeObserver()
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.count == 7)
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, reusesToken, reusesToken], "The folder and seven files at three per page.")
     }
 }

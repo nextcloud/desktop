@@ -2615,7 +2615,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(
             account: Self.account, rootItem: rootItem, pagination: true
         )
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
         remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
 
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 
@@ -2665,7 +2667,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             return child
         }
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
         remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
         remoteInterface.omitsTokenOnFollowUpPages = true
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 

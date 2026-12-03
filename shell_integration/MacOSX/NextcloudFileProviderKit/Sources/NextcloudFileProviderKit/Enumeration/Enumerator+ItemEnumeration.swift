@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
 @preconcurrency import FileProvider
+import NextcloudCapabilitiesKit
 import NextcloudKit
 
 ///
@@ -103,10 +104,12 @@ extension Enumerator {
 
             let serverMajorVersion = capabilities?.major ?? 0
             let supportsPagination = serverMajorVersion >= 31
+            // Without the token, the server lists every page afresh.
+            let reusesToken = capabilities.map(Self.servesIntactCachedPages) ?? false
 
             // Enable pagination by passing page settings if the server supports it.
             let pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
-                page: cursor.page,
+                page: reusesToken ? cursor.page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil
@@ -114,7 +117,7 @@ extension Enumerator {
             let readResult = await Self.readServerUrl(
                 serverUrl,
                 pageSettings: pageSettings,
-                cachedSince: cursor.startedAt,
+                cachedSince: reusesToken ? cursor.startedAt : nil,
                 account: account,
                 sourceMetadata: enumeratedItemMetadata,
                 remoteInterface: remoteInterface,
@@ -214,6 +217,19 @@ extension Enumerator {
         }
 
         return (index: response.index, total: response.total, page: page, startedAt: response.startedAt)
+    }
+
+    ///
+    /// Whether the server answers a follow-up page from the result set it cached for the first one with its folders still marked as collections.
+    ///
+    /// Releases before 31.0.11 and 32.0.2 drop the mark from cached pages, so their folders would be taken for files (nextcloud/server#53674, fixed by nextcloud/server#56035 and its backports nextcloud/server#56180 and nextcloud/server#56181).
+    ///
+    static func servesIntactCachedPages(_ capabilities: Capabilities) -> Bool {
+        switch capabilities.major {
+            case 31: (capabilities.minor, capabilities.patch) >= (0, 11)
+            case 32: (capabilities.minor, capabilities.patch) >= (0, 2)
+            default: capabilities.major > 32
+        }
     }
 
     ///
