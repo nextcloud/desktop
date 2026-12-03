@@ -115,13 +115,15 @@ void ServerNotificationHandler::slotNotificationsReceived(const QJsonDocument &j
             const auto richParamsKeys = richParams.keys();
             for(const auto &key : richParamsKeys) {
                 const auto parameterJsonObject = richParams.value(key).toObject();
-                activity._subjectRichParameters.insert(key, QVariant::fromValue(Activity::RichSubjectParameter{
-                                                    parameterJsonObject.value("type"_L1).toString(),
-                                                    parameterJsonObject.value("id"_L1).toString(),
-                                                    parameterJsonObject.value("name"_L1).toString(),
-                                                    QString(),
-                                                    QUrl()
-                                                     }));
+                activity._subjectRichParameters.insert(key,
+                                                       QVariant::fromValue(Activity::RichSubjectParameter{
+                                                           parameterJsonObject.value("type"_L1).toString(),
+                                                           parameterJsonObject.value("id"_L1).toString(),
+                                                           parameterJsonObject.value("name"_L1).toString(),
+                                                           QString(),
+                                                           QUrl(),
+                                                           parameterJsonObject.value("server"_L1).toString(),
+                                                       }));
             }
         }
 

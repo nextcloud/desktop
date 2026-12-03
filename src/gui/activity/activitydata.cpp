@@ -112,6 +112,7 @@ OCC::Activity Activity::fromActivityJson(const QJsonObject &json, const AccountP
                 parameterJsonObject.value("name"_L1).toString(),
                 parameterJsonObject.contains("path"_L1) ? parameterJsonObject.value("path"_L1).toString() : QString(),
                 richParamLink,
+                parameterJsonObject.value("server"_L1).toString(),
             });
 
             if (activity._objectType == "calendar"_L1 && activity._link.isEmpty()) {

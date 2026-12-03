@@ -87,6 +87,7 @@ struct RichSubjectParameter {
     Q_PROPERTY(QString name MEMBER name)
     Q_PROPERTY(QString path MEMBER path)
     Q_PROPERTY(QUrl link MEMBER link)
+    Q_PROPERTY(QString server MEMBER server)
 
 public:
     QString type;    // Required
@@ -94,6 +95,7 @@ public:
     QString name;    // Required
     QString path;    // Required (for files only)
     QUrl link;    // Optional (files only)
+    QString server; // Optional (users only): set for users of another server
 };
 
 struct TalkNotificationData {
