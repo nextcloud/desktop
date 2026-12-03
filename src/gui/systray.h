@@ -162,6 +162,7 @@ public Q_SLOTS:
 
     void createShareDialog(const QString &localPath, const QString &fileId = {});
     void createFileActivityDialog(const QString &localPath);
+    void createFileVersionsDialog(const QString &localPath);
     void showFileActionsDialog(const QString &localPath);
 
     #ifdef BUILD_FILE_PROVIDER_MODULE

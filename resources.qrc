@@ -14,6 +14,8 @@
         <file>src/gui/filedetails/FileDetailsView.qml</file>
         <file>src/gui/filedetails/FileDetailsWindow.qml</file>
         <file>src/gui/filedetails/FileTag.qml</file>
+        <file>src/gui/filedetails/FileVersionDelegate.qml</file>
+        <file>src/gui/filedetails/FileVersionsWindow.qml</file>
         <file>src/gui/filedetails/NCInputDateField.qml</file>
         <file>src/gui/filedetails/NCInputTextArea.qml</file>
         <file>src/gui/filedetails/NCInputTextField.qml</file>

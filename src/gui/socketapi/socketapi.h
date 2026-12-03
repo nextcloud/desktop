@@ -78,6 +78,7 @@ Q_SIGNALS:
     void shareCommandReceived(const QString &localPath, const QString &fileId);
     void fileActivityCommandReceived(const QString &localPath);
     void fileActionsCommandReceived(const QString &localPath);
+    void fileVersionsCommandReceived(const QString &localPath);
     void governanceLabelsCommandReceived(OCC::AccountPtr account, const QString &filePath, const QString &fileId);
     void resolveConflictCommandReceived(const QString &conflictedPath, const QString &basePath, const QString &baseName, const QString &folderAlias);
     void moveItemCommandReceived(const QString &localPath, const QString &defaultTarget);
@@ -152,6 +153,7 @@ private:
     Q_INVOKABLE void command_UNLOCK_FILE(const QString &localFile, OCC::SocketListener *listener);
     Q_INVOKABLE void command_FILE_ACTIONS(const QString &localFile, OCC::SocketListener *listener);
     Q_INVOKABLE void command_FILES_GOVERNANCE_LABELS(const QString &localFile, OCC::SocketListener *listener);
+    Q_INVOKABLE void command_FILE_VERSIONS(const QString &localFile, OCC::SocketListener *listener);
     Q_INVOKABLE void command_V2_HYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &job) const;
 
     void setFileLock(const QString &localFile, const SyncFileItem::LockStatus lockState) const;

@@ -222,6 +222,10 @@ QString contextMenuShareOptionsText() { return OCC::SocketApi::tr("Share options
 QString contextMenuOpenInBrowserText() { return OCC::SocketApi::tr("Open in browser"); }
 QString contextMenuCopyInternalLinkText() { return OCC::SocketApi::tr("Copy internal link"); }
 QString contextMenuFileActionsText() { return OCC::SocketApi::tr("File actions"); }
+QString contextMenuPreviousVersionsText()
+{
+    return OCC::SocketApi::tr("Previous versions …");
+}
 QString contextMenuLeaveShareText() { return OCC::SocketApi::tr("Leave this share"); }
 QString contextMenuApplyLabelsText() { return OCC::SocketApi::tr("Apply labels"); }
 QString contextMenuResolveConflictText() { return OCC::SocketApi::tr("Resolve conflict …"); }
@@ -238,6 +242,10 @@ QString contextMenuShareOptionsText() { return OCC::SocketApi::tr("Share Options
 QString contextMenuOpenInBrowserText() { return OCC::SocketApi::tr("Open in Browser"); }
 QString contextMenuCopyInternalLinkText() { return OCC::SocketApi::tr("Copy Internal Link"); }
 QString contextMenuFileActionsText() { return OCC::SocketApi::tr("File Actions"); }
+QString contextMenuPreviousVersionsText()
+{
+    return OCC::SocketApi::tr("Previous Versions …");
+}
 QString contextMenuLeaveShareText() { return OCC::SocketApi::tr("Leave This Share"); }
 QString contextMenuApplyLabelsText() { return OCC::SocketApi::tr("Apply Labels"); }
 QString contextMenuResolveConflictText() { return OCC::SocketApi::tr("Resolve Conflict …"); }
@@ -1489,6 +1497,19 @@ SocketApi::FileData SocketApi::FileData::parentFolder() const
     return FileData::get(QFileInfo(localPath).dir().path().toUtf8());
 }
 
+void SocketApi::command_FILE_VERSIONS(const QString &localFile, SocketListener *listener)
+{
+    Q_UNUSED(listener);
+
+    const auto fileData = FileData::get(localFile);
+    if (!fileData.folder) {
+        qCWarning(lcSocketApi) << "Unknown path" << localFile;
+        return;
+    }
+
+    Q_EMIT fileVersionsCommandReceived(fileData.localPath);
+}
+
 void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListener *listener)
 {
     listener->sendMessage(QStringLiteral("GET_MENU_ITEMS:BEGIN"), true);
@@ -1529,6 +1550,10 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
         if (!FileSystem::isDir(fileData.localPath)) {
             //: Name of the Activity file action.
             listener->sendMessage(QLatin1String("MENU_ITEM:ACTIVITY") + flagString + tr("Activity"));
+        }
+
+        if (isOnTheServer && !isE2eEncryptedPath && !record.isDirectory() && syncFolder->accountState()->account()->capabilities().filesVersioningAvailable()) {
+            listener->sendMessage(QLatin1String("MENU_ITEM:FILE_VERSIONS::") + contextMenuPreviousVersionsText());
         }
 
         DirectEditor* editor = getDirectEditorForLocalFile(fileData.localPath);

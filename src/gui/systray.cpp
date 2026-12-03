@@ -1034,6 +1034,36 @@ void Systray::createFileActionsDialogWithAccountState(const QString &localPath, 
     dialog->requestActivate();
 }
 
+void Systray::createFileVersionsDialog(const QString &localPath)
+{
+    if (!_trayEngine) {
+        qCWarning(lcSystray) << "Could not open file versions dialog for" << localPath << "as no tray engine was available";
+        return;
+    }
+
+    if (!FolderMan::instance()->folderForPath(localPath)) {
+        qCWarning(lcSystray) << "Could not open file versions dialog for" << localPath << "no responsible folder found";
+        return;
+    }
+
+    QQmlComponent fileVersionsQml(trayEngine(), QStringLiteral("qrc:/qml/src/gui/filedetails/FileVersionsWindow.qml"));
+    if (fileVersionsQml.isError()) {
+        qCWarning(lcSystray) << fileVersionsQml.errors();
+        return;
+    }
+
+    const auto dialog = qobject_cast<QQuickWindow *>(fileVersionsQml.createWithInitialProperties({{"localPath", localPath}}));
+    if (!dialog) {
+        qCWarning(lcSystray) << "File versions dialog resulted in creation of object that was not a window!";
+        return;
+    }
+
+    connect(dialog, &QQuickWindow::closing, dialog, &QObject::deleteLater);
+    dialog->show();
+    dialog->raise();
+    dialog->requestActivate();
+}
+
 void Systray::presentShareViewInTray(const QString &localPath)
 {
     qCDebug(lcSystray) << "Opening file details dialog for " << localPath;

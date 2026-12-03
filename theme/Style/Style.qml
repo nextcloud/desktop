@@ -105,6 +105,8 @@ QtObject {
     property int trayAccountPopupSyncIconSize: 16
     property int filesActionsWidth: 380
     property int filesActionsHeight: 350
+    property int fileVersionsWindowWidth: 460
+    property int fileVersionsWindowHeight: 420
     property int trayListItemIconSize: accountAvatarSize
     property real thumbnailImageSizeReduction: 0.2  // We reserve some space within the thumbnail "item", here about 20%.
                                                     // This is because we need to also add the added/modified icon and we
