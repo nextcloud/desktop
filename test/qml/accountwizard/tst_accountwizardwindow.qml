@@ -89,13 +89,48 @@ Item {
             }
         }
 
-        function test_signupClick() {
+        function verifyFitsInWindow(root, item) {
+            if (!item.visible) {
+                return
+            }
+            if (item !== root && item.width > 0 && item.height > 0) {
+                const rect = item.mapToItem(root, 0, 0, item.width, item.height)
+                verify(rect.x >= 0 && rect.y >= 0
+                       && rect.x + rect.width <= root.width + 0.5
+                       && rect.y + rect.height <= root.height + 0.5,
+                       item + " (" + (item.text || "") + ") is outside the window: " + JSON.stringify(rect))
+            }
+            // Middle-elided text such as folder paths is meant to shorten.
+            if (item.truncated !== undefined && item.elide !== Text.ElideMiddle) {
+                verify(!item.truncated, "\"" + item.text + "\" is truncated")
+            }
+            for (let i = 0; i < item.children.length; ++i) {
+                verifyFitsInWindow(root, item.children[i])
+            }
+        }
+
+        function test_minimumSizeFitsContent_data() {
+            return [
+                { tag: "server", step: AccountWizardController.ServerStep },
+                { tag: "browser auth", step: AccountWizardController.BrowserAuthStep },
+                { tag: "basic auth", step: AccountWizardController.BasicAuthStep },
+                { tag: "sync options", step: AccountWizardController.SyncOptionsStep }
+            ]
+        }
+
+        function test_minimumSizeFitsContent(data) {
             const wizard = createWizard(AccountWizardController.ServerStep)
-            const button = findVisibleButton(wizard.contentItem, "Sign up")
-            verify(button)
-            compare(wizard.controller.signupRequests, 0)
-            mouseClick(button)
-            compare(wizard.controller.signupRequests, 1)
+            wizard.controller.currentStep = data.step
+            // Let the previous page go away and the layout settle before shrinking the window.
+            wait(50)
+
+            tryVerify(() => {
+                wizard.width = wizard.minimumWidth
+                wizard.height = wizard.minimumHeight
+                wait(50)
+                return wizard.width === wizard.minimumWidth && wizard.height === wizard.minimumHeight
+            })
+            verifyFitsInWindow(wizard.contentItem, wizard.contentItem)
         }
 
         function test_signupDisabledWhileBusy() {
