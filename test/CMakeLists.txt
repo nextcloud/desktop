@@ -120,8 +120,11 @@ nextcloud_add_test(SetUserStatusDialog)
 nextcloud_add_test(TrayAccountMenuPolicy)
 if(NOT APPLE)
     nextcloud_add_test(TrayAccountMenuQt)
+    # The offscreen platform defaults to an 800x800 screen, too narrow for the wide-style menus on some fonts.
+    # The path is relative to the working directory because the platform options are separated by colons.
+    configure_file(trayaccountmenuqt-offscreen.json "${CMAKE_BINARY_DIR}/bin/trayaccountmenuqt-offscreen.json" COPYONLY)
     set_tests_properties(TrayAccountMenuQtTest PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
+        "QT_QPA_PLATFORM=offscreen:configfile=trayaccountmenuqt-offscreen.json;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
         file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" tray_menu_font_dir)
         set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${tray_menu_font_dir}")
