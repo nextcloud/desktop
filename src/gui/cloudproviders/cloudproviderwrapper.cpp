@@ -326,6 +326,7 @@ activate_action_open (GSimpleAction *action, GVariant *parameter, gpointer user_
     }
 
     if(g_str_equal(name, "quit")) {
+        qCInfo(lcNextcloudCloudProviderIntegration) << "Quitting because the user chose to quit from the cloud provider menu";
         qApp->quit();
     }
 }
