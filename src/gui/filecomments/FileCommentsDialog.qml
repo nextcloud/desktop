@@ -94,6 +94,8 @@ ApplicationWindow {
 
             objectName: "commentField"
             Layout.fillWidth: true
+            // The window font that the comment text also uses, so a reply reads like the comments it answers
+            font: root.font
             placeholderText: qsTr("Write a comment …")
             focus: true
         }

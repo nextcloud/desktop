@@ -85,6 +85,17 @@ Item {
             verify(unread.Accessible.name.indexOf("Alice Example") !== -1);
         }
 
+        function test_commentFieldUsesCommentTextSize()
+        {
+            addComments();
+            commentsList.forceLayout();
+            const messageLabel = findChild(commentsList.itemAtIndex(0), "messageLabel");
+            verify(messageLabel);
+            commentField.text = "Thanks!";
+            compare(commentField.font.pointSize, messageLabel.font.pointSize);
+            compare(commentField.font.pixelSize, messageLabel.font.pixelSize);
+        }
+
         function test_emptyAndErrorStates()
         {
             const noCommentsLabel = findChild(dialog, "noCommentsLabel");

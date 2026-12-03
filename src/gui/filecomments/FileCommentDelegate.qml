@@ -72,6 +72,7 @@ Rectangle {
         }
 
         EnforcedPlainTextLabel {
+            objectName: "messageLabel"
             Layout.fillWidth: true
             text: root.message
             color: Style.wizardPrimaryText
