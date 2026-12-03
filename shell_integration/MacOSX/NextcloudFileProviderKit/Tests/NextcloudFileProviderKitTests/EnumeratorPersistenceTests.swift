@@ -276,12 +276,14 @@ struct EnumeratorPersistenceTests {
         try #require(storedFolder.urlBase == previousAccount.serverUrl)
         try #require(storedFolder.remotePath() == stalePath)
         remote.enumerateErrorBySuffix[stalePath] = NKError(statusCode: 404, fallbackDescription: "File not found")
+        // Only the stale rows know the folder; the active account's root does not list it.
+        remote.rootItem?.children = []
         let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
         let observer = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
 
         try await observer.enumerateChanges(from: anchor)
 
-        #expect(remote.readOperationCount == 0)
+        #expect(remote.readOperationCount == 1, "Only the active account's root is listed.")
         #expect(observer.changedItems.isEmpty)
         #expect(observer.deletedItemIdentifiers.isEmpty)
         #expect(observer.finishes.last?.anchor.rawValue != anchor.rawValue)
@@ -319,12 +321,13 @@ struct EnumeratorPersistenceTests {
 
     @Test func workingSetReportsA404UnderTheCurrentDAVBaseAsADeletion() async throws {
         remote.enumerateErrorBySuffix = ["/folder": NKError(statusCode: 404, fallbackDescription: "File not found")]
+        remote.rootItem?.children = []
         let observer = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
 
         try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity))
 
-        #expect(remote.readOperationCount == 1)
-        #expect(observer.deletedItemIdentifiers == [.init(folder.identifier)])
+        #expect(remote.readOperationCount == 1, "The root listing alone shows the folder is gone.")
+        #expect(Set(observer.deletedItemIdentifiers) == [.init(folder.identifier), .init(file.identifier)])
     }
 
     private func storeFolderAndFile(at previousAccount: Account) throws {
