@@ -13,6 +13,7 @@
 #include "sharemanager.h"
 #include "theme.h"
 
+#include <QCollator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -264,11 +265,13 @@ void SendToTalkModel::parseConversations(const QJsonDocument &reply)
         conversations.append(conversation);
     }
 
-    std::stable_sort(conversations.begin(), conversations.end(), [](const Conversation &left, const Conversation &right) {
+    QCollator collator;
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::stable_sort(conversations.begin(), conversations.end(), [&collator](const Conversation &left, const Conversation &right) {
         if (left.lastActivity != right.lastActivity) {
             return left.lastActivity > right.lastActivity;
         }
-        return left.displayName.localeAwareCompare(right.displayName) < 0;
+        return collator.compare(left.displayName, right.displayName) < 0;
     });
 
     _conversations = conversations;
