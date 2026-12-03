@@ -15,16 +15,20 @@
 #include "gui/folderman.h"
 #include "gui/systray.h"
 #include "gui/tray/usermodel.h"
+#include "syncengine.h"
 #include "syncenginetestutils.h"
+#include "syncfilestatustracker.h"
 #include "testhelper.h"
 #include "theme.h"
 
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrlQuery>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -36,6 +40,8 @@ namespace
 QStringList qmlTypeErrors;
 QtMessageHandler previousMessageHandler = nullptr;
 
+const auto reportPath = u"Documents/report.pdf"_s;
+
 /** @brief Records QML TypeErrors and forwards every message to the previously installed handler. */
 void recordQmlTypeErrors(const QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
@@ -45,6 +51,57 @@ void recordQmlTypeErrors(const QtMsgType type, const QMessageLogContext &context
     if (previousMessageHandler) {
         previousMessageHandler(type, context, message);
     }
+}
+
+/** @brief Creates the local report file, answers every server request with an error and returns a guard that closes all windows and folders. */
+auto setUpReportFolder(FakeFolder &fakeFolder)
+{
+    fakeFolder.localModifier().mkdir(u"Documents"_s);
+    fakeFolder.localModifier().insert(reportPath);
+
+    // The window loads activities, shares and previews in the background; no server responses are needed here.
+    fakeFolder.setServerOverride([&fakeFolder](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+        return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+    });
+
+    return qScopeGuard([] {
+        const auto windows = QGuiApplication::topLevelWindows();
+        for (const auto window : windows) {
+            window->close();
+        }
+        FolderMan::instance()->unloadAndDeleteAllFolders();
+    });
+}
+
+/** @brief Adds a paused sync folder for @p fakeFolder whose journal knows @p relativePath with the numeric file ID 42. */
+Folder *addPausedFolderWithRecord(FakeFolder &fakeFolder, const QString &relativePath, const ItemType type)
+{
+    const auto folder = FolderMan::instance()->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+    if (!folder) {
+        return nullptr;
+    }
+    folder->setSyncPaused(true);
+
+    auto record = SyncJournalFileRecord{};
+    record._path = relativePath.toUtf8();
+    record._fileId = "42oc123xyz987e"_ba;
+    record._inode = 1;
+    record._modtime = QDateTime::currentSecsSinceEpoch();
+    record._type = type;
+    record._etag = "etag"_ba;
+    return folder->journalDb()->setFileRecord(record) ? folder : nullptr;
+}
+
+/** @brief Returns the visible file details window for @p localPath, or nullptr. */
+QQuickWindow *visibleFileDetailsWindow(const QString &localPath)
+{
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (const auto window : windows) {
+        if (window->isVisible() && window->property("localPath").toString() == localPath) {
+            return qobject_cast<QQuickWindow *>(window);
+        }
+    }
+    return nullptr;
 }
 }
 
@@ -79,37 +136,11 @@ private Q_SLOTS:
 
     void titleNamesTheFile()
     {
-        const auto folderMan = FolderMan::instance();
         FakeFolder fakeFolder{FileInfo{}};
-        fakeFolder.localModifier().mkdir(u"Documents"_s);
-        fakeFolder.localModifier().insert(u"Documents/report.pdf"_s);
-        const auto cleanup = qScopeGuard([folderMan] {
-            const auto windows = QGuiApplication::topLevelWindows();
-            for (const auto window : windows) {
-                window->close();
-            }
-            folderMan->unloadAndDeleteAllFolders();
-        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
-        // The window loads activities and shares in the background; no server responses are needed here.
-        fakeFolder.setServerOverride([this](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
-            return new FakeErrorReply(operation, request, this, notFoundStatusCode);
-        });
-
-        const auto folder = folderMan->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
-        QVERIFY(folder);
-        folder->setSyncPaused(true);
-
-        auto record = SyncJournalFileRecord{};
-        record._path = "Documents/report.pdf"_ba;
-        record._fileId = "42oc123xyz987e"_ba;
-        record._inode = 1;
-        record._modtime = QDateTime::currentSecsSinceEpoch();
-        record._type = ItemTypeFile;
-        record._etag = "etag"_ba;
-        QVERIFY(folder->journalDb()->setFileRecord(record));
-
-        const auto localPath = fakeFolder.localPath() + u"Documents/report.pdf"_s;
+        const auto localPath = fakeFolder.localPath() + reportPath;
         qmlTypeErrors.clear();
         previousMessageHandler = qInstallMessageHandler(recordQmlTypeErrors);
         const auto restoreMessageHandler = qScopeGuard([] {
@@ -117,16 +148,84 @@ private Q_SLOTS:
         });
         Systray::instance()->createFileActivityDialog(localPath);
 
-        auto fileDetailsWindow = static_cast<QQuickWindow *>(nullptr);
-        const auto windows = QGuiApplication::topLevelWindows();
-        for (const auto window : windows) {
-            if (window->isVisible() && window->property("localPath").toString() == localPath) {
-                fileDetailsWindow = qobject_cast<QQuickWindow *>(window);
-            }
-        }
+        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
         QVERIFY(fileDetailsWindow);
         QVERIFY2(qmlTypeErrors.isEmpty(), qPrintable(qmlTypeErrors.join(u'\n')));
         QCOMPARE(fileDetailsWindow->title(), u"File details of report.pdf · %1"_s.arg(Theme::instance()->appNameGUI()));
+    }
+
+    void thumbnailUrlRequestsServerPreview()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(fakeFolder.localPath() + reportPath);
+
+        const auto providerPrefix = u"image://tray-image-provider/"_s;
+        const auto thumbnailUrl = fileDetails.thumbnailUrl();
+        QVERIFY(thumbnailUrl.startsWith(providerPrefix));
+
+        const auto previewUrl = QUrl(thumbnailUrl.mid(providerPrefix.size()));
+        const auto accountUrl = fakeFolder.account()->url();
+        QCOMPARE(previewUrl.host(), accountUrl.host());
+        QCOMPARE(previewUrl.path(), accountUrl.path() + u"/index.php/core/preview"_s);
+        const auto query = QUrlQuery(previewUrl);
+        QCOMPARE(query.queryItemValue(u"fileId"_s), u"42"_s);
+        QCOMPARE(query.queryItemValue(u"x"_s), u"256"_s);
+        QCOMPARE(query.queryItemValue(u"y"_s), u"256"_s);
+        QCOMPARE(query.queryItemValue(u"a"_s), u"true"_s);
+    }
+
+    void thumbnailUrlIsEmptyWithoutServerPreview()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, u"Documents"_s, ItemTypeDirectory));
+        fakeFolder.localModifier().insert(u"Documents/unsynced.txt"_s);
+
+        FileDetails folderDetails;
+        folderDetails.setLocalPath(fakeFolder.localPath() + u"Documents"_s);
+        QVERIFY(folderDetails.thumbnailUrl().isEmpty());
+        QVERIFY(!folderDetails.iconUrl().isEmpty());
+
+        FileDetails unsyncedFileDetails;
+        unsyncedFileDetails.setLocalPath(fakeFolder.localPath() + u"Documents/unsynced.txt"_s);
+        QVERIFY(unsyncedFileDetails.thumbnailUrl().isEmpty());
+        QVERIFY(!unsyncedFileDetails.iconUrl().isEmpty());
+    }
+
+    void syncStatusFollowsTheFileStatusTracker()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        const auto folder = addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile);
+        QVERIFY(folder);
+
+        const auto localPath = fakeFolder.localPath() + reportPath;
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(localPath);
+        QCOMPARE(fileDetails.syncStatusString(), u"Synced"_s);
+
+        QSignalSpy syncStatusChangedSpy(&fileDetails, &FileDetails::syncStatusChanged);
+        auto &fileStatusTracker = folder->syncEngine().syncFileStatusTracker();
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(fakeFolder.localPath() + u"Documents"_s, SyncFileStatus(SyncFileStatus::StatusSync));
+        QCOMPARE(syncStatusChangedSpy.count(), 0);
+        QCOMPARE(fileDetails.syncStatusString(), u"Synced"_s);
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusSync));
+        QCOMPARE(syncStatusChangedSpy.count(), 1);
+        QCOMPARE(fileDetails.syncStatusString(), u"Syncing"_s);
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusError));
+        QCOMPARE(syncStatusChangedSpy.count(), 2);
+        QCOMPARE(fileDetails.syncStatusString(), u"Sync error"_s);
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusNone));
+        QCOMPARE(syncStatusChangedSpy.count(), 3);
+        QVERIFY(fileDetails.syncStatusString().isEmpty());
     }
 
 private:
