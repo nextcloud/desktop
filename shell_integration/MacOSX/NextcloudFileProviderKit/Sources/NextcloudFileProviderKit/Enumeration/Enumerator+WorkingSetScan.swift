@@ -280,8 +280,6 @@ extension Enumerator {
 
         let changes = readResult.changes ?? ChangeSet()
         state.createdAndUpdated.append(contentsOf: changes.created + changes.updated)
-        state.survivingOcIds.formUnion(changes.created.map(\.ocId))
-        state.survivingOcIds.formUnion(changes.updated.map(\.ocId))
         state.missing.append(contentsOf: changes.deleted)
 
         // The listing carries the server's state; the walk decides by the local state the store holds,
@@ -294,7 +292,8 @@ extension Enumerator {
         }
 
         // An item any successful listing returned exists on the server, whatever a read of it at an
-        // older path answers later in the pass.
+        // older path answers later in the pass. The descendants a moved directory took along are not
+        // among them: the listing did not look below the directory.
         state.survivingOcIds.formUnion(listedRows.map(\.ocId))
 
         var allDescentsSucceeded = true

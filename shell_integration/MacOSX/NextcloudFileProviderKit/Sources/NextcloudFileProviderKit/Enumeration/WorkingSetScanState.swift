@@ -21,7 +21,7 @@ struct WorkingSetScanState {
     /// Rows the listings reported as created or updated, in listing order.
     var createdAndUpdated: [SendableItemMetadata] = []
 
-    /// Identifiers seen alive somewhere in this pass; a tombstone with one of these was a move, not a deletion.
+    /// Identifiers a listing of this pass returned; a tombstone with one of these was a move, not a deletion.
     var survivingOcIds: Set<String> = []
 
     /// Tombstones the listings wrote, and directories whose own listing answered 404.

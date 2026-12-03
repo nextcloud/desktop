@@ -344,6 +344,24 @@ struct WorkingSetScanTests {
         #expect(manager.scannedRemoteStateForTesting(ocId: "d") != nil)
     }
 
+    @Test func aDirectoryDeletedInsideARenamedDirectoryTakesItsChildrenAlong() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let sub = makeFolder("sub", in: a)
+        let f = makeFile("f", in: sub)
+        seed(rootItem, visited: true)
+        seed(a, visited: true)
+        seed(sub, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        a.move(to: rootItem, renamingTo: "b")
+        a.removeChild(sub)
+        let afterRename = try await pass(from: warmAnchor)
+
+        #expect(afterRename.deleted == ["sub", "f"], "The rename moved the stored rows along, which says nothing about whether they still exist.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted ?? true)
+    }
+
     // MARK: - Failures
 
     @Test func aFailedListingForgetsTheChainAndIsListedAgainNextPass() async throws {
