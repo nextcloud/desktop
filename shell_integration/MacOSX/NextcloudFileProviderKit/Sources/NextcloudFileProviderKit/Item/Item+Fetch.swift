@@ -246,6 +246,9 @@ public extension Item {
         guard var updatedMetadata = dbManager.beginDownload(operation) else {
             logger.error("Could not acquire updated metadata, unable to update item status to downloading.", [.item: itemIdentifier])
 
+            if let current = dbManager.itemMetadata(ocId: ocId), !current.deleted {
+                return (nil, nil, NSFileProviderError(.cannotSynchronize))
+            }
             return (
                 nil,
                 nil,

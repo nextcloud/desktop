@@ -414,6 +414,69 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(stored.session?.isEmpty, false)
     }
 
+    func testConcurrentEditCannotMoveOrUploadWhileAnotherEditIsWriting() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let activeRemote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let retryRemote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let original = remoteItem.toItemMetadata(account: account)
+        dbManager.addItemMetadata(original)
+
+        let item = Item(
+            metadata: original,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: activeRemote,
+            dbManager: dbManager
+        )
+        let retryItem = Item(
+            metadata: original,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: retryRemote,
+            dbManager: dbManager
+        )
+        var renamed = original
+        renamed.apply(fileName: "retry.txt")
+        let retryTarget = Item(
+            metadata: renamed,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: retryRemote,
+            dbManager: dbManager
+        )
+        let contents = Data("Active edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+
+        activeRemote.uploadHandler = {
+            let (reported, error) = await retryItem.modify(
+                itemTarget: retryTarget,
+                changedFields: [.filename, .contents],
+                contents: contentsURL,
+                dbManager: dbManager
+            )
+            XCTAssertNil(reported)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+            XCTAssertNil(retryRemote.lastMoveRemotePathSource)
+            XCTAssertEqual(retryRemote.uploadOperationCount, 0)
+        }
+
+        let (reported, error) = await item.modify(
+            itemTarget: item,
+            changedFields: [.contents],
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        XCTAssertEqual(reported?.filename, original.fileName)
+        XCTAssertEqual(remoteItem.data, contents)
+        XCTAssertEqual(activeRemote.uploadOperationCount, 1)
+        XCTAssertFalse(dbManager.hasActiveItemModification(ocId: original.ocId))
+    }
+
     func testCancellationDuringSuccessfulChunkAssemblyPersistsModifiedItem() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()

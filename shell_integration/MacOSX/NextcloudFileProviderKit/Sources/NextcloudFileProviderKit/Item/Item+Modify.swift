@@ -544,6 +544,16 @@ public extension Item {
         appProxy: (any AppProtocol)? = nil,
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil
     ) async -> (Item?, Error?) {
+        let changesRemoteItem = !changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])
+        if changesRemoteItem, !dbManager.beginItemModification(ocId: itemIdentifier.rawValue) {
+            return (nil, NSFileProviderError(.cannotSynchronize))
+        }
+        defer {
+            if changesRemoteItem {
+                dbManager.endItemModification(ocId: itemIdentifier.rawValue)
+            }
+        }
+
         // For your own good: don't use "self" below here, it'll save you pain debugging when you do
         // refactors later on. Just use modifiedItem
         var modifiedItem = self

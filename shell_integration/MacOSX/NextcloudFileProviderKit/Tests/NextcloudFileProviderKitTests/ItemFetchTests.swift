@@ -1503,6 +1503,53 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    func testFileAndDirectoryFetchWaitForActiveChildModification() async throws {
+        for isDirectory in [false, true] {
+            let (item, remoteInterface, remoteItem) = makeFetchItem(directory: isDirectory)
+            let child = try XCTUnwrap(isDirectory ? remoteItem.children.first : remoteItem)
+            let original = child.toNKFile().toItemMetadata()
+            let itemId = child.identifier
+            let dbManager = Self.dbManager
+            dbManager.addItemMetadata(original)
+            defer {
+                if isDirectory {
+                    removeDownloadedDirectory(remoteInterface: remoteInterface)
+                } else {
+                    removeDownloadedContents(remoteInterface: remoteInterface)
+                }
+            }
+
+            do {
+                XCTAssertTrue(dbManager.beginItemModification(ocId: itemId))
+                defer { dbManager.endItemModification(ocId: itemId) }
+                let activeUpload = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+
+                let (url, _, error) = await item.fetchContents(dbManager: dbManager)
+
+                XCTAssertNil(url)
+                XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+                XCTAssertEqual(dbManager.itemMetadata(ocId: itemId), activeUpload)
+            }
+
+            let childName = child.name
+            remoteInterface.downloadHandler = { [weak remoteInterface] in
+                if isDirectory, remoteInterface?.downloadDestinationURL?.lastPathComponent != childName {
+                    return
+                }
+                let started = dbManager.beginItemModification(ocId: itemId)
+                XCTAssertFalse(started)
+                if started {
+                    dbManager.endItemModification(ocId: itemId)
+                }
+            }
+            let (url, _, error) = await item.fetchContents(dbManager: dbManager)
+
+            XCTAssertNotNil(url)
+            XCTAssertNil(error)
+            XCTAssertEqual(dbManager.itemMetadata(ocId: itemId)?.downloaded, true)
+        }
+    }
+
     func testDirectoryFetchRetriesAListingOvertakenByAnUpload() async throws {
         try await assertDirectoryFetchRetriesListingAfterUpload(directoryMoves: false)
     }
