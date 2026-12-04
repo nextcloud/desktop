@@ -67,6 +67,7 @@ public:
     ~SocketApi() override;
 
     [[nodiscard]] QString socketPath() const;
+    void setShellIntegrationEnabled(bool enabled);
 
 public Q_SLOTS:
     void slotUpdateFolderView(OCC::Folder *f);
@@ -212,6 +213,7 @@ private:
     QMap<QIODevice *, QSharedPointer<SocketListener>> _listeners;
     QLocalServer _localServer;
     QString m_socketPath;
+    bool _shellIntegrationEnabled = true;
 };
 }
 

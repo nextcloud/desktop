@@ -65,7 +65,8 @@ FolderMan::FolderMan(QObject *parent)
 #endif
 {
     ConfigFile cfg;
-    if (cfg.shellIntegrationEnabled()) {
+    _shellIntegrationEnabled = cfg.shellIntegrationEnabled();
+    if (_shellIntegrationEnabled) {
         startSocketApi();
     }
 
@@ -151,6 +152,8 @@ void FolderMan::unloadFolder(Folder *f)
         this, &FolderMan::slotFolderCanSyncChanged);
     disconnect(f, &Folder::watchedFileChangedExternally,
         &f->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::slotPathTouched);
+
+    stopSocketApiIfUnused();
 }
 
 int FolderMan::unloadAndDeleteAllFolders()
@@ -579,8 +582,9 @@ void FolderMan::startSocketApi()
         return;
     }
 
-    qCInfo(lcFolderMan) << "Starting the socket API for the file manager integration";
+    qCInfo(lcFolderMan) << "Starting the socket API";
     _socketApi.reset(new SocketApi);
+    _socketApi->setShellIntegrationEnabled(_shellIntegrationEnabled);
     connect(this, &FolderMan::folderSyncStateChange, _socketApi.data(), &SocketApi::slotUpdateFolderView);
     for (const auto folder : std::as_const(_folderMap)) {
         connectFolderToSocketApi(folder);
@@ -589,25 +593,9 @@ void FolderMan::startSocketApi()
     Q_EMIT socketApiChanged();
 }
 
-void FolderMan::stopSocketApi()
+void FolderMan::stopSocketApiIfUnused()
 {
-    if (!_socketApi) {
-        return;
-    }
-
-    qCInfo(lcFolderMan) << "Stopping the socket API for the file manager integration";
-    // Lets connected file managers remove the status icons before the connections close
-    for (const auto folder : std::as_const(_folderMap)) {
-        _socketApi->slotUnregisterPath(folder->alias());
-    }
-    _socketApi.reset();
-    Q_EMIT socketApiChanged();
-}
-
-void FolderMan::setShellIntegrationEnabled(bool enabled)
-{
-    if (enabled) {
-        startSocketApi();
+    if (_shellIntegrationEnabled || !_socketApi) {
         return;
     }
 
@@ -615,10 +603,36 @@ void FolderMan::setShellIntegrationEnabled(bool enabled)
         return folder->vfs().mode() == Vfs::OpenVFS;
     });
     if (usesOpenVfs) {
-        qCInfo(lcFolderMan) << "Keeping the socket API running because OpenVFS folders hydrate files through it";
         return;
     }
-    stopSocketApi();
+
+    qCInfo(lcFolderMan) << "Stopping the socket API";
+    _socketApi.reset();
+    Q_EMIT socketApiChanged();
+}
+
+void FolderMan::setShellIntegrationEnabled(bool enabled)
+{
+    if (_shellIntegrationEnabled == enabled) {
+        return;
+    }
+
+    _shellIntegrationEnabled = enabled;
+    if (!_socketApi) {
+        if (enabled) {
+            startSocketApi();
+        }
+        return;
+    }
+
+    _socketApi->setShellIntegrationEnabled(enabled);
+    if (enabled) {
+        for (const auto folder : std::as_const(_folderMap)) {
+            registerFolderWithSocketApi(folder);
+        }
+    } else {
+        stopSocketApiIfUnused();
+    }
 }
 
 void FolderMan::connectFolderToSocketApi(Folder *folder)

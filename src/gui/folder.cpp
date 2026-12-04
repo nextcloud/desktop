@@ -913,14 +913,15 @@ void Folder::implicitlyHydrateFile(const QString &relativepath)
 
 void Folder::setVirtualFilesEnabled(bool enabled)
 {
-    auto newMode = _definition.virtualFilesMode;
+    const auto oldMode = _definition.virtualFilesMode;
+    auto newMode = oldMode;
     if (!enabled) {
         newMode = Vfs::Off;
     } else if (newMode == Vfs::Off) {
         newMode = bestAvailableVfsMode();
     }
 
-    if (newMode != _definition.virtualFilesMode) {
+    if (newMode != oldMode) {
         // TODO: Must wait for current sync to finish!
         SyncEngine::wipeVirtualFiles(path(), _journal, *_vfs);
 
@@ -934,6 +935,9 @@ void Folder::setVirtualFilesEnabled(bool enabled)
 
         _definition.virtualFilesMode = newMode;
         startVfs();
+        if (oldMode == Vfs::OpenVFS) {
+            FolderMan::instance()->stopSocketApiIfUnused();
+        }
         _saveInFoldersWithPlaceholders = newMode != Vfs::Off;
         if (newMode != Vfs::Off) {
             switchToVirtualFiles();

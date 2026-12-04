@@ -389,9 +389,9 @@ void SocketApi::slotNewConnection()
 
     auto listener = QSharedPointer<SocketListener>::create(socket);
     _listeners.insert(socket, listener);
-    for (Folder *f : FolderMan::instance()->map()) {
-        if (f->canSync()) {
-            QString message = buildRegisterPathMessage(removeTrailingSlash(f->path()));
+    for (const auto &alias : std::as_const(_registeredAliases)) {
+        if (const auto folder = FolderMan::instance()->folder(alias); folder && folder->canSync()) {
+            const auto message = buildRegisterPathMessage(removeTrailingSlash(folder->path()));
             qCDebug(lcSocketApi) << "Trying to send SocketAPI Register Path Message -->" << message << "to" << listener->socket;
             listener->sendMessage(message);
         }
@@ -434,6 +434,9 @@ void SocketApi::slotReadSocket()
         qCDebug(lcSocketApi) << "Received SocketAPI message <--" << line << "from" << socket;
         const int argPos = line.indexOf(QLatin1Char(':'));
         const QByteArray command = line.mid(0, argPos).toUtf8().toUpper();
+        if (!_shellIntegrationEnabled && command != "V2/HYDRATE_FILE"_ba && command != "VERSION"_ba && command != "GET_STRINGS"_ba) {
+            continue;
+        }
         const int indexOfMethod = [&] {
             QByteArray functionWithArguments = QByteArrayLiteral("command_");
             if (command.startsWith(QLatin1String("ASYNC_"))) {
@@ -508,10 +511,21 @@ void SocketApi::slotReadSocket()
     }
 }
 
+void SocketApi::setShellIntegrationEnabled(bool enabled)
+{
+    _shellIntegrationEnabled = enabled;
+    if (!enabled) {
+        const auto aliases = _registeredAliases;
+        for (const auto &alias : aliases) {
+            slotUnregisterPath(alias);
+        }
+    }
+}
+
 void SocketApi::slotRegisterPath(const QString &alias)
 {
     // Make sure not to register twice to each connected client
-    if (_registeredAliases.contains(alias)) {
+    if (!_shellIntegrationEnabled || _registeredAliases.contains(alias)) {
         return;
     }
 
@@ -574,6 +588,10 @@ void SocketApi::slotUnregisterPath(const QString &alias)
 
 void SocketApi::slotUpdateFolderView(Folder *f)
 {
+    if (!_shellIntegrationEnabled) {
+        return;
+    }
+
     // Deliberately not gated on _listeners being non-empty. On macOS that container is always
     // empty — the shell extension talks over XPC, not the local socket — so bailing out here
     // silently dropped the sync folder's own root badge and the post-sync view refresh, which
@@ -766,6 +784,10 @@ void SocketApi::processFileActionsRequest(const QString &localFile)
 
 void SocketApi::broadcastStatusPushMessage(const QString &systemPath, SyncFileStatus fileStatus)
 {
+    if (!_shellIntegrationEnabled) {
+        return;
+    }
+
     QString msg = buildMessage(QLatin1String("STATUS"), systemPath, fileStatus.toSocketAPIString());
     Q_ASSERT(!systemPath.endsWith('/'));
     uint directoryHash = qHash(systemPath.left(systemPath.lastIndexOf('/')));

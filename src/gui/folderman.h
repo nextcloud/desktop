@@ -146,11 +146,12 @@ public:
     static QString escapeAlias(const QString &);
     static QString unescapeAlias(const QString &);
 
-    /** The socket API serving the file manager integration, or nullptr while it is stopped */
+    /** The socket API serving file managers or OpenVFS, or nullptr while stopped. */
     SocketApi *socketApi();
 
-    /** Starts the socket API if it is not running and registers all folders with it */
+    /** Starts the socket API before an OpenVFS mount needs it. */
     void startSocketApi();
+    void stopSocketApiIfUnused();
 
     /**
      * Starts or stops the file manager integration at runtime.
@@ -370,7 +371,6 @@ private:
     // makes the folder known to the socket api
     void registerFolderWithSocketApi(Folder *folder);
     void connectFolderToSocketApi(Folder *folder);
-    void stopSocketApi();
 
     // restarts the application (Linux only)
     void restartApplication();
@@ -421,6 +421,7 @@ private:
     bool _nextSyncShouldStartImmediately = false;
 
     QScopedPointer<SocketApi> _socketApi;
+    bool _shellIntegrationEnabled = true;
 #ifdef Q_OS_WIN
     NavigationPaneHelper _navigationPaneHelper;
 #endif

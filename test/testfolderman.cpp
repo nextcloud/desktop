@@ -9,6 +9,8 @@
  */
 
 #include <QDesktopServices>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocalSocket>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -16,15 +18,16 @@
 #include <qglobal.h>
 
 #include "QtTest/qtestcase.h"
-#include "common/utility.h"
-#include "folderman.h"
 #include "account.h"
 #include "accountstate.h"
-#include <accountmanager.h>
+#include "common/utility.h"
 #include "configfile.h"
+#include "fakeopenvfs.h"
+#include "folderman.h"
 #include "socketapi/socketapi.h"
 #include "syncenginetestutils.h"
 #include "testhelper.h"
+#include <accountmanager.h>
 
 #ifdef Q_OS_MACOS
 #include "common/utility_mac_sandbox.h"
@@ -742,6 +745,130 @@ private Q_SLOTS:
 
         folderMan->removeFolder(folder);
         QVERIFY(folderMan->map().isEmpty());
+    }
+
+    void testOpenVfsSocketSurvivesShellIntegrationToggle_data()
+    {
+        QTest::addColumn<bool>("removeFolder");
+        QTest::newRow("remove OpenVFS folder") << true;
+        QTest::newRow("disable virtual files") << false;
+    }
+
+    void testOpenVfsSocketSurvivesShellIntegrationToggle()
+    {
+        QFETCH(bool, removeFolder);
+
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        ConfigFile().setShellIntegrationEnabled(false);
+        FolderMan::resetInstance();
+        const auto resetFolderMan = qScopeGuard([] {
+            FolderMan::resetInstance();
+        });
+        const auto folderMan = FolderMan::instance();
+        QVERIFY(!folderMan->socketApi());
+
+        FakeFolder classicFolder{FileInfo{}};
+        FakeFolder virtualFolder{FileInfo{}};
+        const auto cleanupFolders = qScopeGuard([folderMan] {
+            folderMan->unloadAndDeleteAllFolders();
+        });
+        const auto classic = folderMan->addFolder(&classicFolder.accountState(), folderDefinition(classicFolder.localPath()));
+        QVERIFY(classic);
+        QVERIFY(classic->canSync());
+        QVERIFY(!folderMan->socketApi());
+
+        auto definition = folderDefinition(virtualFolder.localPath());
+        definition.virtualFilesMode = Vfs::OpenVFS;
+        auto vfs = std::make_unique<FakeOpenVfs>();
+        const auto hydration = vfs.get();
+        const auto mounted = folderMan->addFolderInternal(definition, &virtualFolder.accountState(), std::move(vfs));
+        QVERIFY(mounted);
+        QVERIFY(mounted->canSync());
+        const auto socketApi = folderMan->socketApi();
+        QVERIFY(socketApi);
+        QCOMPARE(hydration->params().socketPath, socketApi->socketPath());
+
+#ifndef Q_OS_MACOS
+        const auto classicPath = QDir::toNativeSeparators(QDir::cleanPath(classic->path())).toUtf8();
+        const auto mountedPath = QDir::toNativeSeparators(QDir::cleanPath(mounted->path())).toUtf8();
+        const auto classicRegistration = QByteArray{"REGISTER_PATH:"_ba + classicPath + '\n'};
+        const auto mountedRegistration = QByteArray{"REGISTER_PATH:"_ba + mountedPath + '\n'};
+        const auto activityCommand = QByteArray{"ACTIVITY:"_ba + classicPath + '\n'};
+        const auto activityRequests = QSignalSpy(socketApi, &SocketApi::fileActivityCommandReceived);
+
+        QLocalSocket client;
+        auto received = QByteArray{};
+        connect(&client, &QLocalSocket::readyRead, this, [&client, &received] {
+            received += client.readAll();
+        });
+        client.connectToServer(socketApi->socketPath());
+        QVERIFY(client.waitForConnected());
+        client.write(activityCommand + "VERSION:\n"_ba);
+        QTRY_VERIFY(received.contains("VERSION:"_ba));
+        QVERIFY(!received.contains("REGISTER_PATH:"_ba));
+        QCOMPARE(activityRequests.count(), 0);
+        received.clear();
+#endif
+
+        folderMan->setShellIntegrationEnabled(true);
+        QCOMPARE(folderMan->socketApi(), socketApi);
+
+#ifndef Q_OS_MACOS
+        QTRY_VERIFY(received.contains(classicRegistration));
+        QTRY_VERIFY(received.contains(mountedRegistration));
+        client.write(activityCommand);
+        QTRY_COMPARE(activityRequests.count(), 1);
+        received.clear();
+
+        // A setup error can make a folder unsyncable without unregistering it.
+        const auto initialStatus = classic->syncResult().status();
+        classic->setSyncState(SyncResult::SetupError);
+        QLocalSocket newClient;
+        newClient.connectToServer(socketApi->socketPath());
+        QVERIFY(newClient.waitForConnected());
+        newClient.write("VERSION:\n"_ba);
+        auto bootstrapMessages = QByteArray{};
+        QTRY_VERIFY(bootstrapMessages.append(newClient.readAll()).contains("VERSION:"_ba));
+        QVERIFY(!bootstrapMessages.contains(classicRegistration));
+        QVERIFY(bootstrapMessages.contains(mountedRegistration));
+        classic->setSyncState(initialStatus);
+#endif
+
+        folderMan->setShellIntegrationEnabled(false);
+        QCOMPARE(folderMan->socketApi(), socketApi);
+
+#ifndef Q_OS_MACOS
+        const auto classicUnregistration = QByteArray{"UNREGISTER_PATH:"_ba + classicPath + '\n'};
+        const auto mountedUnregistration = QByteArray{"UNREGISTER_PATH:"_ba + mountedPath + '\n'};
+        QTRY_VERIFY(received.contains(classicUnregistration));
+        QTRY_VERIFY(received.contains(mountedUnregistration));
+        QCOMPARE(client.state(), QLocalSocket::ConnectedState);
+
+        const auto fileId = "file-id"_ba;
+        const auto filePath = QDir(mounted->path()).filePath(u"file.txt"_s);
+        const auto arguments = QJsonObject{
+            {u"fileId"_s, QString::fromUtf8(fileId)},
+            {u"file"_s, filePath},
+        };
+        const auto request = QJsonObject{
+            {u"id"_s, u"1"_s},
+            {u"arguments"_s, arguments},
+        };
+        client.write(activityCommand + "V2/HYDRATE_FILE:"_ba + QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+        QTRY_COMPARE(hydration->hydrationFileId, fileId);
+        QCOMPARE(hydration->hydrationTargetPath, filePath);
+        QCOMPARE(activityRequests.count(), 1);
+#endif
+
+        if (removeFolder) {
+            folderMan->removeFolder(mounted);
+        } else {
+            mounted->setVirtualFilesEnabled(false);
+        }
+        QVERIFY(!folderMan->socketApi());
+        QVERIFY(folderMan->map().values().contains(classic));
     }
 
 #ifndef Q_OS_MACOS
