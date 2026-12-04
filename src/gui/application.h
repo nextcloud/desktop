@@ -47,6 +47,7 @@ class SslErrorDialog;
 namespace Mac {
 class FinderSyncXPC;
 class FinderSyncService;
+class ShareExtensionInbox;
 }
 #endif
 
@@ -183,6 +184,7 @@ private:
     std::unique_ptr<Mac::FinderSyncXPC> _finderSyncXPC;
     std::unique_ptr<Mac::FinderSyncService> _finderSyncService;
     QSet<QString> _registeredFinderSyncPaths;
+    std::unique_ptr<Mac::ShareExtensionInbox> _shareExtensionInbox;
 #endif
 };
 

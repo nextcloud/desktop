@@ -456,6 +456,7 @@ struct Build: AsyncParsableCommand {
             var entitlements: [String: URL] = [
                 "\(appName).app": appEntitlements,
                 "FinderSyncExt.appex": entitlementsDirectory.appendingPathComponent("FinderSyncExt.entitlements"),
+                "ShareExt.appex": entitlementsDirectory.appendingPathComponent("ShareExt.entitlements"),
             ]
 
             // The FinderSync broker login item. Its wrapper filename has to equal its bundle

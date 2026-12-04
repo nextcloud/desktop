@@ -47,6 +47,13 @@
 		C2B573F51B1DAD6400303B36 /* ok.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573ED1B1DAD6400303B36 /* ok.iconset */; };
 		C2B573F71B1DAD6400303B36 /* sync.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573EF1B1DAD6400303B36 /* sync.iconset */; };
 		C2B573F91B1DAD6400303B36 /* warning.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573F11B1DAD6400303B36 /* warning.iconset */; };
+		AA5E0E112F5A000100662E00 /* ShareExtensionInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E012F5A000100662E00 /* ShareExtensionInbox.swift */; };
+		AA5E0E122F5A000100662E00 /* ShareTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E022F5A000100662E00 /* ShareTarget.swift */; };
+		AA5E0E132F5A000100662E00 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E032F5A000100662E00 /* ShareViewController.swift */; };
+		AA5E0E142F5A000100662E00 /* StagedUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E042F5A000100662E00 /* StagedUpload.swift */; };
+		AA5E0E152F5A000100662E00 /* UploadModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E052F5A000100662E00 /* UploadModel.swift */; };
+		AA5E0E162F5A000100662E00 /* UploadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E062F5A000100662E00 /* UploadView.swift */; };
+		AA5E0E182F5A000100662E00 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA5E0E082F5A000100662E00 /* Localizable.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +151,15 @@
 		C2B573ED1B1DAD6400303B36 /* ok.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = ok.iconset; path = ../../icons/nopadding/ok.iconset; sourceTree = SOURCE_ROOT; };
 		C2B573EF1B1DAD6400303B36 /* sync.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = sync.iconset; path = ../../icons/nopadding/sync.iconset; sourceTree = SOURCE_ROOT; };
 		C2B573F11B1DAD6400303B36 /* warning.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = warning.iconset; path = ../../icons/nopadding/warning.iconset; sourceTree = SOURCE_ROOT; };
+		AA5E0E012F5A000100662E00 /* ShareExtensionInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionInbox.swift; sourceTree = "<group>"; };
+		AA5E0E022F5A000100662E00 /* ShareTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareTarget.swift; sourceTree = "<group>"; };
+		AA5E0E032F5A000100662E00 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		AA5E0E042F5A000100662E00 /* StagedUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagedUpload.swift; sourceTree = "<group>"; };
+		AA5E0E052F5A000100662E00 /* UploadModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadModel.swift; sourceTree = "<group>"; };
+		AA5E0E062F5A000100662E00 /* UploadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadView.swift; sourceTree = "<group>"; };
+		AA5E0E072F5A000100662E00 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA5E0E082F5A000100662E00 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		AA5E0E092F5A000100662E00 /* ShareExt.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExt.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -180,6 +196,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C2B573D41B1CD9CE00303B36 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA5E0E232F5A000100662E00 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -309,6 +332,7 @@
 				AABF00012F4A000100662E00 /* FinderSyncBroker */,
 				538E396B27F4765000FA63D5 /* FileProviderExt */,
 				53B9797F2B84C81F002DA742 /* FileProviderUIExt */,
+				AA5E0E202F5A000100662E00 /* ShareExt */,
 				538E396827F4765000FA63D5 /* Frameworks */,
 				C2B573B21B1CD91E00303B36 /* Products */,
 			);
@@ -322,6 +346,7 @@
 				AABF00072F4A000100662E00 /* FinderSyncBroker.app */,
 				538E396727F4765000FA63D5 /* FileProviderExt.appex */,
 				53B9797E2B84C81F002DA742 /* FileProviderUIExt.appex */,
+				AA5E0E092F5A000100662E00 /* ShareExt.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -368,6 +393,21 @@
 				C2B573DA1B1CD9CE00303B36 /* Info.plist */,
 			);
 			name = "Supporting Files";
+			sourceTree = "<group>";
+		};
+		AA5E0E202F5A000100662E00 /* ShareExt */ = {
+			isa = PBXGroup;
+			children = (
+				AA5E0E072F5A000100662E00 /* Info.plist */,
+				AA5E0E082F5A000100662E00 /* Localizable.xcstrings */,
+				AA5E0E012F5A000100662E00 /* ShareExtensionInbox.swift */,
+				AA5E0E022F5A000100662E00 /* ShareTarget.swift */,
+				AA5E0E032F5A000100662E00 /* ShareViewController.swift */,
+				AA5E0E042F5A000100662E00 /* StagedUpload.swift */,
+				AA5E0E052F5A000100662E00 /* UploadModel.swift */,
+				AA5E0E062F5A000100662E00 /* UploadView.swift */,
+			);
+			path = ShareExt;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -489,6 +529,24 @@
 			name = FinderSyncExt;
 			productName = FinderSyncExt;
 			productReference = C2B573D71B1CD9CE00303B36 /* FinderSyncExt.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		AA5E0E212F5A000100662E00 /* ShareExt */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA5E0E282F5A000100662E00 /* Build configuration list for PBXNativeTarget "ShareExt" */;
+			buildPhases = (
+				AA5E0E222F5A000100662E00 /* Sources */,
+				AA5E0E232F5A000100662E00 /* Frameworks */,
+				AA5E0E242F5A000100662E00 /* Resources */,
+				AA5E0E252F5A000100662E00 /* Copy Brand Icon */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShareExt;
+			productName = ShareExt;
+			productReference = AA5E0E092F5A000100662E00 /* ShareExt.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -652,6 +710,7 @@
 				AABF000E2F4A000100662E00 /* FinderSyncBroker */,
 				538E396627F4765000FA63D5 /* FileProviderExt */,
 				53B9797D2B84C81F002DA742 /* FileProviderUIExt */,
+				AA5E0E212F5A000100662E00 /* ShareExt */,
 				AA0A62F22E8EA929007F4A7A /* NextcloudDev */,
 			);
 		};
@@ -707,6 +766,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA5E0E242F5A000100662E00 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA5E0E182F5A000100662E00 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -724,6 +791,22 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "if [[ ${OC_OEM_SHARE_ICNS} ]]; then\n  cp ${OC_OEM_SHARE_ICNS} ${BUILT_PRODUCTS_DIR}/FinderSyncExt.appex/Contents/Resources/app.icns\nfi\n";
+			showEnvVarsInLog = 0;
+		};
+		AA5E0E252F5A000100662E00 /* Copy Brand Icon */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Copy Brand Icon";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/ShareExt.appex/Contents/Resources/AppIcon.icns",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ -n \"${OC_OEM_SHARE_ICNS}\" ]; then\n  mkdir -p \"${BUILT_PRODUCTS_DIR}/ShareExt.appex/Contents/Resources\"\n  cp \"${OC_OEM_SHARE_ICNS}\" \"${BUILT_PRODUCTS_DIR}/ShareExt.appex/Contents/Resources/AppIcon.icns\"\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -781,6 +864,19 @@
 			files = (
 				AABBD8972F3CB64800662E00 /* FinderSyncXPCManager.m in Sources */,
 				C2B573DE1B1CD9CE00303B36 /* FinderSync.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA5E0E222F5A000100662E00 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA5E0E112F5A000100662E00 /* ShareExtensionInbox.swift in Sources */,
+				AA5E0E122F5A000100662E00 /* ShareTarget.swift in Sources */,
+				AA5E0E132F5A000100662E00 /* ShareViewController.swift in Sources */,
+				AA5E0E142F5A000100662E00 /* StagedUpload.swift in Sources */,
+				AA5E0E152F5A000100662E00 /* UploadModel.swift in Sources */,
+				AA5E0E162F5A000100662E00 /* UploadView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1450,6 +1546,76 @@
 			};
 			name = Release;
 		};
+		AA5E0E262F5A000100662E00 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ShareExt/Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_OUTPUT_FORMAT = "same-as-input";
+				INFOPLIST_PREPROCESS = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				OC_OEM_SHARE_ICNS = "";
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA5E0E272F5A000100662E00 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ShareExt/Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_OUTPUT_FORMAT = "same-as-input";
+				INFOPLIST_PREPROCESS = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				OC_OEM_SHARE_ICNS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1512,6 +1678,15 @@
 			buildConfigurations = (
 				C2B573E41B1CD9CE00303B36 /* Debug */,
 				C2B573E51B1CD9CE00303B36 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA5E0E282F5A000100662E00 /* Build configuration list for PBXNativeTarget "ShareExt" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA5E0E262F5A000100662E00 /* Debug */,
+				AA5E0E272F5A000100662E00 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
