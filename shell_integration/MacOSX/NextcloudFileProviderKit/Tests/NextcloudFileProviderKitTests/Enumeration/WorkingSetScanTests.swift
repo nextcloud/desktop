@@ -553,20 +553,18 @@ struct WorkingSetScanTests {
     }
 
     @Test func aDirectoryMovedAndChangedDuringAPassIsListedAtItsNewPlaceNextPass() async throws {
-        let p = makeFolder("p", in: rootItem)
+        let d = makeFolder("d", in: rootItem)
         let q = makeFolder("q", in: rootItem)
-        let d = makeFolder("d", in: p)
         let f = makeFile("f", in: d)
         seed(rootItem, visited: true)
-        seed(p, visited: true)
-        seed(q, visited: true)
         seed(d, visited: true)
+        seed(q, visited: true)
         seed(f, downloaded: true)
         let warmAnchor = try await warmUp()
 
         f.changeVersion(to: "f-v2")
         q.bumpVersion()
-        // After the pass read the directory at its old place, it moves and changes before its new parent is read.
+        // The root's listing reaches the directory at its old place, and it moves and changes before its new parent is read. Subtrees walked side by side do not see each other's listings, so the root's listing is what reaches it first, and one directory at a time keeps the order.
         var moved = false
         remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
             recorder.add(remotePath)
@@ -576,8 +574,8 @@ struct WorkingSetScanTests {
                 f.changeVersion(to: "f-v3")
             }
         }
-        let during = try await pass(from: warmAnchor)
-        #expect(during.paths.prefix(4) == ["", "/p", "/p/d", "/q"])
+        let during = try await pass(from: warmAnchor, limits: WorkingSetScanLimits(listingBudget: .seconds(20), resumeDelay: .zero, concurrentListings: 1))
+        #expect(during.paths.prefix(3) == ["", "/d", "/q"])
         #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
 
         let next = try await pass(from: #require(during.anchor))
