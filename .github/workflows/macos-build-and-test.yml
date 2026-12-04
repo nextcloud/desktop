@@ -49,14 +49,16 @@ jobs:
         run: |
           brew install homebrew/cask/inkscape
 
-      - name: Restore cached Craft directories
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Download Craft directories
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: |
-            ${{ inputs.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-${{ hashFiles(inputs.CRAFT_MASTER_CONFIG) }}
+          name: craft.tar.gz
+
+      - name: Extract Craft directories
+        shell: bash
+        run: |
+          gzip -dc craft.tar.gz | tar -xPf -
+          rm craft.tar.gz
 
       - name: Build nextcloud-client
         run: |

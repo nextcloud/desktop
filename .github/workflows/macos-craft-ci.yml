@@ -33,64 +33,50 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Discover cached Craft directories
-        id: cache-craft-restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ env.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-${{ hashFiles(env.CRAFT_MASTER_CONFIG) }}
-          lookup-only: true
-
       - name: Setup Xcode
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
       
       - name: Set up Python ${{ env.PYTHON_VERSION }}
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install Homebrew dependencies
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         run: |
           brew install homebrew/cask/inkscape
 
       - name: Download Craft
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         run: |
           git clone -q --depth=1 https://github.com/KDE/craftmaster.git ${{ env.CRAFT_MASTER_LOCATION }}
 
       - name: Add required blueprint repositories
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         run: |
           python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|stable-34.0|"
           python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|stable-34.0|"
 
       - name: Setup Craft
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         run: |
           python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c craft
 
       - name: Install Craft Nextcloud client dependencies
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
         run: |
           python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --install-deps nextcloud-client
 
-      - name: Cache Craft directories
-        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # tar keeps the symbolic links and executable permissions that a zipped artifact would lose
+      - name: Archive Craft directories
+        shell: bash
+        run: |
+          tar -cPf - "${{ env.CRAFT_MASTER_LOCATION }}" "${{ github.workspace }}/craft-clone" "${{ github.workspace }}/${{ env.CRAFT_TARGET }}" | gzip -1 > craft.tar.gz
+
+      - name: Upload Craft directories
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: |
-            ${{ env.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ env.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-${{ hashFiles(env.CRAFT_MASTER_CONFIG) }}
+          path: craft.tar.gz
+          archive: false
+          overwrite: true
+          retention-days: 1
 
 
   build:
