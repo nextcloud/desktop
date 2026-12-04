@@ -82,10 +82,12 @@ class TestAccountSettings : public QObject
     static QPalette paletteWithColors(const QColor &base, const QColor &text)
     {
         auto palette = QPalette{};
+        const auto windowTextValue = qGray(text.rgb());
+        const auto windowText = QColor::fromRgb(windowTextValue, windowTextValue, windowTextValue);
         for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
             palette.setColor(group, QPalette::Window, base);
             palette.setColor(group, QPalette::Base, base);
-            palette.setColor(group, QPalette::WindowText, text);
+            palette.setColor(group, QPalette::WindowText, windowText);
             palette.setColor(group, QPalette::Text, text);
         }
         return palette;
@@ -392,14 +394,16 @@ private Q_SLOTS:
 
     void test_mnemonicDialog_followsPaletteAtRuntime()
     {
+        using namespace Qt::StringLiterals;
+
         auto account = Account::create();
         auto accountState = new FakeAccountState(account);
         accountState->setStateForTesting(AccountState::SignedOut);
         AccountSettings accountSettings(accountState);
 
         const auto originalPalette = QApplication::palette();
-        const auto darkPalette = paletteWithColors(QColor(0x1e1e1e), QColor(0xf0f0f0));
-        const auto lightPalette = paletteWithColors(QColor(0xffffff), QColor(0x101010));
+        const auto darkPalette = paletteWithColors(QColor(0x1e1e1e), QColor(0x70f0f0));
+        const auto lightPalette = paletteWithColors(QColor(0xffffff), QColor(0x701070));
         QApplication::setPalette(darkPalette);
 
         auto textEditFound = false;
@@ -415,7 +419,7 @@ private Q_SLOTS:
                     return;
                 }
 
-                const auto mnemonicTextEdit = dialog->findChild<QTextEdit *>(QStringLiteral("mnemonicTextEdit"));
+                const auto mnemonicTextEdit = dialog->findChild<QTextEdit *>(u"mnemonicTextEdit"_s);
                 if (mnemonicTextEdit) {
                     textEditFound = true;
                     darkRendering = renderMnemonic(mnemonicTextEdit);
@@ -427,17 +431,18 @@ private Q_SLOTS:
             },
             Qt::QueuedConnection);
 
-        QMetaObject::invokeMethod(&accountSettings,
-                                  "displayMnemonic",
-                                  Qt::DirectConnection,
-                                  Q_ARG(QString, QStringLiteral("squirrel purchase favorite document")));
+        QMetaObject::invokeMethod(&accountSettings, "displayMnemonic", Qt::DirectConnection, Q_ARG(QString, u"squirrel purchase favorite document"_s));
         QApplication::setPalette(originalPalette);
 
         QVERIFY(textEditFound);
+        // Glyph antialiasing blends the Text colour with the neutral background.
+        constexpr auto hueToleranceDegrees = 15;
         QCOMPARE(darkRendering.background, darkPalette.color(QPalette::Base));
         QVERIFY(!Theme::isDarkColor(darkRendering.strongestForeground));
+        QVERIFY(qAbs(darkRendering.strongestForeground.hsvHue() - darkPalette.color(QPalette::Text).hsvHue()) <= hueToleranceDegrees);
         QCOMPARE(lightRendering.background, lightPalette.color(QPalette::Base));
         QVERIFY(Theme::isDarkColor(lightRendering.strongestForeground));
+        QVERIFY(qAbs(lightRendering.strongestForeground.hsvHue() - lightPalette.color(QPalette::Text).hsvHue()) <= hueToleranceDegrees);
     }
 };
 
