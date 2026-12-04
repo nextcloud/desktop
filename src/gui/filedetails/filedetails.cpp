@@ -4,7 +4,6 @@
  */
 
 #include <QDateTime>
-#include <QUrlQuery>
 
 #include "accountstate.h"
 #include "filedetails.h"
@@ -12,15 +11,11 @@
 #include "syncengine.h"
 #include "syncfilestatustracker.h"
 
+using namespace Qt::StringLiterals;
+
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcFileDetails, "nextcloud.gui.filedetails", QtInfoMsg)
-
-namespace
-{
-// Edge length requested from the server; the image provider scales it down to the displayed size.
-constexpr auto thumbnailPixelSize = 256;
-}
 
 FileDetails::FileDetails(QObject *parent)
     : QObject(parent)
@@ -159,18 +154,12 @@ QString FileDetails::thumbnailUrl() const
     }
 
     const auto account = _folder->accountState()->account();
-    if (!account) {
+    const auto fileId = _fileRecord.numericFileId();
+    if (!account || account->id().isEmpty() || fileId.isEmpty()) {
         return {};
     }
 
-    const auto previewSize = QString::number(thumbnailPixelSize);
-    QUrlQuery query;
-    query.addQueryItem(QStringLiteral("fileId"), QString::fromUtf8(_fileRecord.numericFileId()));
-    query.addQueryItem(QStringLiteral("x"), previewSize);
-    query.addQueryItem(QStringLiteral("y"), previewSize);
-    query.addQueryItem(QStringLiteral("a"), QStringLiteral("true")); // Keep aspect ratio
-    const auto previewUrl = Utility::concatUrlPath(account->url(), QStringLiteral("index.php/core/preview"), query);
-    return QStringLiteral("image://tray-image-provider/") + previewUrl.toString();
+    return u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->id(), QString::fromLatin1(fileId));
 }
 
 QString FileDetails::syncStatusString() const

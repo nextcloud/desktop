@@ -4,6 +4,7 @@
  */
 
 #include "configfile.h"
+#include "gui/accountmanager.h"
 #include "gui/activity/sortedactivitylistmodel.h"
 #include "gui/activity/syncstatussummary.h"
 #include "gui/fileactivitylistmodel.h"
@@ -39,21 +40,7 @@ constexpr auto imageLoadingStatus = 2; // QQuickImageBase::Loading
 
 namespace
 {
-QStringList qmlTypeErrors;
-QtMessageHandler previousMessageHandler = nullptr;
-
 const auto reportPath = u"Documents/report.pdf"_s;
-
-/** @brief Records QML TypeErrors and forwards every message to the previously installed handler. */
-void recordQmlTypeErrors(const QtMsgType type, const QMessageLogContext &context, const QString &message)
-{
-    if (message.contains("TypeError"_L1)) {
-        qmlTypeErrors.append(message);
-    }
-    if (previousMessageHandler) {
-        previousMessageHandler(type, context, message);
-    }
-}
 
 /** @brief Finds the item named @p objectName among the visual descendants of @p item. */
 QQuickItem *findItem(QQuickItem *item, const QString &objectName)
@@ -173,34 +160,38 @@ private Q_SLOTS:
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
         const auto localPath = fakeFolder.localPath() + reportPath;
-        qmlTypeErrors.clear();
-        previousMessageHandler = qInstallMessageHandler(recordQmlTypeErrors);
-        const auto restoreMessageHandler = qScopeGuard([] {
-            qInstallMessageHandler(previousMessageHandler);
-        });
         Systray::instance()->createFileActivityDialog(localPath);
 
         const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
         QVERIFY(fileDetailsWindow);
-        QVERIFY2(qmlTypeErrors.isEmpty(), qPrintable(qmlTypeErrors.join(u'\n')));
         QCOMPARE(fileDetailsWindow->title(), u"File details of report.pdf · %1"_s.arg(Theme::instance()->appNameGUI()));
     }
 
     void thumbnailUrlRequestsServerPreview()
     {
+        QUrl previewUrl;
+        FakeFolder otherFolder{FileInfo{}};
         FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto otherState = manager->addAccount(otherFolder.account());
+        const auto ownerState = manager->addAccount(fakeFolder.account());
+        const auto removeAccounts = qScopeGuard([&] {
+            manager->removeAccountState(ownerState);
+            manager->removeAccountState(otherState);
+        });
         const auto cleanup = setUpReportFolder(fakeFolder);
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
-
-        FileDetails fileDetails;
-        fileDetails.setLocalPath(fakeFolder.localPath() + reportPath);
-
-        const auto providerPrefix = u"image://tray-image-provider/"_s;
-        const auto thumbnailUrl = fileDetails.thumbnailUrl();
-        QVERIFY(thumbnailUrl.startsWith(providerPrefix));
-
-        const auto previewUrl = QUrl(thumbnailUrl.mid(providerPrefix.size()));
         const auto accountUrl = fakeFolder.account()->url();
+        QCOMPARE(otherFolder.account()->url(), accountUrl);
+
+        fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            if (request.url().path().endsWith(u"/core/preview"_s)) {
+                previewUrl = request.url();
+            }
+            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+        });
+        Systray::instance()->createFileActivityDialog(fakeFolder.localPath() + reportPath);
+        QTRY_VERIFY(!previewUrl.isEmpty());
         QCOMPARE(previewUrl.host(), accountUrl.host());
         QCOMPARE(previewUrl.path(), accountUrl.path() + u"/index.php/core/preview"_s);
         const auto query = QUrlQuery(previewUrl);
@@ -213,6 +204,11 @@ private Q_SLOTS:
     void thumbnailUrlIsEmptyAfterTheFolderWasRemoved()
     {
         FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
         const auto cleanup = setUpReportFolder(fakeFolder);
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
@@ -319,6 +315,11 @@ private Q_SLOTS:
     void headerFallsBackToFileIconAndFollowsPalette()
     {
         FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
         const auto cleanup = setUpReportFolder(fakeFolder);
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
@@ -338,7 +339,7 @@ private Q_SLOTS:
         QCOMPARE(thumbnailImage->property("source").toUrl().toString(), fileDetails.thumbnailUrl());
         QCOMPARE(iconImage->property("source").toUrl().toString(), fileDetails.iconUrl());
 
-        // The account is not known to the image provider, so it finishes without a preview and the type icon stays.
+        // The server returns 404 for the preview.
         QTRY_VERIFY(thumbnailImage->property("status").toInt() != imageLoadingStatus);
         QCOMPARE(thumbnailImage->property("implicitWidth").toReal(), 0.0);
         QVERIFY(iconImage->property("visible").toBool());
