@@ -1105,9 +1105,8 @@ bool FolderMetadata::moveFromFileDropToFiles()
             return false;
         }
         if (parsedEncryptedFile.mimetype.isEmpty()) {
-            qCWarning(lcCseMetadata()) << "Could parse filedrop metadata. mimetype is empty for file" << parsedEncryptedFile.originalFilename;
-            _account->reportClientStatus(OCC::ClientStatusReportingStatus::E2EeError_GeneralError);
-            return false;
+            qCInfo(lcCseMetadata()) << "Mimetype is empty for file" << parsedEncryptedFile.originalFilename << "now using" << "application/octet-stream"_ba;
+            parsedEncryptedFile.mimetype = "application/octet-stream"_ba;
         }
 
         const auto originalFilename = parsedEncryptedFile.originalFilename;

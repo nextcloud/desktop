@@ -1,0 +1,14 @@
+{
+    "screens": [
+        {
+            "name": "TrayAccountMenuQtTest",
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080,
+            "logicalDpi": 96,
+            "logicalBaseDpi": 96,
+            "dpr": 1
+        }
+    ]
+}
