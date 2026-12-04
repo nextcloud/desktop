@@ -27,6 +27,10 @@
 #include "updater/ocupdater.h"
 #endif
 
+#ifdef WITH_KRUNNER
+#include "krunner/krunnerservice.h"
+#endif
+
 #include "common/utility.h"
 #include "common/vfs.h"
 #include "csync_exclude.h"
@@ -464,6 +468,17 @@ Application::Application(int &argc, char **argv)
 
 #if WITH_LIBCLOUDPROVIDERS
     _gui->setupCloudProviders();
+#endif
+
+#ifdef WITH_KRUNNER
+    const auto krunnerService = new KRunnerService(
+        [] {
+            return AccountManager::instance()->accounts();
+        },
+        KRunnerService::defaultDebounceInterval,
+        this);
+    connect(krunnerService, &KRunnerService::openVirtualFileRequested, this, &Application::openVirtualFile);
+    krunnerService->registerOnSessionBus();
 #endif
 
     if (_theme->doNotUseProxy()) {

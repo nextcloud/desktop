@@ -54,8 +54,9 @@ public:
      * For every registered domain whose `displayName` no longer matches the owning account's
      * `Account::shortcutName()` (e.g. the legacy U+2024-escaped form left over from the prior
      * fix for #7979, or a stale `prettyName()` snapshot), re-register the domain in place so the
-     * macOS-side metadata catches up. Safe to call on every launch — a no-op when names already
-     * match.
+     * macOS-side metadata catches up. Domains registered before the extension answered search
+     * requests are re-registered with search support on macOS 26 and later. Safe to call on every
+     * launch — a no-op when names already match and search support is set.
      */
     void reconcileDomainDisplayNames();
 

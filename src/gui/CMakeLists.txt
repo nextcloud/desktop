@@ -247,6 +247,12 @@ set(client_SRCS
     tray/trayaccountappsmodel.cpp
     tray/usermodel.h
     tray/usermodel.cpp
+    krunner/krunneraction.h
+    krunner/krunnermatch.h
+    krunner/krunnerfilematcher.h
+    krunner/krunnerfilematcher.cpp
+    krunner/krunnerfilesearchjob.h
+    krunner/krunnerfilesearchjob.cpp
     activity/notificationhandler.h
     activity/notificationhandler.cpp
     activity/sortedactivitylistmodel.h
@@ -798,6 +804,13 @@ if( UNIX AND NOT APPLE )
     find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} COMPONENTS DBus)
     target_link_libraries(nextcloudCore PUBLIC Qt::DBus)
     target_compile_definitions(nextcloudCore PUBLIC "USE_FDO_NOTIFICATIONS")
+
+    # KDE Plasma search (KRunner) finds server files through the client's D-Bus runner
+    target_sources(nextcloudCore PRIVATE krunner/krunnerservice.h krunner/krunnerservice.cpp)
+    target_compile_definitions(nextcloudCore PUBLIC WITH_KRUNNER)
+    set(KRUNNER_DBUS_SERVICE "${APPLICATION_REV_DOMAIN}.KRunner")
+    configure_file(krunner/krunner.desktop.in ${CMAKE_CURRENT_BINARY_DIR}/krunner/${LINUX_APPLICATION_ID}.desktop)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/krunner/${LINUX_APPLICATION_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/krunner/dbusplugins)
 
     # libcanberra is the freedesktop event-sound API used to play the
     # incoming-call ringtone. If the dev package is missing, we fall back to

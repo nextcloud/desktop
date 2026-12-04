@@ -104,6 +104,19 @@ public protocol RemoteInterface: Sendable {
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
     ) async -> (account: String, files: [NKFile], data: AFDataResponse<Data>?, error: NKError)
 
+    ///
+    /// Find the account's files and folders whose name contains `term`, ignoring case, most recently modified first.
+    ///
+    /// - Returns: At most `limit` matches, each with the properties a listing of its folder reports.
+    ///
+    func searchFiles(
+        nameContaining term: String,
+        limit: Int,
+        account: Account,
+        options: NKRequestOptions,
+        taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
+    ) async -> (account: String, files: [NKFile], error: NKError)
+
     func delete(
         remotePath: String,
         account: Account,

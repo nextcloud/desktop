@@ -59,6 +59,30 @@ public:
     }
 
     /**
+     * @brief A domain with the features the file provider extension implements.
+     */
+    NSFileProviderDomain *makeDomain(NSString *identifier, NSString *displayName)
+    {
+        NSFileProviderDomain * const domain = [[NSFileProviderDomain alloc] initWithIdentifier:identifier displayName:displayName];
+        domain.supportsSyncingTrash = YES;
+        if (@available(macOS 26.0, *)) {
+            domain.supportsStringSearchRequest = YES;
+        }
+        return domain;
+    }
+
+    /**
+     * @brief Whether the domain is registered without search support although the system offers it.
+     */
+    bool lacksSearchSupport(NSFileProviderDomain *domain)
+    {
+        if (@available(macOS 26.0, *)) {
+            return !domain.supportsStringSearchRequest;
+        }
+        return false;
+    }
+
+    /**
      * @brief Synchronous and logging wrapper for `[NSFileProviderManager disconnectWithReason:]`.
      */
     void disconnect(NSFileProviderDomain *domain, const QString &message)
@@ -215,7 +239,8 @@ public:
      * Walks every registered `NSFileProviderDomain`, looks up its owning account, and if the
      * domain's `displayName` differs from `account->shortcutName()` re-registers the domain
      * in place by calling `addDomain:` again with the same identifier. macOS replaces the
-     * registration, keeping the on-disk data intact.
+     * registration, keeping the on-disk data intact. A domain registered without search
+     * support is re-registered the same way, so Spotlight can search the server through it.
      */
     void reconcileDomainDisplayNames()
     {
@@ -237,18 +262,16 @@ public:
             const auto currentDisplayName = QString::fromNSString(domain.displayName);
             const auto desiredDisplayName = accountState->account()->shortcutName();
 
-            if (currentDisplayName == desiredDisplayName) {
+            if (currentDisplayName == desiredDisplayName && !lacksSearchSupport(domain)) {
                 continue;
             }
 
-            qCInfo(lcMacFileProviderDomainManager) << "Updating display name for domain"
+            qCInfo(lcMacFileProviderDomainManager) << "Re-registering domain"
                                                    << domainId
-                                                   << "from" << currentDisplayName
-                                                   << "to" << desiredDisplayName;
+                                                   << "as" << desiredDisplayName
+                                                   << "with search support, was" << currentDisplayName;
 
-            NSFileProviderDomain * const updatedDomain = [[NSFileProviderDomain alloc] initWithIdentifier:domain.identifier displayName:desiredDisplayName.toNSString()];
-            updatedDomain.supportsSyncingTrash = YES;
-            addDomain(updatedDomain);
+            addDomain(makeDomain(domain.identifier, desiredDisplayName.toNSString()));
         }
 
         qCInfo(lcMacFileProviderDomainManager) << "Finished reconciling file provider domain display names.";
@@ -316,8 +339,7 @@ public:
         }
         // Keep retries on the same identifier: a timed-out add may still succeed later.
         _pendingAddIdentifiers.insert(accountId, domainId);
-        NSFileProviderDomain * const domain = [[NSFileProviderDomain alloc] initWithIdentifier:domainId.toNSString() displayName:domainDisplayName.toNSString()];
-        domain.supportsSyncingTrash = YES;
+        NSFileProviderDomain * const domain = makeDomain(domainId.toNSString(), domainDisplayName.toNSString());
 
         if (!addDomain(domain)) {
             qCWarning(lcMacFileProviderDomainManager) << "Failed to add file provider domain for account"
