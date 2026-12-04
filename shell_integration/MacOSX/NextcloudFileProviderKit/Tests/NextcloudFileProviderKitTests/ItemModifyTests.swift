@@ -530,6 +530,72 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testRetryMoveAndEditUsesRediscoveredFilename() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
+        dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: account))
+
+        let original = remoteItem.toItemMetadata(account: account)
+        dbManager.addItemMetadata(original)
+        let pending = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+        dbManager.recordUploadFailure(
+            pending,
+            errorDescription: "Not Found",
+            staleLockToken: nil,
+            serverVersionConflict: false
+        )
+        let targetBeforeRename = Item(
+            metadata: original,
+            parentItemIdentifier: .init(remoteFolder.identifier),
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+
+        let rediscoveredFilename = "server-renamed.txt"
+        remoteItem.name = rediscoveredFilename
+        remoteItem.remotePath = account.davFilesUrl + "/" + rediscoveredFilename
+        let read = await Enumerator.readServerUrl(
+            remoteItem.remotePath,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+        XCTAssertNil(read.error)
+        let rediscovered = try XCTUnwrap(dbManager.itemMetadata(ocId: original.ocId))
+        XCTAssertEqual(rediscovered.fileName, rediscoveredFilename)
+        XCTAssertEqual(rediscovered.status, Status.uploadError.rawValue)
+        let currentItem = Item(
+            metadata: rediscovered,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+
+        let contents = Data("Pending edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        let (modified, error) = await currentItem.modify(
+            itemTarget: targetBeforeRename,
+            changedFields: [.parentItemIdentifier, .contents],
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        let expectedPath = remoteFolder.remotePath + "/" + rediscoveredFilename
+        XCTAssertEqual(modified?.metadata.remotePath(), expectedPath)
+        XCTAssertEqual(dbManager.itemMetadata(ocId: original.ocId)?.remotePath(), expectedPath)
+        XCTAssertEqual(remoteItem.remotePath, expectedPath)
+        XCTAssertEqual(remoteItem.data, contents)
+        XCTAssertEqual(remoteFolder.children.map(\.identifier), [original.ocId])
+    }
+
     /// Real Nextcloud servers echo the upload's `X-OC-Mtime` back via a
     /// `Last-Modified` IMF-fixdate, which collapses to 1 s precision. APFS stores
     /// sub-second mtimes, so if the file provider trusted the server's response

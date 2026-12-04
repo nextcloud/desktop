@@ -868,6 +868,119 @@ struct EnumeratorPersistenceTests {
         case folderMissingChild
     }
 
+    @Test(arguments: [ReadKind.singleItem, .folderChanges, .folderPage])
+    func remoteRenamePreservesFailedUpload(discovery: ReadKind) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let targetBeforeRename = Item(
+            metadata: original,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        pending.chunkUploadId = "pending-chunks"
+        manager.addItemMetadata(pending)
+        manager.recordUploadFailure(
+            pending,
+            errorDescription: "Not Found",
+            staleLockToken: nil,
+            serverVersionConflict: false
+        )
+        file.name = "renamed.txt"
+        file.remotePath = folder.remotePath + "/" + file.name
+        file.versionIdentifier = "server-etag"
+
+        let result = await read(discovery)
+
+        #expect(result.error == nil)
+        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(stored.remotePath() == file.remotePath)
+        #expect(stored.status == Status.uploadError.rawValue)
+        #expect(stored.sessionError == "Not Found")
+        #expect(stored.chunkUploadId == pending.chunkUploadId)
+        #expect(stored.etag == original.etag)
+        #expect(!stored.uploaded)
+        if discovery == .folderPage {
+            #expect(result.metadatas?.first { $0.ocId == file.identifier } == stored)
+        } else {
+            #expect(result.changes?.created.isEmpty == true)
+            #expect(result.changes?.updated == [stored])
+        }
+
+        let currentItem = Item(
+            metadata: stored,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let edit = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let contents = Data("Retry after the server rename".utf8)
+        try contents.write(to: edit)
+        defer { try? FileManager.default.removeItem(at: edit) }
+
+        let (modified, error) = await currentItem.modify(
+            itemTarget: targetBeforeRename,
+            changedFields: [.contents],
+            contents: edit,
+            dbManager: manager
+        )
+
+        #expect(error == nil)
+        #expect(modified?.metadata.remotePath() == file.remotePath)
+        #expect(file.data == contents)
+        #expect(folder.children.count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func olderFolderListingKeepsRediscoveredUploadPath(paged: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        manager.recordUploadFailure(
+            pending,
+            errorDescription: "Not Found",
+            staleLockToken: nil,
+            serverVersionConflict: false
+        )
+        var renamed = original
+        renamed.apply(fileName: "renamed.txt")
+        let newerMetadata = renamed
+        let manager = manager
+        remote.enumerateHandler = {
+            // A newer single-item response commits the rename while the folder read is in flight.
+            do {
+                _ = try await manager.reconcileItemMetadataFromRemoteRead(
+                    newerMetadata,
+                    readStartedAt: Date(),
+                    isCancelled: { false }
+                )
+            } catch {
+                Issue.record(error)
+            }
+        }
+
+        let result = await Enumerator.readServerUrl(
+            folder.remotePath,
+            pageSettings: paged ? (page: nil, index: 0, size: 10) : nil,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == (paged ? nil : .staleRemoteRead))
+        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(stored.remotePath() == newerMetadata.remotePath())
+        #expect(stored.status == Status.uploadError.rawValue)
+        if paged {
+            #expect(result.metadatas?.first { $0.ocId == original.ocId } == stored)
+        } else {
+            #expect(result.metadatas == nil)
+            #expect(result.changes == nil)
+        }
+    }
+
     @Test func completedUploadUpdatesTheExistingRow() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         var pinned = original

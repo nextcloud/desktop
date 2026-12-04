@@ -635,6 +635,33 @@ public final class FilesDatabaseManager: Sendable {
         return deletedMetadatas
     }
 
+    /// Follow a server rename so a failed upload can retry at the new address.
+    private func relocatedFailedUpload(
+        _ existing: ItemMetadataRecord,
+        to incoming: SendableItemMetadata,
+        readStartedAt: Date? = nil
+    ) -> SendableItemMetadata? {
+        if let readStartedAt, existing.syncTime > readStartedAt {
+            return nil
+        }
+
+        guard existing.status == Status.uploadError.rawValue,
+              existing.hasPendingUpload,
+              existing.account == incoming.account,
+              !existing.directory,
+              !incoming.directory,
+              !existing.hasSameLocation(as: incoming)
+        else { return nil }
+
+        var relocated = existing
+        relocated.updateLocation(serverUrl: incoming.serverUrl, fileName: incoming.fileName)
+        relocated.fileNameView = incoming.fileNameView
+        relocated.name = incoming.name
+        relocated.path = incoming.path
+        relocated.syncTime = Date()
+        return relocated.metadata
+    }
+
     private func processItemMetadatasToUpdate(
         existingMetadatas: [ItemMetadataRecord],
         updatedMetadatas: [SendableItemMetadata],
@@ -666,6 +693,9 @@ public final class FilesDatabaseManager: Sendable {
             let listedHere = existingByOcId[updatedMetadata.ocId]
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             if let stored, stored.hasPendingUpload {
+                if let relocated = relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt) {
+                    returningUpdatedMetadatas.append(relocated)
+                }
                 continue
             }
             if let stored, isStaleFileListing(stored, incoming: updatedMetadata, readStartedAt: readStartedAt) {
@@ -1089,14 +1119,15 @@ public final class FilesDatabaseManager: Sendable {
                     let metadata: SendableItemMetadata
                     let changes: ChangeSet
                     if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
-                        if existing.hasPendingUpload {
+                        let relocated = self.relocatedFailedUpload(existing, to: received)
+                        if existing.hasPendingUpload, relocated == nil {
                             return (existing.metadata, ChangeSet())
                         }
                         // An upload or lock change can finish while PROPFIND is in flight.
                         guard existing.syncTime <= readStartedAt else {
                             throw NKError.staleRemoteRead
                         }
-                        metadata = existing.mergingRemoteMetadata(
+                        metadata = relocated ?? existing.mergingRemoteMetadata(
                             received,
                             preserveVisitedDirectory: true,
                             preserveDownloadState: true,
@@ -1110,7 +1141,10 @@ public final class FilesDatabaseManager: Sendable {
                         changes = ChangeSet(created: [metadata])
                     }
 
-                    prepared = (metadata, changes)
+                    // File Provider can retry a failed upload at the reported address once it is persisted.
+                    if !metadata.hasPendingUpload {
+                        prepared = (metadata, changes)
+                    }
                     _ = try self.placeDirectory(metadata, in: db)
                     try self.insertItemMetadata(metadata, in: db)
                     // Progress can be cancelled before its handler cancels the Swift task.
@@ -1270,7 +1304,11 @@ public final class FilesDatabaseManager: Sendable {
 
             // A listing describes the server copy while the local edit is still pending.
             if existing.hasPendingUpload {
-                return existing.metadata
+                guard let relocated = relocatedFailedUpload(existing, to: metadata, readStartedAt: readStartedAt) else {
+                    return existing.metadata
+                }
+                try insertItemMetadata(relocated, in: db)
+                return relocated
             }
 
             toWrite = existing.mergingRemoteMetadata(
