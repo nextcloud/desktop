@@ -146,6 +146,16 @@ extension Enumerator {
             var nextPage = readResult.nextPage
 
             guard readError == nil else {
+                if readError == .staleRemoteRead {
+                    if visitsForTheFirstTime, let directory = enumeratedItemMetadata, directory.directory {
+                        await dbManager.perform {
+                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                        }
+                    }
+                    dbManager.recordScannedRemoteStates([:], forgetting: [enumeratedItemIdentifier.rawValue])
+                    forgetReconciledAncestors()
+                    changeNotificationInterface?.notifyChange()
+                }
                 logger.error("Finishing enumeration for page with error.", [.account: self.account.ncKitAccount, .error: readError, .url: self.serverUrl])
 
                 let error = readError?.fileProviderError(

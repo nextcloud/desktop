@@ -6,6 +6,7 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
+import os
 import Testing
 import TestInterface
 
@@ -59,10 +60,15 @@ struct PaginationTokenReuseTests {
         }
     }
 
-    private func makeObserver() throws -> MockEnumerationObserver {
+    private func makeObserver(changeNotificationInterface: ChangeNotificationInterface? = nil) throws -> MockEnumerationObserver {
         try MockEnumerationObserver(enumerator: Enumerator(
-            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
-            dbManager: manager, pageSize: Self.pageSize, log: FileProviderLogMock()
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier),
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            pageSize: Self.pageSize,
+            changeNotificationInterface: changeNotificationInterface,
+            log: FileProviderLogMock()
         ))
     }
 
@@ -102,6 +108,88 @@ struct PaginationTokenReuseTests {
         #expect(manager.itemMetadata(ocId: "f3")?.deleted == true, "The cached page still lists f3.")
         #expect(!observer.items.contains { $0.itemIdentifier.rawValue == "f3" })
         #expect(observer.items.count == 6)
+    }
+
+    @Test(arguments: [false, true])
+    func aReplacementWaitsForACompleteListingAfterAFailedDownload(originalMoved: Bool) async throws {
+        let original = try #require(folder.children.last)
+        var failed = original.toItemMetadata(account: account)
+        failed.status = Status.downloadError.rawValue
+        manager.addItemMetadata(failed)
+
+        let replacement = MockRemoteItem(
+            identifier: "replacement",
+            name: original.name,
+            remotePath: original.remotePath,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        if originalMoved {
+            original.move(to: folder, renamingTo: "renamed.txt")
+        } else {
+            folder.removeChild(original)
+        }
+        replacement.parent = folder
+        folder.children.insert(replacement, at: 0)
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+
+        let notified = OSAllocatedUnfairLock(initialState: false)
+        let notifier = MockChangeNotificationInterface { notified.withLock { $0 = true } }
+        let observer = try makeObserver(changeNotificationInterface: notifier)
+        await #expect(throws: NSFileProviderError.self) {
+            try await observer.enumerateItems()
+        }
+        #expect(notified.withLock { $0 })
+        #expect(observer.items.isEmpty)
+        #expect(manager.itemMetadata(ocId: original.identifier) == failed)
+        #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let changes = await workingSet.scanMaterialisedItemsForRemoteChanges()
+
+        #expect(changes.updated.contains { $0.ocId == replacement.identifier })
+        #expect(changes.deleted.contains { $0.ocId == original.identifier } == !originalMoved)
+        let relisted = try makeObserver()
+        try await relisted.enumerateItems()
+        #expect(relisted.items.contains { $0.itemIdentifier.rawValue == replacement.identifier })
+        #expect(relisted.items.filter { $0.itemIdentifier.rawValue == original.identifier }.map(\.filename) == (originalMoved ? [original.name] : []))
+    }
+
+    @Test(arguments: [false, true])
+    func aCompleteListingCannotReplaceAnActiveOrNewerFailedDownload(active: Bool) throws {
+        let original = try #require(folder.children.first)
+        let readStartedAt = Date()
+        var local = original.toItemMetadata(account: account)
+        local.syncTime = active ? old : readStartedAt.addingTimeInterval(1)
+        local.status = active ? Status.downloading.rawValue : Status.downloadError.rawValue
+        manager.addItemMetadata(local)
+        var replacement = local
+        replacement.ocId = "replacement"
+        replacement.status = Status.normal.rawValue
+
+        #expect(throws: NKError.staleRemoteRead) {
+            try manager.reconcileDepth1Read(
+                account: account.ncKitAccount,
+                serverUrl: folder.remotePath,
+                updatedMetadatas: [folder.toItemMetadata(account: account), replacement],
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: false,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: readStartedAt
+            )
+        }
+        #expect(manager.itemMetadata(ocId: original.identifier) == local)
+        #expect(manager.itemMetadata(ocId: replacement.ocId) == nil)
     }
 
     @Test(arguments: [("31.0.10", false), ("31.0.11", true), ("32.0.1", false), ("32.0.2", true), ("33.0.0", true)])

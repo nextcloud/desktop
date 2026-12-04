@@ -49,13 +49,15 @@ extension Enumerator {
             return child
         }
         let dbStart = clock.now
+        var staleRead = false
         guard let metadatas = dbManager.persistPaginatedMetadata(
             target: target,
             children: children,
             cachedSince: cachedSince,
-            readStartedAt: readStartedAt
+            readStartedAt: readStartedAt,
+            noteStaleRead: { staleRead = true }
         ) else {
-            return (nil, .metadataDatabaseWriteFailed)
+            return (nil, staleRead ? .staleRemoteRead : .metadataDatabaseWriteFailed)
         }
 
         itemCount = metadatas.count

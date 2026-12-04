@@ -723,10 +723,15 @@ public final class FilesDatabaseManager: Sendable {
             if let existingMetadata = stored,
                listedHere != nil || !existingMetadata.hasSameLocation(as: updatedMetadata)
             {
+                let pathChanged = !updatedMetadata.hasSameLocation(as: existingMetadata)
                 let canRefreshFromServer = existingMetadata.status == Status.normal.rawValue
                     || (existingMetadata.status == Status.uploadError.rawValue && existingMetadata.uploaded)
+                    || (
+                        existingMetadata.status == Status.downloadError.rawValue
+                            && pathChanged
+                            && readStartedAt.map { existingMetadata.syncTime <= $0 } == true
+                    )
                 if listedHere == nil || (canRefreshFromServer && !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)) {
-                    let pathChanged = !updatedMetadata.hasSameLocation(as: existingMetadata)
 
                     if updatedMetadata.directory, pathChanged {
                         directoriesNeedingRename.append(updatedMetadata)
@@ -906,6 +911,12 @@ public final class FilesDatabaseManager: Sendable {
             if let readStartedAt,
                rowsNoLongerListed.contains(where: { !$0.directory && !$0.deleted && $0.syncTime > readStartedAt })
             {
+                throw NKError.staleRemoteRead
+            }
+            let listedNames = Set(updatedChildMetadatas.map { $0.fileName.precomposedStringWithCanonicalMapping })
+            if rowsNoLongerListed.contains(where: { missing in
+                missing.isDownload && listedNames.contains(missing.fileName.precomposedStringWithCanonicalMapping)
+            }) {
                 throw NKError.staleRemoteRead
             }
             let metadatasToDelete = rowsNoLongerListed.map {
@@ -1259,7 +1270,8 @@ public final class FilesDatabaseManager: Sendable {
         target: SendableItemMetadata?,
         children: [SendableItemMetadata],
         cachedSince: Date? = nil,
-        readStartedAt: Date? = nil
+        readStartedAt: Date? = nil,
+        noteStaleRead: () -> Void = {}
     ) -> [SendableItemMetadata]? {
         var currentItem: SendableItemMetadata?
         do {
@@ -1286,6 +1298,9 @@ public final class FilesDatabaseManager: Sendable {
                 currentItem = nil
                 return savedChildren
             }
+        } catch let error as NKError where error == .staleRemoteRead {
+            noteStaleRead()
+            return nil
         } catch {
             logger.error("Failed to persist paginated item metadata.", [
                 .item: currentItem?.ocId,
@@ -1307,8 +1322,27 @@ public final class FilesDatabaseManager: Sendable {
     ) throws -> SendableItemMetadata? {
         var toWrite = metadata
         var unchangedSince: Int64?
+        let existing = try itemMetadata(ocId: metadata.ocId, in: db)
+        let logicalCandidates = if existing?.hasSameLocation(as: metadata) != true {
+            try ItemMetadataRecord
+                .filter(
+                    ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                        && ItemMetadataRecord.Columns.account == metadata.account
+                        && ItemMetadataRecord.Columns.ocId != metadata.ocId
+                        && ItemMetadataRecord.Columns.deleted == false
+                        && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
+                )
+                .fetchRecords(db, logger: logger)
+        } else {
+            [ItemMetadataRecord]()
+        }
 
-        if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
+        // A partial page cannot rule out a rename of the old identity.
+        if logicalCandidates.contains(where: { $0.isDownload || $0.status == Status.downloadError.rawValue }) {
+            throw NKError.staleRemoteRead
+        }
+
+        if let existing {
             let newerThanCachedPage = cachedSince.map { existing.syncTime > $0 } ?? false
             if newerThanCachedPage || isStaleFileListing(existing, incoming: metadata, readStartedAt: readStartedAt) {
                 guard !existing.deleted else { return nil }
@@ -1383,14 +1417,6 @@ public final class FilesDatabaseManager: Sendable {
             // state and choosing one would risk merging from the row about to
             // be evicted. Eviction in `insertItemMetadata` will then prune the
             // prior row in the same write that persists the fresh one.
-            let logicalCandidates = try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
-                )
-                .fetchRecords(db, logger: logger)
-
             if logicalCandidates.count == 1, let existing = logicalCandidates.first {
                 toWrite = existing.mergingRemoteMetadata(
                     metadata,
