@@ -133,6 +133,30 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
+    void testSyncWithoutChangesDoesNotWriteJournal()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto journalFilesContent = [dbPath = fakeFolder.syncJournal().databaseFilePath()] {
+            QByteArrayList contents;
+            for (const auto &suffix : {u""_s, u"-wal"_s, u"-journal"_s}) {
+                QFile file(dbPath + suffix);
+                contents.append(file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{});
+            }
+            return contents;
+        };
+
+        const auto contentAfterInitialSync = journalFilesContent();
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(journalFilesContent(), contentAfterInitialSync);
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(journalFilesContent(), contentAfterInitialSync);
+
+        fakeFolder.remoteModifier().appendByte(u"A/a1"_s);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(journalFilesContent() != contentAfterInitialSync);
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
     void testDirDownload() {
         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
         ItemCompletedSpy completeSpy(fakeFolder);
