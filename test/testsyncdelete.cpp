@@ -72,7 +72,103 @@ private Q_SLOTS:
         QVERIFY(!fakeFolder.currentRemoteState().find("B/b1"));
         QVERIFY(!fakeFolder.currentRemoteState().find("B/hello.txt"));
 
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        // hello.txt is kept locally without being uploaded
+        auto localState = fakeFolder.currentLocalState();
+        QVERIFY(!localState.find("A/a1"));
+        QVERIFY(localState.find("A/hello.txt"));
+        localState.remove("A");
+        QCOMPARE(localState, fakeFolder.currentRemoteState());
+    }
+
+    void testRemoteDirectoryRemovalKeepsUnsyncedLocalFiles_data()
+    {
+        QTest::addColumn<bool>("discoverLocalDirectories");
+
+        QTest::newRow("full local discovery") << true;
+        QTest::newRow("database-only local discovery") << false;
+    }
+
+    // A directory that disappears on the server, for example a team folder whose app got
+    // disabled, must only lose the local files the client knows to be synced and unchanged.
+    void testRemoteDirectoryRemovalKeepsUnsyncedLocalFiles()
+    {
+        QFETCH(bool, discoverLocalDirectories);
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.syncEngine().excludedFiles().addManualExclude(QStringLiteral("*.ignored"));
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("A/sub"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("A/sub/s1"));
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("A/nested"));
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("A/nested/deeper"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("A/nested/deeper/d1"));
+        QVERIFY(fakeFolder.syncOnce());
+
+        const QStringList unsyncedFiles{
+            QStringLiteral("A/excluded.ignored"),
+            QStringLiteral("A/new.txt"),
+            QStringLiteral("A/sub/excluded.ignored"),
+            QStringLiteral("A/sub/new.txt"),
+            // only the innermost folder holds an unsynced file
+            QStringLiteral("A/nested/deeper/excluded.ignored"),
+        };
+        for (const auto &file : unsyncedFiles) {
+            fakeFolder.localModifier().insert(file);
+        }
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a2"));
+        const QStringList keptFiles = unsyncedFiles + QStringList{QStringLiteral("A/a2")};
+
+        const auto existsLocally = [&fakeFolder](const QString &relativePath) {
+            return QFileInfo::exists(fakeFolder.localPath() + relativePath);
+        };
+        const auto missingKeptFiles = [&] {
+            QStringList missing;
+            for (const auto &file : keptFiles) {
+                if (!existsLocally(file)) {
+                    missing.append(file);
+                }
+            }
+            return missing;
+        };
+
+        // New and modified files are reported as kept, so the client lists them as not synchronized.
+        // Excluded files keep their own ignore reason and stay unlisted like every excluded file.
+        auto completeSpy = ItemCompletedSpy{fakeFolder};
+        const auto checkReportedKeptItems = [&completeSpy] {
+            for (const auto &file : {QStringLiteral("A/new.txt"), QStringLiteral("A/sub/new.txt"), QStringLiteral("A/a2")}) {
+                const auto item = completeSpy.findItem(file);
+                QVERIFY2(item, qPrintable(file));
+                QCOMPARE(item->_instruction, CSYNC_INSTRUCTION_IGNORE);
+                QCOMPARE(item->_status, SyncFileItem::FileIgnored);
+                QVERIFY2(item->_isKeptInsideRemotelyDeletedFolder, qPrintable(file));
+                QVERIFY(!item->_errorString.isEmpty());
+            }
+            const auto excludedItem = completeSpy.findItem(QStringLiteral("A/excluded.ignored"));
+            QVERIFY(excludedItem);
+            QVERIFY(!excludedItem->_isKeptInsideRemotelyDeletedFolder);
+        };
+
+        fakeFolder.remoteModifier().remove(QStringLiteral("A"));
+        if (!discoverLocalDirectories) {
+            fakeFolder.syncEngine().setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
+        }
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(missingKeptFiles(), QStringList{});
+        QVERIFY(!existsLocally(QStringLiteral("A/a1")));
+        QVERIFY(!existsLocally(QStringLiteral("A/sub/s1")));
+        QVERIFY(!existsLocally(QStringLiteral("A/nested/deeper/d1")));
+        QVERIFY(!fakeFolder.currentRemoteState().find(QStringLiteral("A")));
+        checkReportedKeptItems();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // The kept files stay local only: a follow-up sync neither deletes nor uploads them,
+        // and still reports them.
+        completeSpy.clear();
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(missingKeptFiles(), QStringList{});
+        QVERIFY(!fakeFolder.currentRemoteState().find(QStringLiteral("A")));
+        checkReportedKeptItems();
     }
 
     void issue1329()

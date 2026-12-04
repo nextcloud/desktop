@@ -10,12 +10,16 @@
 #include "foldermantestutils.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
+#include "testhelper.h"
 #include "tray/usermodel.h"
 
 #include <QApplication>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
+#include <optional>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -81,6 +85,51 @@ private Q_SLOTS:
 
         const auto alert = UserModel::instance()->data(modelIndex, UserModel::AccountAlertRole).toMap();
         QCOMPARE(alert.value(QStringLiteral("title")).toString(), QCoreApplication::translate("OCC::SyncStatusSummary", "Some files could not be synced!"));
+    }
+
+    // A local item kept because its folder was removed on the server never syncs, so unlike
+    // other ignored items it must show up in the Not-synced list with the reason.
+    void keptItemInsideRemotelyDeletedFolderIsListedAsNotSynced()
+    {
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+        QTemporaryDir folderDir;
+        QVERIFY(folderDir.isValid());
+        const auto folder = FolderMan::instance()->addFolder(_accountState, folderDefinition(folderDir.path()));
+        QVERIFY(folder);
+
+        const auto makeIgnoredItem = [](const QString &file, const QString &errorString) {
+            auto item = SyncFileItemPtr::create();
+            item->_file = file;
+            item->_originalFile = file;
+            item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+            item->_status = SyncFileItem::FileIgnored;
+            item->_errorString = errorString;
+            return item;
+        };
+        const auto findListed = [user](const QString &file) {
+            const auto &activities = user->getActivityModel()->activityList();
+            const auto it = std::ranges::find_if(activities, [&file](const Activity &activity) {
+                return activity._type == Activity::SyncFileItemType && activity._file == file;
+            });
+            return it == activities.cend() ? std::optional<Activity>{} : std::optional<Activity>{*it};
+        };
+
+        const auto keptReason = u"The folder of this item was removed from the server. The local copy is kept and not synchronized."_s;
+        const auto keptItem = makeIgnoredItem(u"Projects/notes.txt"_s, keptReason);
+        keptItem->_isKeptInsideRemotelyDeletedFolder = true;
+        user->processCompletedSyncItem(folder, keptItem);
+
+        const auto excludedItem = makeIgnoredItem(u"Projects/.git"_s, u"File/Folder is ignored because it's hidden."_s);
+        user->processCompletedSyncItem(folder, excludedItem);
+
+        const auto listedKeptItem = findListed(keptItem->_file);
+        QVERIFY(listedKeptItem);
+        QCOMPARE(listedKeptItem->_subject, keptReason);
+        QCOMPARE(listedKeptItem->_syncFileItemStatus, SyncFileItem::FileIgnored);
+        QVERIFY(!findListed(excludedItem->_file));
+
+        FolderMan::instance()->removeFolder(folder);
     }
 };
 

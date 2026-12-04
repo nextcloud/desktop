@@ -247,6 +247,23 @@ bool DiscoveryPhase::recursiveCheckForDeletedParents(const QString &itemPath) co
     return result;
 }
 
+void DiscoveryPhase::keepDeletedParentFolders(const QString &itemPath)
+{
+    auto parentPath = itemPath;
+    for (auto separator = parentPath.lastIndexOf(QLatin1Char('/')); separator > 0; separator = parentPath.lastIndexOf(QLatin1Char('/'))) {
+        parentPath.truncate(separator);
+        const auto it = _deletedItem.constFind(parentPath);
+        if (it == _deletedItem.constEnd()) {
+            continue;
+        }
+        const auto &parentItem = *it;
+        if (parentItem->isDirectory() && parentItem->_instruction == CSYNC_INSTRUCTION_REMOVE && parentItem->_direction == SyncFileItem::Down) {
+            qCInfo(lcDiscovery) << "Keeping local folder" << parentPath << "because it contains kept items";
+            parentItem->_instruction = CSYNC_INSTRUCTION_NONE;
+        }
+    }
+}
+
 void DiscoveryPhase::markPermanentDeletionRequests()
 {
     // since we don't know in advance which files/directories need to be permanently deleted,

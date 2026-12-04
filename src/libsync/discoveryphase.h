@@ -281,6 +281,13 @@ class DiscoveryPhase : public QObject
 
     [[nodiscard]] bool recursiveCheckForDeletedParents(const QString &itemPath) const;
 
+    /** Cancels the local removal of every folder above \a itemPath.
+     *
+     * Deleted folders are discovered by separate jobs, so a folder that keeps local items
+     * cannot tell its deleted parent folders through ProcessDirectoryJob::_childIgnored.
+     */
+    void keepDeletedParentFolders(const QString &itemPath);
+
     /// contains files/folder names that are requested to be deleted permanently
     QSet<QString> _permanentDeletionRequests;
 
