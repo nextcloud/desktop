@@ -811,6 +811,29 @@ struct WorkingSetScanTests {
         #expect(manager.liveItemOccupies(serverUrl: p.remotePath, fileName: "f", otherThan: "f-new") == false, "Only the new file is live at the path.")
     }
 
+    @Test func aPassWhichStoppedEarlyReportsAFolderReplacedUnderItsNameDeleted() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let old = makeFolder("d", in: p)
+        let f = makeFile("f", in: old)
+        let q = makeFolder("q", in: rootItem)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(old, visited: true)
+        seed(f, downloaded: true)
+        seed(q, visited: true)
+        // d is replaced on the server by another folder under its name; p's listing outlasts the budget, so q is not started.
+        p.removeChild(old)
+        makeFolder("d", in: p).identifier = "d-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted == ["d"], "The listing parked the old folder to give its name to the new one; revived, it would stay live.")
+        #expect(manager.itemMetadata(ocId: "d")?.deleted == true)
+        #expect(manager.itemMetadata(ocId: "d-new")?.deleted == false)
+    }
+
     @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhichStoppedEarly() async throws {
         let p = makeFolder("p", in: rootItem)
         let q = makeFolder("q", in: rootItem)

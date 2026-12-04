@@ -200,10 +200,10 @@ extension Enumerator {
             let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
             let decidedOcIds = state.alreadyDeletedOcIds.union(settledOcIds)
             let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
-            // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state.
+            // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state. A directory the listing parked to give its name to another is looked up by that name.
             let replacedOcIds = Set(undecided.filter { missing in
                 !state.survivingOcIds.contains(missing.ocId)
-                    && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) == true
+                    && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileNameBeforeParking, otherThan: missing.ocId) == true
             }.map(\.ocId))
 
             if !undecided.isEmpty {

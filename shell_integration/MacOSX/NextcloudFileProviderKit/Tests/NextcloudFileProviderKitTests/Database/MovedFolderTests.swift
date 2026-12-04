@@ -580,6 +580,20 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "other")?.deleted == false)
         }
 
+        /// A parked folder's holding name gives back the name it had, whether it was parked live or deleted.
+        @Test(arguments: [false, true])
+        func aParkedFolderGivesBackItsNameBeforeParking(deleted: Bool) throws {
+            var oldDocs = metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true)
+            oldDocs.deleted = deleted
+            store(metadata("dst", "dst", at: filesUrl, directory: true), oldDocs)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+
+            let parked = try #require(manager.itemMetadata(ocId: "old-docs"))
+            #expect(parked.isAtHoldingPath)
+            #expect(parked.fileNameBeforeParking == "Docs")
+            #expect(try #require(manager.itemMetadata(ocId: "new-docs")).fileNameBeforeParking == "Docs")
+        }
+
         /// Once the deletion of a parked folder is acknowledged and its row removed, a visited subfolder left at the holding path is not enumerated in the working set, where it would have no parent.
         @Test func aFolderBelowARemovedParkedFolderIsLeftOutOfTheWorkingSet() async throws {
             var child = metadata("child", "Sub", at: filesUrl + "/dst/Docs", directory: true)
