@@ -71,9 +71,10 @@ public:
 
     [[nodiscard]] QString lastTemporaryLogDir() const;
     [[nodiscard]] bool isLoggingToTemporaryFolder() const;
+    [[nodiscard]] QString explicitLogDir() const;
 
     // Returns the active explicit file, or an empty string when using directory logging.
-    QString configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder);
+    QString configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder, const QString &logDirOverride = {});
 
     void addLogRule(const QSet<QString> &rules) {
         setLogRules(_logRules + rules);
@@ -98,6 +99,7 @@ private:
 
     void closeNoLock();
     void dumpCrashLog();
+    bool configureLogOverrideNoLock(const QString &logFile, const QString &logDir, int expiry);
     bool configureLogDirectoryNoLock(const QString &directory, int expiry, bool temporary);
     bool enterNextLogFileNoLock(const QString &directory, int expiry, const QString &baseFileName, LogType type);
     bool setLogFileNoLock(const QString &name, LogType type, QIODevice::OpenMode openMode = QIODevice::WriteOnly);
@@ -112,6 +114,7 @@ private:
     mutable QRecursiveMutex _mutex;
     QString _logDirectory;
     QString _explicitLogFile;
+    QString _explicitLogDir;
     QString _lastTemporaryLogDir;
     bool _temporaryFolderLogDir = false;
     QSet<QString> _logRules;

@@ -944,22 +944,28 @@ void Application::slotownCloudWizardDone(int res)
     }
 }
 
-bool Application::setTemporaryFolderLoggingEnabled(bool enabled)
+bool Application::hasLogOutputOverride() const
 {
-    if (_logFile.isEmpty() && _logDir.isEmpty()) {
-        setupLogOutput(enabled);
-        enabled = Logger::instance()->isLoggingToTemporaryFolder();
+    return !_logFile.isEmpty() || !_logDir.isEmpty();
+}
+
+void Application::setTemporaryFolderLoggingEnabled(bool enabled)
+{
+    if (hasLogOutputOverride()) {
+        return;
     }
-    ConfigFile().setAutomaticLogDir(enabled);
-    return enabled;
+    setupLogOutput(enabled);
+    ConfigFile().setAutomaticLogDir(Logger::instance()->isLoggingToTemporaryFolder());
 }
 
 void Application::setupLogOutput(bool temporaryFolder)
 {
     const auto config = ConfigFile();
-    const auto directory = _logDir.isEmpty() ? config.logDir() : _logDir;
     const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
-    _logFile = Logger::instance()->configureLogOutput(_logFile, directory, expiry, _logDir.isEmpty() && temporaryFolder);
+    auto logger = Logger::instance();
+    _logFile = logger->configureLogOutput(_logFile, config.logDir(), expiry, temporaryFolder, _logDir);
+    _logDir = logger->explicitLogDir();
+    Q_EMIT logOutputChanged();
 }
 
 void Application::setupLogging()
