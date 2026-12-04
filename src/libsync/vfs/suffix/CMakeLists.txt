@@ -40,6 +40,14 @@ if(APPLE)
         # macdeployqt has already eliminated it.
         BUILD_WITH_INSTALL_RPATH TRUE
     )
+    if(BUILD_TESTING)
+        # macdeployqt rewrites the plugin inside the client bundle to load Qt from that bundle,
+        # which test executables cannot do. Tests load this unmodified copy instead.
+        add_custom_command(TARGET nextcloudsync_vfs_suffix POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:nextcloudsync_vfs_suffix>" "${BIN_OUTPUT_DIRECTORY}"
+            VERBATIM
+        )
+    endif()
     # For being loadable when client run from install dir (after make macdeployqt)
     set(vfs_installdir "${LIB_INSTALL_DIR}/../PlugIns")
 else()
