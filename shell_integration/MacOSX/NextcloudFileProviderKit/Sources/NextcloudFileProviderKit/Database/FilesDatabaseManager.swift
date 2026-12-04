@@ -661,9 +661,14 @@ public final class FilesDatabaseManager: Sendable {
             if let existingMetadata = stored,
                listedHere != nil || !existingMetadata.hasSameLocation(as: updatedMetadata)
             {
+                let needsConflictRefresh = existingMetadata.uploadRecovery?.conflictNeedsRefresh == true
+                if needsConflictRefresh, let readStartedAt, readStartedAt < existingMetadata.syncTime {
+                    continue
+                }
                 let canRefreshFromServer = existingMetadata.status == Status.normal.rawValue
                     || (existingMetadata.status == Status.uploadError.rawValue && existingMetadata.uploaded)
-                if listedHere == nil || (canRefreshFromServer && !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)) {
+                let wasChanged = needsConflictRefresh || !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)
+                if listedHere == nil || (canRefreshFromServer && wasChanged) {
                     let pathChanged = !updatedMetadata.hasSameLocation(as: existingMetadata)
 
                     if updatedMetadata.directory, pathChanged {
@@ -1154,6 +1159,12 @@ public final class FilesDatabaseManager: Sendable {
     ) throws -> SendableItemMetadata {
         var toWrite = metadata
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
+            if existing.uploadRecovery?.conflictNeedsRefresh == true,
+               let readStartedAt,
+               readStartedAt < existing.syncTime
+            {
+                return existing.metadata
+            }
             // A listing describes the server copy while the local edit is still pending.
             if existing.hasPendingUpload {
                 guard let relocated = try relocatedFailedUpload(existing, to: metadata, readStartedAt: readStartedAt, in: db) else {

@@ -14,8 +14,10 @@ enum UploadRecovery: Sendable {
 
     case verification(digest: String, location: Location)
     case legacyVerification(digest: String)
+    case conflict(needsRefresh: Bool)
 
     private static let verificationPrefix = "verify-upload"
+    private static let conflictPrefix = "guard-upload"
 
     init?(session: String?) {
         guard let session else { return nil }
@@ -30,6 +32,8 @@ enum UploadRecovery: Sendable {
                       let location = try? JSONDecoder().decode(Location.self, from: payload)
                 else { return nil }
                 self = .verification(digest: String(fields[1]), location: location)
+            case Self.conflictPrefix where fields.count == 3:
+                self = .conflict(needsRefresh: fields[1] == "refresh")
             default:
                 return nil
         }
@@ -45,6 +49,8 @@ enum UploadRecovery: Sendable {
                 }
             case let .legacyVerification(digest):
                 [Self.verificationPrefix, digest]
+            case let .conflict(needsRefresh):
+                [Self.conflictPrefix, needsRefresh ? "refresh" : "guarded"]
         }
         return (fields + [UUID().uuidString]).joined(separator: ":")
     }
@@ -52,7 +58,13 @@ enum UploadRecovery: Sendable {
     var acceptedDigest: String? {
         switch self {
             case let .verification(digest, _), let .legacyVerification(digest): digest
+            case .conflict: nil
         }
+    }
+
+    var conflictNeedsRefresh: Bool? {
+        guard case let .conflict(needsRefresh) = self else { return nil }
+        return needsRefresh
     }
 
     func includesLocationChange(_ requested: Location) -> Bool {
@@ -63,7 +75,7 @@ enum UploadRecovery: Sendable {
                     && requested.parentIdentifier == accepted.parentIdentifier
                     && (!requested.changesFilename || accepted.changesFilename)
                     && (!requested.changesParent || accepted.changesParent)
-            case .legacyVerification:
+            case .legacyVerification, .conflict:
                 return false
         }
     }

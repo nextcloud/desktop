@@ -137,7 +137,9 @@ extension NextcloudKit: RemoteInterface {
     ) async -> (account: String, file: NKFile?, chunksDirectory: URL?, nkError: NKError) {
         let logger = FileProviderLogger(category: "NextcloudKit+RemoteInterface", log: log)
 
-        guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath) else {
+        guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath),
+              let chunkTarget = options.forChunkedUpload(to: remotePath)
+        else {
             return ("", nil, nil, .urlError)
         }
         let localUrl = URL(fileURLWithPath: localPath)
@@ -195,7 +197,8 @@ extension NextcloudKit: RemoteInterface {
                 filesChunk: fileChunks,
                 chunkSize: chunkSize,
                 account: account.ncKitAccount,
-                options: options,
+                options: chunkTarget.options,
+                overwrite: chunkTarget.overwrite,
                 uploadStart: { processedChunks in
                     let chunks = RemoteFileChunk.fromNcKitChunks(processedChunks, remoteChunkStoreFolderName: remoteChunkStoreFolderName)
                     chunkUploadStartHandler(chunks)
@@ -216,6 +219,22 @@ extension NextcloudKit: RemoteInterface {
         } catch is CancellationError {
             return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, NKError(error: URLError(.cancelled)))
         } catch let nkError as NKError {
+            if nkError == .errorChunkCreateFolder,
+               let condition = chunkTarget.options.customHeader?["If"],
+               !Task.isCancelled
+            {
+                // The SDK can mask a destination precondition failure during staging.
+                let probe = await readFileOrFolderAsync(
+                    serverUrlFileName: remotePath,
+                    depth: "0",
+                    account: account.ncKitAccount,
+                    options: options.withUploadHeaders(["If": condition]),
+                    taskHandler: taskHandler
+                )
+                if probe.error.isPreconditionFailedError || probe.error.isLockedError || probe.error.isNotFoundError || probe.error.isCancelledError {
+                    return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, probe.error)
+                }
+            }
             return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, nkError)
         } catch {
             return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, NKError.urlError)

@@ -985,20 +985,92 @@ struct EnumeratorPersistenceTests {
                 #expect(afterRetry.status == Status.normal.rawValue)
             case .changedContents:
                 #expect(reported == nil)
-                if #available(macOS 26.0, *) {
-                    let code: NSFileProviderError.Code = useNativeConflictHandling ? .localVersionConflictingWithServer : .cannotSynchronize
-                    #expect(error as? NSFileProviderError == NSFileProviderError(code))
-                    #expect(afterRetry.hasPendingUpload == !useNativeConflictHandling)
+                if useNativeConflictHandling, #available(macOS 26.0, *) {
+                    #expect(error as? NSFileProviderError == NSFileProviderError(.localVersionConflictingWithServer))
                 } else {
                     #expect((error as? CocoaError)?.code == .fileWriteUnknown)
                 }
                 #expect(afterRetry.etag == original.etag)
-                #expect(file.data != contents)
+                #expect(!afterRetry.hasPendingUpload)
+                #expect(!afterRetry.awaitsUploadVerification)
+
+                // The normal listing must publish the remote edit while the local retry stays guarded.
+                let listing = await Enumerator.readServerUrl(
+                    folder.remotePath,
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: reopened,
+                    depth: .targetAndDirectChildren,
+                    log: FileProviderLogMock()
+                )
+                #expect(listing.error == nil)
+                let refreshed = try #require(reopened.itemMetadata(ocId: original.ocId))
+                #expect(refreshed.etag == "other-edit")
+                #expect(listing.changes?.updated.first { $0.ocId == original.ocId }?.etag == refreshed.etag)
+
+                let staleVersion = NSFileProviderItemVersion(contentVersion: Data(original.etag.utf8), metadataVersion: Data())
+                let (_, staleError) = try await uploadEdit(
+                    metadata: refreshed,
+                    contents: contents,
+                    modifiedAt: modifiedAt,
+                    database: reopened,
+                    baseVersion: staleVersion
+                )
+                #expect((staleError as? CocoaError)?.code == .fileWriteUnknown)
+                #expect(remote.uploadOperationCount == 1)
+                #expect(file.data == Data("Different content".utf8))
+
+                remote.omitUploadETag = false
+                let (_, freshError) = try await uploadEdit(metadata: refreshed, contents: contents, modifiedAt: modifiedAt, database: reopened)
+                #expect(freshError == nil)
+                #expect(remote.uploadOperationCount == 2)
+                #expect(remote.lastUploadIfMatchHeader == "\"other-edit\"")
+                #expect(file.data == contents)
             case .partialResponse, .unavailable:
                 #expect(reported == nil)
                 #expect((error as? CocoaError)?.code == .fileWriteUnknown)
                 #expect(afterRetry.etag == original.etag)
                 #expect(afterRetry.hasPendingUpload)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func guardedUploadDistinguishesAStaleLockFromAConflict(versionChanged: Bool) async throws {
+        var stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        stored.session = UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier()
+        stored.lockToken = "expired-lock"
+        manager.addItemMetadata(stored)
+        if versionChanged {
+            file.versionIdentifier = "other-edit"
+        }
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) {
+            .failOnConflict
+        } else {
+            []
+        }
+        let contents = Data("Edited after conflict".utf8)
+
+        let (_, error) = try await uploadEdit(metadata: stored, contents: contents, modifiedAt: Date(), options: options)
+
+        if versionChanged, #available(macOS 26.0, *) {
+            #expect(error as? NSFileProviderError == NSFileProviderError(.localVersionConflictingWithServer))
+        } else {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.lastUploadIfMatchHeader == "\"\(stored.etag)\"")
+        #expect(remote.lastUploadIfHeader?.contains("expired-lock") == true)
+        let afterFailure = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(afterFailure.lockToken == nil)
+        #expect(afterFailure.uploadRecovery?.conflictNeedsRefresh == versionChanged)
+        #expect(afterFailure.hasPendingUpload != versionChanged)
+
+        if !versionChanged {
+            remote.uploadError = nil
+            let (_, retryError) = try await uploadEdit(metadata: afterFailure, contents: contents, modifiedAt: Date(), options: options)
+            #expect(retryError == nil)
+            #expect(remote.lastUploadIfHeader == nil)
+            #expect(remote.lastUploadIfMatchHeader == "\"\(stored.etag)\"")
         }
     }
 
@@ -1178,6 +1250,7 @@ struct EnumeratorPersistenceTests {
         modifiedAt: Date,
         options: NSFileProviderModifyItemOptions = [],
         database: FilesDatabaseManager? = nil,
+        baseVersion: NSFileProviderItemVersion? = nil,
         progress: Progress = .init()
     ) async throws -> (Item?, Error?) {
         let manager = database ?? manager
@@ -1203,7 +1276,7 @@ struct EnumeratorPersistenceTests {
         try contents.write(to: url)
         return await item.modify(
             itemTarget: target,
-            baseVersion: item.itemVersion,
+            baseVersion: baseVersion ?? item.itemVersion,
             changedFields: [.contents, .contentModificationDate],
             contents: url,
             options: options,

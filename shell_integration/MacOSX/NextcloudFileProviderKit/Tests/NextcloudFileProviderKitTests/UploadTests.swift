@@ -18,7 +18,26 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         setUpDatabase(Self.dbManager)
     }
 
-    private func makeUploadHTTP(observeStoppingChunk: String? = nil) throws -> (
+    func testConditionalChunkedUploadTagsTheDestination() throws {
+        let destination = "https://example.invalid/remote.php/dav/files/user/report.txt"
+        let etag = "\"version\""
+        let match = NKRequestOptions(customHeader: ["If-Match": etag])
+        let chunkTarget = try XCTUnwrap(match.forChunkedUpload(to: destination))
+        XCTAssertTrue(chunkTarget.overwrite)
+        XCTAssertNil(chunkTarget.options.customHeader?["If-Match"])
+        XCTAssertEqual(chunkTarget.options.customHeader?["If"], "<\(destination)> ([\(etag)])")
+
+        let lock = "<opaquelocktoken:edit-lock>"
+        let locked = NKRequestOptions(customHeader: ["If-Match": etag, "If": "<\(destination)> (\(lock))"])
+        let lockedTarget = try XCTUnwrap(locked.forChunkedUpload(to: destination))
+        XCTAssertNil(lockedTarget.options.customHeader?["If-Match"])
+        XCTAssertEqual(lockedTarget.options.customHeader?["If"], "<\(destination)> (\(lock) [\(etag)])")
+    }
+
+    private func makeUploadHTTP(
+        observeStoppingChunk: String? = nil,
+        failChunkFolderProbe: Bool = false
+    ) throws -> (
         account: Account,
         kit: NextcloudKit,
         requests: AsyncStream<MockHTTPURLProtocol>,
@@ -56,6 +75,10 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
                    let path = http.request.url?.path,
                    path == parentPath || path.hasPrefix("/remote.php/dav/uploads/")
                 {
+                    if path != parentPath, failChunkFolderProbe {
+                        http.respond(status: 412)
+                        return
+                    }
                     let listing = """
                     <d:multistatus xmlns:d="DAV:">
                       <d:response><d:href>\(path)/</d:href><d:propstat>
@@ -91,6 +114,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         account: Account,
         itemIdentifier: String,
         modificationDate: Date,
+        options: NKRequestOptions = .init(),
         progress: Progress = .init(),
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in }
     ) -> Task<(ocId: String?, etag: String?, date: Date?, size: Int64?, remoteError: NKError), Never> {
@@ -106,6 +130,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
                 dbManager: dbManager,
                 progress: progress,
                 modificationDate: modificationDate,
+                options: options,
                 log: FileProviderLogMock(),
                 taskHandler: taskHandler
             )
@@ -136,6 +161,44 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(actual?.host, expected.host, file: file, line: line)
         // The SDK can emit redundant separators when assembling a file at the DAV root.
         XCTAssertEqual(actual?.pathComponents, expected.pathComponents, file: file, line: line)
+    }
+
+    func testChunkedUploadRecoversMaskedDestinationPreconditionFailure() async throws {
+        let (account, kit, requests, _, cleanup) = try makeUploadHTTP(failChunkFolderProbe: true)
+        defer { cleanup() }
+        let data = Data(repeating: 1, count: 8)
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try data.write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let itemIdentifier = UUID().uuidString
+        let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let uploadId = chunkUploadIdentifier(forItemWithIdentifier: itemIdentifier, fileSize: Int64(data.count), modificationDate: modificationDate)
+        defer { try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId) }
+        let destination = try XCTUnwrap(URL(string: account.davFilesUrl + "/file.txt"))
+        let etag = "\"version\""
+        let lock = "<opaquelocktoken:edit-lock>"
+        let options = NKRequestOptions(customHeader: ["If-Match": etag, "If": "<\(destination)> (\(lock))"])
+        let upload = startChunkUpload(
+            fileURL: fileURL,
+            destination: destination,
+            kit: kit,
+            account: account,
+            itemIdentifier: itemIdentifier,
+            modificationDate: modificationDate,
+            options: options
+        )
+        defer { upload.cancel() }
+
+        let probe = try await nextUploadRequest(from: requests, method: "PROPFIND", name: "file.txt")
+        assertDestination(probe.request.url, matches: destination)
+        XCTAssertEqual(probe.request.value(forHTTPHeaderField: "If"), "<\(destination)> (\(lock) [\(etag)])")
+        XCTAssertNil(probe.request.value(forHTTPHeaderField: "If-Match"))
+        XCTAssertNil(probe.request.value(forHTTPHeaderField: "Destination"))
+        probe.respond(status: 412)
+
+        let result = try await testTaskValue(of: upload)
+        XCTAssertTrue(result.remoteError.isPreconditionFailedError)
+        XCTAssertNil(result.ocId)
     }
 
     private func checkCancellationDuringChunkAssembly(

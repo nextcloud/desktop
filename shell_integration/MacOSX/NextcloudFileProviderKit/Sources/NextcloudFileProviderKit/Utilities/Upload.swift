@@ -8,6 +8,48 @@ import NextcloudKit
 
 let defaultFileChunkSize = 104_857_600 // 100 MiB
 
+extension NKRequestOptions {
+    func forChunkedUpload(to destination: String) -> (options: NKRequestOptions, overwrite: Bool)? {
+        var headers = customHeader ?? [:]
+        let overwrite = headers["If-None-Match"] != "*"
+        if !overwrite {
+            headers["If-None-Match"] = nil
+        }
+        if let match = headers.removeValue(forKey: "If-Match") {
+            guard let path = destination.urlEncoded else { return nil }
+            // An untagged If-Match would apply to the chunk or the assembly MOVE's source.
+            if let lockCondition = headers["If"] {
+                guard lockCondition.hasSuffix(")") else { return nil }
+                headers["If"] = lockCondition.dropLast() + " [\(match)])"
+            } else {
+                headers["If"] = "<\(path)> ([\(match)])"
+            }
+        }
+        return (withUploadHeaders(headers), overwrite)
+    }
+
+    func withUploadHeaders(_ headers: [String: String]) -> NKRequestOptions {
+        NKRequestOptions(
+            endpoint: endpoint,
+            version: version,
+            customHeader: headers,
+            customUserAgent: customUserAgent,
+            contentType: contentType,
+            e2eToken: e2eToken,
+            timeout: timeout,
+            taskDescription: taskDescription,
+            createProperties: createProperties,
+            removeProperties: removeProperties,
+            checkInterceptor: checkInterceptor,
+            paginate: paginate,
+            paginateToken: paginateToken,
+            paginateOffset: paginateOffset,
+            paginateCount: paginateCount,
+            queue: queue
+        )
+    }
+}
+
 /// The per-item prefix shared by every chunked-upload identifier for a given item, so stale chunk
 /// bookkeeping from earlier versions of the same item can be swept without matching another item.
 func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -> String {
@@ -132,7 +174,18 @@ private func performUpload(
         let parentRemotePath = String(remotePath[..<lastSlash])
 
         if !parentRemotePath.isEmpty {
-            let (_, files, _, propfindError) = await remoteInterface.enumerate(remotePath: parentRemotePath, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: options, taskHandler: taskHandler)
+            let writeConditions = ["If-Match", "If-None-Match", "If"]
+            let headers = (options.customHeader ?? [:]).filter { !writeConditions.contains($0.key) }
+            let (_, files, _, propfindError) = await remoteInterface.enumerate(
+                remotePath: parentRemotePath,
+                depth: .target,
+                showHiddenFiles: true,
+                includeHiddenFiles: [],
+                requestBody: nil,
+                account: account,
+                options: options.withUploadHeaders(headers),
+                taskHandler: taskHandler
+            )
 
             guard !cancellation.isCancelled, !Task.isCancelled else {
                 return (nil, nil, nil, nil, NKError(error: URLError(.cancelled)))

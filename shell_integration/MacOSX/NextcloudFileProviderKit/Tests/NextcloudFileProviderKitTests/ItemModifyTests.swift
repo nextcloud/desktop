@@ -628,6 +628,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.legacyReplay)
     }
 
+    func testRenameAndEditDoesNotMoveASecondDivergentServerVersion() async throws {
+        try await assertAcceptedUploadMoveRetry(.guardedServerEdit)
+    }
+
     private enum PendingUploadMoveRequest {
         case replay
         case renameOnly
@@ -637,6 +641,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         case divergentContents
         case legacyVerification
         case legacyReplay
+        case guardedServerEdit
     }
 
     private func assertAcceptedUploadMoveRetry(_ moveRequest: PendingUploadMoveRequest) async throws {
@@ -689,6 +694,14 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             let digest = try XCTUnwrap(accepted.acceptedUploadDigest)
             accepted.session = "verify-upload:\(digest):\(UUID().uuidString)"
             dbManager.addItemMetadata(accepted)
+        } else if moveRequest == .guardedServerEdit {
+            XCTAssertNotNil(dbManager.recordUploadFailure(
+                accepted,
+                errorDescription: "Conflict",
+                staleLockToken: nil,
+                serverVersionConflict: true,
+                recovery: .conflict(needsRefresh: true)
+            ))
         }
 
         let acceptedETag = "accepted-etag"
@@ -729,7 +742,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let current = try XCTUnwrap(currentItem)
         XCTAssertEqual(current.metadata.remotePath(), relocatedPath)
         XCTAssertEqual(current.parentItemIdentifier, .rootContainer)
-        XCTAssertTrue(current.metadata.awaitsUploadVerification)
+        if moveRequest == .guardedServerEdit {
+            XCTAssertEqual(current.metadata.etag, acceptedETag)
+            XCTAssertEqual(current.metadata.uploadRecovery?.conflictNeedsRefresh, false)
+        } else {
+            XCTAssertTrue(current.metadata.awaitsUploadVerification)
+        }
 
         let replacement: MockRemoteItem?
         if moveRequest == .replacementAtSource {
@@ -755,7 +773,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             replacement = nil
         }
         let externalContents = Data("External edit".utf8)
-        if moveRequest == .divergentContents {
+        if moveRequest == .divergentContents || moveRequest == .guardedServerEdit {
             remoteItem.versionIdentifier = "external-etag"
             remoteItem.data = externalContents
         }
@@ -795,7 +813,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let (reported, error) = await current.modify(
             itemTarget: requested,
-            baseVersion: originalItem.itemVersion,
+            baseVersion: moveRequest == .guardedServerEdit ? current.itemVersion : originalItem.itemVersion,
             changedFields: requestedFields,
             contents: moveRequest == .renameOnly ? nil : contentsURL,
             dbManager: reopened
@@ -809,7 +827,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification, true)
             return
         }
-        if moveRequest == .divergentContents {
+        if moveRequest == .divergentContents || moveRequest == .guardedServerEdit {
             XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
             XCTAssertEqual(remoteItem.remotePath, relocatedPath)
             XCTAssertEqual(remoteItem.data, externalContents)

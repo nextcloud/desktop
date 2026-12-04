@@ -67,6 +67,7 @@ public extension Item {
         newParentItemIdentifier: NSFileProviderItemIdentifier,
         newParentItemRemotePath: String,
         verifiedSourceETag: String? = nil,
+        contentOptions: NSFileProviderModifyItemOptions? = nil,
         domain: NSFileProviderDomain? = nil,
         progress: Progress,
         dbManager: FilesDatabaseManager
@@ -84,7 +85,7 @@ public extension Item {
             }
         }
         var sourceETag = Self.usableUploadETag(verifiedSourceETag)
-        if sourceETag == nil, metadata.awaitsUploadVerification {
+        if sourceETag == nil, metadata.awaitsUploadVerification || metadata.uploadRecovery?.conflictNeedsRefresh != nil {
             sourceETag = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
                 let source = await readUploadFile(at: oldRemotePath, cancellation: cancellation, taskHandler: registerTask)
                 guard source.error == .success,
@@ -98,6 +99,12 @@ public extension Item {
                 signalUploadReconciliation(for: domain)
                 return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
+        }
+        if let contentOptions,
+           metadata.uploadRecovery?.conflictNeedsRefresh != nil,
+           sourceETag != Self.usableUploadETag(metadata.etag)
+        {
+            return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: Self.usesNativeConflictHandling(contentOptions)))
         }
         let (_, _, moveError) = await remoteInterface.move(
             remotePathSource: oldRemotePath,
@@ -424,6 +431,39 @@ public extension Item {
         ])
     }
 
+    private func rejectVerifiedUploadConflict(
+        _ metadata: SendableItemMetadata,
+        domain: NSFileProviderDomain?,
+        nativeFailOnConflict: Bool,
+        dbManager: FilesDatabaseManager
+    ) -> Error {
+        let retryError = NSFileProviderError(.cannotSynchronize)
+        guard dbManager.recordUploadFailure(
+            metadata,
+            errorDescription: retryError.localizedDescription,
+            staleLockToken: metadata.lockToken,
+            serverVersionConflict: true,
+            recovery: .conflict(needsRefresh: true)
+        ) != nil else { return retryError }
+        return uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict)
+    }
+
+    private static func usesNativeConflictHandling(_ options: NSFileProviderModifyItemOptions) -> Bool {
+        if #available(macOS 26.0, *) {
+            return options.contains(.failOnConflict)
+        }
+        return false
+    }
+
+    private static func hasRefreshedUploadBase(_ version: NSFileProviderItemVersion, metadata: SendableItemMetadata) -> Bool {
+        guard let needsRefresh = metadata.uploadRecovery?.conflictNeedsRefresh else { return true }
+        guard !needsRefresh,
+              version.contentVersion != NSFileProviderItemVersion.beforeFirstSyncComponent,
+              let etag = usableUploadETag(metadata.etag)
+        else { return false }
+        return version.contentVersion == Data((metadata.fileProviderContentVersion ?? etag).utf8)
+    }
+
     private func modifyContents(
         contents newContents: URL?,
         remotePath: String,
@@ -453,11 +493,28 @@ public extension Item {
             )
         }
 
+        let nativeFailOnConflict = Self.usesNativeConflictHandling(options)
+        guard Self.hasRefreshedUploadBase(baseVersion, metadata: metadata) else {
+            return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict))
+        }
+
         guard let updatedMetadata = dbManager.setStatusForItemMetadata(metadata, status: .uploading) else {
             logger.info("Could not acquire updated metadata of item. Unable to update item status to uploading.", [.item: itemIdentifier])
             return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
         }
         metadata = updatedMetadata
+        guard Self.hasRefreshedUploadBase(baseVersion, metadata: metadata) else {
+            let error = uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict)
+            dbManager.recordUploadFailure(
+                metadata,
+                errorDescription: error.localizedDescription,
+                staleLockToken: nil,
+                serverVersionConflict: true,
+                recovery: metadata.uploadRecovery
+            )
+            return (nil, error)
+        }
+
         var headers = [String: String]()
         if let token = metadata.lockToken {
             headers["If"] = "<\(remotePath)> (<opaquelocktoken:\(token)>)"
@@ -484,15 +541,10 @@ public extension Item {
         // but the extension deploys back to macOS 13, so on older systems we apply
         // a best-effort heuristic: always send `If-Match` and, on 412, fail
         // transiently + re-enumerate to stop the silent overwrite.
-        var shouldSendIfMatch = false
-        var nativeFailOnConflict = false
-        if #available(macOS 26.0, *) {
-            if options.contains(.failOnConflict) {
-                shouldSendIfMatch = true
-                nativeFailOnConflict = true
-            }
+        let shouldSendIfMatch: Bool = if #available(macOS 26.0, *) {
+            nativeFailOnConflict
         } else {
-            shouldSendIfMatch = true
+            true
         }
 
         // A lock token is already an exclusive write precondition. Its acquisition also changes
@@ -510,7 +562,11 @@ public extension Item {
         }
 
         let verificationError = NSFileProviderError(.cannotSynchronize)
-        let storedIfMatch = shouldSendIfMatch && metadata.lockToken == nil ? baseEtag : nil
+        let storedIfMatch = if metadata.uploadRecovery?.conflictNeedsRefresh != nil {
+            Self.usableUploadETag(metadata.etag)
+        } else {
+            shouldSendIfMatch && metadata.lockToken == nil ? baseEtag : nil
+        }
         var ifMatch = storedIfMatch
         var verifiedVersion: (etag: String, size: Int64)?
         var localDigest: String?
@@ -530,14 +586,12 @@ public extension Item {
             return result
         }
         func finishConflict() -> (Item?, Error?) {
-            guard nativeFailOnConflict || storedIfMatch != nil else { return (nil, verificationError) }
-            guard dbManager.recordUploadFailure(
+            (nil, rejectVerifiedUploadConflict(
                 metadata,
-                errorDescription: verificationError.localizedDescription,
-                staleLockToken: metadata.lockToken,
-                serverVersionConflict: true
-            ) != nil else { return (nil, verificationError) }
-            return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict))
+                domain: domain,
+                nativeFailOnConflict: nativeFailOnConflict,
+                dbManager: dbManager
+            ))
         }
 
         if let acceptedDigest = metadata.acceptedUploadDigest {
@@ -599,20 +653,34 @@ public extension Item {
             )
 
             let shouldClearLockToken = error.isPreconditionFailedError || error.isLockedError || error.isNotFoundError
-            let serverVersionConflict = ifMatch != nil && error.isPreconditionFailedError
+            var serverVersionConflict = ifMatch != nil && error.isPreconditionFailedError
+            if serverVersionConflict, let ifMatch, metadata.lockToken != nil {
+                let expectedOcId = metadata.ocId
+                // Either the lock or the ETag may have failed the write condition.
+                serverVersionConflict = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+                    let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: registerTask)
+                    guard let file = source.file,
+                          file.ocId == expectedOcId,
+                          !file.directory,
+                          let etag = Self.usableUploadETag(file.etag)
+                    else { return false }
+                    return !etag.utf8.elementsEqual(ifMatch.utf8)
+                }
+            }
+            let recovery = if serverVersionConflict {
+                (metadata.uploadRecovery == nil) ? nil : UploadRecovery.conflict(needsRefresh: true)
+            } else {
+                metadata.uploadRecovery
+            }
             dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: error.errorDescription,
                 staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
                 serverVersionConflict: serverVersionConflict,
-                recovery: serverVersionConflict ? nil : metadata.uploadRecovery
+                recovery: recovery
             )
 
-            // We sent `If-Match`, so a 412 here means the server copy diverged
-            // from the version this edit was based on — a genuine content conflict,
-            // not merely a stale lock. Do NOT commit the rejected upload. Clear any
-            // lock token, drop the row into an error state, and re-enumerate so the
-            // server's newer version is fetched.
+            // Enumeration can now publish the conflicting server version.
             if serverVersionConflict {
                 logger.error("Upload rejected: server version changed since last sync (If-Match precondition failed).", [.item: itemIdentifier, .name: filename])
                 return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict))
@@ -623,10 +691,9 @@ public extension Item {
                 // Signal re-enumeration: if the parent was also renamed (causing the
                 // precondition failure), the working set check will update the path
                 // before the system retries.
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
+                signalUploadReconciliation(for: domain)
+                if metadata.uploadRecovery != nil {
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
                 }
             }
 
@@ -779,6 +846,10 @@ public extension Item {
         let replayedLocation = changedFields.contains(.contents)
             && modifiedItem.metadata.uploadRecovery?.includesLocationChange(requestedLocation) == true
         let changedFields = replayedLocation ? changedFields.subtracting([.filename, .parentItemIdentifier]) : changedFields
+
+        if changedFields.contains(.contents), !Self.hasRefreshedUploadBase(baseVersion, metadata: modifiedItem.metadata) {
+            return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: Self.usesNativeConflictHandling(options)))
+        }
 
         // Bundle/package modifications never reach the server in this build (see Item.create).
         // We still see them on this code path for items that are already on disk locally — e.g.
@@ -1109,8 +1180,13 @@ public extension Item {
                             let local = try? Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled })
                             guard let local else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
                             guard digest == acceptedDigest || digest == local.digest else {
-                                modifiedItem.signalUploadReconciliation(for: domain)
-                                return (nil, Self.uploadVerificationRetryError(progress: progress))
+                                let error = modifiedItem.rejectVerifiedUploadConflict(
+                                    modifiedItem.metadata,
+                                    domain: domain,
+                                    nativeFailOnConflict: Self.usesNativeConflictHandling(options),
+                                    dbManager: dbManager
+                                )
+                                return (nil, error)
                             }
                             verifiedSourceETag = etag
                         case .relocated:
@@ -1125,6 +1201,7 @@ public extension Item {
                     newParentItemIdentifier: newParentItemIdentifier,
                     newParentItemRemotePath: newParentItemRemoteUrl,
                     verifiedSourceETag: verifiedSourceETag,
+                    contentOptions: changedFields.contains(.contents) ? options : nil,
                     domain: domain,
                     progress: progress,
                     dbManager: dbManager
