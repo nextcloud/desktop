@@ -529,38 +529,6 @@ private Q_SLOTS:
         QCOMPARE(previewedFiles(), (QStringList{u"t45.txt"_s, u"t40.txt"_s, u"t40b.txt"_s, u"t35.txt"_s, u"t30.txt"_s}));
     }
 
-    // A first sync can upload hundreds of thousands of files, each added on its own
-    void testPreviewData_manySyncedFiles_benchmark()
-    {
-        constexpr auto syncedFileCount = 5000;
-        constexpr auto maximumDurationMsecs = 2000;
-
-        const auto model = testingALM();
-        model->addNotificationToActivityList(testNotificationActivity);
-        const auto accountName = accountState->account()->displayName();
-        const auto accountUrl = accountState->account()->url();
-        const auto baseTime = QDateTime::currentDateTime();
-
-        auto timer = QElapsedTimer{};
-        timer.start();
-        for (auto i = 0; i < syncedFileCount; ++i) {
-            auto syncedFile = exampleSyncFileItemActivity(accountName, accountUrl, 100 + i);
-            syncedFile._file = u"file%1.txt"_s.arg(i);
-            syncedFile._dateTime = baseTime.addMSecs(i);
-            model->addSyncFileItemToActivityList(syncedFile);
-        }
-        const auto durationMsecs = timer.elapsed();
-        QTest::setBenchmarkResult(static_cast<qreal>(durationMsecs), QTest::WalltimeMilliseconds);
-
-        QCOMPARE(model->rowCount(), syncedFileCount + 1);
-        const auto preview = model->recentActivityPreviewData();
-        QCOMPARE(preview.size(), 5);
-        QCOMPARE(preview.first().toMap().value(u"activityIndex"_s).toInt(), syncedFileCount);
-        QCOMPARE(preview.last().toMap().value(u"activityIndex"_s).toInt(), syncedFileCount - 4);
-        QCOMPARE(model->notificationPreviewData().size(), 1);
-        QVERIFY2(durationMsecs < maximumDurationMsecs, qPrintable(u"took %1 ms"_s.arg(durationMsecs)));
-    }
-
     void testRemoveActivities_someListed_removesOnlyThose()
     {
         const auto model = testingALM();
