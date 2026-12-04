@@ -20,9 +20,8 @@ jobs:
         with:
           fetch-depth: 2
       - name: Configure and compile
-        env:
-          CMAKE_TEST_LAUNCHER: /bin/sh;${{ github.workspace }}/.github/scripts/run-linux-test.sh
         run: |
+          export CMAKE_TEST_LAUNCHER="/bin/sh;$PWD/.github/scripts/run-linux-test.sh"
           mkdir build
           cd build
           cmake .. -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DQT_MAJOR_VERSION=6 -DQUICK_COMPILER=ON -DBUILD_UPDATER=ON -DBUILD_TESTING=1 -DCMAKE_CXX_FLAGS=-Werror -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
