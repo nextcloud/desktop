@@ -155,6 +155,7 @@ public:
         _account = OCC::Account::create();
         using namespace Qt::StringLiterals;
         _account->setUrl(QUrl(u"https://cloud.example"_s));
+        _account->setDavUser(u"alice"_s);
         const auto network = new FakeQNAM({});
         network->setOverride([network](auto operation, const auto &request, QIODevice *) -> QNetworkReply * {
             const auto path = request.url().path();
@@ -166,7 +167,7 @@ public:
                 const auto json = QJsonDocument{QJsonObject{{u"ocs"_s,
                                                              QJsonObject{
                                                                  {u"meta"_s, QJsonObject{{u"statuscode"_s, 100}}},
-                                                                 {u"data"_s, QJsonObject{{u"name"_s, name}}},
+                                                                 {u"data"_s, QJsonObject{{u"name"_s, name}, {u"path"_s, u"/alice/files/%1"_s.arg(name)}}},
                                                              }}}};
                 return new FakePayloadReply(operation, request, json.toJson(QJsonDocument::Compact), network);
             }
