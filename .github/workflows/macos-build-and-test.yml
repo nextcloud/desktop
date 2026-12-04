@@ -62,14 +62,19 @@ jobs:
         run: |
           python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --options nextcloud-client.srcDir=${{ github.workspace }} --options nextcloud-client.buildFileProviderModule=${{ inputs.buildFileProviderModule }} nextcloud-client
 
-      - name: Cache Craft directories containing the built client
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # tar keeps the symbolic links and executable permissions that a zipped artifact would lose
+      - name: Archive Craft directories containing the built client
+        shell: bash
+        run: |
+          tar -cPf - "${{ inputs.CRAFT_MASTER_LOCATION }}" "${{ github.workspace }}/craft-clone" "${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}" | gzip -1 > craft-build-${{ inputs.buildFileProviderModule }}.tar.gz
+
+      - name: Upload Craft directories containing the built client
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: |
-            ${{ inputs.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-build-${{ github.sha }}-${{ inputs.buildFileProviderModule }}
+          path: craft-build-${{ inputs.buildFileProviderModule }}.tar.gz
+          archive: false
+          overwrite: true
+          retention-days: 1
 
 
   test:
@@ -82,14 +87,16 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Restore cached Craft directories containing the built client
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Download Craft directories containing the built client
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: |
-            ${{ inputs.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-build-${{ github.sha }}-${{ inputs.buildFileProviderModule }}
+          name: craft-build-${{ inputs.buildFileProviderModule }}.tar.gz
+
+      - name: Extract Craft directories containing the built client
+        shell: bash
+        run: |
+          gzip -dc craft-build-${{ inputs.buildFileProviderModule }}.tar.gz | tar -xPf -
+          rm craft-build-${{ inputs.buildFileProviderModule }}.tar.gz
 
       - name: Run tests
         run: |
