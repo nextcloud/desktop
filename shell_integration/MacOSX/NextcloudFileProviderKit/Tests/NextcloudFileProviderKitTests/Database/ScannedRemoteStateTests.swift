@@ -154,7 +154,7 @@ extension DatabaseTestSuites {
             #expect(manager.hasMaterialisedItem(of: account) == true)
         }
 
-        @Test func aRevivedTombstoneOfAReportedRowStaysReported() throws {
+        @Test func aRevivedTombstoneOfAReportedRowStaysReported() {
             var reported = DatabaseTestSuites.makeFile(ocId: "reported", fileName: "reported.txt")
             reported.downloaded = true
             manager.addItemMetadata(reported)
