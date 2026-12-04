@@ -206,7 +206,11 @@ outlast the budget every time do not keep their siblings waiting. An item a
 cut pass found missing is reported deleted by a later pass which finds it
 missing again once the whole tree has been covered since the first: had it
 moved, a listing since would have returned it. A tombstone the pass could
-not revive is kept out of the delivered changes until a revive succeeds. Once the
+not revive is kept out of the delivered changes until a revive succeeds. An
+item whose name another item took is reported deleted at once, as reviving
+it would put two items at one path, but its row stays until a later pass
+decides, so an item which moved meanwhile keeps its local state, such as
+its pin, when that pass finds it at its new place. Once the
 last batch of the pass is acknowledged, the extension signals the working
 set itself after a delay (5 seconds), so the folder enumerations the
 framework queued meanwhile get their turn first. The request and the record

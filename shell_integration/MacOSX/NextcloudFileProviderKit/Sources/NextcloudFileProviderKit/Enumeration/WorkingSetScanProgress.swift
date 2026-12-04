@@ -10,7 +10,7 @@ import Foundation
 ///
 /// An item which such a pass found missing, and could not tell deleted from moved into a part it did not list, is a deletion candidate, recorded with the pass which first found it missing. A later pass which finds it missing again reports it deleted once the whole tree has been covered since that pass: had it moved, a listing since would have returned it at its new place. A pass which did not stop early decides every deletion itself and clears the record.
 ///
-/// A candidate whose tombstone could not be revived keeps it in the store. Until a revive succeeds, its tombstone is neither delivered as a deletion nor taken by a listing for one concluded earlier.
+/// A candidate whose tombstone could not be revived keeps it in the store. Until a revive succeeds, its tombstone is neither delivered as a deletion nor taken by a listing for one concluded earlier. A candidate whose name another item took is not revived at all, as two items would share one path: it is reported deleted at once, and its tombstone stands alike, so a later pass which finds the item moved writes it there with its local state. Acknowledging the deletion of a candidate whose tombstone stands leaves the row.
 ///
 /// Like ``ResumeRequest`` it lives with the domain, so the next pass uses it whichever enumerator runs it. After a restart of the extension the next pass walks in listing order and decides its candidates afresh.
 ///

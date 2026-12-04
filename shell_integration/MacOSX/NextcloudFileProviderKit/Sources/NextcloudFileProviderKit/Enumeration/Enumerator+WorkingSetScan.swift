@@ -137,11 +137,12 @@ extension Enumerator {
     /// unfinished chains are not recorded, so the next pass, asked for once this one's batches are
     /// acknowledged, resumes there. Such a pass cannot tell a deletion from a move into a part it did
     /// not reach, so it revives the tombstones it wrote and forgets the directories which wrote them,
-    /// and a later pass decides. It reports deleted only an item whose name a live item with another
-    /// identifier took, because reviving it would leave two items at one path, an item whose row
-    /// was a tombstone before the listing, because its deletion was concluded earlier, and an item
-    /// missing since a pass before the one since which the whole tree is covered
-    /// (``WorkingSetScanProgress``), because a move would have shown since.
+    /// and a later pass decides. It reports deleted an item whose row was a tombstone before the
+    /// listing, because its deletion was concluded earlier, and an item missing since a pass before
+    /// the one since which the whole tree is covered (``WorkingSetScanProgress``), because a move
+    /// would have shown since. It also reports deleted an item whose name a live item with another
+    /// identifier took, because reviving it would leave two items at one path, but keeps its row
+    /// for a later pass to decide, so the item keeps its local state should it turn up elsewhere.
     ///
     /// The returned changes are reported to the working-set change observer directly. Relying on
     /// ``FilesDatabaseManager/pendingWorkingSetChanges(since:)`` alone to re-derive the report from
@@ -194,29 +195,30 @@ extension Enumerator {
         var unrevived = state.unrevivedCandidates
 
         if state.stoppedAtDeadline {
-            // A tombstone whose name a live item with another identifier took is decided now: revived, it would put two items at one path.
-            let replacedOcIds = Set(state.missing.filter { missing in
+            // A tombstone missing since before the pass since which the whole tree is covered is decided: had it moved, a listing since would have returned it.
+            let treeCoveredSince = state.coverage[NSFileProviderItemIdentifier.rootContainer.rawValue] ?? 0
+            let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
+            let decidedOcIds = state.alreadyDeletedOcIds.union(settledOcIds)
+            let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
+            // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state.
+            let replacedOcIds = Set(undecided.filter { missing in
                 !state.survivingOcIds.contains(missing.ocId)
                     && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) == true
             }.map(\.ocId))
-            // So is one missing since before the pass since which the whole tree is covered: had it moved, a listing since would have returned it.
-            let treeCoveredSince = state.coverage[NSFileProviderItemIdentifier.rootContainer.rawValue] ?? 0
-            let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
-            let decidedOcIds = replacedOcIds.union(state.alreadyDeletedOcIds).union(settledOcIds)
-            let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count)"])
-                let undecidedOcIds = Set(undecided.map(\.ocId))
-                if dbManager.reviveTombstones(ocIds: Array(undecidedOcIds)) {
-                    unrevived.subtract(undecidedOcIds)
+                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedOcIds.count)"])
+                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds)
+                if dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
+                    unrevived.subtract(revivableOcIds)
                 } else {
-                    unrevived.formUnion(undecidedOcIds)
+                    unrevived.formUnion(revivableOcIds)
                 }
+                unrevived.formUnion(replacedOcIds)
                 state.forgotten.formUnion(state.tombstoningChains)
             }
 
-            state.missing.removeAll { !decidedOcIds.contains($0.ocId) }
+            state.missing.removeAll { !decidedOcIds.contains($0.ocId) && !replacedOcIds.contains($0.ocId) }
 
             // A candidate stays one from the pass which first found it missing until a pass decides it or meets it alive.
             deletionCandidates = state.deletionCandidates.filter { !decidedOcIds.contains($0.key) && !state.survivingOcIds.contains($0.key) }

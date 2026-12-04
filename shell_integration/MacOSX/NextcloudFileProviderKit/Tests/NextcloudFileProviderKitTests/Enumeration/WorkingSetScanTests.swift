@@ -811,6 +811,39 @@ struct WorkingSetScanTests {
         #expect(manager.liveItemOccupies(serverUrl: p.remotePath, fileName: "f", otherThan: "f-new") == false, "Only the new file is live at the path.")
     }
 
+    @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhichStoppedEarly() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        var pinned = f.toItemMetadata(account: account)
+        pinned.downloaded = true
+        pinned.keepDownloaded = true
+        pinned.syncTime = oldSyncTime
+        manager.addItemMetadata(pinned)
+        // f moves from p to q on the server and another file takes its name; p's listing outlasts the budget, so q is not started.
+        f.move(to: q)
+        makeFile("f", in: p).identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+
+        let cut = try await pass(limits: limits)
+        // The batch is acknowledged on the main actor right after its finish.
+        await MainActor.run {}
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted == ["f"], "Revived, f would share its path with the new file.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The acknowledged deletion leaves the row, as f may have moved into q.")
+
+        let resumed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(resumed.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == q.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.keepDownloaded == true, "f keeps the pin it had before the move.")
+    }
+
     @Test func aPassWhichStoppedEarlyReportsAnEarlierTombstoneDeletedAndRevivesOnlyItsOwn() async throws {
         let p = makeFolder("p", in: rootItem)
         let g = makeFile("g", in: p)
