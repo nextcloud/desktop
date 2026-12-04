@@ -13,6 +13,7 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -42,6 +43,7 @@ class TestAdvancedSettings : public QObject
     Q_OBJECT
 
     QTemporaryDir _configDir;
+    QTemporaryDir _temporaryLogRoot;
 
     // Closes the next modal dialog once the event loop runs, so a message box cannot block the test.
     void closeNextModalDialog(bool &dialogShown)
@@ -72,6 +74,10 @@ private Q_SLOTS:
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QVERIFY(_configDir.isValid());
         ConfigFile::setConfDir(_configDir.path());
+        QVERIFY(_temporaryLogRoot.isValid());
+        QVERIFY(qputenv("TMPDIR", QFile::encodeName(_temporaryLogRoot.path())));
+        QVERIFY(qputenv("TMP", QFile::encodeName(_temporaryLogRoot.path())));
+        QCOMPARE(QDir::temp().canonicalPath(), QDir(_temporaryLogRoot.path()).canonicalPath());
     }
 
     void chosenLocationReceivesTheArchive()
@@ -205,6 +211,80 @@ private Q_SLOTS:
 
         QVERIFY(!dialogShown);
         QVERIFY(!QFile::exists(destination));
+    }
+
+    void archivePreservesTemporaryCapture_data()
+    {
+        QTest::addColumn<bool>("restoreRegularLogging");
+        QTest::newRow("active temporary logging") << false;
+        QTest::newRow("regular logging restored") << true;
+    }
+
+    void archivePreservesTemporaryCapture()
+    {
+        QFETCH(bool, restoreRegularLogging);
+        constexpr int retentionHours = 24;
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto regularLogDir = destinationDir.filePath(u"regular"_s);
+        auto logger = Logger::instance();
+        const auto closeLogs = qScopeGuard([logger] {
+            logger->configureLogOutput({}, {}, retentionHours, false);
+        });
+        logger->configureLogOutput({}, regularLogDir, retentionHours, true);
+        QCOMPARE(logger->logDir(), logger->temporaryFolderLogDirPath());
+
+        const auto temporaryDir = QDir(logger->logDir());
+        const auto fileName = u"capture_nextcloud.log.0"_s;
+        const auto temporaryContents = QByteArray("temporary capture");
+        QFile temporaryFile(temporaryDir.filePath(fileName));
+        QVERIFY(temporaryFile.open(QIODevice::WriteOnly));
+        QCOMPARE(temporaryFile.write(temporaryContents), temporaryContents.size());
+        temporaryFile.close();
+
+        QFile auditLog(temporaryDir.filePath(u"capture_permanent_delete.log.0"_s));
+        QVERIFY(auditLog.open(QIODevice::WriteOnly));
+        QVERIFY(auditLog.write("deletion audit") > 0);
+        auditLog.close();
+
+        QFile oldArchive(temporaryDir.filePath(u"old-debug.zip"_s));
+        QVERIFY(oldArchive.open(QIODevice::WriteOnly));
+        oldArchive.close();
+
+        const auto regularContents = QByteArray("regular capture");
+        if (restoreRegularLogging) {
+            logger->configureLogOutput({}, regularLogDir, retentionHours, false);
+            QCOMPARE(logger->logDir(), regularLogDir);
+            QFile regularFile(QDir(regularLogDir).filePath(fileName));
+            QVERIFY(regularFile.open(QIODevice::WriteOnly));
+            QCOMPARE(regularFile.write(regularContents), regularContents.size());
+        }
+
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+        auto confirmationShown = false;
+        closeNextModalDialog(confirmationShown);
+        clickCreateDebugArchive(settings);
+        QVERIFY(confirmationShown);
+
+        KZip zip(destination);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        const auto activeLog = zip.directory()->file(u"logs/"_s + fileName);
+        QVERIFY(activeLog);
+        QCOMPARE(activeLog->data(), restoreRegularLogging ? regularContents : temporaryContents);
+        if (restoreRegularLogging) {
+            const auto temporaryLog = zip.directory()->file(u"temporary-logs/"_s + fileName);
+            QVERIFY(temporaryLog);
+            QCOMPARE(temporaryLog->data(), temporaryContents);
+            QVERIFY(zip.directory()->entry(u"temporary-logs/capture_permanent_delete.log.0"_s));
+            QVERIFY(!zip.directory()->entry(u"temporary-logs/old-debug.zip"_s));
+        } else {
+            QVERIFY(zip.directory()->entry(u"logs/old-debug.zip"_s));
+            QVERIFY(!zip.directory()->entry(u"temporary-logs"_s));
+        }
     }
 };
 

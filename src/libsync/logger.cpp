@@ -228,6 +228,12 @@ QString Logger::temporaryFolderLogDirPath() const
     return QDir::temp().filePath(QStringLiteral(APPLICATION_SHORTNAME "-logdir"));
 }
 
+QString Logger::lastTemporaryLogDir() const
+{
+    const auto lock = QMutexLocker(&_mutex);
+    return _lastTemporaryLogDir;
+}
+
 bool Logger::isLoggingToTemporaryFolder() const
 {
     const auto lock = QMutexLocker(&_mutex);
@@ -279,6 +285,9 @@ bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry, b
     _logExpire = expiry;
     _temporaryFolderLogDir = temporary;
     _explicitLogFile.clear();
+    if (temporary) {
+        _lastTemporaryLogDir = directory;
+    }
 
     if (!directory.isEmpty()) {
         enterNextLogFileNoLock(directory, expiry, u"permanent_delete.log"_s, LogType::DeleteLog);

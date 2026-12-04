@@ -69,6 +69,7 @@ public:
     /** Returns where the automatic logdir would be */
     [[nodiscard]] QString temporaryFolderLogDirPath() const;
 
+    [[nodiscard]] QString lastTemporaryLogDir() const;
     [[nodiscard]] bool isLoggingToTemporaryFolder() const;
 
     // Returns the active explicit file, or an empty string when using directory logging.
@@ -111,6 +112,7 @@ private:
     mutable QRecursiveMutex _mutex;
     QString _logDirectory;
     QString _explicitLogFile;
+    QString _lastTemporaryLogDir;
     bool _temporaryFolderLogDir = false;
     QSet<QString> _logRules;
     QVector<QString> _crashLog;
