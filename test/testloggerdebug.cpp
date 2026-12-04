@@ -111,6 +111,27 @@ private Q_SLOTS:
         QVERIFY(!isDebugEnabled("sync.vfs.openvfs"));
     }
 
+    void testReenablingTemporaryFolderLogging()
+    {
+        using namespace Qt::StringLiterals;
+        auto logger = Logger::instance();
+        const auto logFileName = u"nextcloud.log"_s;
+
+        logger->setupTemporaryFolderLogDir();
+        logger->enterNextLogFile(logFileName, Logger::LogType::Log);
+        QVERIFY(logger->isLoggingToFile());
+
+        logger->disableTemporaryFolderLogDir();
+        QVERIFY(!logger->isLoggingToFile());
+        QVERIFY(logger->logDir().isEmpty());
+        QVERIFY(!nextcloudDebugEnabled());
+
+        logger->setupTemporaryFolderLogDir();
+        logger->enterNextLogFile(logFileName, Logger::LogType::Log);
+        QVERIFY(logger->isLoggingToFile());
+        QVERIFY(nextcloudDebugEnabled());
+    }
+
     void testDisablingTemporaryFolderLogDirKeepsRequestedDebug()
     {
         auto logger = Logger::instance();

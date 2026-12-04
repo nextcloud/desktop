@@ -264,11 +264,14 @@ void Logger::disableTemporaryFolderLogDir()
     if (!_temporaryFolderLogDir) {
         return;
     }
-    applyDebugLogRules(_logDebug);
 
-    enterNextLogFile("nextcloud.log", LogType::Log);
-    setLogDir(QString());
-    _temporaryFolderLogDir = false;
+    {
+        QMutexLocker lock(&_mutex);
+        closeNoLock();
+        _logDirectory.clear();
+        _temporaryFolderLogDir = false;
+    }
+    applyDebugLogRules(_logDebug);
 }
 
 void Logger::setLogRules(const QSet<QString> &rules)
