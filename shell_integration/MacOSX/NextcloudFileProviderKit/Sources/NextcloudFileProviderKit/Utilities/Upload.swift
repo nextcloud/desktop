@@ -16,7 +16,10 @@ extension NKRequestOptions {
             headers["If-None-Match"] = nil
         }
         if let match = headers.removeValue(forKey: "If-Match") {
-            guard let path = destination.urlEncoded else { return nil }
+            // SabreDAV drops tagged conditions whose ETag contains the closing delimiter.
+            guard !match.unicodeScalars.contains("]"),
+                  let path = destination.urlEncoded
+            else { return nil }
             // An untagged If-Match would apply to the chunk or the assembly MOVE's source.
             if let lockCondition = headers["If"] {
                 guard lockCondition.hasSuffix(")") else { return nil }

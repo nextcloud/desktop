@@ -34,6 +34,13 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(lockedTarget.options.customHeader?["If"], "<\(destination)> (\(lock) [\(etag)])")
     }
 
+    func testConditionalChunkedUploadRejectsUnrepresentableETag() {
+        let destination = "https://example.invalid/remote.php/dav/files/user/report.txt"
+        let options = NKRequestOptions(customHeader: ["If-Match": "\"provider]version\""])
+
+        XCTAssertNil(options.forChunkedUpload(to: destination))
+    }
+
     private func makeUploadHTTP(
         observeStoppingChunk: String? = nil,
         failChunkFolderProbe: Bool = false
