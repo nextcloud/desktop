@@ -58,6 +58,8 @@ public:
     [[nodiscard]] bool bulkUpload() const;
     [[nodiscard]] bool filesLockAvailable() const;
     [[nodiscard]] bool filesLockTypeAvailable() const;
+    /// Whether the server's versions app exposes file versions over WebDAV
+    [[nodiscard]] bool filesVersioningAvailable() const;
     [[nodiscard]] bool userStatus() const;
     [[nodiscard]] bool userStatusSupportsEmoji() const;
     [[nodiscard]] bool userStatusSupportsBusy() const;

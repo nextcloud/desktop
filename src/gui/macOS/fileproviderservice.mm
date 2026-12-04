@@ -129,6 +129,25 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, domainId));
 }
 
+- (void)presentFileVersionsForItem:(NSString *)fileId
+                         localPath:(NSString *)localPath
+               forDomainIdentifier:(NSString *)domainIdentifier
+{
+    qCDebug(OCC::lcMacFileProviderService) << "Should present previous versions for fileId:"
+                                           << fileId
+                                           << "and path:"
+                                           << localPath
+                                           << "domain identifier:"
+                                           << domainIdentifier;
+
+    // The XPC callback may arrive on a non-main thread; use a queued connection so observers
+    // running on the GUI thread (e.g. `Systray`) receive the signal there.
+    QMetaObject::invokeMethod(_service, "showFileVersionsDialog", Qt::QueuedConnection,
+                              Q_ARG(QString, QString::fromNSString(fileId)),
+                              Q_ARG(QString, QString::fromNSString(localPath)),
+                              Q_ARG(QString, QString::fromNSString(domainIdentifier)));
+}
+
 - (void)reportItemExcludedFromSync:(NSString *)relativePath
                           fileName:(NSString *)fileName
                             reason:(NSString *)reason

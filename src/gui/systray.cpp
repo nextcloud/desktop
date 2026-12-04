@@ -955,6 +955,18 @@ void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId, co
     createUnifiedSharingDialog(accountState->account(), localPath, fileId, remoteItemPath);
 }
 
+void Systray::slotShowFileProviderFileVersionsDialog(const QString &fileId, const QString &localPath, const QString &fileProviderDomainIdentifier)
+{
+    const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
+    if (!accountState) {
+        qCWarning(lcSystray) << "Could not open file versions dialog for" << localPath << "no account found for domain identifier"
+                             << fileProviderDomainIdentifier;
+        return;
+    }
+
+    createFileVersionsDialog(localPath, accountState.data(), fileId);
+}
+
 void Systray::createFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)
 {
     if (!_trayEngine) {
@@ -1029,6 +1041,56 @@ void Systray::createFileActionsDialogWithAccountState(const QString &localPath, 
         return;
     }
 
+    dialog->show();
+    dialog->raise();
+    dialog->requestActivate();
+}
+
+void Systray::createFileVersionsDialog(const QString &localPath)
+{
+    if (!FolderMan::instance()->folderForPath(localPath)) {
+        qCWarning(lcSystray) << "Could not open file versions dialog for" << localPath << "no responsible folder found";
+        return;
+    }
+
+    showFileVersionsWindow(localPath, {{"localPath", localPath}});
+}
+
+void Systray::createFileVersionsDialog(const QString &localPath, AccountState *accountState, const QString &numericFileId)
+{
+    if (!accountState || numericFileId.isEmpty()) {
+        qCWarning(lcSystray) << "Could not open file versions dialog for" << localPath << "without account and file id";
+        return;
+    }
+
+    showFileVersionsWindow(localPath,
+                           {
+                               {"localPath", localPath},
+                               {"accountState", QVariant::fromValue(accountState)},
+                               {"fileId", numericFileId},
+                           });
+}
+
+void Systray::showFileVersionsWindow(const QString &localPath, const QVariantMap &initialProperties)
+{
+    if (!_trayEngine) {
+        qCWarning(lcSystray) << "Could not open file versions dialog for" << localPath << "as no tray engine was available";
+        return;
+    }
+
+    QQmlComponent fileVersionsQml(trayEngine(), QStringLiteral("qrc:/qml/src/gui/filedetails/FileVersionsWindow.qml"));
+    if (fileVersionsQml.isError()) {
+        qCWarning(lcSystray) << fileVersionsQml.errors();
+        return;
+    }
+
+    const auto dialog = qobject_cast<QQuickWindow *>(fileVersionsQml.createWithInitialProperties(initialProperties));
+    if (!dialog) {
+        qCWarning(lcSystray) << "File versions dialog resulted in creation of object that was not a window!";
+        return;
+    }
+
+    connect(dialog, &QQuickWindow::closing, dialog, &QObject::deleteLater);
     dialog->show();
     dialog->raise();
     dialog->requestActivate();

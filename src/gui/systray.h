@@ -162,6 +162,13 @@ public Q_SLOTS:
 
     void createShareDialog(const QString &localPath, const QString &fileId = {});
     void createFileActivityDialog(const QString &localPath);
+    void createFileVersionsDialog(const QString &localPath);
+    /**
+     * @brief Opens the previous versions of a file that is not in a sync folder, such as a file provider item.
+     * @param accountState The account the file belongs to.
+     * @param numericFileId The numeric server file id, equal to the WebDAV `fileid` property.
+     */
+    void createFileVersionsDialog(const QString &localPath, OCC::AccountState *accountState, const QString &numericFileId);
     void showFileActionsDialog(const QString &localPath);
 
     #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -177,7 +184,15 @@ public Q_SLOTS:
      */
     void slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
 
-    #endif
+    /**
+     * @brief Opens the previous versions of a file provider item.
+     * @param fileId The numeric server file id, equal to the WebDAV `fileid` property.
+     * @param localPath The local and absolute path of the file.
+     * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the file.
+     */
+    void slotShowFileProviderFileVersionsDialog(const QString &fileId, const QString &localPath, const QString &fileProviderDomainIdentifier);
+
+#endif
 
     void presentShareViewInTray(const QString &localPath);
     void presentFileActionsViewInSystray(const QString &localPath);
@@ -202,8 +217,9 @@ private:
      */
     void createUnifiedSharingDialog(const AccountPtr &account, const QString &localPath, const QString &fileId, const QString &remotePath);
     void createFileActionsDialog(const QString &localPath);
+    void showFileVersionsWindow(const QString &localPath, const QVariantMap &initialProperties);
 
-    #ifdef BUILD_FILE_PROVIDER_MODULE
+#ifdef BUILD_FILE_PROVIDER_MODULE
 
     void createFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
 

@@ -21,11 +21,11 @@
 #include "fileactivitylistmodel.h"
 #include "filedetails/datefieldbackend.h"
 #include "filedetails/filedetails.h"
+#include "filedetails/fileversionsmodel.h"
 #include "filedetails/shareemodel.h"
 #include "filedetails/sharemodel.h"
 #include "filedetails/sortedsharemodel.h"
 #include "folderman.h"
-#include "tray/usermodel.h"
 #include "governance/applygovernancelabel.h"
 #include "governance/deletegovernancelabel.h"
 #include "governance/getavailablegovernancelabels.h"
@@ -45,6 +45,7 @@
 #include "theme.h"
 #include "tray/trayaccountappsmodel.h"
 #include "tray/trayactivationpolicy.h"
+#include "tray/usermodel.h"
 #include "wizard/accountwizardcontroller.h"
 
 #include "filesystem.h"
@@ -140,6 +141,10 @@ ownCloudGui::ownCloudGui(Application *parent)
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::syncStateChanged, this, &ownCloudGui::slotComputeOverallSyncStatus);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showFileActionsDialog, _tray.data(), &Systray::slotShowFileProviderFileActionsDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showUnifiedSharingDialog, _tray.data(), &Systray::slotShowFileProviderUnifiedSharingDialog);
+    connect(Mac::FileProvider::instance()->service(),
+            &Mac::FileProviderService::showFileVersionsDialog,
+            _tray.data(),
+            &Systray::slotShowFileProviderFileVersionsDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::openItemInBrowserRequested, this, &ownCloudGui::slotOpenItemInBrowserFromFileProvider);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::copyInternalLinkRequested, this, &ownCloudGui::slotCopyInternalLinkFromFileProvider);
 #endif
@@ -157,6 +162,7 @@ ownCloudGui::ownCloudGui(Application *parent)
     qmlRegisterType<NotificationSoundPlayer>("com.nextcloud.desktopclient", 1, 0, "NotificationSoundPlayer");
     qmlRegisterType<Quick::DateFieldBackend>("com.nextcloud.desktopclient", 1, 0, "DateFieldBackend");
     qmlRegisterType<FileDetails>("com.nextcloud.desktopclient", 1, 0, "FileDetails");
+    qmlRegisterType<FileVersionsModel>("com.nextcloud.desktopclient", 1, 0, "FileVersionsModel");
     qmlRegisterType<ShareModel>("com.nextcloud.desktopclient", 1, 0, "ShareModel");
     qmlRegisterType<ShareeModel>("com.nextcloud.desktopclient", 1, 0, "ShareeModel");
     qmlRegisterType<SortedShareModel>("com.nextcloud.desktopclient", 1, 0, "SortedShareModel");
@@ -818,6 +824,11 @@ void ownCloudGui::slotShowFileActivityDialog(const QString &localPath) const
 void ownCloudGui::slotShowFileActionsDialog(const QString &localPath) const
 {
     _tray->showFileActionsDialog(localPath);
+}
+
+void ownCloudGui::slotShowFileVersionsDialog(const QString &localPath) const
+{
+    _tray->createFileVersionsDialog(localPath);
 }
 
 void ownCloudGui::slotResolveConflict(const QString &conflictedPath, const QString &basePath, const QString &baseName, const QString &folderAlias) const

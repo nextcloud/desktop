@@ -204,6 +204,8 @@ set(client_SRCS
     filedetails/datefieldbackend.cpp
     filedetails/filedetails.h
     filedetails/filedetails.cpp
+    filedetails/fileversionsmodel.h
+    filedetails/fileversionsmodel.cpp
     filedetails/sharemodel.h
     filedetails/sharemodel.cpp
     filedetails/shareemodel.h

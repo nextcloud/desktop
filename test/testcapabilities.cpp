@@ -415,6 +415,25 @@ private Q_SLOTS:
         QCOMPARE(filesLockAvailable, true);
     }
 
+    void testFilesVersioningAvailable_data()
+    {
+        QTest::addColumn<QVariantMap>("capabilitiesMap");
+        QTest::addColumn<bool>("expected");
+
+        QTest::newRow("versions app enabled") << QVariantMap{{"files", QVariantMap{{"versioning", true}}}} << true;
+        QTest::newRow("versions app disabled") << QVariantMap{{"files", QVariantMap{{"versioning", false}}}} << false;
+        QTest::newRow("only other file capabilities") << QVariantMap{{"files", QVariantMap{{"locking", "1.0"}}}} << false;
+        QTest::newRow("no file capabilities") << QVariantMap{} << false;
+    }
+
+    void testFilesVersioningAvailable()
+    {
+        QFETCH(QVariantMap, capabilitiesMap);
+        QFETCH(bool, expected);
+
+        QCOMPARE(OCC::Capabilities(capabilitiesMap).filesVersioningAvailable(), expected);
+    }
+
     void testSupport_hasValidSubscription_returnTrue()
     {
         QVariantMap supportMap;

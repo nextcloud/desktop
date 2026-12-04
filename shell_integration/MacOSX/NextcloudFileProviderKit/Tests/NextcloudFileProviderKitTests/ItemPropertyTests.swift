@@ -734,6 +734,65 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(activationPredicate.evaluate(with: fileproviderItems))
     }
 
+    func testItemUserInfoDisplayPreviousVersionsUploadedFile() {
+        var metadata = SendableItemMetadata(ocId: "test-id", fileName: "report.odt", account: Self.account)
+        metadata.fileId = "42"
+        metadata.uploaded = true
+
+        let item = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account),
+            dbManager: Self.dbManager
+        )
+
+        XCTAssertEqual(item.userInfo?["displayPreviousVersions"] as? Bool, true)
+
+        // Cross-check the activation rule from `FileProviderExt/Info.plist`: one file only.
+        let activationPredicate = NSPredicate(
+            format: "fileproviderItems.@count == 1 && SUBQUERY ( fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo.displayPreviousVersions == true ).@count == 1"
+        )
+        XCTAssertTrue(activationPredicate.evaluate(with: ["fileproviderItems": [item]]))
+        XCTAssertFalse(activationPredicate.evaluate(with: ["fileproviderItems": [item, item]]))
+    }
+
+    func testItemUserInfoDisplayPreviousVersionsHiddenWithoutServerVersions() {
+        var uploadedFile = SendableItemMetadata(ocId: "test-id", fileName: "report.odt", account: Self.account)
+        uploadedFile.fileId = "42"
+        uploadedFile.uploaded = true
+
+        var folder = uploadedFile
+        folder.directory = true
+        var encrypted = uploadedFile
+        encrypted.e2eEncrypted = true
+        var lockFile = uploadedFile
+        lockFile.isLockFileOfLocalOrigin = true
+        var notUploaded = uploadedFile
+        notUploaded.uploaded = false
+        var withoutFileId = uploadedFile
+        withoutFileId.fileId = ""
+
+        for (name, metadata) in [
+            ("folder", folder),
+            ("end-to-end encrypted", encrypted),
+            ("lock file of local origin", lockFile),
+            ("not uploaded", notUploaded),
+            ("no file ID", withoutFileId)
+        ] {
+            let item = Item(
+                metadata: metadata,
+                parentItemIdentifier: .rootContainer,
+                account: Self.account,
+                remoteInterface: MockRemoteInterface(account: Self.account),
+                dbManager: Self.dbManager
+            )
+            XCTAssertEqual(item.userInfo?["displayPreviousVersions"] as? Bool, false, name)
+        }
+
+        XCTAssertEqual(makeRootItem().userInfo?["displayPreviousVersions"] as? Bool, false)
+    }
+
     func testItemUserInfoDisplayCopyInternalLinkLockFileOfLocalOrigin() {
         // Lock files of local origin are placeholders not present on the
         // server, so the "Copy internal link" action would resolve to nothing.

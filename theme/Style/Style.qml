@@ -105,6 +105,20 @@ QtObject {
     property int trayAccountPopupSyncIconSize: 16
     property int filesActionsWidth: 380
     property int filesActionsHeight: 350
+    property int fileVersionsWindowWidth: 460
+    property int fileVersionsWindowHeight: 420
+    readonly property int fileVersionThumbnailSize: 40
+    readonly property int fileVersionConfirmationThumbnailSize: 64
+    readonly property int fileVersionConfirmationWidth: 380
+    readonly property int fileVersionThumbnailRadius: 4
+    readonly property int fileVersionTagPadding: 6
+    // Opacities of the text colour that tint list rows, separators and borders in light and dark mode alike
+    readonly property real fileVersionHoverOpacity: 0.05
+    readonly property real fileVersionUnfocusedSelectionOpacity: 0.1
+    readonly property real fileVersionSeparatorOpacity: 0.1
+    readonly property real fileVersionTagOpacity: 0.1
+    readonly property real fileVersionBadgeOpacity: 0.15
+    readonly property real fileVersionModalDimOpacity: 0.2
     property int trayListItemIconSize: accountAvatarSize
     property real thumbnailImageSizeReduction: 0.2  // We reserve some space within the thumbnail "item", here about 20%.
                                                     // This is because we need to also add the added/modified icon and we
