@@ -607,13 +607,26 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var pagination: Bool
     public var expectedEnumerationPaginationTokens: [String: String] = [:]
     public var forceNextPageOnLastContentPage: Bool = false
+    /// When `true`, pages requested with a token answer without `X-NC-Paginate-Token` and keep accepting that token, like servers that serve follow-up pages from their cache.
+    public var omitsTokenOnFollowUpPages = false
+    /// When `true`, pages requested with a token are cut from the listing the first page of the account was cut from, like the result set the server caches for its token, instead of from the live tree.
+    public var servesFollowUpPagesFromTheFirstListing = false
+    /// The number of reads carrying a pagination token still to be answered with status 500, like a server whose pagination cache lost rows of a listing.
+    public var failingTokenReads = 0
+    private var firstPageListings: [String: [NKFile]] = [:]
 
     private let readOperationCountLock = NSLock()
     private var lockedReadOperationCount = 0
+    private var lockedPaginatedReadTokens: [String?] = []
 
     /// The number of read operations performed, safe to read while reads run concurrently.
     public var readOperationCount: Int {
         readOperationCountLock.withLock { lockedReadOperationCount }
+    }
+
+    /// The pagination token of every paginated read in the order of the reads, `nil` for a read without one.
+    public var paginatedReadTokens: [String?] {
+        readOperationCountLock.withLock { lockedPaginatedReadTokens }
     }
 
     /// When non-nil, the upload mock truncates the modification date returned to
@@ -1268,7 +1281,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         taskHandler: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, files: [NKFile], data: AFDataResponse<Data>?, error: NKError) {
         // Increment read operation counter
-        readOperationCountLock.withLock { lockedReadOperationCount += 1 }
+        readOperationCountLock.withLock {
+            lockedReadOperationCount += 1
+            if options.paginate {
+                lockedPaginatedReadTokens.append(options.paginateToken)
+            }
+        }
 
         var remotePath = remotePath
 
@@ -1293,6 +1311,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return (account.ncKitAccount, [], nil, injected)
         }
 
+        if pagination, options.paginate, options.paginateToken != nil, failingTokenReads > 0 {
+            failingTokenReads -= 1
+            return (account.ncKitAccount, [], nil, NKError(statusCode: 500, fallbackDescription: "Internal Server Error"))
+        }
+
         guard let item = item(remotePath: remotePath, account: account.ncKitAccount) else {
             print("Item at \(remotePath) not found.")
             return (
@@ -1312,6 +1335,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 }
                 if finalPage {
                     expectedEnumerationPaginationTokens.removeValue(forKey: account.ncKitAccount)
+                } else if omitsTokenOnFollowUpPages, options.paginateToken != nil {
+                    // The token of the first page stays valid.
                 } else {
                     let token = UUID().uuidString
                     responseHeaders["X-NC-PAGINATE-TOKEN"] = token
@@ -1340,11 +1365,21 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         func generateReturn(files: [NKFile]) -> (
             account: String, files: [NKFile], data: AFDataResponse<Data>?, error: NKError
         ) {
+            // A page requested without a token is listed afresh, as the server does.
             if pagination,
                options.paginate,
-               options.paginateToken != expectedEnumerationPaginationTokens[account.ncKitAccount]
+               let token = options.paginateToken,
+               token != expectedEnumerationPaginationTokens[account.ncKitAccount]
             {
                 return (account.ncKitAccount, [], nil, .invalidData)
+            }
+            var files = files
+            if servesFollowUpPagesFromTheFirstListing, pagination, options.paginate {
+                if options.paginateToken == nil {
+                    firstPageListings[account.ncKitAccount] = files
+                } else if let firstListing = firstPageListings[account.ncKitAccount] {
+                    files = firstListing
+                }
             }
             guard !forceNextPageOnLastContentPage || firstItem < files.count else {
                 let responseData = generateResponse(itemCount: files.count, finalPage: true)

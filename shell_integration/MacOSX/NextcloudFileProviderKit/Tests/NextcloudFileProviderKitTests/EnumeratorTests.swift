@@ -2615,21 +2615,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(
             account: Self.account, rootItem: rootItem, pagination: true
         )
-        // Override capabilities to simulate NC31+
-        remoteInterface.capabilities = ##"""
-        {
-          "ocs": {
-            "data": {
-              "version": {
-                "major": 31,
-                "minor": 0,
-                "micro": 0,
-                "string": "31.0.0"
-              }
-            }
-          }
-        }
-        """##
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
 
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 
@@ -2647,9 +2635,12 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // With pagination enabled, all items should be enumerated
         XCTAssertEqual(
             observer.items.count,
-            26, // folder + 25 children
-            "Pagination should enumerate all items for NC31+"
+            25,
+            "Pagination should enumerate every child for NC31+"
         )
+        // The folder itself heads the first page, so 26 entries at five per page are six requests, each carrying the token the previous page issued.
+        XCTAssertEqual(remoteInterface.readOperationCount, 6, "Every page is one request with the server's token; the mock refuses any other token.")
+        XCTAssertEqual(observer.observedPages.count, 6)
 
         // Verify all items are in database
         for i in 0 ..< 25 {
@@ -2658,6 +2649,43 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                 "Child item paginatedChild\(i) should be in DB with pagination enabled"
             )
         }
+    }
+
+    /// The server answers follow-up pages from its pagination cache with neither a token nor a total header.
+    func testPaginationReachesTheEndWhenCachedPagesOmitTheToken() async throws {
+        remoteFolder.children = (0 ..< 25).map { i in
+            let child = MockRemoteItem(
+                identifier: "cachedPageChild\(i)",
+                name: "file_\(i).pdf",
+                remotePath: Self.account.davFilesUrl + "/folder/file_\(i).pdf",
+                account: Self.account.ncKitAccount,
+                username: Self.account.username,
+                userId: Self.account.id,
+                serverUrl: Self.account.serverUrl
+            )
+            child.parent = remoteFolder
+            return child
+        }
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        remoteInterface.omitsTokenOnFollowUpPages = true
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            pageSize: 5,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+
+        XCTAssertEqual(observer.items.count, 25, "Every child is listed, not only those of the first two pages.")
+        XCTAssertEqual(remoteInterface.readOperationCount, 6, "26 entries at five per page, and no request past the last page.")
     }
 
     /// Test that pagination is disabled when server is older than Nextcloud 31

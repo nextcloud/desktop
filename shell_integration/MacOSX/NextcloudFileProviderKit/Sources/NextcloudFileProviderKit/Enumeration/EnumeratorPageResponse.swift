@@ -8,8 +8,11 @@ struct EnumeratorPageResponse: Codable {
     let token: String? // Required by server to serve the next page of items
     let index: Int // Needed to calculate the offset for the next paginated request
     var total: Int? // Total item count, provided in the first non-offset paginated response
+    /// When the listing's first page was requested. Carried through the pages, so a page cut from the result set the server cached for the first one can tell which stored rows are newer.
+    var startedAt: Date?
 
-    init?(nkResponseData: AFDataResponse<Data>?, index: Int, log _: any FileProviderLogging) {
+    /// `fallbackToken`: the server answers follow-up pages from its cache without re-sending the token header.
+    init?(nkResponseData: AFDataResponse<Data>?, index: Int, fallbackToken: String? = nil, log _: any FileProviderLogging) {
         guard let headers = nkResponseData?.response?.allHeaderFields as? [String: String] else {
             return nil
         }
@@ -17,7 +20,7 @@ struct EnumeratorPageResponse: Codable {
         let normalisedHeaders =
             Dictionary(uniqueKeysWithValues: headers.map { ($0.key.lowercased(), $0.value) })
         guard Bool(normalisedHeaders["x-nc-paginate"]?.lowercased() ?? "false") == true,
-              let responsePaginateToken = normalisedHeaders["x-nc-paginate-token"]
+              let responsePaginateToken = normalisedHeaders["x-nc-paginate-token"] ?? fallbackToken
         else {
             return nil
         }

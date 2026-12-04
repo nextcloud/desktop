@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
 @preconcurrency import FileProvider
+import NextcloudCapabilitiesKit
 import NextcloudKit
 
 ///
@@ -90,6 +91,7 @@ extension Enumerator {
             let pageWorkStart = pageWorkClock.now
 
             let cursor = paginationCursor(from: page)
+            let listingStart = cursor.index == 0 ? Date() : cursor.startedAt
 
             // Check server version to determine if pagination should be enabled.
             // Pagination was fixed in Nextcloud 31 (server bug: https://github.com/nextcloud/server/issues/53674)
@@ -102,24 +104,38 @@ extension Enumerator {
 
             let serverMajorVersion = capabilities?.major ?? 0
             let supportsPagination = serverMajorVersion >= 31
+            // Without the token, the server lists every page afresh.
+            let reusesToken = capabilities.map(Self.servesIntactCachedPages) ?? false
 
             // Enable pagination by passing page settings if the server supports it.
-            let pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
-                page: cursor.page,
+            var pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
+                page: reusesToken ? cursor.page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil
 
-            let readResult = await Self.readServerUrl(
-                serverUrl,
-                pageSettings: pageSettings,
-                account: account,
-                sourceMetadata: enumeratedItemMetadata,
-                remoteInterface: remoteInterface,
-                dbManager: dbManager,
-                depth: .targetAndDirectChildren,
-                log: logger.log
-            )
+            func readPage(cachedSince: Date?) async -> RemoteReadResult {
+                await Self.readServerUrl(
+                    serverUrl,
+                    pageSettings: pageSettings,
+                    cachedSince: cachedSince,
+                    account: account,
+                    sourceMetadata: enumeratedItemMetadata,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    depth: .targetAndDirectChildren,
+                    log: logger.log
+                )
+            }
+
+            var readResult = await readPage(cachedSince: reusesToken ? cursor.startedAt : nil)
+
+            // A server whose pagination cache lost rows of the result set answers a page cut from it with status 500 (nextcloud/server#62538). Without the token, the server lists the page afresh at the same offset.
+            if pageSettings?.page != nil, readResult.error?.isInternalServerError == true {
+                logger.info("Requesting the page again without the pagination token.", [.error: readResult.error, .url: serverUrl])
+                pageSettings?.page = nil
+                readResult = await readPage(cachedSince: nil)
+            }
 
             let items = readResult.metadatas
             let readError = readResult.error
@@ -142,6 +158,9 @@ extension Enumerator {
             }
 
             let serverItemTotal = nextPage?.total ?? cursor.total
+            // Cached follow-up pages omit X-NC-Paginate-Total; keep it so the stop check below still fires.
+            nextPage?.total = serverItemTotal
+            nextPage?.startedAt = listingStart
             if let pendingPage = nextPage, let serverItemTotal, pendingPage.index * pageItemCount >= serverItemTotal {
                 // Server will sometimes provide a valid next page data even though there are no
                 // items to enumerate anymore
@@ -191,24 +210,37 @@ extension Enumerator {
     ///
     /// The framework's default initial pages are not valid Nextcloud pagination tokens, so they —
     /// and any page that fails to decode — map to a fresh first-page cursor `(index: 0, total: nil,
-    /// page: nil)`. A decoded continuation returns its stored index and total alongside the original
-    /// page, which the server needs as the pagination token.
+    /// page: nil, startedAt: nil)`. A decoded continuation returns its stored index, total and listing
+    /// start alongside the original page, which the server needs as the pagination token.
     ///
     private func paginationCursor(
         from page: NSFileProviderPage
-    ) -> (index: Int, total: Int?, page: NSFileProviderPage?) {
+    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?) {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (index: 0, total: nil, page: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (index: 0, total: nil, page: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil)
         }
 
-        return (index: response.index, total: response.total, page: page)
+        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt)
+    }
+
+    ///
+    /// Whether the server answers a follow-up page from the result set it cached for the first one with its folders still marked as collections.
+    ///
+    /// Releases before 31.0.11 and 32.0.2 drop the mark from cached pages, so their folders would be taken for files (nextcloud/server#53674, fixed by nextcloud/server#56035 and its backports nextcloud/server#56180 and nextcloud/server#56181).
+    ///
+    static func servesIntactCachedPages(_ capabilities: Capabilities) -> Bool {
+        switch capabilities.major {
+            case 31: (capabilities.minor, capabilities.patch) >= (0, 11)
+            case 32: (capabilities.minor, capabilities.patch) >= (0, 2)
+            default: capabilities.major > 32
+        }
     }
 
     ///
