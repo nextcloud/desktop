@@ -24,8 +24,8 @@ Pane {
         && action.name.length > 0 && action.args !== null && typeof action.args === "object"
         && !Array.isArray(action.args))
 
-    readonly property real minimumPanelHeight: topPadding + bottomPadding + heading.implicitHeight
-        + buttons.implicitHeight + contentItem.spacing * 2
+    readonly property real minimumPanelHeight: topPadding + bottomPadding + buttons.implicitHeight
+        + contentItem.spacing + Style.wizardBodyFontPixelSize
 
     padding: Style.standardSpacing
 
@@ -46,13 +46,6 @@ Pane {
     contentItem: ColumnLayout {
         spacing: Style.smallSpacing
 
-        EnforcedPlainTextLabel {
-            id: heading
-            text: qsTr("The Assistant wants to perform sensitive actions on your behalf.")
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
         ScrollView {
             id: detailsScroll
             objectName: "assistantActionDetailsScroll"
@@ -60,13 +53,20 @@ Pane {
             contentWidth: availableWidth
             contentHeight: details.implicitHeight
             Layout.fillWidth: true
-            Layout.minimumHeight: 0
+            Layout.fillHeight: true
+            Layout.minimumHeight: Style.wizardBodyFontPixelSize
             Layout.preferredHeight: Math.min(details.implicitHeight, Style.assistantActionDetailsMaximumHeight)
 
             ColumnLayout {
                 id: details
                 width: detailsScroll.availableWidth
                 spacing: Style.standardSpacing
+
+                EnforcedPlainTextLabel {
+                    text: qsTr("The Assistant wants to perform sensitive actions on your behalf.")
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
 
                 Repeater {
                     model: root.actions
