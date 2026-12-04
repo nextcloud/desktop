@@ -331,10 +331,10 @@ extension Enumerator {
 
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
         if let expectedDirectoryOcId {
-            // A path may now refer to a different item from the one this download owns.
+            // A path may now refer to a different item from the one the caller expects there.
             let target = files.first { files.isDirectoryToRead($0, directoryToRead: serverUrl) }?.toItemMetadata()
             guard let target, target.directory, target.ocId == expectedDirectoryOcId, target.account == account.ncKitAccount else {
-                logger.error("Read directory no longer matches the download's item.", [.item: expectedDirectoryOcId, .url: serverUrl])
+                logger.error("Read directory is no longer the expected item.", [.item: expectedDirectoryOcId, .url: serverUrl])
                 return RemoteReadResult(error: .invalidData)
             }
         }

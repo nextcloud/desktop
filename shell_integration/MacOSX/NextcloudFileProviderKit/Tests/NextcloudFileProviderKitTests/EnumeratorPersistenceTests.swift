@@ -299,6 +299,30 @@ struct EnumeratorPersistenceTests {
         try await fixture.expectWorkingSetToSkip404(at: previousAccount)
     }
 
+    @Test func workingSetListsTheRootForRowsStoredUnderTheDAVResponseRoot() async throws {
+        let currentAccount = Account(
+            user: account.username,
+            id: account.id,
+            serverUrl: account.serverUrl + "/instance//nextcloud",
+            password: account.password
+        )
+        let fixture = Self(account: currentAccount)
+        // The response parser collapses the repeated separator, so the rows are stored below a root the configured one does not prefix.
+        let responseFilesUrl = currentAccount.davFilesUrl.replacingOccurrences(of: "/instance//nextcloud", with: "/instance/nextcloud")
+        var storedFolder = try #require(fixture.manager.itemMetadata(ocId: fixture.folder.identifier))
+        storedFolder.serverUrl = responseFilesUrl
+        fixture.manager.addItemMetadata(storedFolder)
+        var storedFile = try #require(fixture.manager.itemMetadata(ocId: fixture.file.identifier))
+        storedFile.serverUrl = storedFolder.remotePath()
+        fixture.manager.addItemMetadata(storedFile)
+        fixture.remote.rootItem?.children = []
+        let observer = try MockChangeObserver(enumerator: fixture.makeEnumerator(.workingSet))
+
+        try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: fixture.anchorDate, storeIdentity: fixture.manager.storeIdentity))
+
+        #expect(fixture.remote.readOperationCount == 1, "A materialised row is stored, so the active account's root is listed.")
+    }
+
     private func expectWorkingSetToSkip404(at previousAccount: Account) async throws {
         try storeFolderAndFile(at: previousAccount)
         let stalePath = previousAccount.davFilesUrl + "/" + folder.name
@@ -313,7 +337,7 @@ struct EnumeratorPersistenceTests {
 
         try await observer.enumerateChanges(from: anchor)
 
-        #expect(remote.readOperationCount == 1, "Only the active account's root is listed.")
+        #expect(remote.readOperationCount == 0, "Nothing of the active account is materialised, so nothing is listed.")
         #expect(observer.changedItems.isEmpty)
         #expect(observer.deletedItemIdentifiers.isEmpty)
         #expect(observer.finishes.last?.anchor.rawValue != anchor.rawValue)

@@ -55,11 +55,10 @@ struct WorkingSetScanTests {
 
     /// Store the item as the server has it, with the given local flags and a `syncTime` before the anchor.
     @discardableResult
-    private func seed(_ item: MockRemoteItem, downloaded: Bool = false, visited: Bool = false, mountType: String = "") -> SendableItemMetadata {
+    private func seed(_ item: MockRemoteItem, downloaded: Bool = false, visited: Bool = false) -> SendableItemMetadata {
         var metadata = item.toItemMetadata(account: account)
         metadata.downloaded = downloaded
         metadata.visitedDirectory = visited
-        metadata.mountType = mountType
         metadata.syncTime = oldSyncTime
         manager.addItemMetadata(metadata)
         return metadata
@@ -539,6 +538,40 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
     }
 
+    @Test func aDirectoryReplacedAtItsPathDuringAPassIsNotReconciled() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let a = makeFolder("a", in: p)
+        let f = makeFile("f", in: a)
+        let b = makeFolder("b", in: q)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        seed(a, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        f.changeVersion(to: "f-v2")
+        // After the parent's listing showed `a` at /p/a, `a` moves away with its etag and `b` takes its path.
+        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+            recorder.add(remotePath)
+            if remotePath.hasSuffix("/p/a"), a.parent === p {
+                a.move(to: q)
+                b.move(to: p, renamingTo: "a")
+            }
+        }
+        let replaced = try await pass(from: warmAnchor)
+
+        #expect(replaced.paths == ["", "/p", "/p/a"])
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil, "The listing read another directory, so it reconciled nothing below `a`.")
+
+        let afterMove = try await pass(from: #require(replaced.anchor))
+
+        #expect(afterMove.paths.contains("/q/a"), "The moved directory kept its etag but was never reconciled, so it is listed at its new location.")
+        #expect(afterMove.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
+    }
+
     @Test func aPassWhoseBatchIsNotStoredLeavesItsDirectoriesToBeListedAgain() async throws {
         let parent = makeFolder("parent", in: rootItem)
         let kept = makeFile("kept", in: parent)
@@ -604,8 +637,10 @@ struct WorkingSetScanTests {
         let mount = makeFolder("mount", in: rootItem)
         let inside = makeFolder("inside", in: mount)
         let other = makeFolder("other", in: rootItem)
+        mount.mountType = mountType
+        inside.mountType = mountType
         seed(rootItem, visited: true)
-        seed(mount, visited: true, mountType: mountType)
+        seed(mount, visited: true)
         seed(inside, visited: true)
         seed(other, visited: true)
         let warmAnchor = try await warmUp()
@@ -613,6 +648,42 @@ struct WorkingSetScanTests {
         let idle = try await pass(from: warmAnchor)
 
         #expect(idle.paths == ["", "/mount", "/mount/inside"], "The server notices changes made behind its back only when the directory is read.")
+    }
+
+    @Test func anExternalStorageBelowAnUnchangedDirectoryIsListedOnEveryPass() async throws {
+        let parent = makeFolder("parent", in: rootItem)
+        let mount = makeFolder("mount", in: parent)
+        let inside = makeFolder("inside", in: mount)
+        let other = makeFolder("other", in: rootItem)
+        mount.mountType = "external"
+        inside.mountType = "external"
+        seed(rootItem, visited: true)
+        seed(parent, visited: true)
+        seed(mount, visited: true)
+        seed(inside, visited: true)
+        seed(other, visited: true)
+        let warmAnchor = try await warmUp()
+
+        let idle = try await pass(from: warmAnchor)
+
+        #expect(idle.paths == ["", "/parent", "/parent/mount", "/parent/mount/inside"], "The walk has to pass through the unchanged parent to reach the mount.")
+    }
+
+    @Test func aMountPointIsReconciledByTheStateItsParentLists() async throws {
+        let mount = makeFolder("mount", in: rootItem)
+        mount.permissions = "SRGDNVCK"
+        mount.permissionsAsListedByParent = "SRGNV"
+        mount.versionIdentifierAsListedByParent = "mount-v1-listed"
+        let f = makeFile("f", in: mount)
+        seed(rootItem, visited: true)
+        seed(mount, visited: true)
+        seed(f, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        let idle = try await pass(from: warmAnchor)
+
+        #expect(idle.paths == [""], "The server rewrites a mount point's permissions in its parent's listing; the walk compares against that view.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "mount") == "mount-v1-listed|SRGNV")
     }
 
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {
