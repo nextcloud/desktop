@@ -6,6 +6,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 
 import com.nextcloud.desktopclient
 import Style
@@ -31,8 +32,6 @@ Page {
     property bool showCloseButton: false
     property bool backgroundsVisible: true
     property color accentColor: Style.ncBlue
-    // macOS shows the Activity/Sharing switch as a segmented control instead of underlined tabs
-    readonly property bool segmentedTabs: Qt.platform.os === "osx"
     // On macOS the window background continues the title bar, like in Finder's Get Info window
     readonly property color backgroundColor: Qt.platform.os === "osx" ? palette.window : palette.base
 
@@ -209,7 +208,7 @@ Page {
             }
         }
 
-        TabBar {
+        Basic.TabBar {
             id: viewBar
             objectName: "fileDetailsViewBar"
 
@@ -217,20 +216,17 @@ Page {
 
             Layout.leftMargin: root.intendedPadding
             Layout.rightMargin: root.intendedPadding
-            Layout.alignment: root.segmentedTabs ? Qt.AlignHCenter : Qt.AlignLeft
+            Layout.alignment: Qt.AlignHCenter
 
-            padding: root.segmentedTabs ? Style.extraSmallSpacing : 0
+            padding: Style.extraSmallSpacing
             spacing: 0
             background: Rectangle {
-                visible: root.segmentedTabs
                 radius: height / 2
                 color: viewBar.trackColor
             }
 
             NCTabButton {
                 objectName: "fileDetailsActivityTab"
-                segmented: root.segmentedTabs
-                svgCustomColorSource: "image://svgimage-custom-color/activity.svg"
                 //: Name of the Activity feature.
                 text: qsTr("Activity")
                 checked: swipeView.currentIndex === fileActivityView.swipeIndex
@@ -241,8 +237,6 @@ Page {
                 objectName: "fileDetailsSharingTab"
                 width: visible ? implicitWidth : 0
                 height: visible ? implicitHeight : 0
-                segmented: root.segmentedTabs
-                svgCustomColorSource: "image://svgimage-custom-color/share.svg"
                 //: Name of the Sharing feature.
                 text: qsTr("Sharing")
                 checked: swipeView.currentIndex === shareViewLoader.swipeIndex
