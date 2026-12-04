@@ -7,7 +7,7 @@ import GRDB
 ///
 /// What the working-set scan remembers between passes and asks while it walks.
 ///
-/// `scannedRemoteState` is the etag and permissions of a directory, as its parent's listing reports them, at the moment the scan had reconciled everything materialized below it. The parent's listing is the view the walk decides by, and it is not the directory's own: the server rewrites a mount point's permissions in the parent's listing (`View::getDirectoryContent()` adds or removes update and delete for mount points), so a state taken from the directory's own listing never matches for shares, group folders and app mounts. The state is written by the scan alone: every other writer of a directory's etag (item pages, action replies, the materialized-item mirror) stores the etag without looking below the directory, so the stored etag cannot stand in for "subtree reconciled". A listing which fails forgets the state of the directory and its ancestors, so the next pass descends there again.
+/// `scannedRemoteState` is the etag and permissions of a directory, as its parent's listing reports them, at the moment the scan had reconciled everything materialized below it. The parent's listing is the view the walk decides by, and it is not the directory's own: the server rewrites a mount point's permissions in the parent's listing (`View::getDirectoryContent()` adds or removes update and delete for mount points), so a state taken from the directory's own listing never matches for shares, group folders and app mounts. The state is written by the scan, and by the item enumeration of a directory below which nothing is left for the scan to descend into; every other writer of a directory's etag (item pages of its parent, action replies, the materialized-item mirror) stores the etag without looking below the directory, so the stored etag cannot stand in for "subtree reconciled". A listing which fails forgets the state of the directory and its ancestors, so the next pass descends there again, and so does the first visit of a directory which its own listing does not reconcile, for its ancestors.
 ///
 extension FilesDatabaseManager {
     /// The mount types the server reports for every item on an external storage; one whose credentials are kept in the session reports `external-session`.
@@ -16,6 +16,25 @@ extension FilesDatabaseManager {
     /// The remote state the working-set scan compares a directory against, built from what its parent's listing reports.
     static func scanRemoteState(of metadata: SendableItemMetadata) -> String {
         "\(metadata.etag)|\(metadata.permissions)"
+    }
+
+    /// The remembered states of the given directories, keyed by identifier and leaving out the ones never reconciled, or `nil` when the read fails.
+    func scannedRemoteStates(ocIds: [String]) -> [String: String]? {
+        read("Could not read which of the directories the working-set scan reconciled.") { db in
+            var states: [String: String] = [:]
+            for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
+                let rows = try Row.fetchCursor(
+                    db,
+                    ItemMetadataRecord
+                        .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.scannedRemoteStateColumn)
+                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.scannedRemoteStateColumn != nil)
+                )
+                while let row = try rows.next() {
+                    states[row[0]] = row[1]
+                }
+            }
+            return states
+        }
     }
 
     /// The remembered states of every directory the scan reconciled, keyed by identifier, or `nil` when the read fails.
@@ -57,6 +76,37 @@ extension FilesDatabaseManager {
                 try statement.execute(arguments: [state, ocId])
             }
         }
+    }
+
+    ///
+    /// Remember the state at which an item enumeration reconciled a directory, unless a visited directory below it is not reconciled.
+    ///
+    /// The enumeration decides by reads made before this write, and the first visit of a directory below forgets the states of its ancestors only after the visit is stored. A visit stored in between is found here, so the state is not recorded after that forgetting.
+    ///
+    /// - Returns: Whether the state was recorded.
+    ///
+    func recordEnumeratedDirectoryState(_ state: String, of directory: SendableItemMetadata) -> Bool {
+        write("Could not record which directory an item enumeration reconciled.", [.item: directory.ocId], durability: .relaxed) { db in
+            let holdsUnreconciledVisit = try ItemMetadataRecord
+                .filter(
+                    ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true)
+                        && ItemMetadataRecord.Columns.directory == true
+                        && ItemMetadataRecord.Columns.visitedDirectory == true
+                        && ItemMetadataRecord.Columns.deleted == false
+                        && ItemMetadataRecord.scannedRemoteStateColumn == nil
+                )
+                .limit(1)
+                .fetchCount(db) > 0
+
+            guard !holdsUnreconciledVisit else {
+                return false
+            }
+
+            try ItemMetadataRecord
+                .filter(key: directory.ocId)
+                .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: state))
+            return true
+        } ?? false
     }
 
     /// Whether a live materialized item is stored anywhere below the directory at `remotePath`, or `nil` when the read fails.

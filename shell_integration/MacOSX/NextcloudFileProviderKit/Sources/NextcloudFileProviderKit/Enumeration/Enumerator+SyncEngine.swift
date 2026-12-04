@@ -455,7 +455,8 @@ extension Enumerator {
                 changes: depth1Read.changes,
                 nextPage: nextPage,
                 error: depth1Read.readError,
-                entriesListed: pageSettings == nil ? nil : enumeratedFiles.count
+                entriesListed: pageSettings == nil ? nil : enumeratedFiles.count,
+                listedRemoteState: listsTarget ? enumeratedFiles.first.map { FilesDatabaseManager.scanRemoteState(of: $0.toItemMetadata()) } : nil
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(

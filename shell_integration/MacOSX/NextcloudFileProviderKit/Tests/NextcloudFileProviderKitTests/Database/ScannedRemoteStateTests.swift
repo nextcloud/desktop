@@ -41,6 +41,22 @@ extension DatabaseTestSuites {
             #expect(manager.scannedRemoteStateForTesting(ocId: "b") == nil)
         }
 
+        @Test func theStatesOfGivenDirectoriesAreReadBack() throws {
+            let count = FilesDatabaseManager.inClauseChunkSize + 2
+            var states: [String: String] = [:]
+            for index in 0 ..< count {
+                try manager.insertForTesting(makeDirectory(ocId: "d-\(index)", fileName: "d-\(index)"))
+                states["d-\(index)"] = "s-\(index)"
+            }
+            try manager.insertForTesting(makeDirectory(ocId: "never", fileName: "never"))
+            manager.recordScannedRemoteStates(states, forgetting: [])
+
+            let asked = Array(states.keys) + ["never", "unknown"]
+
+            #expect(manager.scannedRemoteStates(ocIds: asked) == states, "Directories never reconciled and unknown identifiers are left out.")
+            #expect(manager.scannedRemoteStates(ocIds: []) == [:])
+        }
+
         @Test func forgettingWinsOverRecordingInTheSameWrite() throws {
             try manager.insertForTesting(makeDirectory(ocId: "a", fileName: "a"))
             try manager.insertForTesting(makeDirectory(ocId: "b", fileName: "b"))
@@ -78,6 +94,22 @@ extension DatabaseTestSuites {
             manager.recordScannedRemoteStates([:], forgetting: Set(states.keys))
 
             #expect(manager.scannedRemoteStates() == [:])
+        }
+
+        @Test func anEnumeratedDirectoryIsNotRecordedOverAVisitedDirectoryBelowWhichIsNotReconciled() throws {
+            let root = DatabaseTestSuites.account.davFilesUrl
+            let a = makeDirectory(ocId: "a", fileName: "a")
+            try manager.insertForTesting(a)
+            try manager.insertForTesting(makeDirectory(ocId: "b", fileName: "b", serverUrl: root + "/a"))
+            try manager.insertForTesting(makeDirectory(ocId: "c", fileName: "c", serverUrl: root + "/a/b", visited: true))
+
+            #expect(manager.recordEnumeratedDirectoryState("a-state", of: a) == false)
+            #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil, "c's first visit was stored after a's listing read the rows below it.")
+
+            manager.recordScannedRemoteStates(["c": "c-state"], forgetting: [])
+
+            #expect(manager.recordEnumeratedDirectoryState("a-state", of: a))
+            #expect(manager.scannedRemoteStateForTesting(ocId: "a") == "a-state")
         }
 
         @Test func materialisedItemsBelowADirectoryAreFound() throws {
@@ -163,6 +195,7 @@ extension DatabaseTestSuites {
             try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
 
             #expect(manager.scannedRemoteStates() == nil)
+            #expect(manager.scannedRemoteStates(ocIds: ["a"]) == nil)
             #expect(manager.hasMaterialisedItem(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)
             #expect(manager.hasMaterialisedItem(of: DatabaseTestSuites.account) == nil)
             #expect(manager.hasExternalStorage(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)

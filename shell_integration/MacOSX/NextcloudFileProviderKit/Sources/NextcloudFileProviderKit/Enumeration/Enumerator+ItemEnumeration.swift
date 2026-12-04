@@ -91,6 +91,8 @@ extension Enumerator {
             let pageWorkStart = pageWorkClock.now
 
             let cursor = paginationCursor(from: page)
+            // Read before the first page records the visit.
+            let visitsForTheFirstTime = cursor.index == 0 && dbManager.itemMetadata(enumeratedItemIdentifier)?.visitedDirectory == false
             // Rows a page writes carry a `syncTime` no earlier than this moment, even when the clock is set back meanwhile, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing.
             var listingStart: Date? = cursor.index == 0 ? Date() : cursor.startedAt
 
@@ -199,24 +201,17 @@ extension Enumerator {
             // The system takes a finished listing for the whole container and drops the children it did not return, which the store keeps.
             if pageSettings != nil, answeredWithoutEntry || (nextPage == nil && fellShortOfTheTotal) {
                 logger.error("Finishing enumeration with an error: the listing stopped before the end the server reported.", [.url: serverUrl, .name: pageSummary])
+                if visitsForTheFirstTime {
+                    forgetReconciledAncestors()
+                }
                 observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
                 return
             }
-            nextPage?.startedAt = listingStart
 
-            if pageSettings != nil, nextPage == nil, let listingStart {
-                if listingReachedTheEnd {
-                    dropChildrenNotListed(since: listingStart)
-                } else {
-                    logger.error(
-                        "Concluding no deletion: the listing stopped before the end the server reported.",
-                        [
-                            .url: serverUrl,
-                            .name: pageSummary
-                        ]
-                    )
-                }
-            }
+            // The state the pages come from: the directory as the first page listed it, or what the token carried.
+            let listingState = cursor.index == 0 ? readResult.listedRemoteState : cursor.remoteState
+            nextPage?.startedAt = listingStart
+            nextPage?.remoteState = listingState
 
             logger.info(
                 """
@@ -245,6 +240,34 @@ extension Enumerator {
                 [.url: self.serverUrl]
             )
 
+            // A few milliseconds of store work before the last page is handed over, so the observer's finish means the store is reconciled. Only a listing which compared the children with the stored rows reconciles: the depth-1 write did, a paginated listing only once its by-date drop ran.
+            // The server saying that no page follows is what ends the listing here: a page which could not be encoded ends the enumeration too, but then nothing was compared.
+            var reconciled = false
+            if nextPage == nil, storesDirectoryAtListedPath() {
+                if pageSettings == nil {
+                    reconciled = storesListedChildren(items) && reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                } else if let listingStart {
+                    // A listing which stopped short of the end compared nothing: it neither concludes a deletion nor
+                    // reconciles the directory, because recording it would leave the scan skipping a directory whose
+                    // tail no listing has seen.
+                    if listingReachedTheEnd {
+                        reconciled = dropChildrenNotListed(since: listingStart) && reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                    } else {
+                        logger.error(
+                            "Concluding no deletion: the listing stopped before the end the server reported.",
+                            [
+                                .url: serverUrl,
+                                .name: pageSummary
+                            ]
+                        )
+                    }
+                }
+            }
+
+            if visitsForTheFirstTime, !reconciled {
+                forgetReconciledAncestors()
+            }
+
             // A paged write returns the rows as stored; a depth-1 one returns the server's listing, so
             // the local state the write merged in is read back before the page reaches the system.
             let handedOver = pageSettings == nil
@@ -265,19 +288,138 @@ extension Enumerator {
     ///
     private func paginationCursor(
         from page: NSFileProviderPage
-    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?, token: String?) {
+    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?, remoteState: String?, token: String?) {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (index: 0, total: nil, page: nil, startedAt: nil, token: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil, remoteState: nil, token: nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (index: 0, total: nil, page: nil, startedAt: nil, token: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil, remoteState: nil, token: nil)
         }
 
-        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt, token: response.token)
+        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt, remoteState: response.remoteState, token: response.token)
+    }
+
+    ///
+    /// Record the enumerated directory as reconciled for the working-set scan when nothing below it is left for the scan to descend into.
+    ///
+    /// The listing the system asked for compared the directory's children with the stored rows, like a scan listing does. Deeper levels are covered by their own state and by the server's etag propagation, so the scan can skip the directory until its etag moves. Without this, every directory the system visits stays unreconciled until a change under its parent makes a pass list all of them at once.
+    ///
+    /// Only the directory listed is recorded, never an ancestor: an ancestor's stored etag may have been refreshed by a listing of its own parent without its children having been compared, and recording it would hide a change below it for good. Left to the scan as well: the root container, which is listed on every pass; a mount point, whose state the scan keeps as the parent lists it, with the permissions the server rewrites there; a directory whose stored state, ETag and permissions, is not the state its listing reported; and a directory with a child the scan would still descend into, that is a child which is visited or holds something materialised and whose state differs from its own reconciled state, or which has an external storage at or below it.
+    ///
+    /// - Parameter stateAtListingStart: The directory's state as the listing's first page reported it; `nil` for a continuation from a build which did not record it.
+    /// - Returns: Whether the directory was recorded as reconciled.
+    ///
+    private func reconcileEnumeratedDirectory(stateAtListingStart: String?) -> Bool {
+        guard !enumeratingSystemIdentifier,
+              let directory = dbManager.itemMetadata(enumeratedItemIdentifier), directory.directory, !directory.deleted,
+              let parent = storedParent(of: directory)
+        else {
+            return false
+        }
+
+        guard let stateAtListingStart, FilesDatabaseManager.scanRemoteState(of: directory) == stateAtListingStart else {
+            logger.debug("Leaving a directory whose stored state is not the one its pages listed to the working-set scan.", [.item: directory.ocId, .url: serverUrl])
+            return false
+        }
+
+        return reconcile(directory, listedBy: parent)
+    }
+
+    ///
+    /// Forget the reconciled states of the ancestors of a directory visited for the first time, unless its own listing reconciled it.
+    ///
+    /// The visit brings the directory's subtree into the scope of the working-set scan, so an ancestor reconciled while the subtree was out of it no longer covers everything below. A listing which stops after its first page, as when the system does not ask for the next one, would otherwise leave the scan skipping the ancestors and never reading the rest.
+    ///
+    private func forgetReconciledAncestors() {
+        guard !enumeratingSystemIdentifier, let directory = dbManager.itemMetadata(enumeratedItemIdentifier) else {
+            return
+        }
+
+        var ancestorOcIds = Set<String>()
+        var ancestor = storedParent(of: directory)
+
+        while let current = ancestor, current.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue, ancestorOcIds.insert(current.ocId).inserted {
+            ancestor = storedParent(of: current)
+        }
+
+        dbManager.recordScannedRemoteStates([:], forgetting: ancestorOcIds)
+    }
+
+    ///
+    /// Whether the directory is still stored at the path its pages were read from.
+    ///
+    /// Every page of the listing is requested at the enumerator's path, and a server answers the pages after the first from the cache of the listing the first one started. A directory moved meanwhile is stored elsewhere while its later pages still list its children at the old path, so neither the cleanup nor the reconciliation is about the children the store holds for it.
+    ///
+    private func storesDirectoryAtListedPath() -> Bool {
+        guard enumeratingSystemIdentifier || dbManager.itemMetadata(enumeratedItemIdentifier)?.hasSameRemotePath(as: serverUrl) == true else {
+            logger.info("Concluding nothing: the directory moved while its pages were read.", [.item: enumeratedItemIdentifier, .url: serverUrl])
+            return false
+        }
+
+        return true
+    }
+
+    ///
+    /// Whether every child of a depth-1 listing is stored in the remote state listed.
+    ///
+    /// The depth-1 write leaves a child with a transfer in progress as it is, so its listed state reaches the store only with a later listing, which the scan has to make should the transfer end without it.
+    ///
+    /// - Parameter listing: The listing, the directory read first.
+    ///
+    private func storesListedChildren(_ listing: [SendableItemMetadata]) -> Bool {
+        guard let stored = dbManager.itemMetadatas(ocIds: listing.map(\.ocId)) else {
+            return false
+        }
+
+        guard listing.dropFirst().allSatisfy({ stored[$0.ocId]?.isInSameDatabaseStoreableRemoteState($0) == true }) else {
+            logger.debug("Leaving a directory with a child its listing did not store to the working-set scan.", [.item: enumeratedItemIdentifier, .url: serverUrl])
+            return false
+        }
+
+        return true
+    }
+
+    private func storedParent(of directory: SendableItemMetadata) -> SendableItemMetadata? {
+        // The root container row is not addressed by its URL.
+        if directory.serverUrl == account.davFilesUrl {
+            return dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
+        }
+
+        return dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: directory.serverUrl)
+    }
+
+    private func reconcile(_ directory: SendableItemMetadata, listedBy parent: SendableItemMetadata) -> Bool {
+        guard parent.mountType == directory.mountType else {
+            logger.debug("Leaving a mount point to the working-set scan.", [.item: directory.ocId, .url: directory.remotePath()])
+            return false
+        }
+
+        let children = dbManager.immediateChildItems(directoryMetadata: directory).filter { $0.directory && !$0.deleted && !isLockFileName($0.fileName) }
+
+        guard let reconciledStates = dbManager.scannedRemoteStates(ocIds: children.map(\.ocId)) else {
+            return false
+        }
+
+        for child in children {
+            let childPath = child.remotePath()
+            let decision = ScanDescentDecision(
+                child: child,
+                holdsMaterialisedItem: dbManager.hasMaterialisedItem(below: childPath) ?? true,
+                holdsExternalStorage: dbManager.hasExternalStorage(below: childPath) ?? true,
+                reconciledState: reconciledStates[child.ocId]
+            )
+
+            if decision == .descend {
+                logger.debug("Leaving a directory with a child the working-set scan has to list to the scan.", [.item: directory.ocId, .url: childPath])
+                return false
+            }
+        }
+
+        return dbManager.recordEnumeratedDirectoryState(FilesDatabaseManager.scanRemoteState(of: directory), of: directory)
     }
 
     ///
@@ -298,14 +440,17 @@ extension Enumerator {
     ///
     /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
     ///
-    private func dropChildrenNotListed(since listingStart: Date) {
+    /// - Returns: Whether the stale children were tombstoned; `false` when the write failed.
+    private func dropChildrenNotListed(since listingStart: Date) -> Bool {
         guard let dropped = dbManager.deleteChildrenNotListed(of: serverUrl, account: account.ncKitAccount, since: listingStart) else {
-            return
+            return false
         }
 
         if !dropped.isEmpty {
             logger.info("Tombstoned the children a paginated listing no longer returned.", [.url: serverUrl, .name: "\(dropped.count)"])
         }
+
+        return true
     }
 
     ///
