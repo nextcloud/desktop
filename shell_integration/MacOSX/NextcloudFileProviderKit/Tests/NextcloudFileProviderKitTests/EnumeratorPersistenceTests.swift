@@ -1034,6 +1034,67 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    @Test func conflictVerificationRetriesWhenTheFileMovesWhileReading() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let acceptedBytes = Data("Accepted edit".utf8)
+        let remoteEdit = Data("Concurrent server edit".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let oldPath = file.remotePath
+        let newPath = folder.remotePath + "/relocated.txt"
+        remote.omitUploadETag = true
+        remote.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        file.versionIdentifier = "file-v2"
+
+        let (_, firstError) = try await uploadEdit(metadata: original, contents: acceptedBytes, modifiedAt: modifiedAt)
+
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        let acceptedDigest = try #require(pending.acceptedUploadDigest)
+        remote.downloadError = nil
+        file.data = remoteEdit
+        file.versionIdentifier = "file-v3"
+
+        let (reported, error): (Item?, Error?)
+        do {
+            remote.downloadCompletionHandler = { [account, manager, remote] in
+                let (_, _, moveError) = await remote.move(
+                    remotePathSource: oldPath,
+                    remotePathDestination: newPath,
+                    account: account
+                )
+                #expect(moveError == .success)
+                let read = await Enumerator.readServerUrl(
+                    newPath,
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: manager,
+                    depth: .target,
+                    log: FileProviderLogMock()
+                )
+                #expect(read.error == nil)
+                #expect(read.changes?.updated.first?.remotePath() == newPath)
+            }
+            defer { remote.downloadCompletionHandler = nil }
+            (reported, error) = try await uploadEdit(metadata: pending, contents: acceptedBytes, modifiedAt: modifiedAt)
+        }
+
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        let relocated = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(relocated.remotePath() == newPath)
+        #expect(relocated.session != pending.session)
+        #expect(relocated.acceptedUploadDigest == acceptedDigest)
+
+        let (_, conflictError) = try await uploadEdit(metadata: relocated, contents: acceptedBytes, modifiedAt: modifiedAt)
+
+        #expect((conflictError as? CocoaError)?.code == .fileWriteUnknown)
+        let conflicted = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(conflicted.uploadRecovery?.conflictNeedsRefresh == true)
+        #expect(!conflicted.hasPendingUpload)
+        #expect(file.data == remoteEdit)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
     @Test(arguments: [false, true])
     func guardedUploadDistinguishesAStaleLockFromAConflict(versionChanged: Bool) async throws {
         var stored = try #require(manager.itemMetadata(ocId: file.identifier))

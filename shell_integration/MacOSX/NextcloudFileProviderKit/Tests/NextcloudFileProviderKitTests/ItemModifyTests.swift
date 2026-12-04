@@ -600,6 +600,26 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.replay)
     }
 
+    func testAcceptedUploadRetryWithNewerContentsKeepsRelocatedPath() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayWithNewerContents)
+    }
+
+    func testAcceptedUploadRetryKeepsServerMoveBackToOriginalSource() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAtOriginalSource)
+    }
+
+    func testAcceptedUploadRetryKeepsLocalMoveBackToOriginalSource() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAfterLocalMoveBack)
+    }
+
+    func testNewMoveCanReturnToAcceptedDestinationWithIdenticalContents() async throws {
+        try await assertAcceptedUploadMoveRetry(.moveBackWithAcceptedContents)
+    }
+
+    func testNewMoveCanReturnToAcceptedDestinationWithNewerContents() async throws {
+        try await assertAcceptedUploadMoveRetry(.moveBackWithNewerContents)
+    }
+
     func testRenameOnlyRequestStillMovesPendingUploadAfterServerRelocation() async throws {
         try await assertAcceptedUploadMoveRetry(.renameOnly)
     }
@@ -634,6 +654,11 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
     private enum PendingUploadMoveRequest {
         case replay
+        case replayWithNewerContents
+        case replayAtOriginalSource
+        case replayAfterLocalMoveBack
+        case moveBackWithAcceptedContents
+        case moveBackWithNewerContents
         case renameOnly
         case renameWithContents
         case renameInNewParent
@@ -707,13 +732,37 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let acceptedETag = "accepted-etag"
         remoteItem.versionIdentifier = acceptedETag
         let otherClient = MockRemoteInterface(account: account, rootItem: rootItem)
-        let relocatedPath = account.davFilesUrl + "/server-relocated.txt"
-        let (_, _, moveError) = await otherClient.move(
-            remotePathSource: target.remotePath(),
-            remotePathDestination: relocatedPath,
-            account: account
-        )
-        XCTAssertEqual(moveError, .success)
+        let returnsToOriginalSource = moveRequest == .replayAtOriginalSource || moveRequest == .replayAfterLocalMoveBack
+        let relocatedPath = returnsToOriginalSource ? original.remotePath() : account.davFilesUrl + "/server-relocated.txt"
+        if moveRequest == .replayAfterLocalMoveBack {
+            let itemAtTarget = Item(
+                metadata: accepted,
+                parentItemIdentifier: originalTarget.parentItemIdentifier,
+                account: account,
+                remoteInterface: otherClient,
+                dbManager: dbManager
+            )
+            let (moved, moveError) = await itemAtTarget.modify(
+                itemTarget: originalItem,
+                baseVersion: itemAtTarget.itemVersion,
+                changedFields: [.filename, .parentItemIdentifier],
+                contents: nil,
+                dbManager: dbManager
+            )
+            XCTAssertNil(moveError)
+            let movedMetadata = try XCTUnwrap(moved?.metadata)
+            XCTAssertEqual(movedMetadata.remotePath(), relocatedPath)
+            XCTAssertEqual(otherClient.lastMoveIfMatchHeader, "\"\(acceptedETag)\"")
+            dbManager.renameItemMetadata(ocId: original.ocId, newServerUrl: original.serverUrl, newFileName: original.fileName)
+            XCTAssertEqual(dbManager.itemMetadata(ocId: original.ocId)?.session, movedMetadata.session)
+        } else {
+            let (_, _, moveError) = await otherClient.move(
+                remotePathSource: target.remotePath(),
+                remotePathDestination: relocatedPath,
+                account: account
+            )
+            XCTAssertEqual(moveError, .success)
+        }
         remoteInterface.downloadError = nil
         let read = await Enumerator.readServerUrl(
             relocatedPath,
@@ -747,6 +796,8 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             XCTAssertEqual(current.metadata.uploadRecovery?.conflictNeedsRefresh, false)
         } else {
             XCTAssertTrue(current.metadata.awaitsUploadVerification)
+            XCTAssertEqual(current.itemVersion.contentVersion, originalItem.itemVersion.contentVersion)
+            XCTAssertNotEqual(current.itemVersion.metadataVersion, originalItem.itemVersion.metadataVersion)
         }
 
         let replacement: MockRemoteItem?
@@ -781,11 +832,15 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let requested: Item
         let requestedFields: NSFileProviderItemFields
         let expectedPath: String
-        let replaysAcceptedMove = moveRequest == .replay || moveRequest == .legacyReplay
-        if replaysAcceptedMove {
+        let replaysAcceptedMove = moveRequest == .replay
+            || moveRequest == .legacyReplay
+            || moveRequest == .replayWithNewerContents
+            || returnsToOriginalSource
+        let movesBack = moveRequest == .moveBackWithAcceptedContents || moveRequest == .moveBackWithNewerContents
+        if replaysAcceptedMove || movesBack {
             requested = originalTarget
             requestedFields = originalFields
-            expectedPath = relocatedPath
+            expectedPath = movesBack ? target.remotePath() : relocatedPath
         } else {
             var rename = current.metadata
             rename.apply(fileName: moveRequest == .renameInNewParent ? target.fileName : "user-rename.txt")
@@ -811,9 +866,27 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             expectedPath = rename.remotePath()
         }
 
+        let sendsNewerContents = moveRequest == .replayWithNewerContents || moveRequest == .moveBackWithNewerContents
+        let expectedContents = sendsNewerContents ? Data("Newer edit".utf8) : contents
+        if sendsNewerContents {
+            try expectedContents.write(to: contentsURL)
+            remoteInterface.omitUploadETag = false
+        }
+
+        let baseVersion: NSFileProviderItemVersion
+        if moveRequest == .legacyReplay {
+            let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            baseVersion = NSFileProviderItemVersion(
+                contentVersion: originalItem.itemVersion.contentVersion,
+                metadataVersion: Data("\(original.etag)|\(extensionVersion)".utf8)
+            )
+        } else {
+            baseVersion = moveRequest == .guardedServerEdit || movesBack ? current.itemVersion : originalItem.itemVersion
+        }
+
         let (reported, error) = await current.modify(
             itemTarget: requested,
-            baseVersion: moveRequest == .guardedServerEdit ? current.itemVersion : originalItem.itemVersion,
+            baseVersion: baseVersion,
             changedFields: requestedFields,
             contents: moveRequest == .renameOnly ? nil : contentsURL,
             dbManager: reopened
@@ -845,13 +918,16 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.lastMoveIfMatchHeader, replaysAcceptedMove ? nil : "\"\(acceptedETag)\"")
         let expectedDownloads = switch moveRequest {
             case .renameOnly: 1
-            case .replay, .legacyReplay: 2
+            case .replay, .legacyReplay, .replayWithNewerContents, .replayAtOriginalSource, .replayAfterLocalMoveBack: 2
             default: 3
         }
         XCTAssertEqual(remoteInterface.downloadOperationCount, expectedDownloads)
-        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, sendsNewerContents ? 2 : 1)
+        if sendsNewerContents {
+            XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(acceptedETag)\"")
+        }
         XCTAssertEqual(remoteItem.remotePath, expectedPath)
-        XCTAssertEqual(remoteItem.data, contents)
+        XCTAssertEqual(remoteItem.data, expectedContents)
     }
 
     /// Real Nextcloud servers echo the upload's `X-OC-Mtime` back via a

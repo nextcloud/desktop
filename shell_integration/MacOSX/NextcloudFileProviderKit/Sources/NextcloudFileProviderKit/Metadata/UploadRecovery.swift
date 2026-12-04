@@ -10,6 +10,7 @@ enum UploadRecovery: Sendable {
         let parentIdentifier: String
         let changesFilename: Bool
         let changesParent: Bool
+        var relocationIdentifier: UUID? = nil
     }
 
     case verification(digest: String, location: Location)
@@ -62,21 +63,27 @@ enum UploadRecovery: Sendable {
         }
     }
 
+    var acceptedLocation: Location? {
+        guard case let .verification(_, location) = self else { return nil }
+        return location
+    }
+
+    func sessionAfterRelocation(legacyLocation: Location? = nil) -> String? {
+        guard let digest = acceptedDigest, var location = acceptedLocation ?? legacyLocation else { return nil }
+        location.relocationIdentifier = UUID()
+        return Self.verification(digest: digest, location: location).makeSessionIdentifier()
+    }
+
     var conflictNeedsRefresh: Bool? {
         guard case let .conflict(needsRefresh) = self else { return nil }
         return needsRefresh
     }
 
     func includesLocationChange(_ requested: Location) -> Bool {
-        guard requested.changesFilename || requested.changesParent else { return false }
-        switch self {
-            case let .verification(_, accepted):
-                return requested.filename == accepted.filename
-                    && requested.parentIdentifier == accepted.parentIdentifier
-                    && (!requested.changesFilename || accepted.changesFilename)
-                    && (!requested.changesParent || accepted.changesParent)
-            case .legacyVerification, .conflict:
-                return false
-        }
+        guard requested.changesFilename || requested.changesParent, let accepted = acceptedLocation else { return false }
+        return requested.filename == accepted.filename
+            && requested.parentIdentifier == accepted.parentIdentifier
+            && (!requested.changesFilename || accepted.changesFilename)
+            && (!requested.changesParent || accepted.changesParent)
     }
 }

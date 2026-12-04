@@ -597,21 +597,28 @@ public final class FilesDatabaseManager: Sendable {
         else { return nil }
 
         var relocated = existing
-        if case let .legacyVerification(digest)? = existing.uploadRecovery {
-            // Older sessions can learn their accepted destination before a listing replaces it.
-            let parentIdentifier: NSFileProviderItemIdentifier? = if existing.serverUrl == account.davFilesUrl {
-                .rootContainer
+        if let recovery = existing.uploadRecovery {
+            let legacyLocation: UploadRecovery.Location?
+            if case .legacyVerification = recovery {
+                // Older sessions can learn their accepted destination before a listing replaces it.
+                let parentIdentifier: NSFileProviderItemIdentifier? = if existing.serverUrl == account.davFilesUrl {
+                    .rootContainer
+                } else {
+                    try parentDirectoryMetadataForItem(existing, in: db).map { .init($0.ocId) }
+                }
+                legacyLocation = parentIdentifier.map { parentIdentifier in
+                    UploadRecovery.Location(
+                        filename: existing.fileName,
+                        parentIdentifier: parentIdentifier.rawValue,
+                        changesFilename: true,
+                        changesParent: true
+                    )
+                }
             } else {
-                try parentDirectoryMetadataForItem(existing, in: db).map { .init($0.ocId) }
+                legacyLocation = nil
             }
-            if let parentIdentifier {
-                let location = UploadRecovery.Location(
-                    filename: existing.fileName,
-                    parentIdentifier: parentIdentifier.rawValue,
-                    changesFilename: true,
-                    changesParent: true
-                )
-                relocated.session = UploadRecovery.verification(digest: digest, location: location).makeSessionIdentifier()
+            if let session = recovery.sessionAfterRelocation(legacyLocation: legacyLocation) {
+                relocated.session = session
             }
         }
         relocated.updateLocation(serverUrl: incoming.serverUrl, fileName: incoming.fileName)
@@ -1302,6 +1309,12 @@ public final class FilesDatabaseManager: Sendable {
         let oldFileName = itemMetadata.fileName
         let oldServerUrl = itemMetadata.serverUrl
 
+        if itemMetadata.status == Status.uploadError.rawValue,
+           !itemMetadata.hasSameRemotePath(as: newServerUrl + "/" + newFileName),
+           let session = itemMetadata.uploadRecovery?.sessionAfterRelocation()
+        {
+            itemMetadata.session = session
+        }
         itemMetadata.updateLocation(serverUrl: newServerUrl, fileName: newFileName)
         itemMetadata.fileNameView = newFileName
         itemMetadata.lockToken = nil
@@ -1331,6 +1344,11 @@ public final class FilesDatabaseManager: Sendable {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
 
+                if metadata.status == Status.uploadError.rawValue,
+                   let session = metadata.uploadRecovery?.sessionAfterRelocation()
+                {
+                    metadata.session = session
+                }
                 metadata.serverUrl = newServerUrl
                 metadata.fileName = newFileName
                 metadata.fileNameView = newFileName

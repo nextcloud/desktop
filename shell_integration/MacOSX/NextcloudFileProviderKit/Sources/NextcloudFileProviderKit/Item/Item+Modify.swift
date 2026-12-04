@@ -435,6 +435,7 @@ public extension Item {
         _ metadata: SendableItemMetadata,
         domain: NSFileProviderDomain?,
         nativeFailOnConflict: Bool,
+        progress: Progress,
         dbManager: FilesDatabaseManager
     ) -> Error {
         let retryError = NSFileProviderError(.cannotSynchronize)
@@ -444,7 +445,7 @@ public extension Item {
             staleLockToken: metadata.lockToken,
             serverVersionConflict: true,
             recovery: .conflict(needsRefresh: true)
-        ) != nil else { return retryError }
+        ) != nil else { return Self.uploadVerificationRetryError(progress: progress) }
         return uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict)
     }
 
@@ -590,6 +591,7 @@ public extension Item {
                 metadata,
                 domain: domain,
                 nativeFailOnConflict: nativeFailOnConflict,
+                progress: progress,
                 dbManager: dbManager
             ))
         }
@@ -607,7 +609,7 @@ public extension Item {
                             metadata,
                             status: .uploading,
                             replacingVerifiedUpload: true
-                        ) else { return (nil, verificationError) }
+                        ) else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
                         metadata = started
                         ifMatch = etag
                     }
@@ -729,12 +731,14 @@ public extension Item {
 
         func persistAcceptedUpload() -> SendableItemMetadata? {
             guard let digest = localDigest ?? (try? Self.uploadDigest(at: newContents, isCancelled: { false }).digest) else { return nil }
+            var location = requestedLocation
+            location.relocationIdentifier = metadata.uploadRecovery?.acceptedLocation?.relocationIdentifier
             return dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: nil,
                 serverVersionConflict: false,
-                recovery: .verification(digest: digest, location: requestedLocation)
+                recovery: .verification(digest: digest, location: location)
             )
         }
 
@@ -790,9 +794,10 @@ public extension Item {
             )
         } catch {
             logger.error("Could not record the completed upload.", [.item: ocId, .error: error])
-            if response != nil {
-                _ = persistAcceptedUpload()
+            guard response != nil else {
+                return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
+            _ = persistAcceptedUpload()
             return (nil, verificationError)
         }
 
@@ -852,9 +857,11 @@ public extension Item {
             changesFilename: changedFields.contains(.filename),
             changesParent: changedFields.contains(.parentItemIdentifier)
         )
-        // A replay of an accepted edit must follow a location that enumeration has rediscovered.
+        // An older base can carry a MOVE we already accepted. A base at the rediscovered
+        // location can explicitly request a new MOVE back to the same destination.
         let replayedLocation = changedFields.contains(.contents)
             && modifiedItem.metadata.uploadRecovery?.includesLocationChange(requestedLocation) == true
+            && !modifiedItem.isBasedOnCurrentLocation(baseVersion)
         let changedFields = replayedLocation ? changedFields.subtracting([.filename, .parentItemIdentifier]) : changedFields
 
         if changedFields.contains(.contents), !Self.hasRefreshedUploadBase(baseVersion, metadata: modifiedItem.metadata) {
@@ -1194,6 +1201,7 @@ public extension Item {
                                     modifiedItem.metadata,
                                     domain: domain,
                                     nativeFailOnConflict: Self.usesNativeConflictHandling(options),
+                                    progress: progress,
                                     dbManager: dbManager
                                 )
                                 return (nil, error)
