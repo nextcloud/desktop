@@ -1136,6 +1136,120 @@ struct EnumeratorPersistenceTests {
         #expect(remote.uploadOperationCount == 1)
     }
 
+    enum DelayedGuardedListing: CaseIterable {
+        case fullFolder
+        case page
+        case missingChild
+        case formerParent
+    }
+
+    @Test(arguments: DelayedGuardedListing.allCases)
+    func delayedFolderReadDoesNotRegressTheGuardedUploadBase(listing: DelayedGuardedListing) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let conflicted = try #require(manager.recordUploadFailure(
+            pending,
+            errorDescription: "A different edit reached the server",
+            staleLockToken: nil,
+            serverVersionConflict: true,
+            recovery: .conflict(needsRefresh: true)
+        ))
+        let delayedSnapshot = EnumeratorPersistenceTests(account: account)
+        delayedSnapshot.file.versionIdentifier = "older-b"
+        if listing == .missingChild {
+            delayedSnapshot.folder.children.removeAll()
+        }
+        let delayedRemote = delayedSnapshot.remote
+        delayedRemote.pagination = listing == .page
+        let remoteFolderPath = folder.remotePath
+        let pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = listing == .page ? (nil, 0, 10) : nil
+        let (readStarted, reportReadStarted) = AsyncStream<Date>.makeStream()
+        let (resumeRead, allowRead) = AsyncStream<Void>.makeStream()
+        defer { allowRead.finish() }
+        delayedRemote.enumerateHandler = {
+            reportReadStarted.yield(Date())
+            for await _ in resumeRead {
+                break
+            }
+        }
+        let olderRead = Task { [account, manager] in
+            await Enumerator.readServerUrl(
+                remoteFolderPath,
+                pageSettings: pageSettings,
+                account: account,
+                remoteInterface: delayedRemote,
+                dbManager: manager,
+                depth: .targetAndDirectChildren,
+                log: FileProviderLogMock()
+            )
+        }
+        defer { olderRead.cancel() }
+        let startedEvent = try await nextTestValue(from: readStarted)
+        let olderReadWentToNetworkAt = try #require(startedEvent)
+        #expect(conflicted.syncTime < olderReadWentToNetworkAt)
+
+        file.versionIdentifier = "live-c"
+        let newer: RemoteReadResult
+        if listing == .formerParent {
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: file.remotePath,
+                remotePathDestination: account.davFilesUrl + "/" + file.name,
+                account: account
+            )
+            #expect(moveError == .success)
+            newer = await readFile()
+        } else {
+            newer = await readFolder()
+        }
+        #expect(newer.error == nil)
+        #expect(newer.changes?.updated.first { $0.ocId == original.ocId }?.etag == "live-c")
+        let ready = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(ready.etag == "live-c")
+        #expect(ready.uploadRecovery?.conflictNeedsRefresh == false)
+        #expect(olderReadWentToNetworkAt < ready.syncTime)
+
+        allowRead.yield(())
+        let delayed = try await testTaskValue(of: olderRead)
+        #expect(delayed.error == nil)
+        let afterDelayedRead = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(afterDelayedRead == ready)
+        let published = delayed.metadatas?.first { $0.ocId == original.ocId }
+        if listing == .formerParent {
+            #expect(published == nil)
+            #expect(afterDelayedRead.serverUrl == account.davFilesUrl)
+            return
+        }
+        #expect(published?.etag == "live-c")
+        #expect(delayed.changes?.deleted.contains { $0.ocId == original.ocId } != true)
+
+        if listing == .missingChild {
+            folder.children.removeAll()
+            let fresh = await readFolder()
+            #expect(fresh.changes?.deleted.contains { $0.ocId == original.ocId } == true)
+            #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == true)
+            return
+        }
+
+        #expect(file.versionIdentifier == "live-c")
+        let base = NSFileProviderItemVersion(contentVersion: Data("live-c".utf8), metadataVersion: Data())
+        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) {
+            .failOnConflict
+        } else {
+            []
+        }
+        let (_, editError) = try await uploadEdit(
+            metadata: afterDelayedRead,
+            contents: Data("Local edit based on C".utf8),
+            modifiedAt: Date(),
+            options: options,
+            baseVersion: base
+        )
+
+        #expect(editError == nil)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.lastUploadIfMatchHeader == "\"live-c\"")
+    }
+
     @Test(arguments: [false, true])
     func guardedUploadDistinguishesAStaleLockFromAConflict(versionChanged: Bool) async throws {
         var stored = try #require(manager.itemMetadata(ocId: file.identifier))

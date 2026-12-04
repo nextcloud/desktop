@@ -566,17 +566,27 @@ public final class FilesDatabaseManager: Sendable {
         logger.debug("Added item metadata.", [.item: metadata.ocId, .name: metadata.fileName, .url: metadata.serverUrl])
     }
 
+    private func isStaleConflictListing(for existing: ItemMetadataRecord, readStartedAt: Date?) -> Bool {
+        guard let readStartedAt, readStartedAt < existing.syncTime else { return false }
+        return existing.uploadRecovery?.conflictNeedsRefresh != nil
+    }
+
     private func processItemMetadatasToDelete(
         existingMetadatas: [ItemMetadataRecord],
-        updatedMetadatas: [SendableItemMetadata]
+        updatedMetadatas: [SendableItemMetadata],
+        readStartedAt: Date?,
+        storedListingItemIds: inout Set<String>
     ) -> [ItemMetadataRecord] {
         let updatedOcIds = Set(updatedMetadatas.map(\.ocId))
         var deletedMetadatas: [ItemMetadataRecord] = []
 
-        for existingMetadata in existingMetadatas {
+        for existingMetadata in existingMetadatas where !updatedOcIds.contains(existingMetadata.ocId) {
+            if isStaleConflictListing(for: existingMetadata, readStartedAt: readStartedAt) {
+                storedListingItemIds.insert(existingMetadata.ocId)
+                continue
+            }
             // A conflict can be refreshed at another path without discarding the local edit.
             guard !existingMetadata.hasPendingUpload,
-                  !updatedOcIds.contains(existingMetadata.ocId),
                   existingMetadata.uploadRecovery?.conflictNeedsRefresh != true
             else { continue }
             deletedMetadatas.append(existingMetadata)
@@ -649,6 +659,7 @@ public final class FilesDatabaseManager: Sendable {
         updatedMetadatas: [SendableItemMetadata],
         keepExistingDownloadState: Bool,
         readStartedAt: Date?,
+        storedListingItemIds: inout Set<String>,
         in db: Database
     ) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
         var returningNewMetadatas: [SendableItemMetadata] = []
@@ -673,6 +684,10 @@ public final class FilesDatabaseManager: Sendable {
         for var updatedMetadata in updatedMetadatas {
             let listedHere = existingByOcId[updatedMetadata.ocId]
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
+            if let stored, isStaleConflictListing(for: stored, readStartedAt: readStartedAt) {
+                storedListingItemIds.insert(stored.ocId)
+                continue
+            }
             if let stored, stored.hasPendingUpload {
                 if let relocated = try relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt, in: db) {
                     returningUpdatedMetadatas.append(relocated)
@@ -685,9 +700,6 @@ public final class FilesDatabaseManager: Sendable {
                listedHere != nil || !existingMetadata.hasSameLocation(as: updatedMetadata)
             {
                 let needsConflictRefresh = existingMetadata.uploadRecovery?.conflictNeedsRefresh == true
-                if needsConflictRefresh, let readStartedAt, readStartedAt < existingMetadata.syncTime {
-                    continue
-                }
                 let canRefreshFromServer = existingMetadata.status == Status.normal.rawValue
                     || (existingMetadata.status == Status.uploadError.rawValue && existingMetadata.uploaded)
                 let wasChanged = needsConflictRefresh || !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)
@@ -752,6 +764,24 @@ public final class FilesDatabaseManager: Sendable {
         preserveDeletedTarget: Bool = false,
         readStartedAt: Date? = nil
     ) -> ChangeSet? {
+        reconcileDepth1Read(
+            account: account,
+            serverUrl: serverUrl,
+            updatedMetadatas: updatedMetadatas,
+            keepExistingDownloadState: keepExistingDownloadState,
+            preserveDeletedTarget: preserveDeletedTarget,
+            readStartedAt: readStartedAt
+        )?.changes
+    }
+
+    func reconcileDepth1Read(
+        account: String,
+        serverUrl: String,
+        updatedMetadatas: [SendableItemMetadata],
+        keepExistingDownloadState: Bool,
+        preserveDeletedTarget: Bool,
+        readStartedAt: Date?
+    ) -> (metadatas: [SendableItemMetadata], changes: ChangeSet)? {
         write("Could not update any item metadatas.", [.account: account, .url: serverUrl], durability: .relaxed) { db in
             // Find the metadatas that we previously knew to be on the server for this account
             // (we need to check if they were uploaded to prevent deleting ignored/lock files)
@@ -794,9 +824,12 @@ public final class FilesDatabaseManager: Sendable {
                 )
                 .fetchRecords(db, logger: logger)
 
+            var storedListingItemIds = Set<String>()
             let metadatasToDelete = processItemMetadatasToDelete(
                 existingMetadatas: existingMetadatas,
-                updatedMetadatas: updatedChildMetadatas
+                updatedMetadatas: updatedChildMetadatas,
+                readStartedAt: readStartedAt,
+                storedListingItemIds: &storedListingItemIds
             ).map {
                 var metadata = $0.metadata
                 metadata.deleted = true
@@ -808,6 +841,7 @@ public final class FilesDatabaseManager: Sendable {
                 updatedMetadatas: updatedChildMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
                 readStartedAt: readStartedAt,
+                storedListingItemIds: &storedListingItemIds,
                 in: db
             )
 
@@ -913,9 +947,21 @@ public final class FilesDatabaseManager: Sendable {
             // Deletions are returned as stored, so a caller that writes them back keeps a parked folder at its holding name.
             let storedDeletions = try itemMetadatas(ocIds: metadatasToDelete.map(\.ocId), in: db)
 
-            return ChangeSet(
+            let changes = ChangeSet(
                 created: metadatasToCreate, updated: metadatasToUpdate, deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 }
             )
+            guard !storedListingItemIds.isEmpty else { return (updatedMetadatas, changes) }
+
+            // Return stored versions for stale guarded reads.
+            let currentRows = try itemMetadatas(ocIds: Array(storedListingItemIds), in: db)
+            var currentChildren = currentRows.filter { _, row in
+                !row.deleted && row.serverUrl.precomposedStringWithCanonicalMapping == cleanServerUrl.precomposedStringWithCanonicalMapping
+            }
+            var reconciled = updatedMetadatas.compactMap { incoming in
+                storedListingItemIds.contains(incoming.ocId) ? currentChildren.removeValue(forKey: incoming.ocId)?.metadata : incoming
+            }
+            reconciled += currentChildren.values.map(\.metadata)
+            return (reconciled, changes)
         }
     }
 
@@ -1181,7 +1227,7 @@ public final class FilesDatabaseManager: Sendable {
                     )
                 }
 
-                let savedChildren = try children.map { child in
+                let savedChildren = try children.compactMap { child in
                     currentItem = child
                     return try addItemMetadataPreservingLocalState(child, readStartedAt: readStartedAt, in: db)
                 }
@@ -1205,13 +1251,13 @@ public final class FilesDatabaseManager: Sendable {
         isTargetDirectory: Bool = false,
         readStartedAt: Date?,
         in db: Database
-    ) throws -> SendableItemMetadata {
+    ) throws -> SendableItemMetadata? {
         var toWrite = metadata
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
-            if existing.uploadRecovery?.conflictNeedsRefresh == true,
-               let readStartedAt,
-               readStartedAt < existing.syncTime
-            {
+            if isStaleConflictListing(for: existing, readStartedAt: readStartedAt) {
+                guard !existing.deleted,
+                      existing.serverUrl.precomposedStringWithCanonicalMapping == metadata.serverUrl.precomposedStringWithCanonicalMapping
+                else { return nil }
                 return existing.metadata
             }
             // A listing describes the server copy while the local edit is still pending.

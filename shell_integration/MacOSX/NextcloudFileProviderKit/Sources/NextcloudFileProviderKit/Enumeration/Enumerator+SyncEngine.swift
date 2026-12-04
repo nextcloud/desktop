@@ -129,7 +129,7 @@ extension Enumerator {
         files.insert(directory, at: 0)
 
         guard !Task.isCancelled else { return (nil, nil, .cancelled) }
-        let (changes, batchElapsed) = await dbManager.perform { [files] dbManager in
+        let (result, batchElapsed) = await dbManager.perform { [files] dbManager in
             let batchClock = ContinuousClock()
             let batchStart = batchClock.now
             let batchWriteState = signposter.beginInterval(
@@ -137,7 +137,7 @@ extension Enumerator {
                 id: signposter.makeSignpostID(),
                 "serverUrl=\(serverUrl, privacy: .public) items=\(files.count)"
             )
-            let changes = dbManager.depth1ReadUpdateItemMetadatas(
+            let result = dbManager.reconcileDepth1Read(
                 account: account.ncKitAccount,
                 serverUrl: serverUrl,
                 updatedMetadatas: files,
@@ -147,7 +147,7 @@ extension Enumerator {
             )
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
-            return (changes, batchClock.now - batchStart)
+            return (result, batchClock.now - batchStart)
         }
 
         // The non-paginated depth-1 write (change / working-set full-folder re-read) is the measured
@@ -160,12 +160,12 @@ extension Enumerator {
             [.url: serverUrl]
         )
 
-        guard let changes else {
+        guard let result else {
             logger.error("Could not persist directory metadata.", [.url: serverUrl])
             return (nil, nil, .metadataDatabaseWriteFailed)
         }
 
-        return (files, changes, nil)
+        return (result.metadatas, result.changes, nil)
     }
 
     /// READ THIS CAREFULLY.
