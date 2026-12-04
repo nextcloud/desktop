@@ -11,6 +11,7 @@
 #include <QtTest>
 
 #include <sqlite3.h>
+#include <utility>
 
 #include "common/syncjournaldb.h"
 #include "common/syncjournalfilerecord.h"
@@ -719,6 +720,40 @@ private Q_SLOTS:
 
         journal.setDataFingerprint({});
         QVERIFY(totalChanges() > changesBefore);
+        QVERIFY(journal.dataFingerprint().isEmpty());
+    }
+
+    void testDataFingerprintChecksConnectionOnce()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"fingerprint-connection.db"_s));
+        QVERIFY(journal.open());
+        journal.setDataFingerprint("fingerprint"_ba);
+        const auto changesBefore = sqlite3_total_changes(journal._db.sqliteDb());
+
+        journal.autotestFailCounter = 1;
+        journal.setDataFingerprint("fingerprint"_ba);
+        journal.autotestFailCounter = -1;
+
+        QCOMPARE(sqlite3_total_changes(journal._db.sqliteDb()), changesBefore);
+    }
+
+    void testDataFingerprintCanBeClearedWhenComparisonFails()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"fingerprint-read-error.db"_s));
+        QVERIFY(journal.open());
+        journal.setDataFingerprint("old-fingerprint"_ba);
+        QCOMPARE(journal.dataFingerprint(), "old-fingerprint"_ba);
+
+        auto interruptRead = true;
+        const auto progress = [](void *context) -> int {
+            return std::exchange(*static_cast<bool *>(context), false);
+        };
+        auto *const connection = journal._db.sqliteDb();
+        sqlite3_progress_handler(connection, 1, progress, &interruptRead);
+        journal.setDataFingerprint({});
+        sqlite3_progress_handler(connection, 0, nullptr, nullptr);
+
+        QVERIFY(!interruptRead);
         QVERIFY(journal.dataFingerprint().isEmpty());
     }
 

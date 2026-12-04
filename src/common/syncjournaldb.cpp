@@ -2671,30 +2671,34 @@ QByteArray SyncJournalDb::dataFingerprint()
 {
     QMutexLocker locker(&_mutex);
     if (!checkConnect()) {
-        return QByteArray();
+        return {};
+    }
+    return readDataFingerprint().value_or(QByteArray{});
+}
+
+std::optional<QByteArray> SyncJournalDb::readDataFingerprint()
+{
+    const auto query = _queryManager.get(PreparedSqlQueryManager::GetDataFingerprintQuery, "SELECT fingerprint FROM datafingerprint"_ba, _db);
+    if (!query || !query->exec()) {
+        return std::nullopt;
     }
 
-    const auto query = _queryManager.get(PreparedSqlQueryManager::GetDataFingerprintQuery, QByteArrayLiteral("SELECT fingerprint FROM datafingerprint"), _db);
-    if (!query) {
-        qCWarning(lcDb) << "database error:" << query->error();
-        return QByteArray();
+    const auto row = query->next();
+    if (!row.ok) {
+        return std::nullopt;
     }
-
-    if (!query->exec()) {
-        qCWarning(lcDb) << "database error:" << query->error();
-        return QByteArray();
-    }
-
-    if (!query->next().hasData) {
-        return QByteArray();
-    }
-    return query->baValue(0);
+    return row.hasData ? query->baValue(0) : QByteArray{};
 }
 
 void SyncJournalDb::setDataFingerprint(const QByteArray &dataFingerprint)
 {
     QMutexLocker locker(&_mutex);
-    if (!checkConnect() || this->dataFingerprint() == dataFingerprint) {
+    if (!checkConnect()) {
+        return;
+    }
+
+    const auto storedFingerprint = readDataFingerprint();
+    if (storedFingerprint && *storedFingerprint == dataFingerprint) {
         return;
     }
 
