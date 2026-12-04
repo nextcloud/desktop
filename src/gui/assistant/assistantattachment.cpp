@@ -64,11 +64,10 @@ QUrl AssistantAttachment::openUrl() const
 
 QUrl AssistantAttachment::downloadUrl() const
 {
-    if (!_storedFile && _taskId <= 0) {
-        return {};
+    if (_storedFile) {
+        return _storedDownloadUrl;
     }
-    return Utility::concatUrlPath(_account->url(),
-                                  _storedFile ? u"/ocs/v2.php/apps/assistant/api/v1/file/%1/display"_s.arg(_fileId) : outputPath(u"download"_s));
+    return _taskId > 0 ? Utility::concatUrlPath(_account->url(), outputPath(u"download"_s)) : QUrl{};
 }
 
 void AssistantAttachment::stopRequest()
@@ -100,6 +99,7 @@ void AssistantAttachment::load()
 {
     cancel();
     _storedFile = false;
+    _storedDownloadUrl = QUrl{};
     _previewFailed = false;
     _loading = true;
     _deadline.start();
@@ -118,6 +118,11 @@ void AssistantAttachment::load()
             if (!name.isEmpty()) {
                 _name = name;
                 _storedFile = true;
+                const auto path = info.value("path"_L1).toString();
+                const auto prefix = u"/%1/files/"_s.arg(_account->davUser());
+                if (path.startsWith(prefix) && path.size() > prefix.size()) {
+                    _storedDownloadUrl = Utility::concatUrlPath(_account->davUrl(), path.mid(prefix.size()));
+                }
             }
         }
         if (!_storedFile && (status != 404 || _taskId <= 0)) {
