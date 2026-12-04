@@ -121,6 +121,8 @@ struct WorkingSetScanTests {
         )
         let observer = MockChangeObserver(enumerator: enumerator)
         try await observer.enumerateChanges(from: anchor ?? self.anchor)
+        // The main-actor job which finishes a batch acknowledges it next, so the pass ends once that job has.
+        await MainActor.run {}
         return Pass(observer: observer, paths: recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") })
     }
 
@@ -1011,8 +1013,6 @@ struct WorkingSetScanTests {
         let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
 
         let cut = try await pass(limits: limits)
-        // The batch is acknowledged on the main actor right after its finish.
-        await MainActor.run {}
 
         #expect(cut.paths == ["", "/p"])
         #expect(cut.deleted == ["f"], "Revived, f would share its path with the new file.")
