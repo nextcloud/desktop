@@ -289,13 +289,8 @@ private Q_SLOTS:
         QVERIFY(activityTab);
         QVERIFY(sharingTab);
 
-#ifdef Q_OS_MACOS
-        constexpr auto expectSegmentedControl = true;
-#else
-        constexpr auto expectSegmentedControl = false;
-#endif
-        QCOMPARE(activityTab->property("segmented").toBool(), expectSegmentedControl);
-        QCOMPARE(sharingTab->property("segmented").toBool(), expectSegmentedControl);
+        QCOMPARE(activityTab->property("text").toString(), u"Activity"_s);
+        QCOMPARE(sharingTab->property("text").toString(), u"Sharing"_s);
         QVERIFY(sharingTab->property("visible").toBool());
 
         QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
