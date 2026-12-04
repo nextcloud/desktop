@@ -100,6 +100,8 @@ static const char optionsC[] =
     "  --logflush                       Flush the log after each write.\n"
     "  --logdebug                       Enable debug messages in Nextcloud logging categories.\n"
     "  --debug                          Also enable debug logging. Prefer --logdebug for diagnostics.\n"
+    "  --logfile, --logdir, --logdebug and --debug write log files even when\n"
+    "  writing log files is turned off in the settings.\n"
     "\n"
     "Account setup options:\n"
     "  --userid <user-id>               User ID for the new account.\n"
@@ -955,6 +957,8 @@ void Application::setupLogging()
 {
     // might be called from second instance
     auto logger = Logger::instance();
+    logger->setLogToFileForced(!_logFile.isEmpty() || !_logDir.isEmpty() || _logDebug);
+    logger->setLogToFile(ConfigFile().logToFile());
     logger->setLogFile(_logFile);
     if (_logFile.isEmpty()) {
         logger->setLogDir(_logDir.isEmpty() ? ConfigFile().logDir() : _logDir);

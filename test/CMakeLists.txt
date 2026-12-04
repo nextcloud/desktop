@@ -46,6 +46,7 @@ endif()
 
 nextcloud_add_test(NetrcParser)
 nextcloud_add_test(OwnSql)
+nextcloud_add_test(Logger)
 nextcloud_add_test(SyncJournalDB)
 nextcloud_add_test(SyncFileItem)
 nextcloud_add_test(ProgressDispatcher)

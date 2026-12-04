@@ -123,6 +123,10 @@ public:
     [[nodiscard]] bool logFlush() const;
     void setLogFlush(bool enabled);
 
+    // Whether the client writes its main log file; the logging command line options override it.
+    [[nodiscard]] bool logToFile() const;
+    void setLogToFile(bool enabled);
+
     // Whether experimental UI options should be shown
     [[nodiscard]] bool showExperimentalOptions() const;
 
