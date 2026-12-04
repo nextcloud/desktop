@@ -25,7 +25,6 @@
 #include <QApplication>
 #include <QPointer>
 #include <QQueue>
-#include <QSet>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QNetworkInformation>
@@ -185,7 +184,6 @@ private:
 #if defined(Q_OS_MACOS)
     std::unique_ptr<Mac::FinderSyncXPC> _finderSyncXPC;
     std::unique_ptr<Mac::FinderSyncService> _finderSyncService;
-    QSet<QString> _registeredFinderSyncPaths;
 #endif
 };
 

@@ -593,54 +593,26 @@ Application::Application(int &argc, char **argv)
         }
     });
 
-    // Push all currently-registered sync folder paths to a newly-connected extension.
-    // The extension has no prior knowledge of active folders when it first connects,
-    // so we must bootstrap it on every new connection.
-    connect(_finderSyncXPC.get(), &Mac::FinderSyncXPC::extensionConnected, this, [this] {
-        if (!FolderMan::instance()->socketApi()) {
-            qCInfo(lcApplication) << "FinderSync extension connected, file manager integration is disabled";
-            return;
-        }
-        qCDebug(lcApplication) << "FinderSync extension connected, registering paths...";
-
-        // Seed the bookkeeping as well as registering. Without this the first
-        // folderListChanged below diffs against an empty set and unregisters nothing, so a
-        // folder removed between connecting and that signal stays registered forever.
-        QSet<QString> currentPaths;
-        for (const auto folder : FolderMan::instance()->map()) {
-            if (folder->canSync()) {
-                const auto path = finderSyncRegistrationPath(folder->path());
-                currentPaths.insert(path);
-                _finderSyncXPC->registerPath(path);
-            }
-        }
-        _registeredFinderSyncPaths = currentPaths;
-    });
-
-    // Keep extensions in sync as folders are added or removed at runtime.
-    connect(FolderMan::instance(), &FolderMan::folderListChanged, this, [this](const OCC::Folder::Map &folderMap) {
+    const auto updateFinderSyncPaths = [this](const OCC::Folder::Map &folderMap) {
         if (!FolderMan::instance()->socketApi()) {
             return;
         }
-        qCDebug(lcApplication) << "Folder list changed, updating FinderSync extension paths...";
 
-        QSet<QString> currentPaths;
-        for (const auto folder : std::as_const(folderMap)) {
+        auto currentPaths = QSet<QString>{};
+        for (const auto folder : folderMap) {
             if (folder->canSync()) {
-                const auto path = finderSyncRegistrationPath(folder->path());
-                currentPaths.insert(path);
-                _finderSyncXPC->registerPath(path);
+                currentPaths.insert(finderSyncRegistrationPath(folder->path()));
             }
         }
+        _finderSyncXPC->setRegisteredPaths(currentPaths);
+    };
+    connect(FolderMan::instance(), &FolderMan::folderListChanged, this, updateFinderSyncPaths);
 
-        // Unregister paths that were removed or can no longer sync
-        for (const auto &path : std::as_const(_registeredFinderSyncPaths)) {
-            if (!currentPaths.contains(path)) {
-                _finderSyncXPC->unregisterPath(path);
-            }
-        }
-        _registeredFinderSyncPaths = currentPaths;
-    });
+    // Every newly connected extension needs the current paths.
+    const auto registerCurrentFolders = [updateFinderSyncPaths] {
+        updateFinderSyncPaths(FolderMan::instance()->map());
+    };
+    connect(_finderSyncXPC.get(), &Mac::FinderSyncXPC::extensionConnected, this, registerCurrentFolders);
 
     qCInfo(lcApplication) << "FinderSync XPC initialized";
 #endif
@@ -652,6 +624,9 @@ void Application::connectSocketApi()
 #if defined(Q_OS_MACOS)
     if (_finderSyncService) {
         _finderSyncService->setSocketApi(socketApi);
+    }
+    if (!socketApi && _finderSyncXPC) {
+        _finderSyncXPC->setRegisteredPaths({});
     }
 #endif
     if (!socketApi) {

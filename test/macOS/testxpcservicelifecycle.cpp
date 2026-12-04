@@ -246,6 +246,33 @@ private Q_SLOTS:
         QCOMPARE(deliveredStatuses, expectedStatuses);
     }
 
+    void clearingFinderRegistrationsRemovesRootsFromBothRegistrationPaths()
+    {
+        OCC::Mac::FinderSyncXPC finderSync;
+        const auto proxy = [XPCServiceTestPeer new];
+        const auto connection = [XPCServiceTestPeer new];
+        __block QStringList removedPaths;
+        proxy.unregisterPathHandler = ^(NSString *path) { removedPaths.append(QString::fromNSString(path)); };
+        finderSync.storeExtensionProxy(u"connection"_s, (__bridge_retained void *)proxy, (__bridge_retained void *)connection);
+
+        const auto bootstrapRoot = u"/bootstrap-root"_s;
+        const auto folderRoot = u"/folder-root"_s;
+        finderSync.setRegisteredPaths({bootstrapRoot});
+        QCOMPARE(QString::fromNSString(proxy.registeredPath), bootstrapRoot);
+
+        const auto reconnectProxy = [XPCServiceTestPeer new];
+        const auto reconnectConnection = [XPCServiceTestPeer new];
+        finderSync.storeExtensionProxy(u"reconnected"_s, (__bridge_retained void *)reconnectProxy, (__bridge_retained void *)reconnectConnection);
+        finderSync.setRegisteredPaths({bootstrapRoot});
+        QCOMPARE(QString::fromNSString(reconnectProxy.registeredPath), bootstrapRoot);
+
+        finderSync.registerPath(folderRoot);
+        finderSync.unregisterPath(folderRoot);
+        finderSync.setRegisteredPaths({});
+        const QStringList expectedPaths{folderRoot, bootstrapRoot};
+        QCOMPARE(removedPaths, expectedPaths);
+    }
+
     void finderStoredReferencesAreReleasedAndConnectionsInvalidatedOnTeardown()
     {
         __weak XPCServiceTestPeer *weakProxy = nil;

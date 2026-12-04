@@ -5,9 +5,10 @@
 
 #pragma once
 
-#include <QObject>
 #include <QHash>
 #include <QMutex>
+#include <QObject>
+#include <QSet>
 #include <QString>
 
 class QTimer;
@@ -62,12 +63,15 @@ public:
      */
     [[nodiscard]] bool isEndpointPublished() const;
 
+    //! Synchronize the roots and send them to newly connected extensions. GUI thread only.
+    void setRegisteredPaths(const QSet<QString> &paths);
+
 Q_SIGNALS:
     /**
      * @brief Emitted whenever a new FinderSync extension establishes a connection.
      *
      * Receivers should immediately push all currently-registered sync folder paths
-     * to the extension via registerPath(), because the extension has no knowledge of
+     * to the extension via setRegisteredPaths(), because the extension has no knowledge of
      * already-active sync folders at the time it connects.
      */
     void extensionConnected();
@@ -231,6 +235,9 @@ private:
     bool _brokerRestartInFlight = false;
     bool _brokerRestartSpent = false;
     QString _restartedForBrokerVersion;
+
+    //! Current Finder roots, shared by folder updates and the connection bootstrap. GUI thread only.
+    QSet<QString> _registeredPaths;
 
     //! Objective-C listener delegate (FinderSyncXPCListenerDelegate*)
     //! Must be retained separately because NSXPCListener holds weak reference

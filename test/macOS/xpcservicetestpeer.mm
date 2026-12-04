@@ -39,6 +39,9 @@ static_assert(__has_feature(objc_arc), "XPC service test peer requires ARC.");
 - (void)unregisterPath:(NSString *)path
 {
     self.registeredPath = nil;
+    if (self.unregisterPathHandler) {
+        self.unregisterPathHandler(path);
+    }
 }
 
 - (void)updateViewAtPath:(NSString *)path

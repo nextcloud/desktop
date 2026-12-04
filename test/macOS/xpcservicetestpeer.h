@@ -17,6 +17,7 @@
 @property (nonatomic, copy) void (^invalidationHandler)(void);
 @property (nonatomic, copy) void (^didInvalidate)(void);
 @property (nonatomic, copy) void (^registerPathHandler)(NSString *);
+@property (nonatomic, copy) void (^unregisterPathHandler)(NSString *);
 @property (nonatomic, copy) NSString *registeredPath;
 @property (nonatomic, copy) void (^statusRequestHandler)(NSString *, void (^)(NSString *, NSError *));
 @property (nonatomic, copy) void (^statusResultHandler)(NSString *);

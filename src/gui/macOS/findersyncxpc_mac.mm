@@ -619,8 +619,20 @@ QList<void *> FinderSyncXPC::currentProxies() const
     return proxies;
 }
 
+void FinderSyncXPC::setRegisteredPaths(const QSet<QString> &paths)
+{
+    const auto removedPaths = _registeredPaths - paths;
+    for (const auto &path : removedPaths) {
+        unregisterPath(path);
+    }
+    for (const auto &path : paths) {
+        registerPath(path);
+    }
+}
+
 void FinderSyncXPC::registerPath(const QString &path)
 {
+    _registeredPaths.insert(path);
     const auto proxies = currentProxies();
     if (proxies.isEmpty()) {
         qCDebug(lcFinderSyncXPC) << "No FinderSync extensions connected, cannot register path:" << path;
@@ -638,6 +650,7 @@ void FinderSyncXPC::registerPath(const QString &path)
 
 void FinderSyncXPC::unregisterPath(const QString &path)
 {
+    _registeredPaths.remove(path);
     const auto proxies = currentProxies();
     if (proxies.isEmpty()) {
         qCDebug(lcFinderSyncXPC) << "No FinderSync extensions connected, cannot unregister path:" << path;
