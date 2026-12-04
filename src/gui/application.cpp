@@ -482,23 +482,8 @@ Application::Application(int &argc, char **argv)
         slotAccountStateAdded(ai.data());
     }
 
-    connect(FolderMan::instance()->socketApi(), &SocketApi::shareCommandReceived,
-        _gui.data(), &ownCloudGui::slotShowShareDialog);
-
-    connect(FolderMan::instance()->socketApi(), &SocketApi::governanceLabelsCommandReceived,
-            _gui.data(), &ownCloudGui::slotShowGovernanceLabelsDialog);
-
-    connect(FolderMan::instance()->socketApi(), &SocketApi::fileActivityCommandReceived,
-        _gui.data(), &ownCloudGui::slotShowFileActivityDialog);
-
-    connect(FolderMan::instance()->socketApi(), &SocketApi::fileActionsCommandReceived,
-            _gui.data(), &ownCloudGui::slotShowFileActionsDialog);
-
-    connect(FolderMan::instance()->socketApi(), &SocketApi::resolveConflictCommandReceived,
-            _gui.data(), &ownCloudGui::slotResolveConflict);
-
-    connect(FolderMan::instance()->socketApi(), &SocketApi::moveItemCommandReceived,
-            _gui.data(), &ownCloudGui::slotMoveItem);
+    connectSocketApi();
+    connect(FolderMan::instance(), &FolderMan::socketApiChanged, this, &Application::connectSocketApi);
 
     // startup procedure.
     connect(&_checkConnectionTimer, &QTimer::timeout, this, &Application::slotCheckConnection);
@@ -612,6 +597,10 @@ Application::Application(int &argc, char **argv)
     // The extension has no prior knowledge of active folders when it first connects,
     // so we must bootstrap it on every new connection.
     connect(_finderSyncXPC.get(), &Mac::FinderSyncXPC::extensionConnected, this, [this] {
+        if (!FolderMan::instance()->socketApi()) {
+            qCInfo(lcApplication) << "FinderSync extension connected, file manager integration is disabled";
+            return;
+        }
         qCDebug(lcApplication) << "FinderSync extension connected, registering paths...";
 
         // Seed the bookkeeping as well as registering. Without this the first
@@ -629,8 +618,10 @@ Application::Application(int &argc, char **argv)
     });
 
     // Keep extensions in sync as folders are added or removed at runtime.
-    connect(FolderMan::instance(), &FolderMan::folderListChanged,
-            this, [this](const OCC::Folder::Map &folderMap) {
+    connect(FolderMan::instance(), &FolderMan::folderListChanged, this, [this](const OCC::Folder::Map &folderMap) {
+        if (!FolderMan::instance()->socketApi()) {
+            return;
+        }
         qCDebug(lcApplication) << "Folder list changed, updating FinderSync extension paths...";
 
         QSet<QString> currentPaths;
@@ -653,6 +644,31 @@ Application::Application(int &argc, char **argv)
 
     qCInfo(lcApplication) << "FinderSync XPC initialized";
 #endif
+}
+
+void Application::connectSocketApi()
+{
+    const auto socketApi = FolderMan::instance()->socketApi();
+#if defined(Q_OS_MACOS)
+    if (_finderSyncService) {
+        _finderSyncService->setSocketApi(socketApi);
+    }
+#endif
+    if (!socketApi) {
+        return;
+    }
+
+    connect(socketApi, &SocketApi::shareCommandReceived, _gui.data(), &ownCloudGui::slotShowShareDialog);
+
+    connect(socketApi, &SocketApi::governanceLabelsCommandReceived, _gui.data(), &ownCloudGui::slotShowGovernanceLabelsDialog);
+
+    connect(socketApi, &SocketApi::fileActivityCommandReceived, _gui.data(), &ownCloudGui::slotShowFileActivityDialog);
+
+    connect(socketApi, &SocketApi::fileActionsCommandReceived, _gui.data(), &ownCloudGui::slotShowFileActionsDialog);
+
+    connect(socketApi, &SocketApi::resolveConflictCommandReceived, _gui.data(), &ownCloudGui::slotResolveConflict);
+
+    connect(socketApi, &SocketApi::moveItemCommandReceived, _gui.data(), &ownCloudGui::slotMoveItem);
 }
 
 Application::~Application()

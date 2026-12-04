@@ -6,6 +6,7 @@
 #include "advancedsettings.h"
 
 #include "configfile.h"
+#include "folderman.h"
 #include "logger.h"
 
 #include <KZip>
@@ -205,6 +206,40 @@ private Q_SLOTS:
 
         QVERIFY(!dialogShown);
         QVERIFY(!QFile::exists(destination));
+    }
+
+    void shellIntegrationSwitchRoundTrip()
+    {
+        const auto folderMan = FolderMan::instance();
+        const auto restoreShellIntegration = qScopeGuard([folderMan] {
+            ConfigFile().setShellIntegrationEnabled(true);
+            folderMan->setShellIntegrationEnabled(true);
+        });
+        QVERIFY(ConfigFile().shellIntegrationEnabled());
+        QVERIFY(folderMan->socketApi());
+
+        AdvancedSettings settings;
+        const auto shellIntegrationSwitch = settings.findChild<QAbstractButton *>(u"shellIntegrationCheckBox"_s);
+        QVERIFY(shellIntegrationSwitch);
+        QVERIFY(shellIntegrationSwitch->isChecked());
+        QVERIFY(!shellIntegrationSwitch->accessibleName().isEmpty());
+        QVERIFY(!shellIntegrationSwitch->toolTip().isEmpty());
+
+        shellIntegrationSwitch->setChecked(false);
+        QVERIFY(!ConfigFile().shellIntegrationEnabled());
+        QVERIFY(!folderMan->socketApi());
+
+        // Loading the stored value into new settings changes neither the setting nor the socket API
+        AdvancedSettings reopened;
+        const auto reopenedSwitch = reopened.findChild<QAbstractButton *>(u"shellIntegrationCheckBox"_s);
+        QVERIFY(reopenedSwitch);
+        QVERIFY(!reopenedSwitch->isChecked());
+        QVERIFY(!ConfigFile().shellIntegrationEnabled());
+        QVERIFY(!folderMan->socketApi());
+
+        reopenedSwitch->setChecked(true);
+        QVERIFY(ConfigFile().shellIntegrationEnabled());
+        QVERIFY(folderMan->socketApi());
     }
 };
 

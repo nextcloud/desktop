@@ -266,6 +266,16 @@ void ConfigFile::setShowInExplorerNavigationPane(bool show)
     settings.sync();
 }
 
+bool ConfigFile::shellIntegrationEnabled() const
+{
+    return getValue(shellIntegrationEnabledC, {}, true).toBool();
+}
+
+void ConfigFile::setShellIntegrationEnabled(bool enabled)
+{
+    setValue(shellIntegrationEnabledC, enabled);
+}
+
 int ConfigFile::timeout() const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
