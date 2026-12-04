@@ -361,6 +361,57 @@
        </widget>
       </item>
       <item>
+       <widget class="QFrame" name="freeUpSpaceSeparator">
+        <property name="frameShape">
+         <enum>QFrame::Shape::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Shadow::Plain</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="freeUpSpaceRowWidget" native="true">
+        <layout class="QHBoxLayout" name="freeUpSpaceRow">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="freeUpSpaceLabel">
+           <property name="toolTip">
+            <string>Turns downloaded virtual files back into online-only files. Files kept always available locally, files with local changes and locked files are never freed up.</string>
+           </property>
+           <property name="text">
+            <string>Free up space for virtual files not opened in</string>
+           </property>
+           <property name="buddy">
+            <cstring>freeUpSpaceComboBox</cstring>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="freeUpSpaceSpacer">
+           <property name="orientation">
+            <enum>Qt::Orientation::Horizontal</enum>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QComboBox" name="freeUpSpaceComboBox"/>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
        <widget class="QFrame" name="showInExplorerNavigationPaneSeparator">
         <property name="frameShape">
          <enum>QFrame::Shape::HLine</enum>
@@ -474,6 +525,7 @@
   <tabstop>remotePollIntervalSpinBox</tabstop>
   <tabstop>newExternalStorage</tabstop>
   <tabstop>moveFilesToTrashCheckBox</tabstop>
+  <tabstop>freeUpSpaceComboBox</tabstop>
   <tabstop>showInExplorerNavigationPaneCheckBox</tabstop>
   <tabstop>ignoredFilesButton</tabstop>
   <tabstop>debugArchiveButton</tabstop>

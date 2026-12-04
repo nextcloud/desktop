@@ -561,6 +561,9 @@ private:
 
     void correctPlaceholderFiles();
 
+    /// Marks hydrated files that were not used for a while for dehydration, at most once a day.
+    void requestAutoDehydration();
+
     void appendPathToSelectiveSyncList(const QString &path, const SyncJournalDb::SelectiveSyncListType listType);
     void removePathFromSelectiveSyncList(const QString &path, const SyncJournalDb::SelectiveSyncListType listType);
 
@@ -588,6 +591,7 @@ private:
     QElapsedTimer _timeSinceLastSyncDone;
     QElapsedTimer _timeSinceLastSyncStart;
     QElapsedTimer _timeSinceLastFullLocalDiscovery;
+    QElapsedTimer _timeSinceLastAutoDehydration;
     std::chrono::milliseconds _lastSyncDuration;
 
     /// The number of syncs that failed in a row.

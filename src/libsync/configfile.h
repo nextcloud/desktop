@@ -178,6 +178,10 @@ public:
     [[nodiscard]] bool moveToTrash() const;
     void setMoveToTrash(bool);
 
+    /** Hydrated virtual files not used for this long are dehydrated automatically; zero disables it. */
+    [[nodiscard]] std::chrono::days freeUpSpaceUnusedFor() const;
+    void setFreeUpSpaceUnusedFor(std::chrono::days unusedFor);
+
     [[nodiscard]] bool showMainDialogAsNormalWindow() const;
 
     static bool setConfDir(const QString &value);
@@ -367,6 +371,7 @@ public:
     static constexpr char notifyExistingFoldersOverLimitC[] = "notifyExistingFoldersOverLimit";
     static constexpr char stopSyncingExistingFoldersOverLimitC[] = "stopSyncingExistingFoldersOverLimit";
     static constexpr char moveToTrashC[] = "moveToTrash";
+    static constexpr char freeUpSpaceUnusedForDaysC[] = "freeUpSpaceUnusedForDays";
     static constexpr char updateChannelC[] = "updateChannel";
     static constexpr char autoUpdateCheckC[] = "autoUpdateCheck";
     static constexpr char skipUpdateCheckC[] = "skipUpdateCheck";

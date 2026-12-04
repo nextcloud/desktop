@@ -1288,6 +1288,17 @@ void ConfigFile::setMoveToTrash(bool isChecked)
     setValue(moveToTrashC, isChecked);
 }
 
+std::chrono::days ConfigFile::freeUpSpaceUnusedFor() const
+{
+    const auto days = getValue(freeUpSpaceUnusedForDaysC, QString(), 0).toInt();
+    return std::chrono::days(std::max(days, 0));
+}
+
+void ConfigFile::setFreeUpSpaceUnusedFor(std::chrono::days unusedFor)
+{
+    setValue(freeUpSpaceUnusedForDaysC, static_cast<int>(std::max(unusedFor, std::chrono::days::zero()).count()));
+}
+
 bool ConfigFile::showMainDialogAsNormalWindow() const {
     return getValue(showMainDialogAsNormalWindowC, {}, false).toBool();
 }
