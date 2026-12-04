@@ -640,6 +640,19 @@ public:
 
     void clearDelayedTasks();
 
+    /** Requests another sync for item, whose local file changed while it was being
+     *  uploaded, and flags it so that a file which keeps changing is backed off
+     *  through the error blacklist instead of being retried on every sync.
+     */
+    void markLocalFileChanged(SyncFileItem &item);
+
+    /** Returns whether the upload of item has to stop because its local file at
+     *  filePath no longer has the size and modification time it was discovered with.
+     *
+     *  A change after the upload finished does not stop it, it only requests another sync.
+     */
+    bool localFileChangedDuringUpload(SyncFileItem &item, const QString &filePath, bool uploadFinished);
+
     void addToBulkUploadBlackList(const QString &file);
 
     void removeFromBulkUploadBlackList(const QString &file);

@@ -2558,10 +2558,17 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncEngine().isAnotherSyncNeeded());
         QCOMPARE(fakeFolder.currentRemoteState().children.size(), 0);
 
-        // the file is now complete, the next sync should work and result in the
-        // same remote and local states.  again, still using the chunking from
-        // the PropagateUploadFileNG job
+        // the file kept changing, so it is backed off before the next retry
+        auto blacklistEntry = fakeFolder.syncJournal().errorBlacklistEntry(u"changeme"_s);
+        QCOMPARE(blacklistEntry._errorCategory, SyncJournalErrorBlacklistRecord::LocalFileChanged);
+        QVERIFY(blacklistEntry._ignoreDuration > 0);
+
+        // the file is now complete, the next sync after the backoff should work
+        // and result in the same remote and local states.  again, still using
+        // the chunking from the PropagateUploadFileNG job
         changemeFile.close();
+        blacklistEntry._lastTryTime -= blacklistEntry._ignoreDuration;
+        fakeFolder.syncJournal().setErrorBlacklistEntry(blacklistEntry);
         itemDiscoveredSpy.clear();
         itemCompleteSpy.clear();
         QVERIFY(fakeFolder.syncOnce());

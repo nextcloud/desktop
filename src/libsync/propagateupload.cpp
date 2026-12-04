@@ -438,7 +438,7 @@ void PropagateUploadFileCommon::slotStartUpload(const QByteArray &transmissionCh
         qCWarning(lcPropagateUpload()) << "invalid modified time" << _item->_file << _item->_modtime;
     }
     if (prevModtime != _item->_modtime) {
-        propagator()->_anotherSyncNeeded = true;
+        propagator()->markLocalFileChanged(*_item);
         qDebug() << "prevModtime" << prevModtime << "Curr" << _item->_modtime;
         return slotOnErrorStartFolderUnlock(SyncFileItem::SoftError, tr("Local file changed during syncing. It will be resumed."));
     }
@@ -466,7 +466,7 @@ void PropagateUploadFileCommon::slotStartUpload(const QByteArray &transmissionCh
     // That usually indicates a file that is still being changed
     // or not yet fully copied to the destination.
     if (fileIsStillChanging(*_item) || fileSizesChangedForNewItem) {
-        propagator()->_anotherSyncNeeded = true;
+        propagator()->markLocalFileChanged(*_item);
         return slotOnErrorStartFolderUnlock(SyncFileItem::SoftError, tr("Local file changed during sync."));
     }
 
@@ -707,6 +707,22 @@ void PropagateUploadFileCommon::checkResettingErrors()
         propagator()->_journal->setUploadInfo(_item->_file, uploadInfo);
         propagator()->_journal->commit("Upload info");
     }
+}
+
+void PropagateUploadFileCommon::wipeBlacklistEntryOnChunkSuccess()
+{
+    if (!_item->_hasBlacklistEntry) {
+        return;
+    }
+
+    // An uploaded chunk does not show that the local file stopped changing.
+    const auto entry = propagator()->_journal->errorBlacklistEntry(_item->_file);
+    if (entry._errorCategory == SyncJournalErrorBlacklistRecord::LocalFileChanged) {
+        return;
+    }
+
+    propagator()->_journal->wipeErrorBlacklistEntry(_item->_file);
+    _item->_hasBlacklistEntry = false;
 }
 
 void PropagateUploadFileCommon::commonErrorHandling(AbstractNetworkJob *job)

@@ -17,6 +17,7 @@
 #include <QTextCodec>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 /* Upload a 1/3 of a file of given size.
  * fakeFolder needs to be synchronized */
@@ -574,6 +575,76 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.uploadState().children.first().name != chunkingId);
     }
 
+    void testLocalFileKeepsChangingWhileUploading()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.syncEngine().account()->setCapabilities({{"dav", QVariantMap{{"chunking", "1.0"}}}});
+        const int size = 10 * 1000 * 1000; // 10 MB
+        setChunkSize(fakeFolder.syncEngine(), 1 * 1000 * 1000);
+        ItemCompletedSpy completeSpy(fakeFolder);
+
+        auto putCounter = 0;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::PutOperation) {
+                ++putCounter;
+            }
+            return nullptr;
+        });
+
+        const auto testFileName = u"A/a0"_s;
+        fakeFolder.localModifier().insert(testFileName, size);
+
+        // Modifies the file in the middle of its upload
+        const auto syncWhileModifying = [&] {
+            QMetaObject::Connection con = QObject::connect(&fakeFolder.syncEngine(), &SyncEngine::transmissionProgress, [&](const ProgressInfo &progress) {
+                if (progress.completedSize() > (progress.totalSize() / 2)) {
+                    fakeFolder.localModifier().appendByte(testFileName);
+                    QObject::disconnect(con);
+                }
+            });
+            const auto result = fakeFolder.syncOnce();
+            QObject::disconnect(con);
+            return result;
+        };
+
+        QVERIFY(!syncWhileModifying());
+        QCOMPARE(fakeFolder.syncEngine().isAnotherSyncNeeded(), ImmediateFollowUp);
+        {
+            const auto entry = fakeFolder.syncJournal().errorBlacklistEntry(testFileName);
+            QCOMPARE(entry._errorCategory, SyncJournalErrorBlacklistRecord::LocalFileChanged);
+            QCOMPARE(entry._retryCount, 1);
+            QCOMPARE(entry._ignoreDuration, 0);
+        }
+
+        // The chunks uploaded before the next change do not reset the backoff
+        QVERIFY(!syncWhileModifying());
+        {
+            const auto entry = fakeFolder.syncJournal().errorBlacklistEntry(testFileName);
+            QCOMPARE(entry._errorCategory, SyncJournalErrorBlacklistRecord::LocalFileChanged);
+            QCOMPARE(entry._retryCount, 2);
+            QVERIFY(entry._ignoreDuration > 0);
+        }
+
+        // While backed off, the changed file is skipped
+        completeSpy.clear();
+        putCounter = 0;
+        fakeFolder.localModifier().appendByte(testFileName);
+        QVERIFY(!fakeFolder.syncOnce());
+        QCOMPARE(completeSpy.findItem(testFileName)->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QCOMPARE(completeSpy.findItem(testFileName)->_status, SyncFileItem::BlacklistedError);
+        QCOMPARE(putCounter, 0);
+
+        // Once the backoff expired, the file that stopped changing is uploaded
+        {
+            auto entry = fakeFolder.syncJournal().errorBlacklistEntry(testFileName);
+            entry._lastTryTime -= entry._ignoreDuration;
+            fakeFolder.syncJournal().setErrorBlacklistEntry(entry);
+        }
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!fakeFolder.syncJournal().errorBlacklistEntry(testFileName).isValid());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        QCOMPARE(fakeFolder.currentRemoteState().find(testFileName)->size, size + 3);
+    }
 
     void testResumeServerDeletedChunks() {
 
