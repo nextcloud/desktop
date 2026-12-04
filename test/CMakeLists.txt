@@ -132,8 +132,8 @@ if(NOT APPLE)
     set_tests_properties(TrayAccountMenuQtTest PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen:configfile=trayaccountmenuqt-offscreen.json;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
-        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" tray_menu_font_dir)
-        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${tray_menu_font_dir}")
+        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" windows_test_font_dir)
+        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${windows_test_font_dir}")
     endif()
 endif()
 nextcloud_add_test(TrayActivationPolicy)
@@ -167,6 +167,10 @@ add_test(NAME AssistantQmlTest
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 set_tests_properties(AssistantQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    set_property(TEST AssistantQmlTest APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${windows_test_font_dir}" "QT_FORCE_STDERR_LOGGING=1" "QT_QUICK_BACKEND=software")
+endif()
 add_executable(WindowCloseQmlTest
     qml/windowclose/windowcloseqmltestrunner.cpp
 )
