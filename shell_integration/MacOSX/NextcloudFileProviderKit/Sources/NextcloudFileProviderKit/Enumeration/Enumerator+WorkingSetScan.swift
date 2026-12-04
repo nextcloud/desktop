@@ -334,6 +334,7 @@ extension Enumerator {
         guard !spent else {
             logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: remotePath])
             state.stoppedAtDeadline = true
+            state.coverage[ocId] = state.coveredBefore[ocId] ?? 0
             return false
         }
 

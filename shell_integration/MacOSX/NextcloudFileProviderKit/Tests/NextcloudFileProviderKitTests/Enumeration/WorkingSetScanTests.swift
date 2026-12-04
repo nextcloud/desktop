@@ -1154,6 +1154,30 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
     }
 
+    @Test func aDirectoryBelowAListingWhichOutlastsTheBudgetIsReachedAlthoughASiblingIsListedEveryPass() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let child = makeFolder("child", in: b)
+        // a is listed on every pass and comes first in listing order; b's listing outlasts the budget, so a pass which does not continue its chain through b leaves child waiting.
+        a.mountType = "external"
+        seedTree()
+        makeFile("new", in: child)
+        remoteInterface.enumerateLatencyBySuffix = ["/b": .seconds(1)]
+        let limits = WorkingSetScanLimits(listingBudget: .milliseconds(500), resumeDelay: .zero)
+        var anchor = anchor
+        var foundInPass: Int?
+
+        for passNumber in 1 ... 3 where foundInPass == nil {
+            let cut = try await pass(from: anchor, limits: limits)
+            if cut.reported.contains("new") {
+                foundInPass = passNumber
+            }
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(foundInPass == 2, "b, whose subtree the first pass did not finish, leads the second pass and continues its chain down to child.")
+    }
+
     @Test func aTombstoneWhichAPassStoppingEarlyCouldNotReviveIsNotReportedAsADeletion() async throws {
         let a = makeFolder("a", in: rootItem)
         let b = makeFolder("b", in: rootItem)

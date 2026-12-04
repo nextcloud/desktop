@@ -83,6 +83,10 @@ struct WorkingSetScanState {
     ///
     func forSubtree() -> WorkingSetScanState {
         var subtree = WorkingSetScanState(scannedRemoteStates: scannedRemoteStates, deadline: deadline)
+        subtree.pass = pass
+        subtree.coveredBefore = coveredBefore
+        subtree.deletionCandidates = deletionCandidates
+        subtree.unrevivedCandidates = unrevivedCandidates
         subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
         return subtree
     }
@@ -100,6 +104,7 @@ struct WorkingSetScanState {
     /// Take over what the subtree below one child accumulated.
     mutating func merge(_ subtree: WorkingSetScanState) {
         stoppedAtDeadline = stoppedAtDeadline || subtree.stoppedAtDeadline
+        coverage.merge(subtree.coverage) { min($0, $1) }
         tombstoningChains.formUnion(subtree.tombstoningChains)
         alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
         reachedDirectories.merge(subtree.reachedDirectories) { earlier, _ in earlier }
