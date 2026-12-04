@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+import CryptoKit
 import Foundation
 import GRDB
 @testable import NextcloudFileProviderKit
@@ -22,6 +23,32 @@ extension DatabaseTestSuites {
 
             #expect(!tables.contains(false))
             #expect(DatabaseSchema.tableNames.count == 7)
+        }
+
+        @Test func theSchemaIsPinned() throws {
+            let schema = try manager.writer.read { db in
+                var lines: [String] = []
+
+                for table in try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name") {
+                    for column in try db.columns(in: table) {
+                        lines.append("\(table).\(column.name) \(column.type) notNull=\(column.isNotNull) default=\(column.defaultValueSQL ?? "-") primaryKey=\(column.primaryKeyIndex)")
+                    }
+
+                    for index in try db.indexes(on: table).sorted(by: { $0.name < $1.name }) {
+                        lines.append("\(table) index \(index.name) on \(index.columns) unique=\(index.isUnique)")
+                    }
+                }
+
+                for trigger in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name") {
+                    lines.append("trigger \(trigger["name"] as String): \(trigger["sql"] as String)")
+                }
+
+                return lines.joined(separator: "\n")
+            }
+            let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
+
+            // A change of the schema changes this digest; update the expectation with it.
+            #expect(digest == "2c47862325099c167f89bc51828af8c5e73026c5c7c85d990acf8145125f2e8e", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -81,6 +108,41 @@ extension DatabaseTestSuites {
                 )
             }
             #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("readonly.sqlite").path) == false)
+        }
+
+        @Test func theRevisionColumnsAreOutsideTheRecord() throws {
+            let columns = try manager.writer.read { db in
+                try db.columns(in: ItemMetadataRecord.databaseTableName).filter { ["revision", "reportedRevision"].contains($0.name) }
+            }
+
+            #expect(columns.map(\.name) == ["revision", "reportedRevision"])
+            #expect(columns.map(\.type) == ["INTEGER", "INTEGER"])
+            #expect(columns.map(\.isNotNull) == [true, false])
+            #expect(!ItemMetadataRecord.Columns.allCases.map(\.rawValue).contains { ["revision", "reportedRevision"].contains($0) }, "The record's upsert must not reset either.")
+        }
+
+        @Test func theRevisionTriggerWatchesEveryRecordColumn() throws {
+            let sql = try #require(try manager.writer.read { db in
+                try String.fetchOne(db, sql: "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'itemMetadata_revision'")
+            })
+
+            #expect(sql.contains("AFTER UPDATE OF " + ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ") + " ON"), "SQL: \(sql)")
+        }
+
+        @Test func markingUsesThePrimaryKey() throws {
+            let plans = try manager.writer.read { db in
+                try [FilesDatabaseManager.storedStateSQL, FilesDatabaseManager.markReportedSQL, FilesDatabaseManager.markUnreportedSQL].map { sql in
+                    try Row
+                        .fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: StatementArguments(sql.filter { $0 == "?" }.map { _ in "x" }))
+                        .map { $0["detail"] as String }
+                        .joined(separator: " | ")
+                }
+            }
+
+            for plan in plans {
+                #expect(plan.contains("sqlite_autoindex_itemMetadata_1"), "Plan: \(plan)")
+                #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
+            }
         }
 
         @Test func fileIdLookupsUseTheFileIdIndex() throws {

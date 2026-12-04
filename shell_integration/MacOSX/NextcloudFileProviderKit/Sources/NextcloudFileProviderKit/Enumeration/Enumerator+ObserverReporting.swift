@@ -17,11 +17,20 @@ extension Enumerator {
     /// already-encoded `nextPage` to continue from (`nil` ends the enumeration). Keeping each page under
     /// the framework's per-page limit is the caller's responsibility — see ``effectiveBatchSize(suggested:)``.
     ///
+    /// Right before the observer takes the page, every item of it is marked as reported, including the rows
+    /// the conversion leaves out on purpose, which are never handed over at all. A parent recovered for
+    /// the page is not marked: it is not a child of the enumerated container. When the mark cannot be
+    /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`. A page for
+    /// an invalidated enumerator may never be ingested, so it is handed over without marking the rows it
+    /// delivers in their stored state, also when the invalidation lands while the marks are written. Rows it
+    /// delivers in another state are still repaired, as the system may take the page all the same.
+    ///
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
         nextPage: NSFileProviderPage?,
         itemMetadatas: [SendableItemMetadata],
-        handleInvalidParent: Bool = true
+        handleInvalidParent: Bool = true,
+        recoveredParentOcId: String? = nil
     ) {
         Task {
             let signposter = EnumerationSignposter.signposter
@@ -36,7 +45,14 @@ extension Enumerator {
                 )
                 signposter.endInterval("ToFileProviderItems", toItemsState)
 
-                Task { @MainActor in
+                await MainActor.run {
+                    // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
+                    if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
+                        logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
+                        observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
+                        return
+                    }
+
                     // Begin/end stay in this MainActor scope; both observer calls are synchronous.
                     let reportState = signposter.beginInterval(
                         "ObserverReport", id: signposter.makeSignpostID(), "items=\(items.count)"
@@ -67,7 +83,8 @@ extension Enumerator {
                         observer,
                         nextPage: nextPage,
                         itemMetadatas: [metadata] + itemMetadatas,
-                        handleInvalidParent: false
+                        handleInvalidParent: false,
+                        recoveredParentOcId: metadata.ocId
                     )
                 } catch {
                     observer.finishEnumeratingWithError(error)
@@ -184,6 +201,12 @@ extension Enumerator {
     /// Convert and report updated items, finish the batch, then acknowledge it.
     /// If an update has a missing parent, recover the parent and retry once. Deletions are reported
     /// separately by ``completeChangesBatch``.
+    ///
+    /// A buffered snapshot which differs from the stored state of a row the system holds a state of is left
+    /// out, so newer state is not overwritten. Batches are not marked as reported: the framework may ask
+    /// again from the anchor this batch started at, and the advancing anchor already keeps delivered rows
+    /// out of the next derivation.
+    ///
     private func reportBatchUpdates(
         _ observer: NSFileProviderChangeObserver,
         updated: [SendableItemMetadata],
@@ -197,9 +220,15 @@ extension Enumerator {
     ) {
         Task { [updated] in
             do {
-                let updatedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
+                let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
 
                 Task { @MainActor in
+                    // Checked on the main actor right before the hand-over, so a page marked during the conversion is seen.
+                    let updatedItems = dbManager.notYetReported(convertedItems, metadata: \.metadata)
+                    if updatedItems.count < convertedItems.count {
+                        logger.debug("Leaving buffered updates out of the batch because their rows hold newer state.", [.item: enumeratedItemIdentifier, .name: "\(convertedItems.count - updatedItems.count) item(s)"])
+                    }
+
                     if !updatedItems.isEmpty {
                         observer.didUpdate(updatedItems)
                     }
