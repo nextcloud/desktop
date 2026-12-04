@@ -211,8 +211,8 @@ public extension Item {
         at path: String,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
-    ) async -> (file: NKFile?, error: NKError) {
-        let (_, files, _, error) = await remoteInterface.enumerate(
+    ) async -> (file: NKFile?, responseBody: Data?, error: NKError) {
+        let (_, files, response, error) = await remoteInterface.enumerate(
             remotePath: path,
             depth: .target,
             showHiddenFiles: true,
@@ -225,14 +225,14 @@ public extension Item {
                 taskHandler(task)
             }
         )
-        guard !cancellation.isCancelled else { return (nil, .cancelled) }
+        guard !cancellation.isCancelled else { return (nil, nil, .cancelled) }
         guard error == .success,
               files.count == 1,
               let file = files.first,
               !file.ocId.isEmpty,
               file.fullUrlMatches(path)
-        else { return (nil, error) }
-        return (file, .success)
+        else { return (nil, nil, error) }
+        return (file, response?.data, .success)
     }
 
     private func recoverMove(
@@ -386,6 +386,14 @@ public extension Item {
             guard let file = source.file else { return .unavailable }
             guard !file.directory, file.ocId == expectedOcId else { return .relocated }
             guard let etag = Self.usableUploadETag(file.etag) else { return .unavailable }
+
+            if let listed = CreateUploadChecksum.listed(metadata: file.toItemMetadata(), responseBody: source.responseBody),
+               let size = listed.size,
+               size >= 0,
+               let digest = CreateUploadChecksum.listedSHA256(listed.checksums)
+            {
+                return .version(etag: etag, digest: digest.base64EncodedString(), size: size)
+            }
 
             let temporaryFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: temporaryFile) }
@@ -631,6 +639,10 @@ public extension Item {
             }
         }
 
+        if verifiedVersion == nil, localDigest == nil {
+            localDigest = try? Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled }).digest
+        }
+        let checksum = localDigest.flatMap { Data(base64Encoded: $0) }.map { CreateUploadChecksum.header(forDigest: $0) }
         let uploadOptions = NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
         let response = verifiedVersion != nil ? nil : await upload(
             fileLocatedAt: newContents.path,
@@ -645,6 +657,7 @@ public extension Item {
             modificationDate: newContentModificationDate,
             options: uploadOptions,
             destinationEtag: ifMatch,
+            contentChecksum: checksum,
             log: logger.log,
             taskHandler: registerTask,
             progressHandler: { $0.copyCurrentStateToProgress(progress) }
