@@ -360,7 +360,9 @@ SocketApi::~SocketApi()
     qCDebug(lcSocketApi) << "dtor";
 #if !defined(Q_OS_MACOS) || !defined(BUILD_FILE_PROVIDER_MODULE)
     // Deliver queued messages, such as UNREGISTER_PATH, before the connections close
-    for (const auto &listener : std::as_const(_listeners)) {
+    // A flush can synchronously remove the listener from _listeners.
+    const auto listeners = _listeners;
+    for (const auto &listener : listeners) {
         if (const auto socket = qobject_cast<QLocalSocket *>(listener->socket.data())) {
             socket->flush();
         }

@@ -787,6 +787,15 @@ private Q_SLOTS:
         QVERIFY(client.waitForConnected(connectTimeoutMs));
         QTRY_VERIFY(received.contains(registerMessage));
 
+#ifdef Q_OS_UNIX
+        QLocalSocket closingClient;
+        closingClient.connectToServer(socketPath);
+        QVERIFY(closingClient.waitForConnected(connectTimeoutMs));
+        QTRY_VERIFY(closingClient.canReadLine());
+        QCOMPARE(closingClient.readLine(), registerMessage);
+        // The server discovers the peer has closed when it flushes the unregister message.
+        closingClient.abort();
+#endif
         folderMan->setShellIntegrationEnabled(false);
         QTRY_VERIFY(received.contains(unregisterMessage));
         QTRY_COMPARE(client.state(), QLocalSocket::UnconnectedState);
