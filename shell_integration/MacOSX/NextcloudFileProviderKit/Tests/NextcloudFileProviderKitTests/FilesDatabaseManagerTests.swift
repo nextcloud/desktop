@@ -2423,7 +2423,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     expected.downloaded = true
                     expected.keepDownloaded = false
                     expected.visitedDirectory = !preserveVisitedDirectory
-                    expected.lockToken = original.lockToken
+                    expected.lockToken = rotatesIdentifier ? incoming.lockToken : original.lockToken
                     expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
                     XCTAssertEqual(page, preserveVisitedDirectory ? [expected] : [], "Unexpected page for \(suffix)")
                     XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")
