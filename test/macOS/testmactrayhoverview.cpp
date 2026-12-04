@@ -82,10 +82,10 @@ private Q_SLOTS:
             const auto exitedEvent = trackingEvent(NSEventTypeMouseExited);
             QVERIFY(enteredEvent);
             QVERIFY(exitedEvent);
-            const auto highlight = [[NCHighlightView alloc] init];
             for (auto iteration = 0; iteration < 3; ++iteration) {
                 [view mouseEntered:enteredEvent];
-                QVERIFY(CGColorEqualToColor(view.layer.backgroundColor, highlight.layer.backgroundColor));
+                const auto expectedColor = [NSColor.labelColor colorWithAlphaComponent:0.08].CGColor;
+                QVERIFY(CGColorEqualToColor(view.layer.backgroundColor, expectedColor));
                 [view mouseExited:exitedEvent];
                 QVERIFY(CGColorEqualToColor(view.layer.backgroundColor, CGColorGetConstantColor(kCGColorClear)));
             }
