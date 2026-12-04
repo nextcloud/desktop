@@ -944,15 +944,26 @@ void Application::slotownCloudWizardDone(int res)
     }
 }
 
+void Application::setTemporaryFolderLoggingEnabled(bool enabled)
+{
+    ConfigFile().setAutomaticLogDir(enabled);
+    if (_logFile.isEmpty() && _logDir.isEmpty()) {
+        setupLogOutput();
+    }
+}
+
+void Application::setupLogOutput()
+{
+    const auto config = ConfigFile();
+    const auto directory = _logDir.isEmpty() ? config.logDir() : _logDir;
+    const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
+    Logger::instance()->configureLogOutput(_logFile, directory, expiry, _logDir.isEmpty() && config.automaticLogDir());
+}
+
 void Application::setupLogging()
 {
     // might be called from second instance
     auto logger = Logger::instance();
-    logger->setLogFile(_logFile);
-    if (_logFile.isEmpty()) {
-        logger->setLogDir(_logDir.isEmpty() ? ConfigFile().logDir() : _logDir);
-    }
-    logger->setLogExpire(_logExpire > 0 ? _logExpire : ConfigFile().logExpire());
 #if defined NEXTCLOUD_DEV && NEXTCLOUD_DEV
     logger->setLogFlush(true);
     logger->setLogDebug(true);
@@ -960,17 +971,13 @@ void Application::setupLogging()
     logger->setLogFlush(_logFlush || ConfigFile().logFlush());
     logger->setLogDebug(_logDebug || ConfigFile().logDebug());
 #endif
-    if (!logger->isLoggingToFile() && ConfigFile().automaticLogDir()) {
-        logger->setupTemporaryFolderLogDir();
-    }
 
 #if defined QT_DEBUG
     logger->setLogFlush(true);
     logger->setLogDebug(true);
 #endif
 
-    logger->enterNextLogFile(QStringLiteral("nextcloud.log"), OCC::Logger::LogType::Log);
-    logger->enterNextLogFile(QStringLiteral("permanent_delete.log"), OCC::Logger::LogType::DeleteLog);
+    setupLogOutput();
 
     qCInfo(lcApplication) << "##################" << _theme->appName()
                           << "locale:" << QLocale::system().name()

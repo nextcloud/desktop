@@ -7,6 +7,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QTemporaryDir>
 #include <QTest>
@@ -16,6 +17,8 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
+
+constexpr int LogRetentionHours = 48;
 
 bool isDebugEnabled(const char *categoryName)
 {
@@ -44,6 +47,7 @@ private Q_SLOTS:
         // folder log dir away from the one a running client uses.
         qputenv("TMPDIR", QFile::encodeName(_tempDir.path()));
         qputenv("TMP", QFile::encodeName(_tempDir.path()));
+        QCOMPARE(QDir::temp().canonicalPath(), QDir(_tempDir.path()).canonicalPath());
     }
 
     void init()
@@ -55,9 +59,9 @@ private Q_SLOTS:
     void cleanup()
     {
         auto logger = Logger::instance();
-        logger->disableTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, false);
         logger->setLogDebug(false);
-        logger->setLogFile({});
+        logger->setLogFlush(false);
         logger->setLogRules({});
     }
 
@@ -96,10 +100,10 @@ private Q_SLOTS:
         QVERIFY(!category.isDebugEnabled());
         QVERIFY(category.isInfoEnabled());
 
-        logger->setupTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, true);
         QVERIFY(category.isDebugEnabled());
 
-        logger->disableTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, false);
         QVERIFY(!category.isDebugEnabled());
         QVERIFY(category.isInfoEnabled());
     }
@@ -133,32 +137,75 @@ private Q_SLOTS:
     {
         auto logger = Logger::instance();
 
-        logger->setupTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, true);
         QVERIFY(nextcloudDebugEnabled());
 
-        logger->disableTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, false);
         QVERIFY(!nextcloudDebugEnabled());
         QVERIFY(!isDebugEnabled("sync.vfs.openvfs"));
     }
 
+    void testReenablingTemporaryFolderLogging_data()
+    {
+        QTest::addColumn<bool>("requestedDebug");
+        QTest::newRow("debug off") << false;
+        QTest::newRow("debug requested") << true;
+    }
+
     void testReenablingTemporaryFolderLogging()
     {
+        QFETCH(bool, requestedDebug);
         auto logger = Logger::instance();
-        const auto logFileName = u"nextcloud.log"_s;
+        const auto regularLogDir = _tempDir.filePath(u"regular-logs"_s);
+        logger->setLogDebug(requestedDebug);
+        logger->setLogFlush(true);
 
-        logger->setupTemporaryFolderLogDir();
-        logger->enterNextLogFile(logFileName, Logger::LogType::Log);
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, false);
+        QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), regularLogDir);
+
+        QFile retainedLog(QDir(regularLogDir).filePath(u"older_nextcloud.log.0"_s));
+        QVERIFY(retainedLog.open(QIODevice::WriteOnly));
+        QVERIFY(retainedLog.setFileTime(QDateTime::currentDateTime().addDays(-1), QFileDevice::FileModificationTime));
+        retainedLog.close();
+
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
+        QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), logger->temporaryFolderLogDirPath());
+        QVERIFY(nextcloudDebugEnabled());
+
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, false);
         QVERIFY(logger->isLoggingToFile());
+        QCOMPARE(logger->logDir(), regularLogDir);
+        QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), regularLogDir);
+        QCOMPARE(nextcloudDebugEnabled(), requestedDebug);
+        QVERIFY(retainedLog.exists());
 
-        logger->disableTemporaryFolderLogDir();
-        QVERIFY(!logger->isLoggingToFile());
+        const auto message = u"Message after restoring regular logging"_s;
+        logger->doLog(QtInfoMsg, QMessageLogContext(), message);
+        QFile restoredLog(logger->logFile());
+        QVERIFY(restoredLog.open(QIODevice::ReadOnly));
+        QVERIFY(restoredLog.readAll().contains(message.toUtf8()));
+        restoredLog.close();
+
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
+        QVERIFY(logger->isLoggingToFile());
+        QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), logger->temporaryFolderLogDirPath());
+        QVERIFY(nextcloudDebugEnabled());
+    }
+
+    void testExplicitFileTakesPrecedenceOverTemporaryLogging()
+    {
+        auto logger = Logger::instance();
+        const auto logFile = _tempDir.filePath(u"explicit.log"_s);
+        const auto regularLogDir = _tempDir.filePath(u"regular-logs"_s);
+
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
+        QVERIFY(nextcloudDebugEnabled());
+
+        logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours, true);
+        QVERIFY(logger->isLoggingToFile());
+        QCOMPARE(logger->logFile(), logFile);
         QVERIFY(logger->logDir().isEmpty());
         QVERIFY(!nextcloudDebugEnabled());
-
-        logger->setupTemporaryFolderLogDir();
-        logger->enterNextLogFile(logFileName, Logger::LogType::Log);
-        QVERIFY(logger->isLoggingToFile());
-        QVERIFY(nextcloudDebugEnabled());
     }
 
     void testDisablingTemporaryFolderLogDirKeepsRequestedDebug()
@@ -166,8 +213,8 @@ private Q_SLOTS:
         auto logger = Logger::instance();
         logger->setLogDebug(true);
 
-        logger->setupTemporaryFolderLogDir();
-        logger->disableTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, true);
+        logger->configureLogOutput({}, {}, LogRetentionHours, false);
 
         QVERIFY(logger->logDebug());
         QVERIFY(nextcloudDebugEnabled());
@@ -176,7 +223,7 @@ private Q_SLOTS:
     void testTemporaryFolderLogDirKeepsDebugWhenDebugIsSetOff()
     {
         auto logger = Logger::instance();
-        logger->setupTemporaryFolderLogDir();
+        logger->configureLogOutput({}, {}, LogRetentionHours, true);
 
         logger->setLogDebug(false);
 

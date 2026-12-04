@@ -67,18 +67,7 @@ public:
     /** Returns where the automatic logdir would be */
     [[nodiscard]] QString temporaryFolderLogDirPath() const;
 
-    /** Sets up default dir log setup.
-     *
-     * logdir: a temporary folder
-     * logexpire: 4 hours
-     * logdebug: true
-     *
-     * Used in conjunction with ConfigFile::automaticLogDir
-     */
-    void setupTemporaryFolderLogDir();
-
-    /** For switching off via logwindow */
-    void disableTemporaryFolderLogDir();
+    void configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder);
 
     void addLogRule(const QSet<QString> &rules) {
         setLogRules(_logRules + rules);
