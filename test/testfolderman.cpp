@@ -697,6 +697,60 @@ private Q_SLOTS:
         QCOMPARE(FolderMan::instance()->map().count(), 0);
     }
 
+    void testSetSyncPausedForAllFolders()
+    {
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ConfigFile::setConfDir(dir.path());
+        for (const auto &name : {u"folder1"_s, u"folder2"_s, u"unmanaged"_s}) {
+            QVERIFY(QDir(dir.path()).mkpath(name));
+        }
+
+        const auto account = Account::create();
+        account->setCredentials(new FakeCredentials{new FakeQNAM({})});
+        account->setUrl(QUrl(u"http://example.de"_s));
+        const auto accountState = AccountManager::instance()->addAccount(account);
+        const auto cleanupAccount = qScopeGuard([this, accountState] {
+            _fm->unloadAndDeleteAllFolders();
+            AccountManager::instance()->removeAccountState(accountState);
+        });
+
+        // An account state that is not registered with the AccountManager.
+        const auto unmanagedAccount = Account::create();
+        unmanagedAccount->setCredentials(new FakeCredentials{new FakeQNAM({})});
+        unmanagedAccount->setUrl(QUrl(u"http://example.com"_s));
+        const auto unmanagedAccountState = new FakeAccountState(unmanagedAccount);
+
+        const auto folder1 = _fm->addFolder(accountState, folderDefinition(dir.path() + u"/folder1"_s));
+        const auto folder2 = _fm->addFolder(accountState, folderDefinition(dir.path() + u"/folder2"_s));
+        const auto unmanagedFolder = _fm->addFolder(unmanagedAccountState, folderDefinition(dir.path() + u"/unmanaged"_s));
+        QVERIFY(folder1);
+        QVERIFY(folder2);
+        QVERIFY(unmanagedFolder);
+        folder2->setSyncPaused(true);
+
+        _fm->setSyncPausedForAllFolders(true);
+        QVERIFY(folder1->syncPaused());
+        QVERIFY(folder2->syncPaused());
+        QCOMPARE(folder1->syncResult().status(), SyncResult::Paused);
+        QVERIFY(!unmanagedFolder->syncPaused());
+
+        // Pausing again keeps the folders paused.
+        _fm->setSyncPausedForAllFolders(true);
+        QVERIFY(folder1->syncPaused());
+        QVERIFY(folder2->syncPaused());
+
+        unmanagedFolder->setSyncPaused(true);
+        _fm->setSyncPausedForAllFolders(false);
+        QVERIFY(!folder1->syncPaused());
+        QVERIFY(!folder2->syncPaused());
+        QCOMPARE(folder1->syncResult().status(), SyncResult::NotYetStarted);
+        QVERIFY(unmanagedFolder->syncPaused());
+    }
+
     void testMacFileProviderModeEnabledConfig()
     {
         QTemporaryDir dir;

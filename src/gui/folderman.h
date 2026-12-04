@@ -226,6 +226,12 @@ public:
     /** Queues all folders for syncing. */
     void scheduleAllFolders();
 
+    /**
+     * Pauses or resumes every folder that belongs to a configured account.
+     * Pausing also terminates the running syncs of these folders.
+     */
+    void setSyncPausedForAllFolders(bool paused);
+
     void setDirtyProxy();
     void setDirtyNetworkLimits();
     void setDirtyNetworkLimits(const AccountPtr &account) const;

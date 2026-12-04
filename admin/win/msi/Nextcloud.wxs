@@ -96,6 +96,21 @@
         <FindRelatedProducts After="SetPerUserScopeFromPreviousInstall" />
     </InstallExecuteSequence>
 
+    <!-- AppSearch keeps the input value when a search misses. Only use directory values found in the registry. -->
+    <Property Id="NC_RELAUNCH_PER_USER_DIR">
+        <RegistrySearchRef Id="RegistryPerUserInstallDir" />
+    </Property>
+    <Property Id="NC_RELAUNCH_PER_MACHINE_DIR">
+        <RegistrySearchRef Id="RegistryInstallDir" />
+    </Property>
+    <SetProperty Id="NC_RELAUNCH_PER_USER_DIR" Value="" Before="AppSearch" Sequence="ui">NC_RELAUNCH_ON_FAILURE = 1</SetProperty>
+    <SetProperty Id="NC_RELAUNCH_PER_MACHINE_DIR" Value="" Before="SetNC_RELAUNCH_PER_USER_DIR" Sequence="ui">NC_RELAUNCH_ON_FAILURE = 1</SetProperty>
+    <SetProperty Id="NcPreviousClient" Action="FindPreviousPerUserClient" Value="[NC_RELAUNCH_PER_USER_DIR]$(var.AppExe)"
+        After="AppSearch" Sequence="ui">NC_RELAUNCH_ON_FAILURE = 1 AND NC_RELAUNCH_PER_USER_DIR AND NOT NSIS_UNINSTALLEXE</SetProperty>
+    <SetProperty Id="NcPreviousClient" Action="FindPreviousPerMachineClient" Value="[NC_RELAUNCH_PER_MACHINE_DIR]$(var.AppExe)"
+        After="FindPreviousPerUserClient" Sequence="ui">NC_RELAUNCH_ON_FAILURE = 1 AND NOT NcPreviousClient AND NC_RELAUNCH_PER_MACHINE_DIR</SetProperty>
+    <CustomAction Id="RelaunchPreviousClient" Property="NcPreviousClient" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
     <!-- Detect legacy NSIS installation -->
     <Property Id="NSIS_UNINSTALLEXE">
         <RegistrySearch Id="RegistryLegacyUninstallString" Type="file" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.AppName)" Name="UninstallString" Win64="no">
@@ -215,6 +230,10 @@
             Control="Finish" 
             Event="DoAction" 
             Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+
+        <!-- Order 0 runs before the standard Finish button closes either dialog. -->
+        <Publish Dialog="UserExit" Control="Finish" Event="DoAction" Value="RelaunchPreviousClient" Order="0">NC_RELAUNCH_ON_FAILURE = 1 AND NcPreviousClient</Publish>
+        <Publish Dialog="FatalError" Control="Finish" Event="DoAction" Value="RelaunchPreviousClient" Order="0">NC_RELAUNCH_ON_FAILURE = 1 AND NcPreviousClient</Publish>
 
         <ProgressText Action="ExecNsisUninstaller">Removing previous installation</ProgressText>
         <ProgressText Action="KillProcess">Trying to terminate application process of previous installation</ProgressText>

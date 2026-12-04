@@ -7,7 +7,7 @@ import GRDB
 ///
 /// Tables and indexes of the metadata database, applied through a `DatabaseMigrator`.
 ///
-/// Every table mirrors one record type under `Database/Records`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
+/// Every table mirrors one record type under `Database/Records`, with one exception: `itemMetadata.revision` and `itemMetadata.reportedRevision` stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
 ///
 enum DatabaseSchema {
     /// File extension of the database next to the domain's logs.
@@ -130,7 +130,20 @@ enum DatabaseSchema {
                 ] {
                     table.column(name, .text).notNull().defaults(to: "[]")
                 }
+
+                // Outside ``ItemMetadataRecord``: the revision of the row's current state, and the revision of the state last handed to the system; `NULL` means none.
+                table.column("revision", .integer).notNull().defaults(to: 1)
+                table.column("reportedRevision", .integer)
             }
+
+            // Every write of a record column is a new revision, whether it goes through the upsert or a partial update.
+            try db.execute(sql: """
+            CREATE TRIGGER itemMetadata_revision
+            AFTER UPDATE OF \(ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ")) ON \(ItemMetadataRecord.databaseTableName)
+            BEGIN
+                UPDATE \(ItemMetadataRecord.databaseTableName) SET revision = OLD.revision + 1 WHERE ocId = NEW.ocId;
+            END
+            """)
 
             // Serves the location lookup (both columns) and the directory lookups (leading column, equality and range).
             try db.create(
