@@ -658,6 +658,7 @@ public final class FilesDatabaseManager: Sendable {
         existingMetadatas: [ItemMetadataRecord],
         updatedMetadatas: [SendableItemMetadata],
         keepExistingDownloadState: Bool,
+        presentStoredRecoveryMetadata: Bool,
         readStartedAt: Date?,
         storedListingItemIds: inout Set<String>,
         in db: Database
@@ -684,6 +685,9 @@ public final class FilesDatabaseManager: Sendable {
         for var updatedMetadata in updatedMetadatas {
             let listedHere = existingByOcId[updatedMetadata.ocId]
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
+            if presentStoredRecoveryMetadata, let stored, stored.uploadRecovery != nil {
+                storedListingItemIds.insert(stored.ocId)
+            }
             if let stored, isStaleConflictListing(for: stored, readStartedAt: readStartedAt) {
                 storedListingItemIds.insert(stored.ocId)
                 continue
@@ -840,6 +844,7 @@ public final class FilesDatabaseManager: Sendable {
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
+                presentStoredRecoveryMetadata: !preserveDeletedTarget,
                 readStartedAt: readStartedAt,
                 storedListingItemIds: &storedListingItemIds,
                 in: db
@@ -952,7 +957,7 @@ public final class FilesDatabaseManager: Sendable {
             )
             guard !storedListingItemIds.isEmpty else { return (updatedMetadatas, changes) }
 
-            // Return stored versions for stale guarded reads.
+            // Return the stored versions when recovery governs what File Provider can edit.
             let currentRows = try itemMetadatas(ocIds: Array(storedListingItemIds), in: db)
             var currentChildren = currentRows.filter { _, row in
                 !row.deleted && row.serverUrl.precomposedStringWithCanonicalMapping == cleanServerUrl.precomposedStringWithCanonicalMapping

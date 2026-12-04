@@ -1250,6 +1250,33 @@ struct EnumeratorPersistenceTests {
         #expect(remote.lastUploadIfMatchHeader == "\"live-c\"")
     }
 
+    @Test func freshGuardedListingKeepsTheLockPreservedPublishedVersion() async throws {
+        var guarded = try #require(manager.itemMetadata(ocId: file.identifier))
+        guarded.session = UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier()
+        guarded.fileProviderContentVersion = "published-content"
+        guarded.etag = "locked-etag"
+        guarded.lockToken = "local-lock"
+        manager.addItemMetadata(guarded)
+        file.versionIdentifier = "locked-etag"
+
+        let listing = await readFolder()
+        let published = try #require(listing.metadatas?.first { $0.ocId == guarded.ocId })
+        #expect(published.fileProviderContentVersion == "published-content")
+        #expect(published.etag == "locked-etag")
+
+        let downloadListing = await Enumerator.readServerUrl(
+            folder.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            expectedDirectoryOcId: folder.identifier,
+            log: FileProviderLogMock()
+        )
+        let raw = try #require(downloadListing.metadatas?.first { $0.ocId == guarded.ocId })
+        #expect(raw.fileProviderContentVersion == nil)
+        #expect(raw.etag == "locked-etag")
+    }
+
     @Test(arguments: [false, true])
     func guardedUploadDistinguishesAStaleLockFromAConflict(versionChanged: Bool) async throws {
         var stored = try #require(manager.itemMetadata(ocId: file.identifier))

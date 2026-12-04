@@ -628,6 +628,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.moveBackWithNewerContents)
     }
 
+    func testNewMoveCanReturnToAcceptedDestinationAfterUnpaginatedListing() async throws {
+        try await assertAcceptedUploadMoveRetry(.moveBackWithNewerContents, baseVersionFromFolderListing: true)
+    }
+
     func testRenameOnlyRequestStillMovesPendingUploadAfterServerRelocation() async throws {
         try await assertAcceptedUploadMoveRetry(.renameOnly)
     }
@@ -684,7 +688,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         case guardedServerEdit
     }
 
-    private func assertAcceptedUploadMoveRetry(_ moveRequest: PendingUploadMoveRequest) async throws {
+    private func assertAcceptedUploadMoveRetry(
+        _ moveRequest: PendingUploadMoveRequest,
+        baseVersionFromFolderListing: Bool = false
+    ) async throws {
         let account = Self.account
         let dbManager = Self.dbManager
         let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
@@ -812,15 +819,45 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             }
         }
         remoteInterface.downloadError = nil
-        let read = await Enumerator.readServerUrl(
-            relocatedPath,
-            account: account,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager,
-            depth: .target,
-            log: FileProviderLogMock()
-        )
-        XCTAssertNil(read.error)
+        var listedVersions = [NSFileProviderItemVersion]()
+        let readCount = baseVersionFromFolderListing ? 2 : 1
+        for _ in 0 ..< readCount {
+            let read = await Enumerator.readServerUrl(
+                baseVersionFromFolderListing ? account.davFilesUrl : relocatedPath,
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                depth: baseVersionFromFolderListing ? .targetAndDirectChildren : .target,
+                log: FileProviderLogMock()
+            )
+            XCTAssertNil(read.error)
+            if baseVersionFromFolderListing {
+                let listedMetadata = try XCTUnwrap(read.metadatas?.first { $0.ocId == original.ocId })
+                let listedItems = try await [listedMetadata].toFileProviderItems(
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: reopened,
+                    log: FileProviderLogMock()
+                )
+                let listedItem = try XCTUnwrap(listedItems.first)
+                XCTAssertEqual(listedItem.metadata.remotePath(), relocatedPath)
+                listedVersions.append(listedItem.itemVersion)
+            }
+        }
+        if baseVersionFromFolderListing {
+            let downloadRead = await Enumerator.readServerUrl(
+                account.davFilesUrl,
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                expectedDirectoryOcId: rootItem.identifier,
+                depth: .targetAndDirectChildren,
+                log: FileProviderLogMock()
+            )
+            XCTAssertNil(downloadRead.error)
+            let listedDownload = try XCTUnwrap(downloadRead.metadatas?.first { $0.ocId == original.ocId })
+            XCTAssertEqual(listedDownload.etag, acceptedETag)
+        }
 
         let currentItem = await Item.storedItem(
             identifier: originalItem.itemIdentifier,
@@ -832,6 +869,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let current = try XCTUnwrap(currentItem)
         XCTAssertEqual(current.metadata.remotePath(), relocatedPath)
         XCTAssertEqual(current.parentItemIdentifier, .rootContainer)
+        for version in listedVersions {
+            XCTAssertEqual(version.metadataVersion, current.itemVersion.metadataVersion)
+            XCTAssertEqual(version.contentVersion, current.itemVersion.contentVersion)
+        }
         if moveRequest == .guardedServerEdit {
             XCTAssertEqual(current.metadata.etag, acceptedETag)
             XCTAssertEqual(current.metadata.uploadRecovery?.conflictNeedsRefresh, false)
@@ -926,7 +967,9 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
 
         let baseVersion: NSFileProviderItemVersion
-        if moveRequest == .legacyReplay {
+        if let latestListedVersion = listedVersions.last {
+            baseVersion = latestListedVersion
+        } else if moveRequest == .legacyReplay {
             let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             baseVersion = NSFileProviderItemVersion(
                 contentVersion: originalItem.itemVersion.contentVersion,
