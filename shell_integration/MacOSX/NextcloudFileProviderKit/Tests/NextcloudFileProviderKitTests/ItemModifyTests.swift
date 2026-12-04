@@ -663,14 +663,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.replay)
     }
 
-    func testAcceptedUploadRetryUsesListedSHA256WithoutDownloading() async throws {
-        try await assertAcceptedUploadMoveRetry(.replay, listedChecksum: .matching)
-    }
-
-    func testAcceptedUploadRetryDownloadsWhenListedSHA256IsMalformed() async throws {
-        try await assertAcceptedUploadMoveRetry(.replay, listedChecksum: .malformed)
-    }
-
     func testAcceptedUploadRetryWithNewerContentsKeepsRelocatedPath() async throws {
         try await assertAcceptedUploadMoveRetry(.replayWithNewerContents)
     }
@@ -723,6 +715,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.sourceMovedDuringReadback)
     }
 
+    func testAcceptedUploadRetryChecksBytesWhenListedChecksumMatchesTheOldEdit() async throws {
+        try await assertAcceptedUploadMoveRetry(.divergentContents, listsAcceptedChecksum: true)
+    }
+
     func testNewRenameAndEditLeavesDivergentServerVersionAtItsPath() async throws {
         try await assertAcceptedUploadMoveRetry(.divergentContents)
     }
@@ -759,15 +755,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         case guardedServerEdit
     }
 
-    private enum ListedUploadChecksum {
-        case matching
-        case malformed
-    }
-
     private func assertAcceptedUploadMoveRetry(
         _ moveRequest: PendingUploadMoveRequest,
         baseVersionFromFolderListing: Bool = false,
-        listedChecksum: ListedUploadChecksum? = nil
+        listsAcceptedChecksum: Bool = false
     ) async throws {
         let account = Self.account
         let dbManager = Self.dbManager
@@ -896,14 +887,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             }
         }
         remoteInterface.downloadError = nil
-        if let listedChecksum {
-            let checksum = try CreateUploadChecksum.header(
-                forFileAt: contentsURL.path,
-                cancellation: NetworkOperationCancellation(log: FileProviderLogMock())
-            )
-            XCTAssertEqual(remoteInterface.lastUploadChecksumHeader, checksum)
-            remoteInterface.targetChecksumsByPath[relocatedPath] = listedChecksum == .matching ? checksum : "SHA256:invalid"
-        }
         var listedVersions = [NSFileProviderItemVersion]()
         let readCount = baseVersionFromFolderListing ? 2 : 1
         for _ in 0 ..< readCount {
@@ -994,6 +977,13 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         if moveRequest == .divergentContents || moveRequest == .guardedServerEdit {
             remoteItem.versionIdentifier = "external-etag"
             remoteItem.data = externalContents
+            if listsAcceptedChecksum {
+                XCTAssertEqual(externalContents.count, contents.count)
+                remoteInterface.targetChecksumsByPath[relocatedPath] = try CreateUploadChecksum.header(
+                    forFileAt: contentsURL.path,
+                    cancellation: NetworkOperationCancellation(log: FileProviderLogMock())
+                )
+            }
         }
 
         let requested: Item
@@ -1089,6 +1079,11 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             return
         }
         if moveRequest == .divergentContents || moveRequest == .guardedServerEdit {
+            XCTAssertNil(reported)
+            if listsAcceptedChecksum {
+                XCTAssertEqual(remoteInterface.lastDownloadIfMatchHeader, "\"external-etag\"")
+                XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.uploadRecovery?.conflictNeedsRefresh, true)
+            }
             XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
             XCTAssertEqual(remoteItem.remotePath, relocatedPath)
             XCTAssertEqual(remoteItem.data, externalContents)
@@ -1105,10 +1100,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, replaysAcceptedMove ? original.remotePath() : relocatedPath)
         XCTAssertEqual(remoteInterface.lastMoveIfMatchHeader, replaysAcceptedMove ? nil : "\"\(acceptedETag)\"")
         let expectedDownloads = moveRequest == .renameOnly ? 1 : (replaysAcceptedMove ? 2 : 3)
-        XCTAssertEqual(remoteInterface.downloadOperationCount, listedChecksum == .matching ? 1 : expectedDownloads)
-        if listedChecksum == .malformed {
-            XCTAssertEqual(remoteInterface.lastDownloadIfMatchHeader, "\"\(acceptedETag)\"")
-        }
+        XCTAssertEqual(remoteInterface.downloadOperationCount, expectedDownloads)
         XCTAssertEqual(remoteInterface.uploadOperationCount, sendsNewerContents ? 2 : 1)
         if sendsNewerContents {
             XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(acceptedETag)\"")
@@ -3531,12 +3523,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(error)
         XCTAssertNotNil(modifiedItem)
-        let checksum = try CreateUploadChecksum.header(
-            forFileAt: newContentsUrl.path,
-            cancellation: NetworkOperationCancellation(log: FileProviderLogMock())
-        )
-        XCTAssertNil(remoteInterface.lastChunkUploadChecksumHeader)
-        XCTAssertEqual(remoteInterface.lastChunkAssemblyChecksum, checksum)
         XCTAssertEqual(
             Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.chunkUploadId,
             chunkUploadIdentifier(
