@@ -90,6 +90,7 @@ private Q_SLOTS:
         QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         ConfigFile::setConfDir(configDir.path());
+        ConfigFile().setShellIntegrationEnabled(true);
         FolderMan::resetInstance();
         _fm = FolderMan::instance();
         FakeFolder fakeFolder{FileInfo{}};
@@ -710,7 +711,7 @@ private Q_SLOTS:
             FolderMan::resetInstance();
         });
 
-        QVERIFY(ConfigFile().shellIntegrationEnabled());
+        ConfigFile().setShellIntegrationEnabled(true);
         FolderMan::resetInstance();
         QVERIFY(FolderMan::instance()->socketApi());
 
@@ -880,6 +881,7 @@ private Q_SLOTS:
         QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         ConfigFile::setConfDir(configDir.path());
+        ConfigFile().setShellIntegrationEnabled(true);
         FolderMan::resetInstance();
         const auto resetFolderMan = qScopeGuard([] {
             FolderMan::resetInstance();

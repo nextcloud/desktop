@@ -73,6 +73,7 @@ private Q_SLOTS:
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QVERIFY(_configDir.isValid());
         ConfigFile::setConfDir(_configDir.path());
+        ConfigFile().setShellIntegrationEnabled(true);
     }
 
     void chosenLocationReceivesTheArchive()
