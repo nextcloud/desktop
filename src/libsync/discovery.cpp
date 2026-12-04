@@ -34,6 +34,11 @@ constexpr const char *editorNamesForDelayedUpload[] = {"PowerPDF"};
 constexpr const char *fileExtensionsToCheckIfOpenForSigning[] = {".pdf"};
 constexpr auto delayIntervalForSyncRetryForOpenedForSigningFilesSeconds = 60;
 constexpr auto delayIntervalForSyncRetryForFilesExceedQuotaSeconds = 60;
+
+constexpr bool isVirtualFileType(CSyncEnums::ItemType type)
+{
+    return type == ItemTypeVirtualFile || type == ItemTypeVirtualFileDownload || type == ItemTypeVirtualFileDehydration;
+}
 }
 
 namespace OCC {
@@ -2055,13 +2060,9 @@ void ProcessDirectoryJob::processFileFinalize(
 #endif
     }
 
-    if (item->_instruction == CSyncEnums::CSYNC_INSTRUCTION_NONE &&
-        !item->isDirectory() &&
-        _discoveryData->_syncOptions._vfs &&
-        _discoveryData->_syncOptions._vfs->mode() == OCC::Vfs::Off &&
-        (item->_type == CSyncEnums::ItemTypeVirtualFile ||
-         item->_type == CSyncEnums::ItemTypeVirtualFileDownload ||
-         item->_type == CSyncEnums::ItemTypeVirtualFileDehydration)) {
+    const auto &vfs = _discoveryData->_syncOptions._vfs;
+    const auto vfsIsOff = vfs && vfs->mode() == Vfs::Off;
+    if (item->_instruction == CSYNC_INSTRUCTION_NONE && vfsIsOff && isVirtualFileType(item->_type)) {
         item->_instruction = CSyncEnums::CSYNC_INSTRUCTION_UPDATE_METADATA;
         item->_direction = SyncFileItem::Down;
         item->_type = CSyncEnums::ItemTypeFile;
@@ -2118,12 +2119,8 @@ void ProcessDirectoryJob::processFileFinalize(
         recurse = false;
     }
 
-    if (!(item->isDirectory() ||
-          (!_discoveryData->_syncOptions._vfs || _discoveryData->_syncOptions._vfs->mode() != OCC::Vfs::Off) ||
-          item->_type != CSyncEnums::ItemTypeVirtualFile ||
-          item->_type != CSyncEnums::ItemTypeVirtualFileDownload ||
-          item->_type != CSyncEnums::ItemTypeVirtualFileDehydration)) {
-        qCCritical(lcDisco()) << "wong item type for" << item->_file << item->_type;
+    if (vfsIsOff && isVirtualFileType(item->_type)) {
+        qCCritical(lcDisco()) << "Virtual file type with VFS disabled for" << item->_file << item->_type;
         Q_ASSERT(false);
     }
 
