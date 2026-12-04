@@ -664,17 +664,22 @@ public extension Item {
 
             let shouldClearLockToken = error.isPreconditionFailedError || error.isLockedError || error.isNotFoundError
             var serverVersionConflict = ifMatch != nil && error.isPreconditionFailedError
-            if serverVersionConflict, let ifMatch, metadata.lockToken != nil {
+            var verifiedRemotePath: String?
+            if serverVersionConflict, let ifMatch, metadata.lockToken != nil || metadata.uploadRecovery != nil {
                 let expectedOcId = metadata.ocId
-                // Either the lock or the ETag may have failed the write condition.
-                serverVersionConflict = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+                // A stale lock or a relocated file can also fail the write condition.
+                let versionChanged = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation -> Bool? in
                     let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: registerTask)
                     guard let file = source.file,
                           file.ocId == expectedOcId,
                           !file.directory,
                           let etag = Self.usableUploadETag(file.etag)
-                    else { return false }
+                    else { return nil }
                     return !etag.utf8.elementsEqual(ifMatch.utf8)
+                }
+                serverVersionConflict = versionChanged == true
+                if versionChanged != nil {
+                    verifiedRemotePath = remotePath
                 }
             }
             let recovery = if serverVersionConflict {
@@ -682,13 +687,18 @@ public extension Item {
             } else {
                 metadata.uploadRecovery
             }
-            dbManager.recordUploadFailure(
+            let recordedFailure = dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: error.errorDescription,
                 staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
                 serverVersionConflict: serverVersionConflict,
+                verifiedRemotePath: verifiedRemotePath,
                 recovery: recovery
-            )
+            ) != nil
+            if verifiedRemotePath != nil, !recordedFailure {
+                signalUploadReconciliation(for: domain)
+                return (nil, Self.uploadVerificationRetryError(progress: progress))
+            }
 
             // Enumeration can now publish the conflicting server version.
             if serverVersionConflict {
@@ -707,16 +717,11 @@ public extension Item {
                 }
             }
 
-            // Remote path gone — parent renamed on another client while the file was
-            // open. Clear any stale lock token and signal the working set enumerator
-            // so the system discovers the new path before retrying. Return
-            // cannotSynchronize rather than noSuchItem: the file still exists on the
-            // server at a different location.
+            // A missing path can mean the item moved. Refresh its location before retrying.
             if error.isNotFoundError {
-                if let domain, let manager = NSFileProviderManager(for: domain) {
-                    Task {
-                        try? await manager.signalEnumerator(for: .workingSet)
-                    }
+                signalUploadReconciliation(for: domain)
+                if metadata.uploadRecovery != nil {
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
                 }
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }

@@ -1527,6 +1527,134 @@ struct EnumeratorPersistenceTests {
         #expect(remote.uploadOperationCount == 1)
     }
 
+    @Test(arguments: [404, 412])
+    func supersedingUploadRetriesWhenTheSourceMovesBeforeConditionalPUT(statusCode: Int) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let acceptedBytes = Data("Accepted edit".utf8)
+        let newerBytes = Data("Newer local edit".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let oldParentPath = folder.remotePath
+        let oldFilePath = file.remotePath
+        let newParentPath = account.davFilesUrl + "/relocated-folder"
+        let newFilePath = newParentPath + "/" + file.name
+        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) {
+            .failOnConflict
+        } else {
+            []
+        }
+        remote.omitUploadETag = true
+        remote.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        file.versionIdentifier = "file-v2"
+
+        let (_, firstError) = try await uploadEdit(
+            metadata: original,
+            contents: acceptedBytes,
+            modifiedAt: modifiedAt,
+            options: options
+        )
+
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        let acceptedDigest = try #require(pending.acceptedUploadDigest)
+        remote.downloadError = nil
+        remote.omitUploadETag = false
+
+        let (reported, error): (Item?, Error?)
+        do {
+            remote.uploadHandler = { [weak remote, manager, account] in
+                guard let remote else { return }
+                #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+                let (_, _, moveError) = await remote.move(
+                    remotePathSource: oldParentPath,
+                    remotePathDestination: newParentPath,
+                    account: account
+                )
+                #expect(moveError == .success)
+                #expect(remote.item(remotePath: oldFilePath, account: account.ncKitAccount) == nil)
+                #expect(remote.item(remotePath: newFilePath, account: account.ncKitAccount)?.identifier == original.ocId)
+                let read = await Enumerator.readServerUrl(
+                    account.davFilesUrl,
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: manager,
+                    log: FileProviderLogMock()
+                )
+                #expect(read.error == nil)
+                #expect(manager.itemMetadata(ocId: original.ocId)?.remotePath() == newFilePath)
+                remote.uploadError = NKError(statusCode: statusCode, fallbackDescription: "The upload target no longer exists.")
+            }
+            defer {
+                remote.uploadHandler = nil
+                remote.uploadError = nil
+            }
+            (reported, error) = try await uploadEdit(
+                metadata: pending,
+                contents: newerBytes,
+                modifiedAt: modifiedAt,
+                options: options
+            )
+        }
+
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        let moved = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(moved.remotePath() == newFilePath)
+        #expect(moved.acceptedUploadDigest == acceptedDigest)
+        #expect(moved.uploadRecovery?.conflictNeedsRefresh == nil)
+        #expect(file.data == acceptedBytes)
+        #expect(remote.uploadOperationCount == 2)
+
+        remote.uploadResponseETag = "file-v3"
+        let (retried, retryError) = try await uploadEdit(
+            metadata: moved,
+            contents: newerBytes,
+            modifiedAt: modifiedAt,
+            options: options
+        )
+
+        #expect(retryError == nil)
+        #expect(retried?.metadata.remotePath() == newFilePath)
+        #expect(retried?.metadata.etag == "file-v3")
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.uploadOperationCount == 3)
+        #expect(file.data == newerBytes)
+    }
+
+    @Test func guardedUploadReportsChangedVersionForSameItemWithoutALock() async throws {
+        var stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        stored.session = UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier()
+        manager.addItemMetadata(stored)
+        let serverContents = Data("Concurrent server edit".utf8)
+        file.data = serverContents
+        file.versionIdentifier = "other-edit"
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) {
+            .failOnConflict
+        } else {
+            []
+        }
+
+        let (reported, error) = try await uploadEdit(
+            metadata: stored,
+            contents: Data("Newer local edit".utf8),
+            modifiedAt: Date(),
+            options: options
+        )
+
+        #expect(reported == nil)
+        if #available(macOS 26.0, *) {
+            #expect(error as? NSFileProviderError == NSFileProviderError(.localVersionConflictingWithServer))
+        } else {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.lastUploadIfMatchHeader == "\"\(stored.etag)\"")
+        #expect(remote.lastUploadIfHeader == nil)
+        let afterFailure = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(afterFailure.uploadRecovery?.conflictNeedsRefresh == true)
+        #expect(!afterFailure.hasPendingUpload)
+        #expect(file.data == serverContents)
+    }
+
     @Test(arguments: [true, false])
     func uploadCompletesAfterParentRenameOnlyWithMatchingIdentity(matchesIdentity: Bool) async throws {
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
