@@ -28,6 +28,9 @@
 
 #include "owncloudpropagator.h"
 
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
+
 namespace
 {
 constexpr const char *editorNamesForDelayedUpload[] = {"PowerPDF"};
@@ -686,20 +689,31 @@ void ProcessDirectoryJob::processFile(PathTuple path,
     processFileAnalyzeLocalInfo(item, path, localEntry, serverEntry, dbEntry, _queryServer);
 }
 
-// Compute the checksum of the given file and assign the result in item->_checksumHeader
-// Returns true if the checksum was successfully computed
-static bool computeLocalChecksum(const QByteArray &header, const QString &path, const SyncFileItemPtr &item)
+void ProcessDirectoryJob::computeLocalChecksum(const QByteArray &header,
+                                               const QString &path,
+                                               const SyncFileItemPtr &item,
+                                               const std::function<void(bool)> &done)
 {
-    auto type = parseChecksumHeaderType(header);
-    if (!type.isEmpty()) {
-        // TODO: compute async?
-        QByteArray checksum = ComputeChecksum::computeNowOnFile(path, type);
-        if (!checksum.isEmpty()) {
-            item->_checksumHeader = makeChecksumHeader(type, checksum);
-            return true;
-        }
+    const auto type = parseChecksumHeaderType(header);
+    if (type.isEmpty()) {
+        done(false);
+        return;
     }
-    return false;
+
+    _pendingAsyncJobs++;
+    const auto watcher = new QFutureWatcher<QByteArray>(this);
+    connect(watcher, &QFutureWatcher<QByteArray>::finished, this, [=, this] {
+        watcher->deleteLater();
+        const auto checksum = watcher->result();
+        const auto computed = !checksum.isEmpty();
+        if (computed) {
+            item->_checksumHeader = makeChecksumHeader(type, checksum);
+        }
+        done(computed);
+        _pendingAsyncJobs--;
+        QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
+    });
+    watcher->setFuture(QtConcurrent::run(&ComputeChecksum::computeNowOnFile, path, type));
 }
 
 void ProcessDirectoryJob::postProcessServerNew(const SyncFileItemPtr &item,
@@ -1300,89 +1314,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     _childModified |= serverModified;
 
     auto finalize = [&] {
-        bool recurse = item->isDirectory() || localEntry.isDirectory || serverEntry.isDirectory;
-        // Even if we have a local directory: If the remote is a file that's propagated as a
-        // conflict we don't need to recurse into it. (local c1.owncloud, c1/ ; remote: c1)
-        if (item->_instruction == CSYNC_INSTRUCTION_CONFLICT && !item->isDirectory()) {
-            recurse = false;
-        }
-        if (_queryLocal != NormalQuery && _queryServer != NormalQuery) {
-            recurse = false;
-        }
-
-        if (localEntry.isPermissionsInvalid) {
-            recurse = true;
-        }
-
-        if ((item->_direction == SyncFileItem::Down || item->_instruction == CSYNC_INSTRUCTION_CONFLICT || item->_instruction == CSYNC_INSTRUCTION_NEW || item->_instruction == CSYNC_INSTRUCTION_SYNC) &&
-                item->_direction != SyncFileItem::Up &&
-                (item->_modtime <= 0 || item->_modtime >= 0xFFFFFFFF)) {
-            item->_instruction = CSYNC_INSTRUCTION_ERROR;
-            item->_errorString = tr("Cannot sync due to invalid modification time");
-            item->_status = SyncFileItem::Status::NormalError;
-        }
-
-        if (const auto folderQuota = folderBytesAvailable(item,
-                                                          serverEntry.isValid() ? FolderQuota::ServerEntry::Valid
-                                                                                : FolderQuota::ServerEntry::Invalid);
-            item->_size > folderQuota
-            && folderQuota > -1) {
-
-            qCInfo(lcDisco) << "Quota exceeded for item:" << item->_file
-                             << "- item bytes used:" << item->_size
-                             << "- folder bytes available: " << folderQuota;
-
-            item->_instruction = CSYNC_INSTRUCTION_ERROR;
-            if (_currentFolder._server.isEmpty()) {
-                item->_errorString = tr("Upload of %1 exceeds %2 of space left in personal files.").arg(Utility::octetsToString(item->_size),
-                                                                                                        Utility::octetsToString(folderQuota));
-            } else {
-                item->_errorString = tr("Upload of %1 exceeds %2 of space left in folder %3.").arg(Utility::octetsToString(item->_size),
-                                                                                                   Utility::octetsToString(folderQuota),
-                                                                                                   _currentFolder._server);
-            }
-
-            item->_status = SyncFileItem::Status::NormalError;
-            _discoveryData->_anotherSyncNeeded = true;
-            _discoveryData->_filesNeedingScheduledSync.insert(path._original, delayIntervalForSyncRetryForFilesExceedQuotaSeconds);
-        }
-
-        if (item->_type != CSyncEnums::ItemTypeVirtualFile) {
-            const auto foundEditorsKeepingFileBusy = queryEditorsKeepingFileBusy(item, path);
-            if (!foundEditorsKeepingFileBusy.isEmpty()) {
-                item->_instruction = CSYNC_INSTRUCTION_ERROR;
-                const auto editorsString = foundEditorsKeepingFileBusy.join(", ");
-                qCInfo(lcDisco) << "Failed, because it is open in the editor." << item->_file << "direction" << item->_direction << editorsString;
-                item->_errorString = tr("Could not upload file, because it is open in \"%1\".").arg(editorsString);
-                item->_status = SyncFileItem::Status::SoftError;
-                _discoveryData->_anotherSyncNeeded = true;
-                _discoveryData->_filesNeedingScheduledSync.insert(path._original, delayIntervalForSyncRetryForOpenedForSigningFilesSeconds);
-            }
-        }
-
-        if (dbEntry.isValid() && item->isDirectory()) {
-            item->_e2eEncryptionStatus = EncryptionStatusEnums::fromDbEncryptionStatus(dbEntry._e2eEncryptionStatus);
-            if (item->isEncrypted()) {
-                item->_e2eEncryptionServerCapability = EncryptionStatusEnums::fromEndToEndEncryptionApiVersion(_discoveryData->_account->capabilities().clientSideEncryptionVersion());
-            }
-            Q_ASSERT(item->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::Encrypted);
-            if (item->_e2eEncryptionStatusRemote != SyncFileItem::EncryptionStatus::NotEncrypted) {
-                Q_ASSERT(item->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::NotEncrypted);
-            }
-        }
-
-        if (localEntry.isPermissionsInvalid && item->_instruction == CSyncEnums::CSYNC_INSTRUCTION_NONE) {
-            item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
-            item->_direction = SyncFileItem::Down;
-        }
-
-        item->isPermissionsInvalid = localEntry.isPermissionsInvalid;
-
-        auto recurseQueryLocal = _queryLocal == ParentNotChanged ? ParentNotChanged : localEntry.isDirectory || item->_instruction == CSYNC_INSTRUCTION_RENAME ? NormalQuery : ParentDontExist;
-        if (item->isDirectory() && serverEntry.isValid() && dbEntry.isValid() && serverEntry.etag == dbEntry._etag && serverEntry.remotePerm == dbEntry._remotePerm) {
-            recurseQueryServer = ParentNotChanged;
-        }
-        processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
+        processFileAnalyzeLocalInfoFinalize(item, path, localEntry, serverEntry, dbEntry, recurseQueryServer);
     };
 
     if (localEntry.type == ItemTypeSkipError) {
@@ -1582,11 +1514,14 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             // check #4754 #4755
             bool isEmlFile = path._original.endsWith(QLatin1String(".eml"), Qt::CaseInsensitive);
             if (isEmlFile && dbEntry._fileSize == localEntry.size && !dbEntry._checksumHeader.isEmpty()) {
-                if (computeLocalChecksum(dbEntry._checksumHeader, _discoveryData->_localDir + path._local, item)
-                        && item->_checksumHeader == dbEntry._checksumHeader) {
-                    qCInfo(lcDisco) << "NOTE: Checksums are identical, file did not actually change: " << path._local;
-                    item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
-                }
+                computeLocalChecksum(dbEntry._checksumHeader, _discoveryData->_localDir + path._local, item, [=, this](bool computed) {
+                    if (computed && item->_checksumHeader == dbEntry._checksumHeader) {
+                        qCInfo(lcDisco) << "NOTE: Checksums are identical, file did not actually change: " << path._local;
+                        item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+                    }
+                    processFileAnalyzeLocalInfoFinalize(item, path, localEntry, serverEntry, dbEntry, recurseQueryServer);
+                });
+                return;
             }
         }
 
@@ -1639,21 +1574,6 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         return;
     }
 
-    auto postProcessLocalNew = [item, localEntry, path, this]() {
-        if (localEntry.isVirtualFile) {
-            const bool isPlaceHolder = _discoveryData->_syncOptions._vfs->isDehydratedPlaceholder(_discoveryData->_localDir + path._local);
-            if (isPlaceHolder) {
-                qCWarning(lcDisco) << "Wiping virtual file without db entry for" << path._local;
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
-                item->_direction = SyncFileItem::Down;
-            } else {
-                qCWarning(lcDisco) << "Virtual file without db entry for" << path._local
-                                   << "but looks odd, keeping";
-                item->_instruction = CSYNC_INSTRUCTION_IGNORE;
-            }
-        }
-    };
-
     // Check if it is a move
     OCC::SyncJournalFileRecord base;
     if (!_discoveryData->_statedb->getFileRecordByInode(localEntry.inode, &base)) {
@@ -1693,25 +1613,63 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             return false;
         }
 
-        // Verify the checksum where possible
-        if (!base._checksumHeader.isEmpty() && item->_type == ItemTypeFile && base._type == ItemTypeFile) {
-            if (computeLocalChecksum(base._checksumHeader, _discoveryData->_localDir + path._original, item)) {
+        return true;
+    };
+    const auto isMoveCandidate = moveCheck();
+
+    // Verify the checksum where possible
+    if (isMoveCandidate && !base._checksumHeader.isEmpty() && item->_type == ItemTypeFile && base._type == ItemTypeFile) {
+        computeLocalChecksum(base._checksumHeader, _discoveryData->_localDir + path._original, item, [=, this](bool computed) {
+            auto checksumsMatch = true;
+            if (computed) {
                 qCInfo(lcDisco) << "checking checksum of potential rename " << path._original << item->_checksumHeader << base._checksumHeader;
                 if (item->_checksumHeader != base._checksumHeader) {
                     qCInfo(lcDisco) << "Not a move, checksums differ";
-                    return false;
+                    checksumsMatch = false;
                 }
             }
-        }
+            processFileAnalyzeLocalMove(item, path, localEntry, serverEntry, dbEntry, base, checksumsMatch, noServerEntry, recurseQueryServer);
+        });
+        return;
+    }
 
-        if (_discoveryData->isRenamed(originalPath)) {
-            qCInfo(lcDisco) << "Not a move, base path already renamed";
-            return false;
-        }
+    processFileAnalyzeLocalMove(item, path, localEntry, serverEntry, dbEntry, base, isMoveCandidate, noServerEntry, recurseQueryServer);
+}
 
-        return true;
+void ProcessDirectoryJob::processFileAnalyzeLocalMove(const SyncFileItemPtr &item,
+                                                      PathTuple path,
+                                                      const LocalInfo &localEntry,
+                                                      const RemoteInfo &serverEntry,
+                                                      const SyncJournalFileRecord &dbEntry,
+                                                      const SyncJournalFileRecord &base,
+                                                      bool isMoveCandidate,
+                                                      bool noServerEntry,
+                                                      QueryMode recurseQueryServer)
+{
+    auto finalize = [&] {
+        processFileAnalyzeLocalInfoFinalize(item, path, localEntry, serverEntry, dbEntry, recurseQueryServer);
     };
-    const auto isMove = moveCheck();
+
+    auto postProcessLocalNew = [item, localEntry, path, this]() {
+        if (localEntry.isVirtualFile) {
+            const bool isPlaceHolder = _discoveryData->_syncOptions._vfs->isDehydratedPlaceholder(_discoveryData->_localDir + path._local);
+            if (isPlaceHolder) {
+                qCWarning(lcDisco) << "Wiping virtual file without db entry for" << path._local;
+                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->_direction = SyncFileItem::Down;
+            } else {
+                qCWarning(lcDisco) << "Virtual file without db entry for" << path._local << "but looks odd, keeping";
+                item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+            }
+        }
+    };
+
+    const auto originalPath = base.path();
+    const auto isBaseRenamed = isMoveCandidate && _discoveryData->isRenamed(originalPath);
+    if (isBaseRenamed) {
+        qCInfo(lcDisco) << "Not a move, base path already renamed";
+    }
+    const auto isMove = isMoveCandidate && !isBaseRenamed;
     const auto isStaleVirtualDirectory = localEntry.type == ItemTypeVirtualDirectory && noServerEntry;
     const auto isE2eeMove = isMove && (base.isE2eEncrypted() || isInsideEncryptedTree());
     const auto isCfApiVfsMode = _discoveryData->_syncOptions._vfs && _discoveryData->_syncOptions._vfs->mode() == Vfs::WindowsCfApi;
@@ -1898,6 +1856,95 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     }
 
     finalize();
+}
+
+void ProcessDirectoryJob::processFileAnalyzeLocalInfoFinalize(const SyncFileItemPtr &item,
+                                                              const PathTuple &path,
+                                                              const LocalInfo &localEntry,
+                                                              const RemoteInfo &serverEntry,
+                                                              const SyncJournalFileRecord &dbEntry,
+                                                              QueryMode recurseQueryServer)
+{
+    bool recurse = item->isDirectory() || localEntry.isDirectory || serverEntry.isDirectory;
+    // Even if we have a local directory: If the remote is a file that's propagated as a
+    // conflict we don't need to recurse into it. (local c1.owncloud, c1/ ; remote: c1)
+    if (item->_instruction == CSYNC_INSTRUCTION_CONFLICT && !item->isDirectory()) {
+        recurse = false;
+    }
+    if (_queryLocal != NormalQuery && _queryServer != NormalQuery) {
+        recurse = false;
+    }
+
+    if (localEntry.isPermissionsInvalid) {
+        recurse = true;
+    }
+
+    if ((item->_direction == SyncFileItem::Down || item->_instruction == CSYNC_INSTRUCTION_CONFLICT || item->_instruction == CSYNC_INSTRUCTION_NEW
+         || item->_instruction == CSYNC_INSTRUCTION_SYNC)
+        && item->_direction != SyncFileItem::Up && (item->_modtime <= 0 || item->_modtime >= 0xFFFFFFFF)) {
+        item->_instruction = CSYNC_INSTRUCTION_ERROR;
+        item->_errorString = tr("Cannot sync due to invalid modification time");
+        item->_status = SyncFileItem::Status::NormalError;
+    }
+
+    if (const auto folderQuota = folderBytesAvailable(item, serverEntry.isValid() ? FolderQuota::ServerEntry::Valid : FolderQuota::ServerEntry::Invalid);
+        item->_size > folderQuota && folderQuota > -1) {
+        qCInfo(lcDisco) << "Quota exceeded for item:" << item->_file << "- item bytes used:" << item->_size << "- folder bytes available: " << folderQuota;
+
+        item->_instruction = CSYNC_INSTRUCTION_ERROR;
+        if (_currentFolder._server.isEmpty()) {
+            item->_errorString =
+                tr("Upload of %1 exceeds %2 of space left in personal files.").arg(Utility::octetsToString(item->_size), Utility::octetsToString(folderQuota));
+        } else {
+            item->_errorString = tr("Upload of %1 exceeds %2 of space left in folder %3.")
+                                     .arg(Utility::octetsToString(item->_size), Utility::octetsToString(folderQuota), _currentFolder._server);
+        }
+
+        item->_status = SyncFileItem::Status::NormalError;
+        _discoveryData->_anotherSyncNeeded = true;
+        _discoveryData->_filesNeedingScheduledSync.insert(path._original, delayIntervalForSyncRetryForFilesExceedQuotaSeconds);
+    }
+
+    if (item->_type != CSyncEnums::ItemTypeVirtualFile) {
+        const auto foundEditorsKeepingFileBusy = queryEditorsKeepingFileBusy(item, path);
+        if (!foundEditorsKeepingFileBusy.isEmpty()) {
+            item->_instruction = CSYNC_INSTRUCTION_ERROR;
+            const auto editorsString = foundEditorsKeepingFileBusy.join(", ");
+            qCInfo(lcDisco) << "Failed, because it is open in the editor." << item->_file << "direction" << item->_direction << editorsString;
+            item->_errorString = tr("Could not upload file, because it is open in \"%1\".").arg(editorsString);
+            item->_status = SyncFileItem::Status::SoftError;
+            _discoveryData->_anotherSyncNeeded = true;
+            _discoveryData->_filesNeedingScheduledSync.insert(path._original, delayIntervalForSyncRetryForOpenedForSigningFilesSeconds);
+        }
+    }
+
+    if (dbEntry.isValid() && item->isDirectory()) {
+        item->_e2eEncryptionStatus = EncryptionStatusEnums::fromDbEncryptionStatus(dbEntry._e2eEncryptionStatus);
+        if (item->isEncrypted()) {
+            item->_e2eEncryptionServerCapability =
+                EncryptionStatusEnums::fromEndToEndEncryptionApiVersion(_discoveryData->_account->capabilities().clientSideEncryptionVersion());
+        }
+        Q_ASSERT(item->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::Encrypted);
+        if (item->_e2eEncryptionStatusRemote != SyncFileItem::EncryptionStatus::NotEncrypted) {
+            Q_ASSERT(item->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::NotEncrypted);
+        }
+    }
+
+    if (localEntry.isPermissionsInvalid && item->_instruction == CSyncEnums::CSYNC_INSTRUCTION_NONE) {
+        item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+        item->_direction = SyncFileItem::Down;
+    }
+
+    item->isPermissionsInvalid = localEntry.isPermissionsInvalid;
+
+    auto recurseQueryLocal = _queryLocal == ParentNotChanged                       ? ParentNotChanged
+        : localEntry.isDirectory || item->_instruction == CSYNC_INSTRUCTION_RENAME ? NormalQuery
+                                                                                   : ParentDontExist;
+    if (item->isDirectory() && serverEntry.isValid() && dbEntry.isValid() && serverEntry.etag == dbEntry._etag
+        && serverEntry.remotePerm == dbEntry._remotePerm) {
+        recurseQueryServer = ParentNotChanged;
+    }
+    processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
 }
 
 void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, ProcessDirectoryJob::PathTuple path, const LocalInfo &localEntry, const RemoteInfo &serverEntry, const SyncJournalFileRecord &dbEntry)
