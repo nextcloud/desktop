@@ -136,7 +136,6 @@ ApplicationWindow {
 
                     delegate: ConflictDelegate {
                         width: conflictListView.contentItem.width
-                        height: 100
                     }
                 }
             }
