@@ -1332,7 +1332,7 @@ Samuti katkevad kõik hetkel toimivad sünkroonimised.</translation>
         <location filename="../src/gui/accountsettings.cpp" line="1487"/>
         <source>%1 in use</source>
         <extracomment>%1 is the used storage size.</extracomment>
-        <translation>%1 kasutusel</translation>
+        <translation>Kasutusel on %1 </translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1529"/>

@@ -5,6 +5,7 @@
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
+import os
 @testable import TestInterface
 import XCTest
 
@@ -1127,6 +1128,296 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(handedFolder.permissions, "RGD")
         XCTAssertTrue(handedFolder.keepDownloaded)
         XCTAssertEqual(handedFolder.status, Status.downloading.rawValue)
+    }
+
+    ///
+    /// A folder page handed to the observer marks every item of it at its stored revision, so the
+    /// working-set derivation can skip state the system already has.
+    ///
+    func testFolderEnumerationMarksTheHandedOverItems() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+        XCTAssertEqual(observer.items.count, 3)
+
+        for ocId in [remoteFolder.identifier, remoteItemA.identifier, remoteItemB.identifier] {
+            XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: ocId), "\(ocId) was handed over as stored, so it is marked before the observer took the page.")
+        }
+    }
+
+    ///
+    /// Working-set item pages are hand-overs too.
+    ///
+    func testWorkingSetItemEnumerationMarksItsPages() async throws {
+        var downloaded = remoteItemA.toItemMetadata(account: Self.account)
+        downloaded.downloaded = true
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(downloaded)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+        XCTAssertEqual(observer.items.map(\.itemIdentifier.rawValue), [remoteItemA.identifier])
+
+        XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteItemA.identifier))
+        XCTAssertNil(Self.dbManager.revisionsForTesting(ocId: remoteFolder.identifier)?.reported, "The folder was not materialised and not handed over.")
+    }
+
+    ///
+    /// A page for an enumerator the framework invalidated before the page was handed over may never be
+    /// ingested, so it is not marked.
+    ///
+    func testAnInvalidatedEnumerationMarksNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        enumerator.invalidate()
+        try await observer.enumerateItems()
+        XCTAssertEqual(observer.items.count, 3)
+
+        for ocId in [remoteFolder.identifier, remoteItemA.identifier, remoteItemB.identifier] {
+            XCTAssertNil(Self.dbManager.revisionsForTesting(ocId: ocId)?.reported, "\(ocId) must stay pending.")
+        }
+    }
+
+    ///
+    /// A page whose reported state cannot be recorded is not handed over, so the system asks again
+    /// instead of holding state the database does not know it has.
+    ///
+    func testAPageWhoseMarkCannotBeWrittenIsNotHandedOver() async throws {
+        let dbManager = try FilesDatabaseManager(account: Self.account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("unmarkable"), log: FileProviderLogMock())
+        dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+        try dbManager.refuseReportedStateWritesForTesting()
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
+            dbManager: dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+
+        do {
+            try await observer.enumerateItems()
+            XCTFail("The enumeration must fail.")
+        } catch {
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        }
+        XCTAssertTrue(observer.items.isEmpty, "Nothing is handed over.")
+    }
+
+    ///
+    /// A buffered working-set snapshot which differs from state the system received since is left out of
+    /// the batch, so the newer state is not overwritten. A snapshot of the reported state is still delivered.
+    ///
+    func testWorkingSetChangeDeliverySkipsSnapshotsOlderThanTheReportedState() async throws {
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: Self.dbManager.storeIdentity)
+        let anchorKey = try XCTUnwrap(String(data: anchor.rawValue, encoding: .utf8))
+        Self.dbManager.addItemMetadata(rootItem.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        var current = remoteItemA.toItemMetadata(account: Self.account)
+        current.downloaded = true
+        current.syncTime = Date()
+        Self.dbManager.addItemMetadata(current)
+        Self.dbManager.markReported([current])
+        var staleSnapshot = current
+        staleSnapshot.etag = "STALE"
+
+        var equal = remoteItemB.toItemMetadata(account: Self.account)
+        equal.downloaded = true
+        equal.syncTime = Date()
+        Self.dbManager.addItemMetadata(equal)
+        Self.dbManager.markReported([equal])
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        enumerator.changeBuffer.prime(key: anchorKey, finalAnchorRawValue: anchor.rawValue, updated: [staleSnapshot, equal], deleted: [])
+
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges(from: anchor)
+
+        XCTAssertNil(observer.error)
+        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [remoteItemB.identifier])
+        XCTAssertEqual(observer.finishes.count, 1)
+        XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteItemA.identifier), "Delivery does not move the mark.")
+    }
+
+    ///
+    /// A page can deliver and mark newer state while a buffered batch is still being converted. The buffered
+    /// snapshot is checked against the reported state at the hand-over, so it does not overwrite the newer state.
+    ///
+    func testWorkingSetChangeDeliveryChecksTheReportedStateAtTheHandOver() async throws {
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: Self.dbManager.storeIdentity)
+        let anchorKey = try XCTUnwrap(String(data: anchor.rawValue, encoding: .utf8))
+        Self.dbManager.addItemMetadata(rootItem.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        var buffered = remoteItemA.toItemMetadata(account: Self.account)
+        buffered.downloaded = true
+        Self.dbManager.addItemMetadata(buffered)
+        Self.dbManager.markReported([buffered])
+        var newer = buffered
+        newer.etag = "NEWER"
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let dbManager = Self.dbManager
+        let pageDelivered = OSAllocatedUnfairLock(initialState: false)
+        remoteInterface.capabilitiesHandler = { [newer] _, _ in
+            pageDelivered.withLock { delivered in
+                guard !delivered else { return }
+                delivered = true
+                dbManager.addItemMetadata(newer)
+                dbManager.markReported([newer])
+            }
+        }
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        enumerator.changeBuffer.prime(key: anchorKey, finalAnchorRawValue: anchor.rawValue, updated: [buffered], deleted: [])
+
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges(from: anchor)
+
+        XCTAssertTrue(pageDelivered.withLock { $0 }, "The page must land while the batch is converted.")
+        XCTAssertNil(observer.error)
+        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [])
+        XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteItemA.identifier))
+    }
+
+    ///
+    /// Items the system received through a folder page are not reported again as working-set changes; a
+    /// remote change after the hand-over is.
+    ///
+    func testFolderEnumerationHandOverIsNotReportedAsWorkingSetChange() async throws {
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: Self.dbManager.storeIdentity)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        Self.dbManager.addItemMetadata(rootItem.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        let folderEnumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let pageObserver = MockEnumerationObserver(enumerator: folderEnumerator)
+        try await pageObserver.enumerateItems()
+        XCTAssertEqual(pageObserver.items.count, 3)
+        for ocId in [remoteFolder.identifier, remoteItemA.identifier, remoteItemB.identifier] {
+            XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: ocId), "\(ocId) was handed over.")
+        }
+
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let quiet = MockChangeObserver(enumerator: workingSet)
+        try await quiet.enumerateChanges(from: anchor)
+        XCTAssertNil(quiet.error)
+        XCTAssertEqual(quiet.changedItems.map(\.itemIdentifier.rawValue), [], "The system already has the whole page.")
+        XCTAssertEqual(quiet.deletedItemIdentifiers, [])
+
+        remoteItemA.versionIdentifier = "CHANGED"
+        let afterChange = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let changed = MockChangeObserver(enumerator: afterChange)
+        try await changed.enumerateChanges(from: anchor)
+        XCTAssertNil(changed.error)
+        XCTAssertEqual(changed.changedItems.map(\.itemIdentifier.rawValue), [remoteItemA.identifier])
+    }
+
+    ///
+    /// On a paginated server the container row is rewritten on every listing without being handed over.
+    /// Listing an unchanged folder twice must not report the folder as a working-set change.
+    ///
+    func testRelistingAnUnchangedPaginatedFolderReportsNoWorkingSetChange() async throws {
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: Self.dbManager.storeIdentity)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        Self.dbManager.addItemMetadata(rootItem.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        // The system learns the folder itself from the root listing.
+        let rootEnumerator = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: rootEnumerator).enumerateItems()
+        XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteFolder.identifier))
+
+        for _ in 0 ..< 2 {
+            let folderEnumerator = try Enumerator(
+                enumeratedItemIdentifier: .init(remoteFolder.identifier),
+                account: Self.account,
+                remoteInterface: remoteInterface,
+                dbManager: Self.dbManager,
+                log: FileProviderLogMock()
+            )
+            let observer = MockEnumerationObserver(enumerator: folderEnumerator)
+            try await observer.enumerateItems()
+            XCTAssertEqual(observer.items.count, 2, "The paginated listing hands over the children only.")
+        }
+        XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: remoteItemB.identifier))
+
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: workingSet)
+        try await observer.enumerateChanges(from: anchor)
+
+        XCTAssertNil(observer.error)
+        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [])
     }
 
     func testEnumerateFile() async throws {

@@ -211,26 +211,17 @@ void OCUpdater::slotStartInstaller()
         QProcess::startDetached(updateFile, QStringList() << "/S"
                                                           << "/launch");
     } else if(updateFile.endsWith(".msi")) {
-        // When MSIs are installed without gui they cannot launch applications
-        // as they lack the user context. That is why we need to run the client
-        // manually here. We wrap the msiexec and client invocation in a powershell
-        // script because owncloud.exe will be shut down for installation.
-        // | Out-Null forces powershell to wait for msiexec to finish.
-        auto preparePathForPowershell = [](QString path) {
-            path.replace("'", "''");
-
-            return QDir::toNativeSeparators(path);
-        };
-
-        const auto msiLogFile = cfg.msiLogFilePath();
-        QString command = QStringLiteral("&{msiexec /i '%1' /L*V '%2'| Out-Null ; &'%3'}")
-             .arg(preparePathForPowershell(updateFile))
-             .arg(preparePathForPowershell(msiLogFile))
-             .arg(preparePathForPowershell(QCoreApplication::applicationFilePath()));
-
-        QProcess::startDetached("powershell.exe", QStringList{"-Command", command});
+        // The MSI runs with its full UI, so the "Launch" checkbox of its exit dialog
+        // (LaunchApplication in admin/win/msi/Nextcloud.wxs) starts the updated client.
+        QProcess::startDetached(QStringLiteral("msiexec.exe"), msiInstallerArguments(updateFile, cfg.msiLogFilePath()));
     }
     qApp->quit();
+}
+
+QStringList OCUpdater::msiInstallerArguments(const QString &msiFile, const QString &logFile)
+{
+    using namespace Qt::StringLiterals;
+    return {u"/i"_s, QDir::toNativeSeparators(msiFile), u"/L*V"_s, QDir::toNativeSeparators(logFile), u"NC_RELAUNCH_ON_FAILURE=1"_s};
 }
 
 void OCUpdater::checkForUpdate()

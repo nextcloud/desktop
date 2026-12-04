@@ -189,7 +189,6 @@ private Q_SLOTS:
 private:
     // Argument allows user to specify a specific dialog to be raised
     bool raiseFileDetailDialogs(const QString &localPath = {});
-    void setPauseOnAllFoldersHelper(bool pause);
 
     static Systray *_instance;
     Systray();
