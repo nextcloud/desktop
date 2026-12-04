@@ -74,7 +74,8 @@ public:
         TalkNotificationUserAvatarRole,
         ActivityIndexRole,
         ActivityRole,
-        ActivityIntegrationRole
+        ActivityIntegrationRole,
+        PreviewTimestampRole,
     };
     Q_ENUM(DataRole)
 

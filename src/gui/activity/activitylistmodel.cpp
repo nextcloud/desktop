@@ -51,6 +51,18 @@ void sortRowsNewestFirst(QList<int> &rows, const ActivityList &activities)
         return left < right;
     });
 }
+
+QVariantList withRelativePreviewTimes(QVariantList previews)
+{
+    const auto now = QDateTime::currentDateTimeUtc();
+    for (auto &entry : previews) {
+        auto preview = entry.toMap();
+        auto &dateTime = preview[u"dateTime"_s];
+        dateTime = dateTime.isValid() ? Utility::timeAgoInWords(dateTime.toDateTime().toLocalTime(), now) : QString{};
+        entry = std::move(preview);
+    }
+    return previews;
+}
 }
 
 ActivityListModel::ActivityListModel(QObject *parent)
@@ -373,6 +385,8 @@ QVariant ActivityListModel::data(const QModelIndex &index, int role) const
     case PointInTimeRole:
         //return a._id == -1 ? "" : QString("%1 - %2").arg(Utility::timeAgoInWords(a._dateTime.toLocalTime()), a._dateTime.toLocalTime().toString(Qt::DefaultLocaleShortDate));
         return activity._id == -1 ? "" : Utility::timeAgoInWords(activity._dateTime.toLocalTime());
+    case PreviewTimestampRole:
+        return activity._id == -1 ? QVariant{} : QVariant{activity._dateTime};
     case AccountConnectedRole:
         return (accountState && accountState->isConnected());
     case DisplayActions:
@@ -441,12 +455,12 @@ QVariantList ActivityListModel::recentActivityPreviewData(const int limit) const
         result = buildRecentActivityPreviewData(limit);
     }
 
-    return result;
+    return withRelativePreviewTimes(std::move(result));
 }
 
 QVariantList ActivityListModel::notificationPreviewData() const
 {
-    return _notificationPreviewData;
+    return withRelativePreviewTimes(_notificationPreviewData);
 }
 
 QVariantList ActivityListModel::buildRecentActivityPreviewData(const int limit) const
@@ -498,7 +512,7 @@ QVariantList ActivityListModel::recentActivityPreviewDataForRows(const QList<int
             {QStringLiteral("subtitle"), previewText.subtitle},
             {QStringLiteral("icon"), data(modelIndex, IconRole).toString()},
             {QStringLiteral("systemIconName"), activity.recentActivitySystemIconName()},
-            {QStringLiteral("dateTime"), data(modelIndex, PointInTimeRole).toString()},
+            {u"dateTime"_s, data(modelIndex, PreviewTimestampRole)},
             {QStringLiteral("activityIndex"), row},
         });
     }
@@ -543,7 +557,7 @@ QVariantList ActivityListModel::buildNotificationPreviewData() const
             {QStringLiteral("subtitle"), subtitle},
             {QStringLiteral("icon"), data(modelIndex, IconRole).toString()},
             {QStringLiteral("systemIconName"), systemIconName},
-            {QStringLiteral("dateTime"), data(modelIndex, PointInTimeRole).toString()},
+            {u"dateTime"_s, data(modelIndex, PreviewTimestampRole)},
             {QStringLiteral("activityIndex"), row},
             {QStringLiteral("opensSettings"), activity._type == Activity::OpenSettingsNotificationType},
             {QStringLiteral("canDismiss"), activity.isDismissableActivity()},

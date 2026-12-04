@@ -529,6 +529,38 @@ private Q_SLOTS:
         QCOMPARE(previewedFiles(), (QStringList{u"t45.txt"_s, u"t40.txt"_s, u"t40b.txt"_s, u"t35.txt"_s, u"t30.txt"_s}));
     }
 
+    void testPreviewData_whenReadAfterTimeBoundary_agesRefreshed()
+    {
+        constexpr auto secondsUntilActivity = 2;
+
+        const auto model = testingALM();
+        const auto activityTime = QDateTime::currentDateTime().addSecs(secondsUntilActivity);
+        auto syncedFile = testSyncFileItemActivity;
+        syncedFile._dateTime = activityTime;
+        model->addSyncFileItemToActivityList(syncedFile);
+        auto notification = testNotificationActivity;
+        notification._dateTime = activityTime;
+        model->addNotificationToActivityList(notification);
+
+        const auto previewAge = [](const QVariantList &entries) {
+            return entries.value(0).toMap().value(u"dateTime"_s).toString();
+        };
+        const auto liveAge = [&model] {
+            return model->index(0).data(OCC::ActivityListModel::PointInTimeRole).toString();
+        };
+        const auto initialAge = liveAge();
+        QVERIFY(!initialAge.isEmpty());
+        QCOMPARE(previewAge(model->recentActivityPreviewData()), initialAge);
+        QCOMPARE(previewAge(model->notificationPreviewData()), initialAge);
+
+        const auto changes = QSignalSpy(model.data(), &OCC::ActivityListModel::activityListChanged);
+        QTRY_VERIFY(liveAge() != initialAge);
+        QCOMPARE(changes.size(), 0);
+        const auto updatedAge = liveAge();
+        QCOMPARE(previewAge(model->recentActivityPreviewData()), updatedAge);
+        QCOMPARE(previewAge(model->notificationPreviewData()), updatedAge);
+    }
+
     void testRemoveActivities_someListed_removesOnlyThose()
     {
         const auto model = testingALM();
