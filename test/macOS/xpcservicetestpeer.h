@@ -18,6 +18,8 @@
 @property (nonatomic, copy) void (^didInvalidate)(void);
 @property (nonatomic, copy) void (^registerPathHandler)(NSString *);
 @property (nonatomic, copy) NSString *registeredPath;
+@property (nonatomic, copy) void (^statusRequestHandler)(NSString *, void (^)(NSString *, NSError *));
+@property (nonatomic, copy) void (^statusResultHandler)(NSString *);
 - (void)resume;
 - (id)remoteObjectProxyWithErrorHandler:(void (^)(NSError *))handler;
 - (void)invalidate;

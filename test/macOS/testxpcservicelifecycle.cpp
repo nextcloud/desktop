@@ -4,6 +4,7 @@
  */
 
 #include <QCoreApplication>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -18,6 +19,7 @@
 #include "xpcservicetestpeer.h"
 
 #import "../../shell_integration/MacOSX/NextcloudFileProviderKit/Sources/NextcloudFileProviderXPC/include/NextcloudFileProviderXPC.h"
+#import "../../shell_integration/MacOSX/NextcloudIntegration/FinderSyncExt/FinderSyncXPCManager.h"
 #import "../../shell_integration/MacOSX/NextcloudIntegration/FinderSyncExt/Services/FinderSyncAppProtocol.h"
 
 static_assert(__has_feature(objc_arc), "XPC service lifecycle tests require ARC.");
@@ -197,6 +199,51 @@ private Q_SLOTS:
             QTRY_VERIFY(completed);
         }
         QVERIFY(weakToken == nil);
+    }
+
+    void finderBadgesAreRefetchedAfterReregisteringPath()
+    {
+        const auto peer = [XPCServiceTestPeer new];
+        const auto manager = [[FinderSyncXPCManager alloc] initWithDelegate:(id<SyncClientDelegate>)peer];
+        [manager setValue:peer forKey:@"appProxy"];
+        const auto extensionProxy = (id<FinderSyncProtocol>)manager;
+
+        const auto root = @"/sync-root";
+        const auto cachedFile = @"/sync-root/file";
+        const auto pendingFolder = @"/sync-root/folder";
+        __block auto requestCount = 0;
+        __block void (^pendingReply)(NSString *, NSError *);
+        __block QStringList deliveredStatuses;
+        peer.statusRequestHandler = ^(NSString *, void (^reply)(NSString *, NSError *)) {
+            ++requestCount;
+            pendingReply = reply;
+        };
+        peer.statusResultHandler = ^(NSString *status) { deliveredStatuses.append(QString::fromNSString(status)); };
+        const auto releasePendingReply = qScopeGuard([peer] {
+            peer.statusRequestHandler = nil;
+        });
+
+        [extensionProxy registerPath:root];
+        [manager askForIcon:cachedFile isDirectory:NO];
+        QCOMPARE(requestCount, 1);
+        pendingReply(@"OK", nil);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
+        QCOMPARE(deliveredStatuses, QStringList{u"OK"_s});
+
+        [manager askForIcon:cachedFile isDirectory:NO];
+        [manager askForIcon:pendingFolder isDirectory:YES];
+        QCOMPARE(requestCount, 2);
+        [extensionProxy unregisterPath:root];
+        [extensionProxy registerPath:root];
+        pendingReply(@"SYNC", nil);
+
+        [manager askForIcon:cachedFile isDirectory:NO];
+        [manager askForIcon:pendingFolder isDirectory:YES];
+        QCOMPARE(requestCount, 4);
+        pendingReply(@"ERROR", nil);
+        const QStringList expectedStatuses{u"OK"_s, u"ERROR"_s};
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
+        QCOMPARE(deliveredStatuses, expectedStatuses);
     }
 
     void finderStoredReferencesAreReleasedAndConnectionsInvalidatedOnTeardown()

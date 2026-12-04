@@ -101,7 +101,9 @@ target_sources(MacTrayAccountRowTest PRIVATE ncaccountrowdelegatemock.h ncaccoun
 
 if(BUILD_FILE_PROVIDER_MODULE)
     nextcloud_add_test(XPCServiceLifecycle)
-    target_sources(XPCServiceLifecycleTest PRIVATE xpcservicetestpeer.mm)
+    set(finder_sync_xpc_manager ../../shell_integration/MacOSX/NextcloudIntegration/FinderSyncExt/FinderSyncXPCManager.m)
+    target_sources(XPCServiceLifecycleTest PRIVATE xpcservicetestpeer.mm ${finder_sync_xpc_manager})
+    set_property(SOURCE ${finder_sync_xpc_manager} APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
     nextcloud_add_test(FileProviderXPCUtils)
     target_sources(FileProviderXPCUtilsTest PRIVATE testfileprovideritem.mm)
     # Keep NSUserDefaults writes out of the application's preferences domain.

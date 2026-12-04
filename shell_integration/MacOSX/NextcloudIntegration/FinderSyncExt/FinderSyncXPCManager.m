@@ -63,6 +63,8 @@ static os_log_t getXPCManagerLogger(void) {
     // callback from a dead connection can never tear down a newer, healthy one.
     NSUInteger _connectionGeneration;
     NSMutableDictionary *_statusCache;
+    // Guarded by _statusCache and advanced on unregistration or disconnect.
+    NSUInteger _statusCacheGeneration;
     dispatch_queue_t _connectionQueue;
     NSUInteger _reconnectDelay;
     BOOL _reconnectPending;  // Flag to prevent concurrent reconnection attempts
@@ -491,9 +493,7 @@ static NSString *brokerServiceName(void)
         // Drop cached statuses. They were answers from a client that is now gone, and the
         // cache is consulted before every status request, so keeping them would serve stale
         // badges indefinitely after the client restarts — there is no expiry.
-        @synchronized(self->_statusCache) {
-            [self->_statusCache removeAllObjects];
-        }
+        [self clearStatusCache];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             // Release Finder's menu thread if it is blocked waiting for a reply that will
@@ -586,67 +586,71 @@ static NSString *brokerServiceName(void)
     }];
 }
 
+- (void)clearStatusCache
+{
+    @synchronized(_statusCache) {
+        ++_statusCacheGeneration;
+        [_statusCache removeAllObjects];
+    }
+}
+
+- (void)deliverCachedStatusForPath:(NSString *)path generation:(NSUInteger)generation
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *status;
+        @synchronized(self->_statusCache) {
+            if (generation != self->_statusCacheGeneration) {
+                return;
+            }
+            status = self->_statusCache[path];
+        }
+
+        if (status && [self.delegate respondsToSelector:@selector(setResult:forPath:)]) {
+            [self.delegate setResult:status forPath:path];
+        }
+    });
+}
+
 - (void)askForIcon:(NSString *)path isDirectory:(BOOL)isDirectory
 {
-    if (!_appProxy) {
+    id<FinderSyncAppProtocol> const appProxy = _appProxy;
+    if (!appProxy) {
         os_log_debug(_log, "Cannot ask for icon, not connected");
         return;
     }
 
-    // Check cache first (thread-safe access)
-    NSString *cachedStatus;
+    NSUInteger generation;
+    BOOL hasCachedStatus;
     @synchronized(_statusCache) {
-        cachedStatus = _statusCache[path];
+        generation = _statusCacheGeneration;
+        hasCachedStatus = _statusCache[path] != nil;
     }
-
-    if (cachedStatus) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if ([self.delegate respondsToSelector:@selector(setResult:forPath:)]) {
-                [self.delegate setResult:cachedStatus forPath:path];
-            }
-        });
+    if (hasCachedStatus) {
+        [self deliverCachedStatusForPath:path generation:generation];
         return;
     }
 
-    // Request from server
+    void (^reply)(NSString *, NSError *) = ^(NSString *status, NSError *error) {
+        if (error) {
+            os_log_error(self->_log, "Error retrieving status for %{public}@: %{public}@", path, error.localizedDescription);
+            return;
+        }
+        if (!status) {
+            return;
+        }
+
+        @synchronized(self->_statusCache) {
+            if (generation != self->_statusCacheGeneration) {
+                return;
+            }
+            self->_statusCache[path] = status;
+        }
+        [self deliverCachedStatusForPath:path generation:generation];
+    };
     if (isDirectory) {
-        [_appProxy retrieveFolderStatusForPath:path completionHandler:^(NSString *status, NSError *error) {
-            if (error) {
-                os_log_error(self->_log, "Error retrieving folder status for %{public}@: %{public}@", path, error.localizedDescription);
-                return;
-            }
-
-            if (status) {
-                // Thread-safe cache update
-                @synchronized(self->_statusCache) {
-                    self->_statusCache[path] = status;
-                }
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if ([self.delegate respondsToSelector:@selector(setResult:forPath:)]) {
-                        [self.delegate setResult:status forPath:path];
-                    }
-                });
-            }
-        }];
+        [appProxy retrieveFolderStatusForPath:path completionHandler:reply];
     } else {
-        [_appProxy retrieveFileStatusForPath:path completionHandler:^(NSString *status, NSError *error) {
-            if (error) {
-                os_log_error(self->_log, "Error retrieving file status for %{public}@: %{public}@", path, error.localizedDescription);
-                return;
-            }
-
-            if (status) {
-                // Thread-safe cache update
-                @synchronized(self->_statusCache) {
-                    self->_statusCache[path] = status;
-                }
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if ([self.delegate respondsToSelector:@selector(setResult:forPath:)]) {
-                        [self.delegate setResult:status forPath:path];
-                    }
-                });
-            }
-        }];
+        [appProxy retrieveFileStatusForPath:path completionHandler:reply];
     }
 }
 
@@ -723,6 +727,8 @@ static NSString *brokerServiceName(void)
 {
     os_log_debug(_log, "Unregistering path: %{public}@", path);
 
+    // Status changes are no longer pushed for the folder once its integration stops.
+    [self clearStatusCache];
     dispatch_async(dispatch_get_main_queue(), ^{
         if ([self.delegate respondsToSelector:@selector(unregisterPath:)]) {
             [self.delegate unregisterPath:path];
@@ -741,16 +747,12 @@ static NSString *brokerServiceName(void)
 
 - (void)setStatusResult:(NSString *)status forPath:(NSString *)path
 {
-    // Thread-safe cache update
+    NSUInteger generation;
     @synchronized(_statusCache) {
+        generation = _statusCacheGeneration;
         _statusCache[path] = status;
     }
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if ([self.delegate respondsToSelector:@selector(setResult:forPath:)]) {
-            [self.delegate setResult:status forPath:path];
-        }
-    });
+    [self deliverCachedStatusForPath:path generation:generation];
 }
 
 - (void)setLocalizedString:(NSString *)value forKey:(NSString *)key

@@ -45,6 +45,21 @@ static_assert(__has_feature(objc_arc), "XPC service test peer requires ARC.");
 {
 }
 
+- (void)retrieveFileStatusForPath:(NSString *)path completionHandler:(void (^)(NSString *, NSError *))completionHandler
+{
+    self.statusRequestHandler(path, completionHandler);
+}
+
+- (void)retrieveFolderStatusForPath:(NSString *)path completionHandler:(void (^)(NSString *, NSError *))completionHandler
+{
+    self.statusRequestHandler(path, completionHandler);
+}
+
+- (void)setResult:(NSString *)result forPath:(NSString *)path
+{
+    self.statusResultHandler(result);
+}
+
 - (void)setStatusResult:(NSString *)status forPath:(NSString *)path
 {
 }
