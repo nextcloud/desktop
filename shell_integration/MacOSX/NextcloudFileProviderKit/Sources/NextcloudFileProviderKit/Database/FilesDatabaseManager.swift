@@ -568,7 +568,12 @@ public final class FilesDatabaseManager: Sendable {
         let updatedOcIds = Set(updatedMetadatas.map(\.ocId))
         var deletedMetadatas: [ItemMetadataRecord] = []
 
-        for existingMetadata in existingMetadatas where !existingMetadata.hasPendingUpload && !updatedOcIds.contains(existingMetadata.ocId) {
+        for existingMetadata in existingMetadatas {
+            // A conflict can be refreshed at another path without discarding the local edit.
+            guard !existingMetadata.hasPendingUpload,
+                  !updatedOcIds.contains(existingMetadata.ocId),
+                  existingMetadata.uploadRecovery?.conflictNeedsRefresh != true
+            else { continue }
             deletedMetadatas.append(existingMetadata)
 
             logger.debug("Deleting item metadata during update.", [.item: existingMetadata.ocId])

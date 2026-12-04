@@ -145,6 +145,47 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
     }
 
+    @Test func conflictRefreshDoesNotReportARemoteMoveAsDeletion() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let waiting = try #require(manager.recordUploadFailure(
+            attempt,
+            errorDescription: "Conflict",
+            staleLockToken: nil,
+            serverVersionConflict: true,
+            recovery: .conflict(needsRefresh: true)
+        ))
+        #expect(waiting.uploadRecovery?.conflictNeedsRefresh == true)
+        let destination = account.davFilesUrl + "/" + file.name
+        let (_, _, moveError) = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: destination,
+            account: account
+        )
+        try #require(moveError == .success)
+        file.versionIdentifier = "file-v2"
+
+        let oldFolder = await readFolder()
+        #expect(oldFolder.error == nil)
+        #expect(oldFolder.changes?.deleted.isEmpty == true)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+
+        let newFolder = await Enumerator.readServerUrl(
+            account.davFilesUrl,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .targetAndDirectChildren,
+            log: FileProviderLogMock()
+        )
+        #expect(newFolder.error == nil)
+        let reported = try #require(newFolder.changes?.updated.first { $0.ocId == file.identifier })
+        #expect(reported.remotePath() == destination)
+        #expect(reported.etag == "file-v2")
+        #expect(reported.uploadRecovery?.conflictNeedsRefresh == false)
+        #expect(manager.itemMetadata(ocId: file.identifier) == reported)
+    }
+
     @Test func serverErrorIsPreserved() async {
         let error = NKError(statusCode: 503, fallbackDescription: "Unavailable")
         remote.enumerateErrorBySuffix = ["/folder": error]
