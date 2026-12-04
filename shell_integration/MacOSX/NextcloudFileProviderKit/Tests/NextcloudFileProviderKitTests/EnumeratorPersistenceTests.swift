@@ -936,7 +936,7 @@ struct EnumeratorPersistenceTests {
         let (firstItem, firstError) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: modifiedAt, options: options)
 
         #expect(firstItem == nil)
-        #expect(firstError as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
         #expect(remote.uploadOperationCount == 1)
         #expect(file.data == contents)
         let stored = try #require(manager.itemMetadata(ocId: original.ocId))
@@ -996,10 +996,37 @@ struct EnumeratorPersistenceTests {
                 #expect(file.data != contents)
             case .partialResponse, .unavailable:
                 #expect(reported == nil)
-                #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+                #expect((error as? CocoaError)?.code == .fileWriteUnknown)
                 #expect(afterRetry.etag == original.etag)
                 #expect(afterRetry.hasPendingUpload)
         }
+    }
+
+    @Test func cancellingUploadVerificationKeepsTheAcceptedEditPending() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Accepted edit".utf8)
+        let progress = Progress()
+        remote.omitUploadETag = true
+        remote.downloadCompletionHandler = { progress.cancel() }
+        file.versionIdentifier = "file-v2"
+
+        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date(), progress: progress)
+
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .userCancelled)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 1)
+        let pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(pending.awaitsUploadVerification)
+
+        let retry = Progress()
+        retry.cancel()
+        let (_, retryError) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date(), progress: retry)
+
+        #expect((retryError as? CocoaError)?.code == .userCancelled)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 1)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.awaitsUploadVerification == true)
     }
 
     @Test(arguments: [false, true])
@@ -1026,7 +1053,7 @@ struct EnumeratorPersistenceTests {
         )
 
         #expect(firstItem == nil)
-        #expect(firstError as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
         #expect(remote.uploadOperationCount == 1)
         #expect(file.data == firstContents)
         #expect(manager.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification == true)
@@ -1150,7 +1177,8 @@ struct EnumeratorPersistenceTests {
         contents: Data,
         modifiedAt: Date,
         options: NSFileProviderModifyItemOptions = [],
-        database: FilesDatabaseManager? = nil
+        database: FilesDatabaseManager? = nil,
+        progress: Progress = .init()
     ) async throws -> (Item?, Error?) {
         let manager = database ?? manager
         let parent = NSFileProviderItemIdentifier(folder.identifier)
@@ -1179,6 +1207,7 @@ struct EnumeratorPersistenceTests {
             changedFields: [.contents, .contentModificationDate],
             contents: url,
             options: options,
+            progress: progress,
             dbManager: manager
         )
     }

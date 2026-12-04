@@ -580,8 +580,9 @@ public final class FilesDatabaseManager: Sendable {
     private func relocatedFailedUpload(
         _ existing: ItemMetadataRecord,
         to incoming: SendableItemMetadata,
-        readStartedAt: Date? = nil
-    ) -> SendableItemMetadata? {
+        readStartedAt: Date? = nil,
+        in db: Database
+    ) throws -> SendableItemMetadata? {
         if let readStartedAt, existing.syncTime > readStartedAt {
             return nil
         }
@@ -595,6 +596,23 @@ public final class FilesDatabaseManager: Sendable {
         else { return nil }
 
         var relocated = existing
+        if case let .legacyVerification(digest)? = existing.uploadRecovery {
+            // Older sessions can learn their accepted destination before a listing replaces it.
+            let parentIdentifier: NSFileProviderItemIdentifier? = if existing.serverUrl == account.davFilesUrl {
+                .rootContainer
+            } else {
+                try parentDirectoryMetadataForItem(existing, in: db).map { .init($0.ocId) }
+            }
+            if let parentIdentifier {
+                let location = UploadRecovery.Location(
+                    filename: existing.fileName,
+                    parentIdentifier: parentIdentifier.rawValue,
+                    changesFilename: true,
+                    changesParent: true
+                )
+                relocated.session = UploadRecovery.verification(digest: digest, location: location).makeSessionIdentifier()
+            }
+        }
         relocated.updateLocation(serverUrl: incoming.serverUrl, fileName: incoming.fileName)
         relocated.fileNameView = incoming.fileNameView
         relocated.name = incoming.name
@@ -633,7 +651,7 @@ public final class FilesDatabaseManager: Sendable {
             let listedHere = existingByOcId[updatedMetadata.ocId]
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             if let stored, stored.hasPendingUpload {
-                if let relocated = relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt) {
+                if let relocated = try relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt, in: db) {
                     returningUpdatedMetadatas.append(relocated)
                 }
                 continue
@@ -885,14 +903,13 @@ public final class FilesDatabaseManager: Sendable {
                 return nil
             }
             if status == .uploading {
-                if replacingVerifiedUpload {
-                    guard let digest = record.acceptedUploadDigest, record.session == metadata.session else { return nil }
-                    record.session = uploadVerificationSessionPrefix + digest + ":" + UUID().uuidString
-                } else if record.awaitsUploadVerification {
-                    return record.metadata
-                } else {
-                    record.session = UUID().uuidString
+                if record.awaitsUploadVerification {
+                    guard replacingVerifiedUpload else { return record.metadata }
+                    guard record.session == metadata.session else { return nil }
+                } else if replacingVerifiedUpload {
+                    return nil
                 }
+                record.session = record.uploadRecovery?.makeSessionIdentifier() ?? UUID().uuidString
             }
 
             record.status = status.rawValue
@@ -922,7 +939,7 @@ public final class FilesDatabaseManager: Sendable {
         errorDescription: String,
         staleLockToken: String?,
         serverVersionConflict: Bool,
-        acceptedDigest: String? = nil
+        recovery: UploadRecovery? = nil
     ) -> SendableItemMetadata? {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
             guard let attemptID = attempted.session,
@@ -935,7 +952,7 @@ public final class FilesDatabaseManager: Sendable {
 
             try record.updateChanges(db) {
                 $0.status = Status.uploadError.rawValue
-                $0.session = acceptedDigest.map { uploadVerificationSessionPrefix + $0 + ":" + UUID().uuidString } ?? ""
+                $0.session = recovery?.makeSessionIdentifier() ?? ""
                 $0.sessionError = errorDescription
                 if serverVersionConflict {
                     // File Provider keeps the rejected edit. Enumeration can refresh the server copy.
@@ -976,7 +993,7 @@ public final class FilesDatabaseManager: Sendable {
                     let metadata: SendableItemMetadata
                     let changes: ChangeSet
                     if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
-                        let relocated = self.relocatedFailedUpload(existing, to: received)
+                        let relocated = try self.relocatedFailedUpload(existing, to: received, in: db)
                         if existing.hasPendingUpload, relocated == nil {
                             return (existing.metadata, ChangeSet())
                         }
@@ -1139,7 +1156,7 @@ public final class FilesDatabaseManager: Sendable {
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
             // A listing describes the server copy while the local edit is still pending.
             if existing.hasPendingUpload {
-                guard let relocated = relocatedFailedUpload(existing, to: metadata, readStartedAt: readStartedAt) else {
+                guard let relocated = try relocatedFailedUpload(existing, to: metadata, readStartedAt: readStartedAt, in: db) else {
                     return existing.metadata
                 }
                 try insertItemMetadata(relocated, in: db)

@@ -648,6 +648,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
     /// The source path of the most recent move request.
     public private(set) var lastMoveRemotePathSource: String?
+    public private(set) var lastMoveIfMatchHeader: String?
 
     /// When set, trash listings return this error without reading the mock trash tree.
     public var trashListingError: NKError?
@@ -1090,11 +1091,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         remotePathDestination: String,
         overwrite: Bool = false,
         account: Account,
-        options _: NKRequestOptions = .init(),
+        options: NKRequestOptions = .init(),
         taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, data: Data?, error: NKError) {
         print("Moving \(remotePathSource) to \(remotePathDestination)")
         lastMoveRemotePathSource = remotePathSource
+        lastMoveIfMatchHeader = options.customHeader?["If-Match"]
 
         let isTrashed = remotePathSource.hasPrefix(account.trashUrl)
         let isTrashing = remotePathDestination.hasPrefix(account.trashUrl)
@@ -1113,6 +1115,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         guard let sourceItem = item(remotePath: remotePathSource, account: account.ncKitAccount) else {
             print("Could not get item for remote path source\(remotePathSource)")
             return (account.ncKitAccount, nil, .urlError)
+        }
+        if let ifMatch = lastMoveIfMatchHeader, ifMatch != "\"\(sourceItem.versionIdentifier)\"" {
+            return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
         }
 
         guard !isRestoreFromTrash || sourceItem.trashbinOriginalLocation != nil else {

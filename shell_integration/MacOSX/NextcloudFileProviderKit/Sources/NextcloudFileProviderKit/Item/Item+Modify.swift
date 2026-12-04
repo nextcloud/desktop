@@ -66,6 +66,7 @@ public extension Item {
         newFileName: String,
         newParentItemIdentifier: NSFileProviderItemIdentifier,
         newParentItemRemotePath: String,
+        verifiedSourceETag: String? = nil,
         domain: NSFileProviderDomain? = nil,
         progress: Progress,
         dbManager: FilesDatabaseManager
@@ -82,12 +83,28 @@ public extension Item {
                 )
             }
         }
+        var sourceETag = Self.usableUploadETag(verifiedSourceETag)
+        if sourceETag == nil, metadata.awaitsUploadVerification {
+            sourceETag = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+                let source = await readUploadFile(at: oldRemotePath, cancellation: cancellation, taskHandler: registerTask)
+                guard source.error == .success,
+                      let file = source.file,
+                      file.ocId == ocId,
+                      !file.directory
+                else { return nil as String? }
+                return Self.usableUploadETag(file.etag)
+            }
+            guard sourceETag != nil else {
+                signalUploadReconciliation(for: domain)
+                return (nil, Self.uploadVerificationRetryError(progress: progress))
+            }
+        }
         let (_, _, moveError) = await remoteInterface.move(
             remotePathSource: oldRemotePath,
             remotePathDestination: newRemotePath,
             overwrite: false,
             account: account,
-            options: .init(),
+            options: .init(customHeader: sourceETag.map { ["If-Match": "\"\($0)\""] }),
             taskHandler: registerTask
         )
 
@@ -118,6 +135,12 @@ public extension Item {
                     logger.info("Reconciled the completed move.", [.item: itemIdentifier, .url: newRemotePath])
                     newMetadata = recoveredMetadata
                 case let .failure(error):
+                    if sourceETag != nil {
+                        signalUploadReconciliation(for: domain)
+                        if (error as? NSFileProviderError)?.code == .cannotSynchronize {
+                            return (nil, Self.uploadVerificationRetryError(progress: progress))
+                        }
+                    }
                     return (nil, error)
             }
         } else {
@@ -171,6 +194,34 @@ public extension Item {
             log: logger.log
         )
         return (modifiedItem, nil)
+    }
+
+    private func readUploadFile(
+        at path: String,
+        cancellation: NetworkOperationCancellation,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async -> (file: NKFile?, error: NKError) {
+        let (_, files, _, error) = await remoteInterface.enumerate(
+            remotePath: path,
+            depth: .target,
+            showHiddenFiles: true,
+            includeHiddenFiles: [],
+            requestBody: nil,
+            account: account,
+            options: .init(customHeader: ["Cache-Control": "no-cache"]),
+            taskHandler: { task in
+                cancellation.register(task: task)
+                taskHandler(task)
+            }
+        )
+        guard !cancellation.isCancelled else { return (nil, .cancelled) }
+        guard error == .success,
+              files.count == 1,
+              let file = files.first,
+              !file.ocId.isEmpty,
+              file.fullUrlMatches(path)
+        else { return (nil, error) }
+        return (file, .success)
     }
 
     private func recoverMove(
@@ -264,7 +315,21 @@ public extension Item {
     private enum UploadVerification {
         case version(etag: String, digest: String, size: Int64)
         case different
+        case relocated
         case unavailable
+    }
+
+    /// File Provider retries this error while the accepted upload still awaits verification.
+    private static func uploadVerificationRetryError(progress: Progress) -> CocoaError {
+        CocoaError(progress.isCancelled || Task.isCancelled ? .userCancelled : .fileWriteUnknown)
+    }
+
+    private func signalUploadReconciliation(for domain: NSFileProviderDomain?) {
+        if let domain, let manager = NSFileProviderManager(for: domain) {
+            Task {
+                try? await manager.signalEnumerator(for: .workingSet)
+            }
+        }
     }
 
     private static func uploadDigest(at url: URL, isCancelled: () -> Bool) throws -> (digest: String, size: Int64) {
@@ -303,27 +368,12 @@ public extension Item {
     ) async -> UploadVerification {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             guard !cancellation.isCancelled else { return .unavailable }
-            let (_, files, _, error) = await remoteInterface.enumerate(
-                remotePath: remotePath,
-                depth: .target,
-                showHiddenFiles: true,
-                includeHiddenFiles: [],
-                requestBody: nil,
-                account: account,
-                options: .init(customHeader: ["Cache-Control": "no-cache"]),
-                taskHandler: { task in
-                    cancellation.register(task: task)
-                    taskHandler(task)
-                }
-            )
-            guard !cancellation.isCancelled,
-                  error == .success,
-                  files.count == 1,
-                  let file = files.first,
-                  !file.ocId.isEmpty,
-                  file.fullUrlMatches(remotePath)
-            else { return .unavailable }
-            guard !file.directory, file.ocId == expectedOcId else { return .different }
+            let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: taskHandler)
+            if source.error.isNotFoundError {
+                return .relocated
+            }
+            guard let file = source.file else { return .unavailable }
+            guard !file.directory, file.ocId == expectedOcId else { return .relocated }
             guard let etag = Self.usableUploadETag(file.etag) else { return .unavailable }
 
             let temporaryFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -363,11 +413,7 @@ public extension Item {
     }
 
     private func uploadConflictError(domain: NSFileProviderDomain?, nativeFailOnConflict: Bool) -> Error {
-        if let domain, let manager = NSFileProviderManager(for: domain) {
-            Task {
-                try? await manager.signalEnumerator(for: .workingSet)
-            }
-        }
+        signalUploadReconciliation(for: domain)
 
         if nativeFailOnConflict, #available(macOS 26.0, *) {
             return NSFileProviderError(.localVersionConflictingWithServer)
@@ -381,6 +427,7 @@ public extension Item {
     private func modifyContents(
         contents newContents: URL?,
         remotePath: String,
+        requestedLocation: UploadRecovery.Location,
         newCreationDate: Date?,
         newContentModificationDate: Date?,
         baseVersion: NSFileProviderItemVersion,
@@ -411,7 +458,6 @@ public extension Item {
             return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
         }
         metadata = updatedMetadata
-
         var headers = [String: String]()
         if let token = metadata.lockToken {
             headers["If"] = "<\(remotePath)> (<opaquelocktoken:\(token)>)"
@@ -496,7 +542,7 @@ public extension Item {
 
         if let acceptedDigest = metadata.acceptedUploadDigest {
             localDigest = try? Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled }).digest
-            guard let localDigest else { return (nil, verificationError) }
+            guard let localDigest else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
             switch await verify(acceptedDigest) {
                 case let .version(etag, digest, size):
                     if localDigest == digest {
@@ -513,8 +559,11 @@ public extension Item {
                     }
                 case .different:
                     return finishConflict()
+                case .relocated:
+                    signalUploadReconciliation(for: domain)
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
                 case .unavailable:
-                    return (nil, verificationError)
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
         }
 
@@ -556,7 +605,7 @@ public extension Item {
                 errorDescription: error.errorDescription,
                 staleLockToken: shouldClearLockToken ? metadata.lockToken : nil,
                 serverVersionConflict: serverVersionConflict,
-                acceptedDigest: serverVersionConflict ? nil : metadata.acceptedUploadDigest
+                recovery: serverVersionConflict ? nil : metadata.uploadRecovery
             )
 
             // We sent `If-Match`, so a 412 here means the server copy diverged
@@ -618,7 +667,7 @@ public extension Item {
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: nil,
                 serverVersionConflict: false,
-                acceptedDigest: digest
+                recovery: .verification(digest: digest, location: requestedLocation)
             )
         }
 
@@ -627,7 +676,8 @@ public extension Item {
                 metadata,
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: nil,
-                serverVersionConflict: false
+                serverVersionConflict: false,
+                recovery: metadata.uploadRecovery
             )
             return (nil, verificationError)
         }
@@ -642,8 +692,11 @@ public extension Item {
                     verifiedVersion = (etag, size)
                 case .different:
                     return finishConflict()
+                case .relocated:
+                    signalUploadReconciliation(for: domain)
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
                 case .unavailable:
-                    return (nil, verificationError)
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
         }
 
@@ -715,6 +768,17 @@ public extension Item {
         // For your own good: don't use "self" below here, it'll save you pain debugging when you do
         // refactors later on. Just use modifiedItem
         var modifiedItem = self
+
+        let requestedLocation = UploadRecovery.Location(
+            filename: itemTarget.filename,
+            parentIdentifier: itemTarget.parentItemIdentifier.rawValue,
+            changesFilename: changedFields.contains(.filename),
+            changesParent: changedFields.contains(.parentItemIdentifier)
+        )
+        // A replay of an accepted edit must follow a location that enumeration has rediscovered.
+        let replayedLocation = changedFields.contains(.contents)
+            && modifiedItem.metadata.uploadRecovery?.includesLocationChange(requestedLocation) == true
+        let changedFields = replayedLocation ? changedFields.subtracting([.filename, .parentItemIdentifier]) : changedFields
 
         // Bundle/package modifications never reach the server in this build (see Item.create).
         // We still see them on this code path for items that are already on disk locally — e.g.
@@ -801,8 +865,8 @@ public extension Item {
         }
 
         // A retry may still carry the item snapshot from before a server-side rename.
-        let retryingFailedUpload = modifiedItem.metadata.hasPendingUpload
-            && modifiedItem.metadata.status == Status.uploadError.rawValue
+        let retryingFailedUpload = modifiedItem.metadata.uploadRecovery != nil
+            || (modifiedItem.metadata.hasPendingUpload && modifiedItem.metadata.status == Status.uploadError.rawValue)
         let newParentItemIdentifier = retryingFailedUpload && !changedFields.contains(.parentItemIdentifier)
             ? modifiedItem.parentItemIdentifier : itemTarget.parentItemIdentifier
         let destinationFilename = retryingFailedUpload && !changedFields.contains(.filename)
@@ -1029,10 +1093,38 @@ public extension Item {
             let renamesItem = changedFields.contains(.filename) && modifiedItem.filename != destinationFilename
             let movesItem = changedFields.contains(.parentItemIdentifier) && modifiedItem.parentItemIdentifier != newParentItemIdentifier
             if renamesItem || movesItem {
+                var verifiedSourceETag: String?
+                if changedFields.contains(.contents),
+                   let acceptedDigest = modifiedItem.metadata.acceptedUploadDigest,
+                   let newContents
+                {
+                    let source = await modifiedItem.verifyUploadedContents(
+                        at: modifiedItem.metadata.remotePath(),
+                        expectedOcId: modifiedItem.itemIdentifier.rawValue,
+                        progress: progress,
+                        taskHandler: { _ in }
+                    )
+                    switch source {
+                        case let .version(etag, digest, _):
+                            let local = try? Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled })
+                            guard let local else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
+                            guard digest == acceptedDigest || digest == local.digest else {
+                                modifiedItem.signalUploadReconciliation(for: domain)
+                                return (nil, Self.uploadVerificationRetryError(progress: progress))
+                            }
+                            verifiedSourceETag = etag
+                        case .relocated:
+                            modifiedItem.signalUploadReconciliation(for: domain)
+                            return (nil, Self.uploadVerificationRetryError(progress: progress))
+                        case .different, .unavailable:
+                            return (nil, Self.uploadVerificationRetryError(progress: progress))
+                    }
+                }
                 let (renameModifiedItem, renameError) = await modifiedItem.move(
                     newFileName: destinationFilename,
                     newParentItemIdentifier: newParentItemIdentifier,
                     newParentItemRemotePath: newParentItemRemoteUrl,
+                    verifiedSourceETag: verifiedSourceETag,
                     domain: domain,
                     progress: progress,
                     dbManager: dbManager
@@ -1066,6 +1158,7 @@ public extension Item {
             let (contentModifiedItem, contentError) = await modifiedItem.modifyContents(
                 contents: newContents,
                 remotePath: newServerUrlFileName,
+                requestedLocation: requestedLocation,
                 newCreationDate: newCreationDate,
                 newContentModificationDate: newContentModificationDate,
                 baseVersion: baseVersion,
