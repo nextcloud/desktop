@@ -8,8 +8,10 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QLocale>
+#include <QPointer>
 #include <QTimer>
 
+#include "common/syncfilestatus.h"
 #include "common/syncjournalfilerecord.h"
 
 #include "gui/filetagmodel.h"
@@ -26,6 +28,8 @@ class FileDetails : public QObject
     Q_PROPERTY(QString sizeString READ sizeString NOTIFY fileChanged)
     Q_PROPERTY(QString lastChangedString READ lastChangedString NOTIFY fileChanged)
     Q_PROPERTY(QString iconUrl READ iconUrl NOTIFY fileChanged)
+    Q_PROPERTY(QString thumbnailUrl READ thumbnailUrl NOTIFY fileChanged)
+    Q_PROPERTY(QString syncStatusString READ syncStatusString NOTIFY syncStatusChanged)
     Q_PROPERTY(QString lockExpireString READ lockExpireString NOTIFY lockExpireStringChanged)
     Q_PROPERTY(bool isFolder READ isFolder NOTIFY isFolderChanged)
     Q_PROPERTY(FileTagModel* fileTagModel READ fileTagModel NOTIFY fileTagModelChanged)
@@ -39,6 +43,9 @@ public:
     [[nodiscard]] QString sizeString() const;
     [[nodiscard]] QString lastChangedString() const;
     [[nodiscard]] QString iconUrl() const;
+    /** @brief Image source of the server preview of the file, or an empty string when the server cannot have one. */
+    [[nodiscard]] QString thumbnailUrl() const;
+    [[nodiscard]] QString syncStatusString() const;
     [[nodiscard]] QString lockExpireString() const;
     [[nodiscard]] bool isFolder() const;
     [[nodiscard]] FileTagModel *fileTagModel() const;
@@ -53,22 +60,26 @@ Q_SIGNALS:
     void lockExpireStringChanged();
     void isFolderChanged();
     void fileTagModelChanged();
+    void syncStatusChanged();
 
 private Q_SLOTS:
     void refreshFileDetails();
     void updateLockExpireString();
     void updateFileTagModel();
+    void slotFileStatusChanged(const QString &systemFileName, OCC::SyncFileStatus fileStatus);
 
 private:
     QString _localPath;
 
     QFileInfo _fileInfo;
     QFileSystemWatcher _fileWatcher;
-    Folder *_folder = nullptr;
+    QPointer<Folder> _folder;
     SyncJournalFileRecord _fileRecord;
     SyncJournalFileLockInfo _filelockState;
     QByteArray _numericFileId;
     QString _lockExpireString;
+    SyncFileStatus _syncStatus;
+    QMetaObject::Connection _fileStatusConnection;
     QTimer _filelockStateUpdateTimer;
 
     QLocale _locale;

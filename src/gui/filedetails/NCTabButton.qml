@@ -4,75 +4,31 @@
  */
 
 import QtQuick
-import QtQuick.Window
-import QtQuick.Layouts
-import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 
-import com.nextcloud.desktopclient
 import Style
 import "../tray"
 
-TabButton {
+Basic.TabButton {
     id: tabButton
 
-    property string svgCustomColorSource: ""
+    readonly property real selectedSegmentLightness: 2.8
 
-    padding: Style.smallSpacing
+    padding: Style.extraSmallSpacing
+    leftPadding: Math.max(Style.standardSpacing, (Style.segmentedTabMinimumWidth - implicitContentWidth) / 2)
+    rightPadding: leftPadding
+
     background: Rectangle {
-        radius: Style.slightlyRoundedButtonRadius
-        color: tabButton.pressed ? palette.highlight : "transparent"
+        radius: height / 2
+        color: tabButton.checked ? Qt.lighter(palette.button, tabButton.selectedSegmentLightness)
+                                 : tabButton.pressed ? Qt.alpha(palette.windowText, Style.separatorOpacity) : "transparent"
+        border.width: tabButton.checked || tabButton.visualFocus ? Style.normalBorderWidth : 0
+        border.color: tabButton.visualFocus ? palette.highlight : Qt.alpha(palette.shadow, Style.separatorOpacity)
     }
 
-    contentItem: ColumnLayout {
-        id: tabButtonLayout
-
-        property var elementColors: tabButton.checked || tabButton.hovered ? palette.buttonText : palette.windowText
-
-        // We'd like to just set the height of the Image, but this causes crashing.
-        // So we use a wrapping Item and use anchors to adjust the size.
-        Item {
-            id: iconItem
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            height: 20
-
-            Image {
-                id: iconItemImage
-                anchors.fill: parent
-                anchors.margins: tabButton.checked ? 0 : 2
-                horizontalAlignment: Image.AlignHCenter
-                verticalAlignment: Image.AlignVCenter
-                fillMode: Image.PreserveAspectFit
-                source: tabButton.svgCustomColorSource + "/" + tabButtonLayout.elementColors
-                sourceSize.width: 32
-                sourceSize.height: 32
-            }
-        }
-
-        EnforcedPlainTextLabel {
-            id: tabButtonLabel
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: tabButton.text
-            font.bold: tabButton.checked
-        }
-
-        Rectangle {
-            FontMetrics {
-                id: fontMetrics
-                font.family: tabButtonLabel.font.family
-                font.pixelSize: tabButtonLabel.font.pixelSize
-                font.bold: true
-            }
-
-            property int textWidth: fontMetrics.boundingRect(tabButtonLabel.text).width
-
-            Layout.fillWidth: true
-            implicitWidth: textWidth + Style.standardSpacing * 2
-            implicitHeight: 2
-
-            color: tabButton.checked || tabButton.hovered ?  palette.highlight : palette.base
-        }
+    contentItem: EnforcedPlainTextLabel {
+        text: tabButton.text
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
     }
 }
