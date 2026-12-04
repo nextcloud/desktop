@@ -12,6 +12,8 @@
 
 #include <unistd.h>
 
+using namespace Qt::StringLiterals;
+
 static_assert(__has_feature(objc_arc), "MacQuitRequest tests require ARC.");
 
 // Records the quit request description while AppKit would be handling the quit Apple event.
@@ -46,7 +48,7 @@ NSAppleEventDescriptor *quitAppleEventToSelf()
 QString ownProcessDescription()
 {
     const auto executable = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
-    return QStringLiteral("%1 (pid %2)").arg(executable).arg(getpid());
+    return u"%1 (pid %2)"_s.arg(executable).arg(getpid());
 }
 
 constexpr OSType noQuitReason = 0;
@@ -79,8 +81,8 @@ private Q_SLOTS:
 
     void testQuitWithoutAppleEventIsAttributedToTheApplication()
     {
-        QCOMPARE(OCC::Mac::currentQuitRequestDescription(), QStringLiteral("requested by the application itself"));
-        QCOMPARE(OCC::Mac::quitRequestDescription(nil), QStringLiteral("requested by the application itself"));
+        QCOMPARE(OCC::Mac::currentQuitRequestDescription(), u"requested by the application itself"_s);
+        QCOMPARE(OCC::Mac::quitRequestDescription(nil), u"requested by the application itself"_s);
     }
 
     void testOtherAppleEventIsAttributedToTheApplication()
@@ -90,18 +92,16 @@ private Q_SLOTS:
                                                                  targetDescriptor:[NSAppleEventDescriptor currentProcessDescriptor]
                                                                          returnID:kAutoGenerateReturnID
                                                                     transactionID:kAnyTransactionID];
-        QCOMPARE(OCC::Mac::quitRequestDescription(reopenEvent), QStringLiteral("requested by the application itself"));
+        QCOMPARE(OCC::Mac::quitRequestDescription(reopenEvent), u"requested by the application itself"_s);
     }
 
     void testQuitAppleEventWithoutSenderIsAttributedToAnUnknownProcess()
     {
-        QCOMPARE(OCC::Mac::quitRequestDescription(quitAppleEventToSelf()), QStringLiteral("quit Apple event from an unknown process, reason: none given"));
+        QCOMPARE(OCC::Mac::quitRequestDescription(quitAppleEventToSelf()), u"quit Apple event from an unknown process, reason: none given"_s);
     }
 
     void testReceivedQuitAppleEventNamesSenderAndReason_data()
     {
-        using namespace Qt::StringLiterals;
-
         QTest::addColumn<OSType>("parameterReason");
         QTest::addColumn<OSType>("attributeReason");
         QTest::addColumn<QString>("expectedReason");
@@ -139,7 +139,7 @@ private Q_SLOTS:
         QVERIFY2(error == nil, qPrintable(QString::fromNSString(error.localizedDescription)));
 
         QCOMPARE(recorder.handledCount, 1);
-        QCOMPARE(recorder.recordedDescription, QStringLiteral("quit Apple event from %1, reason: %2").arg(ownProcessDescription(), expectedReason));
+        QCOMPARE(recorder.recordedDescription, u"quit Apple event from %1, reason: %2"_s.arg(ownProcessDescription(), expectedReason));
     }
 };
 

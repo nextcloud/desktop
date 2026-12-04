@@ -7,69 +7,72 @@
 
 #include <QtEndian>
 
-#import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
+#import <Foundation/Foundation.h>
 
 #include <libproc.h>
 
+using namespace Qt::StringLiterals;
+
 static_assert(__has_feature(objc_arc), "quitrequest_mac requires ARC.");
 
-namespace {
+namespace
+{
 
 QString processDescription(const pid_t pid)
 {
     if (pid <= 0) {
-        return QStringLiteral("an unknown process");
+        return u"an unknown process"_s;
     }
 
     char path[PROC_PIDPATHINFO_MAXSIZE] = {};
     if (proc_pidpath(pid, path, sizeof(path)) <= 0) {
-        return QStringLiteral("pid %1").arg(pid);
+        return u"pid %1"_s.arg(pid);
     }
-    return QStringLiteral("%1 (pid %2)").arg(QString::fromUtf8(path)).arg(pid);
+    return u"%1 (pid %2)"_s.arg(QString::fromUtf8(path)).arg(pid);
 }
 
 QString quitReasonDescription(NSAppleEventDescriptor *const reason)
 {
-    using namespace Qt::StringLiterals;
-
     if (reason == nil) {
-        return QStringLiteral("none given");
+        return u"none given"_s;
     }
 
     switch (reason.typeCodeValue) {
     case kAEQuitAll:
         return u"QuitAll"_s;
     case kAELogOut:
-        return QStringLiteral("LogOut");
+        return u"LogOut"_s;
     case kAEReallyLogOut:
-        return QStringLiteral("ReallyLogOut");
+        return u"ReallyLogOut"_s;
     case kAEShowRestartDialog:
-        return QStringLiteral("ShowRestartDialog");
+        return u"ShowRestartDialog"_s;
     case kAERestart:
-        return QStringLiteral("Restart");
+        return u"Restart"_s;
     case kAEShowShutdownDialog:
-        return QStringLiteral("ShowShutdownDialog");
+        return u"ShowShutdownDialog"_s;
     case kAEShutDown:
-        return QStringLiteral("ShutDown");
+        return u"ShutDown"_s;
     default:
         break;
     }
 
-    QByteArray fourCharCode(sizeof(OSType), '\0');
+    auto fourCharCode = QByteArray(sizeof(OSType), '\0');
     qToBigEndian<OSType>(reason.typeCodeValue, fourCharCode.data());
-    return QStringLiteral("'%1'").arg(QString::fromLatin1(fourCharCode));
+    return u"'%1'"_s.arg(QString::fromLatin1(fourCharCode));
 }
 
 } // namespace
 
-namespace OCC {
-namespace Mac {
+namespace OCC
+{
+namespace Mac
+{
 
 QString quitRequestDescription(NSAppleEventDescriptor *const event)
 {
     if (event == nil || event.eventClass != kCoreEventClass || event.eventID != kAEQuitApplication) {
-        return QStringLiteral("requested by the application itself");
+        return u"requested by the application itself"_s;
     }
 
     const auto senderPid = [event attributeDescriptorForKeyword:keySenderPIDAttr].int32Value;
@@ -78,7 +81,7 @@ QString quitRequestDescription(NSAppleEventDescriptor *const event)
         reason = [event attributeDescriptorForKeyword:kAEQuitReason];
     }
 
-    return QStringLiteral("quit Apple event from %1, reason: %2").arg(processDescription(senderPid), quitReasonDescription(reason));
+    return u"quit Apple event from %1, reason: %2"_s.arg(processDescription(senderPid), quitReasonDescription(reason));
 }
 
 QString currentQuitRequestDescription()
