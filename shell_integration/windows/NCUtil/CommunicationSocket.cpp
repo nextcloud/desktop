@@ -59,6 +59,7 @@ bool CommunicationSocket::Close()
     }
     CloseHandle(_pipe);
     _pipe = INVALID_HANDLE_VALUE;
+    _buffer.clear();
     return true;
 }
 

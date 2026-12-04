@@ -14,3 +14,8 @@ target_include_directories(NCUtil
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}
 )
+
+if(BUILD_TESTING AND BUILD_GUI)
+    add_executable(CommunicationSocketTest "${CMAKE_SOURCE_DIR}/test/testcommunicationsocket.cpp")
+    target_link_libraries(CommunicationSocketTest PRIVATE NCUtil)
+endif()

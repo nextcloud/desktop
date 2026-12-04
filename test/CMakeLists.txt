@@ -275,6 +275,10 @@ if(TARGET DolphinOverlayPluginTest)
     add_test(NAME DolphinOverlayPluginTest COMMAND DolphinOverlayPluginTest)
 endif()
 
+if(TARGET CommunicationSocketTest)
+    add_test(NAME CommunicationSocketTest COMMAND CommunicationSocketTest)
+endif()
+
 if (WIN32)
     include_directories(
         ${CMAKE_BINARY_DIR}/src/libsync/vfs/cfapi
