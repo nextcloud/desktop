@@ -121,6 +121,8 @@ struct WorkingSetScanTests {
         )
         let observer = MockChangeObserver(enumerator: enumerator)
         try await observer.enumerateChanges(from: anchor ?? self.anchor)
+        // The main-actor job which finishes a batch acknowledges it next, so the pass ends once that job has.
+        await MainActor.run {}
         return Pass(observer: observer, paths: recorder.paths.map { $0.replacingOccurrences(of: account.davFilesUrl, with: "") })
     }
 
@@ -129,6 +131,105 @@ struct WorkingSetScanTests {
         let warm = try await pass()
         #expect(warm.observer.error == nil)
         return try #require(warm.anchor)
+    }
+
+    ///
+    /// The subtrees below one listing are read together, so a pass waits for one round trip, not for each.
+    ///
+    @Test func theSubtreesOfOneListingAreReadTogether() async throws {
+        for name in ["a", "b", "c", "d"] {
+            let folder = makeFolder(name, in: rootItem)
+            makeFile("f-\(name)", in: folder)
+        }
+        seedTree()
+        // Long enough that a subtree cannot be answered before the ones beside it have started.
+        remoteInterface.enumerateLatencyBySuffix = ["/a": .milliseconds(300), "/b": .milliseconds(300), "/c": .milliseconds(300), "/d": .milliseconds(300)]
+
+        let cold = try await pass()
+
+        #expect(cold.observer.error == nil)
+        #expect(Set(cold.paths) == ["", "/a", "/b", "/c", "/d"])
+        #expect(remoteInterface.peakInFlightEnumerations > 1, "The subtrees below the root were read together, not one after another.")
+    }
+
+    ///
+    /// What the budget stops once several subtrees are in flight is the next one to start, not the ones running.
+    ///
+    @Test func aPassWithSeveralListingsInFlightStartsNoSubtreeAfterItsBudget() async throws {
+        for name in ["a", "b", "c"] {
+            let folder = makeFolder(name, in: rootItem)
+            makeFile("f-\(name)", in: folder)
+        }
+        seedTree()
+        // The subtree listings outlast the budget, so the two started together use it up and the third never
+        // starts. The root is answered at once, or its own listing would spend the budget before any child.
+        remoteInterface.enumerateLatencyBySuffix = ["/a": .milliseconds(600), "/b": .milliseconds(600), "/c": .milliseconds(600)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .milliseconds(300), resumeDelay: .zero, concurrentListings: 2))
+
+        #expect(cut.observer.error == nil)
+        #expect(cut.paths.contains(""), "The root is always listed.")
+        #expect(cut.paths.count < 4, "No subtree was started once the budget was spent. Got: \(cut.paths)")
+        #expect(remoteInterface.peakInFlightEnumerations <= 2, "Never more in flight than the pass was allowed.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "c") == nil, "The subtree which never started keeps no state.")
+    }
+
+    ///
+    /// Past its budget a pass reads only what already had a slot and the chain of first directories down from the root.
+    ///
+    @Test func pastItsBudgetAPassContinuesOnlyTheChainFromTheRoot() async throws {
+        for name in ["a", "b"] {
+            let folder = makeFolder(name, in: rootItem)
+            for index in 1 ... 2 {
+                let child = makeFolder("\(name)\(index)", in: folder)
+                let grandchild = makeFolder("\(name)\(index)x", in: child)
+                makeFile("f-\(name)\(index)", in: grandchild)
+            }
+        }
+        seedTree()
+        // a1 takes the slot b leaves free and a2 the one b gives back after 100 ms, before the budget runs out. b1 and
+        // b2 are queued then and get their slots only when a1 and a2 finish, after it; slots go out in the order they
+        // were asked for. a1 is on the chain from the root, a2 is not, so only a1x is read below them.
+        remoteInterface.enumerateLatencyBySuffix = [
+            "/b": .milliseconds(100),
+            "/a1": .milliseconds(600), "/a2": .milliseconds(600), "/b1": .milliseconds(600), "/b2": .milliseconds(600)
+        ]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .milliseconds(300), resumeDelay: .zero, concurrentListings: 2))
+
+        #expect(cut.observer.error == nil)
+        #expect(cut.paths.contains("/a/a1/a1x"), "The chain from the root is read to its end. Got: \(cut.paths)")
+        #expect(!cut.paths.contains("/a/a2/a2x"), "A listing which finished after the budget continues no chain of its own. Got: \(cut.paths)")
+        for path in ["/b/b1", "/b/b2"] {
+            #expect(!cut.paths.contains(path), "A listing which got its slot after the budget does not go out. Got: \(cut.paths)")
+        }
+        #expect(remoteInterface.peakInFlightEnumerations <= 2, "Never more in flight than the pass was allowed.")
+    }
+
+    ///
+    /// The stored parents a listing reads to tell a move from a second mount count against the pass's listings, so they are read one at a time.
+    ///
+    @Test func aPassReadsTheStoredParentsOfMovedFoldersOneAtATime() async throws {
+        let destination = makeFolder("dst", in: rootItem)
+        seed(rootItem, visited: true)
+        seed(destination, visited: true)
+        for index in 1 ... 4 {
+            let client = makeFolder("Client\(index)", in: rootItem)
+            seed(client)
+            // Moved on the server from Client<index> into dst; the store still has it at its old path.
+            let moved = makeFolder("Project\(index)", in: destination)
+            var row = moved.toItemMetadata(account: account)
+            row.serverUrl = client.remotePath
+            row.syncTime = oldSyncTime
+            manager.addItemMetadata(row)
+        }
+        remoteInterface.enumerateLatencyBySuffix = Dictionary(uniqueKeysWithValues: (1 ... 4).map { ("/Project\($0)", Duration.milliseconds(50)) })
+
+        let cold = try await pass()
+
+        #expect(cold.observer.error == nil)
+        #expect(cold.paths.filter { $0.hasPrefix("/Client") }.count == 4, "Every stored path was read. Got: \(cold.paths)")
+        #expect(remoteInterface.peakInFlightEnumerations == 1, "The checks went out one after another, not together.")
     }
 
     /// A delivered batch is acknowledged right after the observer's finish, on the main actor, so its effect on the store can trail the pass by a moment.
@@ -373,6 +474,49 @@ struct WorkingSetScanTests {
         #expect(try manager.childItems(directoryMetadata: #require(manager.itemMetadata(ocId: "p"))).isEmpty)
     }
 
+    ///
+    /// A listing of the old parent answered before a move and written after the listing of the new parent leaves the folder where the newer listing put it.
+    ///
+    @Test func aListingAnsweredBeforeAMoveDoesNotUndoItWhenWrittenLast() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        let x = makeFolder("x", in: a)
+        let f = makeFile("f", in: x)
+        let g = makeFile("g", in: b)
+        seed(rootItem, visited: true)
+        seed(a, visited: true)
+        seed(b, visited: true)
+        seed(c)
+        seed(x, visited: true)
+        seed(f, downloaded: true)
+        seed(g, downloaded: true)
+        // Moved on the server from c into a; the store still has it below c, so the listing of a checks c/y before it is written.
+        let y = makeFolder("y", in: a)
+        var storedY = y.toItemMetadata(account: account)
+        storedY.serverUrl = c.remotePath
+        storedY.syncTime = oldSyncTime
+        manager.addItemMetadata(storedY)
+        // a is answered at once and written once the check of c/y is answered; x moves to b before b is answered.
+        remoteInterface.enumerateLatencyBySuffix = ["/b": .milliseconds(300), "/c/y": .milliseconds(600)]
+        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+            recorder.add(remotePath)
+            if remotePath.hasSuffix("/b"), x.parent === a {
+                x.move(to: b)
+            }
+        }
+
+        let raced = try await pass()
+
+        #expect(raced.observer.error == nil)
+        #expect(manager.itemMetadata(ocId: "x")?.serverUrl == b.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == x.remotePath)
+        let reportedX = try #require(raced.observer.changedItems.first { $0.itemIdentifier.rawValue == "x" })
+        #expect(reportedX.parentItemIdentifier.rawValue == "b", "The folder is reported below its new parent.")
+        #expect(!raced.deleted.contains("x"))
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") == nil, "The listing which was not written leaves a to be listed again.")
+    }
+
     @Test func aRenamedDirectoryIsNotListedAgain() async throws {
         let p = makeFolder("p", in: rootItem)
         let d = makeFolder("d", in: p)
@@ -411,20 +555,18 @@ struct WorkingSetScanTests {
     }
 
     @Test func aDirectoryMovedAndChangedDuringAPassIsListedAtItsNewPlaceNextPass() async throws {
-        let p = makeFolder("p", in: rootItem)
+        let d = makeFolder("d", in: rootItem)
         let q = makeFolder("q", in: rootItem)
-        let d = makeFolder("d", in: p)
         let f = makeFile("f", in: d)
         seed(rootItem, visited: true)
-        seed(p, visited: true)
-        seed(q, visited: true)
         seed(d, visited: true)
+        seed(q, visited: true)
         seed(f, downloaded: true)
         let warmAnchor = try await warmUp()
 
         f.changeVersion(to: "f-v2")
         q.bumpVersion()
-        // After the pass read the directory at its old place, it moves and changes before its new parent is read.
+        // The root's listing reaches the directory at its old place, and it moves and changes before its new parent is read. Subtrees walked side by side do not see each other's listings, so the root's listing is what reaches it first, and one directory at a time keeps the order.
         var moved = false
         remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
             recorder.add(remotePath)
@@ -434,8 +576,8 @@ struct WorkingSetScanTests {
                 f.changeVersion(to: "f-v3")
             }
         }
-        let during = try await pass(from: warmAnchor)
-        #expect(during.paths.prefix(4) == ["", "/p", "/p/d", "/q"])
+        let during = try await pass(from: warmAnchor, limits: WorkingSetScanLimits(listingBudget: .seconds(20), resumeDelay: .zero, concurrentListings: 1))
+        #expect(during.paths.prefix(3) == ["", "/d", "/q"])
         #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
 
         let next = try await pass(from: #require(during.anchor))
@@ -652,6 +794,22 @@ struct WorkingSetScanTests {
         #expect(pass.anchor?.rawValue == anchor.rawValue, "Nothing could be checked, so nothing is claimed as synchronised.")
     }
 
+    @Test func aSubtreeCarriesBackOnlyTheDirectoriesItReached() {
+        var parent = WorkingSetScanState(scannedRemoteStates: [:], deadline: ContinuousClock.now)
+        _ = parent.markReached("a", path: "/a", remoteState: "a-v1")
+        _ = parent.markReached("b", path: "/b", remoteState: "b-v1")
+
+        var subtree = parent.forSubtree()
+        let reachedAgain = subtree.markReached("a", path: "/b/a", remoteState: "a-v2")
+        let reachedNew = subtree.markReached("x", path: "/b/x", remoteState: "x-v1")
+        #expect(reachedAgain?.path == "/a", "Reached before the subtree began, where it was first reached.")
+        #expect(reachedNew == nil)
+        #expect(Set(subtree.reachedDirectories.keys) == ["x"])
+
+        parent.merge(subtree)
+        #expect(Set(parent.reachedDirectories.keys) == ["a", "b", "x"])
+    }
+
     // MARK: - Policies
 
     @Test(arguments: ["external", "external-session"])
@@ -724,7 +882,7 @@ struct WorkingSetScanTests {
         remoteInterface.enumerateLatencyBySuffix = ["/a": .seconds(2)]
         let signals = SignalCount()
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero), signalling: signals)
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1), signalling: signals)
 
         #expect(cut.observer.error == nil)
         #expect(cut.paths == ["", "/a", "/a/b"])
@@ -751,7 +909,7 @@ struct WorkingSetScanTests {
         seedTree()
         // Every pass: a's listing alone outlasts the budget.
         remoteInterface.enumerateLatencyBySuffix = ["/a": .seconds(2)]
-        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
 
         let first = try await pass(limits: limits)
         #expect(first.paths == ["", "/a", "/a/b"], "The first descent below a listed directory is taken past the budget.")
@@ -770,15 +928,17 @@ struct WorkingSetScanTests {
         d.move(to: q)
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
 
-        let cut = try await pass(from: warmAnchor, limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(from: warmAnchor, limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/p"])
         #expect(cut.deleted.isEmpty, "A pass which did not reach q cannot tell the move from a deletion.")
         #expect(manager.itemMetadata(ocId: "d")?.deleted == false, "The tombstone is revived.")
         #expect(manager.scannedRemoteStateForTesting(ocId: "p") == nil, "p is forgotten, so the next pass lists it again.")
 
+        // Serial again, so the listings are exactly the walk's: p and q read together would also have p's
+        // row of d checked at its stored path, because q lists it before p's listing has tombstoned it.
         remoteInterface.enumerateLatencyBySuffix = [:]
-        let resumed = try await pass(from: cut.anchor)
+        let resumed = try await pass(from: cut.anchor, limits: WorkingSetScanLimits(listingBudget: .seconds(20), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(resumed.paths.prefix(2) == ["", "/q"], "q, which the cut pass did not start, comes first.")
         #expect(resumed.paths.contains("/p"))
@@ -801,7 +961,7 @@ struct WorkingSetScanTests {
         new.identifier = "f-new"
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/p"])
         #expect(cut.deleted == ["f-old"], "Revived, the old file would share its path with the new one.")
@@ -826,7 +986,7 @@ struct WorkingSetScanTests {
         makeFolder("d", in: p).identifier = "d-new"
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/p"])
         #expect(cut.deleted == ["d"], "The listing parked the old folder to give its name to the new one; revived, it would stay live.")
@@ -850,11 +1010,9 @@ struct WorkingSetScanTests {
         f.move(to: q)
         makeFile("f", in: p).identifier = "f-new"
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
-        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
 
         let cut = try await pass(limits: limits)
-        // The batch is acknowledged on the main actor right after its finish.
-        await MainActor.run {}
 
         #expect(cut.paths == ["", "/p"])
         #expect(cut.deleted == ["f"], "Revived, f would share its path with the new file.")
@@ -882,7 +1040,7 @@ struct WorkingSetScanTests {
         p.removeChild(g)
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/p", "/p/s"])
         #expect(!cut.reported.contains("f"), "f was deleted before the pass; reviving it would hand it back as live.")
@@ -904,7 +1062,7 @@ struct WorkingSetScanTests {
         // d moves from p to q on the server, and p's listing outlasts the budget on every pass.
         d.move(to: q)
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
-        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
 
         let cut = try await pass(from: warmAnchor, limits: limits)
         #expect(cut.paths == ["", "/p"])
@@ -992,6 +1150,30 @@ struct WorkingSetScanTests {
         #expect(!deleted.contains("f"))
         #expect(manager.itemMetadata(ocId: "f")?.serverUrl == c.remotePath)
         #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
+    }
+
+    @Test func aDirectoryBelowAListingWhichOutlastsTheBudgetIsReachedAlthoughASiblingIsListedEveryPass() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let child = makeFolder("child", in: b)
+        // a is listed on every pass and comes first in listing order; b's listing outlasts the budget, so a pass which does not continue its chain through b leaves child waiting.
+        a.mountType = "external"
+        seedTree()
+        makeFile("new", in: child)
+        remoteInterface.enumerateLatencyBySuffix = ["/b": .seconds(1)]
+        let limits = WorkingSetScanLimits(listingBudget: .milliseconds(500), resumeDelay: .zero)
+        var anchor = anchor
+        var foundInPass: Int?
+
+        for passNumber in 1 ... 3 where foundInPass == nil {
+            let cut = try await pass(from: anchor, limits: limits)
+            if cut.reported.contains("new") {
+                foundInPass = passNumber
+            }
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(foundInPass == 2, "b, whose subtree the first pass did not finish, leads the second pass and continues its chain down to child.")
     }
 
     @Test func aTombstoneWhichAPassStoppingEarlyCouldNotReviveIsNotReportedAsADeletion() async throws {
@@ -1090,7 +1272,7 @@ struct WorkingSetScanTests {
         // The listing of b, the last below a, outlasts the budget: a is complete, c is not started.
         remoteInterface.enumerateLatencyBySuffix = ["/b": .seconds(2)]
 
-        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1))
 
         #expect(cut.paths == ["", "/a", "/a/b"])
         #expect(manager.scannedRemoteStateForTesting(ocId: "a") != nil, "Everything below a was listed.")

@@ -76,6 +76,8 @@ extension Enumerator {
         listingStart: Date? = nil,
         preserveDeletedTarget: Bool,
         recordVisit: Bool = true,
+        listedWithoutStoredRow: Set<String> = [],
+        storedAtListingStart: (time: Date, paths: [String: String])?,
         log: any FileProviderLogging
     ) async -> (
         metadatas: [SendableItemMetadata]?,
@@ -152,7 +154,9 @@ extension Enumerator {
                 updatedMetadatas: files,
                 keepExistingDownloadState: true,
                 preserveDeletedTarget: preserveDeletedTarget,
-                recordVisit: recordVisit
+                recordVisit: recordVisit,
+                listedWithoutStoredRow: listedWithoutStoredRow,
+                storedAtListingStart: storedAtListingStart
             )
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
@@ -184,7 +188,7 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:log:)`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -246,6 +250,10 @@ extension Enumerator {
     ///
     /// Non-paginated reads will update the database with all of the discovered files and folders
     /// that have been found to be created, updated, and deleted. No extra work required.
+    ///
+    /// A listing which finds folders stored at another path reads up to `storedParentChecks` of their stored
+    /// parents at once to tell a move from a second mount; the working-set scan, which bounds its own listings,
+    /// reads them one at a time.
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
@@ -262,6 +270,7 @@ extension Enumerator {
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         recordVisit: Bool = true,
+        storedParentChecks: Int = workingSetScanConcurrency,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -315,6 +324,10 @@ extension Enumerator {
             }
         }
 
+        // What is stored at the path read when it is requested, so the write can tell a listing older than a move made meanwhile.
+        let storedAtListingStart = depth == .targetAndDirectChildren && pageSettings == nil
+            ? await dbManager.perform { manager in manager.remotePathsStored(atOrDirectlyBelow: serverUrl).map { (time: Date(), paths: $0) } }
+            : nil
         let (_, enumeratedFiles, data, error) = await remoteInterface.enumerate(
             remotePath: serverUrl,
             depth: depth,
@@ -417,13 +430,14 @@ extension Enumerator {
 
         // A listed folder stored at another path was either moved here or is a second mount of the same folder, which shares its identifier (#10106).
         let listsTarget = depth != .target && !isFollowUpPaginatedRequest
-        guard let secondMounts = await secondMountedDirectories(
+        guard let (secondMounts, listedWithoutStoredRow) = await secondMountedDirectories(
             among: listsTarget ? Array(files.dropFirst()) : files,
             account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             taskHandler: registeringTaskHandler,
             isCancelled: isCancelled,
+            width: storedParentChecks,
             logger: logger
         ) else {
             return RemoteReadResult(error: .cancelled)
@@ -447,6 +461,8 @@ extension Enumerator {
                 listingStart: listingStart,
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
                 recordVisit: recordVisit,
+                listedWithoutStoredRow: listedWithoutStoredRow,
+                storedAtListingStart: storedAtListingStart,
                 log: logger.log
             )
 
@@ -475,9 +491,9 @@ extension Enumerator {
     ///
     /// Only a folder stored at the root or below another live parent can be a second mount. A single such folder below a parent
     /// is read at its stored path, several are checked with one listing of their stored parent, and a folder the server no
-    /// longer has there, or whose check fails, was moved. Up to ``workingSetScanConcurrency`` stored parents are checked at once.
+    /// longer has there, or whose check fails, was moved. Up to `width` stored parents are checked at once.
     ///
-    /// - Returns: `nil` when the read was cancelled.
+    /// - Returns: The folders to keep, and the listed folders which had no live stored row at the check; `nil` when the read was cancelled.
     ///
     private static func secondMountedDirectories(
         among files: [NKFile],
@@ -486,18 +502,20 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
         isCancelled: @Sendable () -> Bool,
+        width: Int,
         logger: FileProviderLogger
-    ) async -> [String: SendableItemMetadata]? {
+    ) async -> (kept: [String: SendableItemMetadata], listedWithoutStoredRow: Set<String>)? {
         let listedDirectories = files.filter(\.directory)
 
         guard !listedDirectories.isEmpty else {
-            return [:]
+            return ([:], [])
         }
 
-        let candidates = await dbManager.perform { manager in
+        let (candidates, listedWithoutStoredRow) = await dbManager.perform { manager in
             let storedByOcId = manager.itemMetadatas(ocIds: listedDirectories.map(\.ocId)) ?? [:]
+            let unstored = Set(listedDirectories.filter { storedByOcId[$0.ocId].map(\.deleted) ?? true }.map(\.ocId))
 
-            return listedDirectories.compactMap { listed -> SendableItemMetadata? in
+            return (listedDirectories.compactMap { listed -> SendableItemMetadata? in
                 guard let stored = storedByOcId[listed.ocId], stored.directory, !stored.deleted, !stored.isTrashed, !stored.isAtHoldingPath,
                       stored.serverUrl.precomposedStringWithCanonicalMapping != listed.serverUrl.precomposedStringWithCanonicalMapping,
                       stored.serverUrl == account.davFilesUrl || manager.parentDirectoryMetadataForItem(stored).map({ !$0.deleted }) == true
@@ -506,14 +524,14 @@ extension Enumerator {
                 }
 
                 return stored
-            }
+            }, unstored)
         }
 
         var secondMounts: [String: SendableItemMetadata] = [:]
 
         await withTaskGroup(of: [SendableItemMetadata].self) { group in
             for (index, (storedParentPath, storedDirectories)) in Dictionary(grouping: candidates, by: \.serverUrl).enumerated() {
-                if index >= workingSetScanConcurrency, let kept = await group.next() {
+                if index >= max(1, width), let kept = await group.next() {
                     kept.forEach { secondMounts[$0.ocId] = $0 }
                 }
 
@@ -532,7 +550,7 @@ extension Enumerator {
             }
         }
 
-        return isCancelled() ? nil : secondMounts
+        return isCancelled() ? nil : (secondMounts, listedWithoutStoredRow)
     }
 
     /// The folders among `storedDirectories`, all stored below `storedParentPath`, that the server still lists there.

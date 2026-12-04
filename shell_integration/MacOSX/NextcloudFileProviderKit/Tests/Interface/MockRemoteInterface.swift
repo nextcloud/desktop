@@ -640,6 +640,15 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         readOperationCountLock.withLock { lockedPaginatedReadTokens }
     }
 
+    private let inFlightEnumerationsLock = NSLock()
+    private var lockedInFlightEnumerations = 0
+    private var lockedPeakInFlightEnumerations = 0
+
+    /// The most enumerations this interface ever had in flight at once, for a caller which reads several at a time.
+    public var peakInFlightEnumerations: Int {
+        inFlightEnumerationsLock.withLock { lockedPeakInFlightEnumerations }
+    }
+
     /// When non-nil, the upload mock truncates the modification date returned to
     /// the caller to this precision (in seconds) — simulating Nextcloud's
     /// `Last-Modified` IMF-fixdate, which is second-precision even when we sent
@@ -1301,6 +1310,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 lockedPaginatedReadTokens.append(options.paginateToken)
             }
         }
+        inFlightEnumerationsLock.withLock {
+            lockedInFlightEnumerations += 1
+            lockedPeakInFlightEnumerations = max(lockedPeakInFlightEnumerations, lockedInFlightEnumerations)
+        }
+        defer { inFlightEnumerationsLock.withLock { lockedInFlightEnumerations -= 1 } }
 
         var remotePath = remotePath
 

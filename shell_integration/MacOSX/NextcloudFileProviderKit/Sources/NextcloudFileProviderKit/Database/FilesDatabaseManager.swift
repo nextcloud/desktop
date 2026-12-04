@@ -546,7 +546,7 @@ public final class FilesDatabaseManager: Sendable {
         return deletedMetadatas
     }
 
-    private func processItemMetadatasToUpdate(existingMetadatas: [ItemMetadataRecord], updatedMetadatas: [SendableItemMetadata], keepExistingDownloadState: Bool, in db: Database) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
+    private func processItemMetadatasToUpdate(existingMetadatas: [ItemMetadataRecord], updatedMetadatas: [SendableItemMetadata], keepExistingDownloadState: Bool, listedWithoutStoredRow: Set<String>, in db: Database) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
         var returningNewMetadatas: [SendableItemMetadata] = []
         var returningUpdatedMetadatas: [SendableItemMetadata] = []
         var directoriesNeedingRename: [SendableItemMetadata] = []
@@ -568,6 +568,12 @@ public final class FilesDatabaseManager: Sendable {
 
         for var updatedMetadata in updatedMetadatas {
             let listedHere = existingByOcId[updatedMetadata.ocId]
+
+            // Another listing stored this folder after this one checked for a second mount; the next listing decides where it belongs.
+            if listedHere == nil, listedWithoutStoredRow.contains(updatedMetadata.ocId), storedElsewhereByOcId[updatedMetadata.ocId].map({ !$0.deleted }) == true {
+                logger.debug("Leaving a folder another listing stored since the second-mount check.", [.item: updatedMetadata.ocId])
+                continue
+            }
 
             // A listed item stored at another path was moved here by the server: it keeps downloaded, visited and the pin, and like a new item it takes the server's transfer status.
             if let existingMetadata = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId],
@@ -626,15 +632,50 @@ public final class FilesDatabaseManager: Sendable {
     /// (in case of directory renames/moves, the changes are recursed down)
     ///
     /// Everything, including the renames of moved directories, happens in one transaction. The rows are server-derived, so the write is relaxed.
+    ///
+    /// - Parameter storedAtListingStart: When the listing was requested, and the remote path of every row then stored at the path read or directly below it, keyed by identifier. A listing which would move such a row that another write moved away since then writes nothing and returns `nil`, because it may be older than that write.
     public func depth1ReadUpdateItemMetadatas(
         account: String,
         serverUrl: String,
         updatedMetadatas: [SendableItemMetadata],
         keepExistingDownloadState: Bool,
         preserveDeletedTarget: Bool = false,
-        recordVisit: Bool = true
+        recordVisit: Bool = true,
+        listedWithoutStoredRow: Set<String> = [],
+        storedAtListingStart: (time: Date, paths: [String: String])? = nil
     ) -> ChangeSet? {
-        write("Could not update any item metadatas.", [.account: account, .url: serverUrl], durability: .relaxed) { db in
+        write("Could not update any item metadatas.", [.account: account, .url: serverUrl], durability: .relaxed) { db -> ChangeSet? in
+            if let storedAtListingStart {
+                let listedByOcId = Dictionary(
+                    updatedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+
+                for chunk in Array(listedByOcId.keys).chunked(into: Self.inClauseChunkSize) {
+                    let writtenSince = try ItemMetadataRecord
+                        .filter(keys: chunk)
+                        .filter(
+                            ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
+                                && ItemMetadataRecord.Columns.deleted == false
+                                && !ItemMetadataRecord.syncedBefore(storedAtListingStart.time)
+                        )
+                        .fetchRecords(db, logger: logger)
+
+                    let movedAway = writtenSince.first { stored in
+                        guard let listed = listedByOcId[stored.ocId], let pathAtListingStart = storedAtListingStart.paths[stored.ocId] else {
+                            return false
+                        }
+
+                        return !stored.hasSameRemotePath(as: pathAtListingStart) && !stored.hasSameLocation(as: listed)
+                    }
+
+                    if let movedAway {
+                        logger.info("Not writing a listing which would move back an item another write moved since the listing was requested.", [.item: movedAway.ocId, .url: serverUrl])
+                        return nil
+                    }
+                }
+            }
+
             // Find the metadatas that we previously knew to be on the server for this account
             // (we need to check if they were uploaded to prevent deleting ignored/lock files)
             //
@@ -693,6 +734,7 @@ public final class FilesDatabaseManager: Sendable {
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
+                listedWithoutStoredRow: listedWithoutStoredRow,
                 in: db
             )
 
@@ -812,7 +854,7 @@ public final class FilesDatabaseManager: Sendable {
                 deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
                 alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
             )
-        }
+        } ?? nil
     }
 
     /// If setting a downloading or uploading status, also modified the relevant boolean properties

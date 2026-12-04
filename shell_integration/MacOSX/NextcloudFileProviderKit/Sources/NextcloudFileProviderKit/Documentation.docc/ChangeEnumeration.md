@@ -158,6 +158,18 @@ the scan lists the account root and descends only where that is needed:
   notices changes made behind its back only when the directory is read.
 - A scan listing does not mark a directory as visited. Only an item
   enumeration the framework asked for does.
+- The directories below one listing are read together, up to
+  ``WorkingSetScanLimits/concurrentListings`` at a time across the whole pass,
+  because nothing one of them finds decides what another descends into. Each
+  walks a state of its own, and what they found is taken over in the order
+  their parent listed them, so what a pass reports does not depend on which
+  subtree answered first. Two subtrees read at the same time cannot see each
+  other's listings, so a directory which moved into both of them during the
+  pass is listed by each; the listings agree, and the item is reported once.
+  A listing which would move back an item that was stored at the path read
+  when the listing was requested, and that another write moved away since,
+  writes nothing, because it may be older than that write: it counts as
+  failed, and the directory is listed again on the next pass.
 - An item enumeration the framework asked for reconciles the directory it
   listed, when its pages compared the children with the stored rows and
   stored every child as listed, no child directory is left for the scan to
@@ -189,10 +201,13 @@ rewritten.
 
 The framework issues no folder enumeration for the domain while a
 working-set change enumeration is outstanding, so a long pass freezes Finder
-for its duration. A pass therefore starts no further sibling after its
-budget (`WorkingSetScanLimits`, 20 seconds) is spent; the listing in flight
-finishes on its own, and the first descent below each directory just listed
-is still taken, so every pass completes at least one chain. The changes
+for its duration. A pass therefore starts no further listing after its
+budget (`WorkingSetScanLimits`, 20 seconds) is spent; the listings in flight
+finish on their own, and the chain of first directories down from the root
+is still read, so every pass completes one chain. The budget is checked
+before a listing waits for its slot and again once it has one, so a listing
+which gets its slot after the deadline reads nothing, unless it continues that
+chain, and counts as unfinished. The changes
 found so far are delivered and the anchor advances. Such a pass reports no
 deletions, because it cannot tell a deletion from a move into a part it did
 not reach: it revives the tombstones it wrote and forgets the directories
