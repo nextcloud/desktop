@@ -222,6 +222,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->stopExistingFolderNowBigSyncLabel->setWordWrap(true);
     _ui->labelInterval->setWordWrap(true);
     _ui->newExternalStorageLabel->setWordWrap(true);
+    _ui->promptDeleteFilesLabel->setWordWrap(true);
     _ui->moveFilesToTrashLabel->setWordWrap(true);
     _ui->showInExplorerNavigationPaneLabel->setWordWrap(true);
 
@@ -230,6 +231,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->stopExistingFolderNowBigSyncRow->setStretch(0, 1);
     _ui->remotePollIntervalRow->setStretch(2, 1);
     _ui->newExternalStorageRow->setStretch(0, 1);
+    _ui->promptDeleteFilesRow->setStretch(0, 1);
     _ui->moveFilesToTrashRow->setStretch(0, 1);
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
 
@@ -243,6 +245,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->existingFolderLimitCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->stopExistingFolderNowBigSyncCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->newExternalStorage, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
+    connect(_ui->promptDeleteFilesCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
@@ -301,6 +304,7 @@ void AdvancedSettings::loadMiscSettings()
     ConfigFile cfgFile;
 
     _ui->newExternalStorage->setChecked(cfgFile.confirmExternalStorage());
+    _ui->promptDeleteFilesCheckBox->setChecked(cfgFile.promptDeleteFiles());
     _ui->moveFilesToTrashCheckBox->setChecked(cfgFile.moveToTrash());
     updateMoveFilesToTrashVfsWarningVisibility();
     _ui->showInExplorerNavigationPaneCheckBox->setChecked(cfgFile.showInExplorerNavigationPane());
@@ -381,6 +385,10 @@ void AdvancedSettings::saveMiscSettings()
     const auto confirmExternalStorage = _ui->newExternalStorage->isChecked();
     if (cfgFile.confirmExternalStorage() != confirmExternalStorage) {
         cfgFile.setConfirmExternalStorage(confirmExternalStorage);
+    }
+    const auto promptDeleteFiles = _ui->promptDeleteFilesCheckBox->isChecked();
+    if (cfgFile.promptDeleteFiles() != promptDeleteFiles) {
+        cfgFile.setPromptDeleteFiles(promptDeleteFiles);
     }
     if (cfgFile.notifyExistingFoldersOverLimit() != existingFolderLimitEnabled) {
         cfgFile.setNotifyExistingFoldersOverLimit(existingFolderLimitEnabled);
