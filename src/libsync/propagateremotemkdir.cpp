@@ -213,12 +213,12 @@ void PropagateRemoteMkdir::slotMkdir()
     _uploadEncryptedHelper = new PropagateUploadEncrypted(propagator(), remoteParentPath, _item, this);
     connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::finalized,
       this, &PropagateRemoteMkdir::slotStartEncryptedMkcolJob);
-    connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::error,
-      this, [this] {
-          qCWarning(lcPropagateRemoteMkdir) << "Error setting up encryption.";
-          propagator()->_activeJobList.removeOne(this);
-          done(SyncFileItem::FatalError, tr("Failed to create encrypted folder."), ErrorCategory::GenericError);
-      });
+    connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::error, this, [this](const int httpErrorCode) {
+        qCWarning(lcPropagateRemoteMkdir) << "Error setting up encryption." << httpErrorCode;
+        propagator()->_activeJobList.removeOne(this);
+        _item->_httpErrorCode = httpErrorCode;
+        done(EncryptedFolderMetadataHandler::itemErrorStatus(httpErrorCode), tr("Failed to create encrypted folder."), ErrorCategory::GenericError);
+    });
     _uploadEncryptedHelper->start();
 }
 
