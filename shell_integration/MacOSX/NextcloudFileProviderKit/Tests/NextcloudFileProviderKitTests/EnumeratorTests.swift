@@ -2620,6 +2620,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
         remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
             .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        // A server which lists the folder again for every page issues a new token with each.
+        remoteInterface.omitsTokenOnFollowUpPages = false
 
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 

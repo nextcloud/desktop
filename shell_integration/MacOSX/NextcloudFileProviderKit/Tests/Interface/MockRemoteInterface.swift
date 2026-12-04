@@ -607,9 +607,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var pagination: Bool
     public var expectedEnumerationPaginationTokens: [String: String] = [:]
     public var forceNextPageOnLastContentPage: Bool = false
-    /// When `true`, pages requested with a token answer without `X-NC-Paginate-Token` and keep accepting that token, like servers that serve follow-up pages from their cache.
-    public var omitsTokenOnFollowUpPages = false
-    /// When `true`, pages requested with a token are cut from the listing the first page of the account was cut from, like the result set the server caches for its token, instead of from the live tree.
+    /// When `true`, the default, pages requested with a token answer without `X-NC-Paginate-Token` and keep accepting that token, like servers that serve follow-up pages from their cache. The pages are still cut from the live tree, not from a snapshot taken with the first page.
+    /// When `false`, every follow-up page, the last included, comes with a new token and the total, like a server whose cache misses and which lists the directory again for every page.
+    public var omitsTokenOnFollowUpPages = true
+    /// When `true`, pages requested with a token are cut from the listing which issued the token, like the result set the server caches for it, instead of from the live tree. A server which lists the directory again for a follow-up page (`omitsTokenOnFollowUpPages` set to `false`) caches that listing instead.
     public var servesFollowUpPagesFromTheFirstListing = false
     /// The number of reads carrying a pagination token still to be answered with status 500, like a server whose pagination cache lost rows of a listing.
     public var failingTokenReads = 0
@@ -1336,10 +1337,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             var responseHeaders: [String: String] = [:]
             if pagination, options.paginate, paginationHeaders {
                 responseHeaders["X-NC-PAGINATE"] = "true"
-                if options.paginateToken == nil {
+                let listedAgain = !omitsTokenOnFollowUpPages && options.paginateToken != nil
+                if options.paginateToken == nil || listedAgain {
                     responseHeaders["X-NC-PAGINATE-TOTAL"] = String(itemCount)
                 }
-                if finalPage {
+                if finalPage, !listedAgain {
                     expectedEnumerationPaginationTokens.removeValue(forKey: account.ncKitAccount)
                 } else if omitsTokenOnFollowUpPages, options.paginateToken != nil {
                     // The token of the first page stays valid.
@@ -1381,7 +1383,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             }
             var files = files
             if servesFollowUpPagesFromTheFirstListing, pagination, options.paginate {
-                if options.paginateToken == nil {
+                if options.paginateToken == nil || !omitsTokenOnFollowUpPages {
                     firstPageListings[account.ncKitAccount] = files
                 } else if let firstListing = firstPageListings[account.ncKitAccount] {
                     files = firstListing
