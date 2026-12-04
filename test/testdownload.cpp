@@ -14,6 +14,7 @@
 #include <owncloudpropagator.h>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 static constexpr qint64 stopAfter = 3'123'668;
 
@@ -292,6 +293,7 @@ private Q_SLOTS:
     {
         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
         makeA1ConflictWithMatchingChecksum(fakeFolder);
+        const auto expectedServerState = fakeFolder.currentRemoteState();
 
         // Remove the local file right after the server mtime was applied to it,
         // so its mtime cannot be read back.
@@ -313,13 +315,23 @@ private Q_SLOTS:
 
         // The next sync downloads the vanished file again
         QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        QCOMPARE(fakeFolder.currentRemoteState(), expectedServerState);
+        QCOMPARE(fakeFolder.currentLocalState(), expectedServerState);
     }
 
     void testConflictChecksumMatchWithInvalidServerModtime()
     {
         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
         makeA1ConflictWithMatchingChecksum(fakeFolder);
+
+        auto fileDownloadRequested = false;
+        fakeFolder.setServerOverride(
+            [&fileDownloadRequested](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+                if (operation == QNetworkAccessManager::GetOperation && getFilePathFromUrl(request.url()) == "A/a1"_L1) {
+                    fileDownloadRequested = true;
+                }
+                return nullptr;
+            });
 
         // Discovery already rejects invalid server mtimes, so invalidate it right before propagation
         connect(&fakeFolder.syncEngine(), &SyncEngine::aboutToPropagate, [](SyncFileItemVector &items) {
@@ -336,6 +348,7 @@ private Q_SLOTS:
         QVERIFY(a1Item);
         QCOMPARE(a1Item->_status, SyncFileItem::NormalError);
         QVERIFY(a1Item->_errorString.contains("invalid modified time"));
+        QVERIFY(!fileDownloadRequested);
     }
 };
 
