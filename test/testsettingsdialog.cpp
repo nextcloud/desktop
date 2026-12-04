@@ -14,11 +14,17 @@
 #include "folderman.h"
 #include "systray.h"
 
+#ifdef Q_OS_MACOS
+#include "macOS/applicationmenu.h"
+#include "macOS/settingstoolbar.h"
+#endif
+
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QFrame>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QLabel>
 #include <QScopeGuard>
 #include <QScrollArea>
@@ -27,6 +33,22 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolBar>
+
+using namespace Qt::StringLiterals;
+
+#ifdef Q_OS_MACOS
+namespace
+{
+QAction *actionWithText(const QToolBar *toolbar, const QString &text)
+{
+    const auto actions = toolbar->actions();
+    const auto it = std::find_if(actions.cbegin(), actions.cend(), [&text](const QAction *action) {
+        return action->text() == text;
+    });
+    return it != actions.cend() ? *it : nullptr;
+}
+}
+#endif
 
 class TestSettingsDialog : public QObject
 {
@@ -177,6 +199,184 @@ private Q_SLOTS:
         statusPanel->ensurePolished();
         QCOMPARE(shortcutsPanel->palette().color(QPalette::Window), statusPanel->palette().color(QPalette::Window));
     }
+
+#ifdef Q_OS_MACOS
+    void macToolbarMirrorsNavigation()
+    {
+        auto *const accountManager = OCC::AccountManager::instance();
+        QVERIFY(accountManager->accounts().isEmpty());
+
+        auto account = OCC::Account::create();
+        account->setUrl(QUrl(u"https://cloud.example.com"_s));
+        account->setDavUser(u"alice"_s);
+        const auto credentials = new OCC::DummyCredentials;
+        credentials->_user = account->davUser();
+        account->setCredentials(credentials);
+        const auto accountState = accountManager->addAccount(account);
+        const auto removeAccount = qScopeGuard([accountManager, accountState] {
+            accountManager->removeAccountState(accountState);
+        });
+
+        OCC::SettingsDialog dialog(nullptr);
+        const auto navigation = dialog.findChild<QScrollArea *>(u"settings_navigation_scroll"_s);
+        const auto toolbar = dialog.findChild<QToolBar *>();
+        const auto macToolbar = dialog.findChild<OCC::Mac::SettingsToolbar *>();
+        const auto addAccountAction = dialog.findChild<QAction *>(u"settingsdialog_add_account"_s);
+        QVERIFY(navigation);
+        QVERIFY(toolbar);
+        QVERIFY(macToolbar);
+        QVERIFY(addAccountAction);
+        QVERIFY(navigation->isHidden());
+
+        addAccountAction->setVisible(true);
+        auto items = macToolbar->items();
+        QCOMPARE(items.size(), 6);
+        QCOMPARE(items.at(0).label, account->displayName());
+        QCOMPARE(items.at(0).symbolName, u"person.crop.circle"_s);
+        QVERIFY(items.at(0).selectable);
+        QVERIFY(items.at(0).selected);
+        QCOMPARE(items.at(1).label, OCC::Systray::tr("Add account"));
+        QCOMPARE(items.at(1).symbolName, u"plus.circle"_s);
+        QVERIFY(!items.at(1).selectable);
+        QVERIFY(!items.at(1).selected);
+        QVERIFY(items.at(2).isSpace);
+        QVERIFY(!items.at(2).selectable);
+        QCOMPARE(items.at(3).label, OCC::SettingsDialog::tr("General"));
+        QCOMPARE(items.at(3).symbolName, u"gearshape"_s);
+        QCOMPARE(items.at(4).symbolName, u"gearshape.2"_s);
+        QCOMPARE(items.at(5).label, OCC::SettingsDialog::tr("Info"));
+        QCOMPARE(items.at(5).symbolName, u"info.circle"_s);
+        QCOMPARE(dialog.windowTitle(), account->displayName());
+
+        const auto generalAction = actionWithText(toolbar, OCC::SettingsDialog::tr("General"));
+        QVERIFY(generalAction);
+        generalAction->trigger();
+        items = macToolbar->items();
+        QVERIFY(!items.at(0).selected);
+        QVERIFY(items.at(3).selected);
+        QCOMPARE(std::count_if(items.cbegin(),
+                               items.cend(),
+                               [](const auto &item) {
+                                   return item.selected;
+                               }),
+                 1);
+        QCOMPARE(dialog.windowTitle(), OCC::SettingsDialog::tr("General"));
+        QCOMPARE(dialog.currentPage()->objectName(), u"settingsPage_"_s + OCC::SettingsDialog::tr("General"));
+
+        auto avatar = QImage(QSize(32, 32), QImage::Format_ARGB32_Premultiplied);
+        avatar.fill(Qt::red);
+        const auto accountAction = toolbar->actions().constFirst();
+        macToolbar->setItemImage(accountAction, avatar);
+        QVERIFY(macToolbar->items().constFirst().symbolName.isEmpty());
+        macToolbar->setItemImage(accountAction, {});
+        QCOMPARE(macToolbar->items().constFirst().symbolName, u"person.crop.circle"_s);
+
+        addAccountAction->setVisible(false);
+        items = macToolbar->items();
+        QCOMPARE(items.size(), 5);
+        QVERIFY(items.at(1).isSpace);
+
+        if (QGuiApplication::platformName() == "cocoa"_L1) {
+            QVERIFY(!macToolbar->isAttached());
+            // showEvent() attaches the toolbar synchronously.
+            dialog.show();
+            QVERIFY(macToolbar->isAttached());
+            dialog.hide();
+        }
+    }
+
+    void macToolbarSymbolNames()
+    {
+        QCOMPARE(OCC::Mac::SettingsToolbar::symbolNameForIconPath(u":/client/theme/settings.svg"_s), u"gearshape"_s);
+        QCOMPARE(OCC::Mac::SettingsToolbar::symbolNameForIconPath(u":/client/theme/advanced.svg"_s), u"gearshape.2"_s);
+        QVERIFY(OCC::Mac::SettingsToolbar::symbolNameForIconPath(u":/client/theme/unknown.svg"_s).isEmpty());
+        QVERIFY(OCC::Mac::SettingsToolbar::symbolNameForIconPath({}).isEmpty());
+    }
+
+    void macToolbarItemImage()
+    {
+        constexpr auto devicePixelRatio = 2.0;
+        constexpr auto imagePixels = 64;
+        constexpr auto symbolPixels = 40;
+        constexpr auto margin = (imagePixels - symbolPixels) / 2;
+        const auto transparent = QColor(Qt::transparent).rgba();
+        const auto red = QColor(Qt::red).rgba();
+
+        auto avatar = QImage(QSize(128, 128), QImage::Format_ARGB32_Premultiplied);
+        avatar.fill(Qt::red);
+        const auto image = OCC::Mac::SettingsToolbar::itemImage(avatar, devicePixelRatio);
+        QCOMPARE(image.size(), QSize(imagePixels, imagePixels));
+        QCOMPARE(image.devicePixelRatio(), devicePixelRatio);
+        QCOMPARE(image.deviceIndependentSize(), QSizeF(32, 32));
+        QCOMPARE(image.pixel(imagePixels / 2, imagePixels / 2), red);
+        QCOMPARE(image.pixel(margin, margin), red);
+        QCOMPARE(image.pixel(imagePixels - margin - 1, imagePixels - margin - 1), red);
+        QCOMPARE(image.pixel(margin - 1, imagePixels / 2), transparent);
+        QCOMPARE(image.pixel(imagePixels / 2, margin - 1), transparent);
+        QCOMPARE(image.pixel(imagePixels - margin, imagePixels / 2), transparent);
+        QCOMPARE(image.pixel(imagePixels / 2, imagePixels - margin), transparent);
+
+        auto wideIcon = QImage(QSize(20, 10), QImage::Format_ARGB32_Premultiplied);
+        wideIcon.fill(Qt::red);
+        const auto wideImage = OCC::Mac::SettingsToolbar::itemImage(wideIcon, devicePixelRatio);
+        QCOMPARE(wideImage.size(), QSize(imagePixels, imagePixels));
+        QCOMPARE(wideImage.pixel(margin, imagePixels / 2), red);
+        QCOMPARE(wideImage.pixel(imagePixels / 2, margin), transparent);
+
+        QCOMPARE(OCC::Mac::SettingsToolbar::itemImage(avatar, 1.0).size(), QSize(32, 32));
+        QVERIFY(OCC::Mac::SettingsToolbar::itemImage({}, devicePixelRatio).isNull());
+        QVERIFY(OCC::Mac::SettingsToolbar::itemImage(avatar, 0.0).isNull());
+    }
+
+    void macWindowHeightFollowsPage()
+    {
+        OCC::SettingsDialog dialog(nullptr);
+        const auto toolbar = dialog.findChild<QToolBar *>();
+        QVERIFY(toolbar);
+
+        const auto pageHeights = [&dialog, toolbar](const QString &pageName) {
+            const auto action = actionWithText(toolbar, pageName);
+            Q_ASSERT(action);
+            action->trigger();
+            return dialog.height();
+        };
+
+        const auto generalHeight = pageHeights(OCC::SettingsDialog::tr("General"));
+        const auto infoHeight = pageHeights(OCC::SettingsDialog::tr("Info"));
+        QVERIFY(generalHeight != infoHeight);
+        QCOMPARE(dialog.windowTitle(), OCC::SettingsDialog::tr("Info"));
+        QCOMPARE(pageHeights(OCC::SettingsDialog::tr("General")), generalHeight);
+
+        const auto availableHeight = dialog.screen()->availableGeometry().height();
+        QVERIFY(generalHeight <= availableHeight);
+        QVERIFY(infoHeight <= availableHeight);
+        QVERIFY(dialog.width() < 950);
+    }
+
+    void macApplicationMenuSettingsAction()
+    {
+        const auto preferencesText = "Preferences...";
+        {
+            OCC::Mac::ApplicationMenu menu;
+            const auto action = menu.settingsAction();
+            QVERIFY(action);
+            QCOMPARE(action->text(), u"Settings…"_s);
+            QCOMPARE(OCC::Mac::ApplicationMenu::settingsText(), u"Settings…"_s);
+            QCOMPARE(action->menuRole(), QAction::PreferencesRole);
+            QCOMPARE(action->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_Comma));
+
+            QCOMPARE(QCoreApplication::translate("MAC_APPLICATION_MENU", preferencesText), u"Settings…"_s);
+            QCOMPARE(QCoreApplication::translate("QMenuBar", preferencesText), u"Settings…"_s);
+            QCOMPARE(QCoreApplication::translate("MAC_APPLICATION_MENU", "Quit %1"), u"Quit %1"_s);
+            QCOMPARE(QCoreApplication::translate("OtherContext", preferencesText), QString::fromLatin1(preferencesText));
+
+            const auto settingsRequested = QSignalSpy(&menu, &OCC::Mac::ApplicationMenu::settingsRequested);
+            action->trigger();
+            QCOMPARE(settingsRequested.size(), 1);
+        }
+        QCOMPARE(QCoreApplication::translate("MAC_APPLICATION_MENU", preferencesText), QString::fromLatin1(preferencesText));
+    }
+#endif
 
     void moveFilesToTrashVfsWarningVisibility()
     {

@@ -50,7 +50,7 @@
 #include <QGuiApplication>
 
 #ifdef Q_OS_MACOS
-#include "nativetitlebar_mac.h"
+#include "macOS/settingstoolbar.h"
 #endif
 
 using namespace Qt::StringLiterals;
@@ -104,8 +104,13 @@ constexpr auto TOOLBAR_CSS = QLatin1String(
 );
 
 const float buttonSizeRatio = 1.618f; // golden ratio
-constexpr auto settingsDialogDefaultWidth = 950;
 constexpr auto settingsDialogDefaultHeight = 500;
+#ifdef Q_OS_MACOS
+// Without the navigation sidebar, the pages alone set the width of the window.
+constexpr auto settingsDialogMacWidth = 720;
+#else
+constexpr auto settingsDialogDefaultWidth = 950;
+#endif
 const auto settingsNavigationIconTextSpacing = QLatin1String("  ");
 
 /** display name with two lines that is displayed in the settings
@@ -219,6 +224,9 @@ SettingsDialog::SettingsDialog(ownCloudGui *gui, QWidget *parent)
         move(targetScreen->availableGeometry().center() - rect().center());
     }
     cfg.restoreGeometry(this);
+#ifdef Q_OS_MACOS
+    fitHeightToCurrentPage(false);
+#endif
 }
 
 SettingsDialog::~SettingsDialog() = default;
@@ -247,12 +255,10 @@ void SettingsDialog::showEvent(QShowEvent *event)
     QDialog::showEvent(event);
 
 #ifdef Q_OS_MACOS
-    // Style the title bar once the native window actually exists. Doing it earlier (e.g. from the
+    // Attach the toolbar once the native window actually exists. Doing it earlier (e.g. from the
     // constructor via winId()) doesn't stick, because Qt recreates the NSWindow when the dialog is
-    // shown, resetting the title-bar separator to its default.
-    if (auto *const handle = windowHandle()) {
-        styleNativeTitleBar(handle, /*hideTitleText=*/false, palette().color(QPalette::Window));
-    }
+    // shown.
+    _macToolbar->attach();
 #endif
 }
 
@@ -278,9 +284,7 @@ void SettingsDialog::changeEvent(QEvent *e)
         Q_EMIT styleChanged();
 #ifdef Q_OS_MACOS
         // macOS resets title-bar styling across appearance changes; re-apply it.
-        if (auto *const handle = windowHandle()) {
-            styleNativeTitleBar(handle, /*hideTitleText=*/false, palette().color(QPalette::Window));
-        }
+        _macToolbar->attach();
 #endif
         break;
     case QEvent::ActivationChange:
@@ -302,7 +306,30 @@ void SettingsDialog::slotSwitchPage(QAction *action)
     if (auto *contentContainer = _stack->parentWidget()) {
         contentContainer->updateGeometry();
     }
+#ifdef Q_OS_MACOS
+    // macOS Settings windows are titled after the selected pane and sized to it.
+    setWindowTitle(action->text());
+    fitHeightToCurrentPage(isVisible());
+#endif
 }
+
+#ifdef Q_OS_MACOS
+void SettingsDialog::fitHeightToCurrentPage(bool animated)
+{
+    if (!_stack->currentWidget()) {
+        return;
+    }
+
+    const auto margins = layout()->contentsMargins();
+    const auto pageWidth = width() - margins.left() - margins.right();
+    const auto pageHeight = _stack->hasHeightForWidth() ? _stack->heightForWidth(pageWidth) : _stack->sizeHint().height();
+    auto height = std::max(pageHeight + margins.top() + margins.bottom(), minimumHeight());
+    if (const auto *const currentScreen = screen()) {
+        height = std::min(height, currentScreen->availableGeometry().height());
+    }
+    _macToolbar->resizeWindowContent(height, animated);
+}
+#endif
 
 void SettingsDialog::showFirstPage()
 {
@@ -452,7 +479,11 @@ void SettingsDialog::updateAccountAvatar(const Account *account)
 
     const QImage pix = account->avatar();
     if (!pix.isNull()) {
-        action->setIcon(QPixmap::fromImage(AvatarJob::makeCircularAvatar(pix)));
+        const auto avatar = AvatarJob::makeCircularAvatar(pix);
+#ifdef Q_OS_MACOS
+        _macToolbar->setItemImage(action, avatar);
+#endif
+        action->setIcon(QPixmap::fromImage(avatar));
     }
 }
 
@@ -710,8 +741,13 @@ QAction *SettingsDialog::createColorAwareAction(const QString &iconPath, const Q
 void SettingsDialog::setupUi()
 {
     setWindowTitle(tr("Settings"));
+#ifdef Q_OS_MACOS
+    setGeometry(0, 0, settingsDialogMacWidth, settingsDialogDefaultHeight);
+    setMinimumWidth(settingsDialogMacWidth);
+#else
     setGeometry(0, 0, settingsDialogDefaultWidth, settingsDialogDefaultHeight);
     setMinimumSize(settingsDialogDefaultWidth, settingsDialogDefaultHeight);
+#endif
 
     auto *mainLayout = new QHBoxLayout(this);
     mainLayout->setContentsMargins(12, 12, 12, 12);
@@ -763,6 +799,12 @@ void SettingsDialog::setupUi()
     mainLayout->addWidget(contentScroll);
     mainLayout->setStretch(0, 0);
     mainLayout->setStretch(1, 1);
+
+#ifdef Q_OS_MACOS
+    // The native window toolbar replaces the navigation sidebar.
+    navigationScroll->hide();
+    _macToolbar = new Mac::SettingsToolbar(_toolBar, this);
+#endif
 }
 
 } // namespace OCC
