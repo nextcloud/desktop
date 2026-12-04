@@ -31,17 +31,18 @@
 
 #include <KZip>
 
-#include <QDir>
-#include <QDirIterator>
 #include <QAbstractButton>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QLoggingCategory>
 #include <QLabel>
+#include <QLoggingCategory>
 #include <QMessageBox>
+#include <QNetworkInformation>
 #include <QOperatingSystemVersion>
 #include <QScopedValueRollback>
 #include <QSpinBox>
@@ -223,6 +224,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->labelInterval->setWordWrap(true);
     _ui->newExternalStorageLabel->setWordWrap(true);
     _ui->moveFilesToTrashLabel->setWordWrap(true);
+    _ui->pauseSyncOnMeteredConnectionLabel->setWordWrap(true);
     _ui->showInExplorerNavigationPaneLabel->setWordWrap(true);
 
     _ui->newFolderLimitRow->setStretch(0, 1);
@@ -231,6 +233,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->remotePollIntervalRow->setStretch(2, 1);
     _ui->newExternalStorageRow->setStretch(0, 1);
     _ui->moveFilesToTrashRow->setStretch(0, 1);
+    _ui->pauseSyncOnMeteredConnectionRow->setStretch(0, 1);
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
 
     //: Name of the Advanced settings feature.
@@ -246,6 +249,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
+    connect(_ui->pauseSyncOnMeteredConnectionCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotPauseSyncOnMeteredConnection);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
     connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
@@ -304,6 +308,8 @@ void AdvancedSettings::loadMiscSettings()
     _ui->moveFilesToTrashCheckBox->setChecked(cfgFile.moveToTrash());
     updateMoveFilesToTrashVfsWarningVisibility();
     _ui->showInExplorerNavigationPaneCheckBox->setChecked(cfgFile.showInExplorerNavigationPane());
+    _ui->pauseSyncOnMeteredConnectionCheckBox->setChecked(FolderMan::instance()->pauseSyncOnMeteredConnection());
+    updatePauseSyncOnMeteredConnectionAvailability();
 
     auto newFolderLimit = cfgFile.newBigFolderSizeLimit();
     _ui->newFolderLimitCheckBox->setChecked(newFolderLimit.first);
@@ -405,6 +411,25 @@ void AdvancedSettings::slotShowInExplorerNavigationPane(bool checked)
 #ifdef Q_OS_WIN
     FolderMan::instance()->navigationPaneHelper().setShowInExplorerNavigationPane(checked);
 #endif
+}
+
+void AdvancedSettings::slotPauseSyncOnMeteredConnection(bool checked)
+{
+    if (_currentlyLoading) {
+        return;
+    }
+
+    FolderMan::instance()->setPauseSyncOnMeteredConnection(checked);
+}
+
+void AdvancedSettings::updatePauseSyncOnMeteredConnectionAvailability()
+{
+    const auto supported = QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Metered);
+    _ui->pauseSyncOnMeteredConnectionCheckBox->setEnabled(supported);
+    _ui->pauseSyncOnMeteredConnectionLabel->setEnabled(supported);
+    const auto toolTip = supported ? QString() : tr("This system does not report whether the network connection is metered.");
+    _ui->pauseSyncOnMeteredConnectionCheckBox->setToolTip(toolTip);
+    _ui->pauseSyncOnMeteredConnectionLabel->setToolTip(toolTip);
 }
 
 void AdvancedSettings::slotIgnoreFilesEditor()

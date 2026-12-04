@@ -56,6 +56,17 @@ class TestFolderMan: public QObject
         _openedInternalLinks.append(url);
     }
 
+    // Adds a sync folder for the fake server's root folder, so that a sync can run against it.
+    Folder *addFolderSyncingRemoteRoot(FakeFolder &fakeFolder, const QString &localPath)
+    {
+        if (!QDir().mkpath(localPath)) {
+            return nullptr;
+        }
+        auto definition = folderDefinition(localPath);
+        definition.targetPath = u"/"_s;
+        return _fm->addFolder(&fakeFolder.accountState(), definition);
+    }
+
 Q_SIGNALS:
     void incomingShareDeleted();
 
@@ -343,7 +354,11 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
+        // Deleting the account sends a request to delete its app token. The reply
+        // must finish while fakeQnam still exists, or it reaches a deleted manager.
+        QSignalSpy appTokenDeletionFinished(fakeQnam.data(), &QNetworkAccessManager::finished);
         OCC::AccountManager::instance()->deleteAccount(accountState);
+        QVERIFY(appTokenDeletionFinished.wait());
     }
 
     void testCheckPathValidityForNewFolder()
@@ -768,6 +783,183 @@ private Q_SLOTS:
         cfg.setMacFileProviderModeEnabled(false);
         QVERIFY(cfg.macFileProviderModeEnabledIsSet());
         QVERIFY(!cfg.macFileProviderModeEnabled());
+    }
+
+    void testPauseSyncOnMeteredConnection_data()
+    {
+        QTest::addColumn<bool>("pauseSyncOnMeteredConnection");
+        QTest::addColumn<bool>("connectionMetered");
+        QTest::addColumn<bool>("expectSyncPaused");
+
+        QTest::newRow("setting off, unmetered connection") << false << false << false;
+        QTest::newRow("setting off, metered connection") << false << true << false;
+        QTest::newRow("setting on, unmetered connection") << true << false << false;
+        QTest::newRow("setting on, metered connection") << true << true << true;
+    }
+
+    void testPauseSyncOnMeteredConnection()
+    {
+        QFETCH(bool, pauseSyncOnMeteredConnection);
+        QFETCH(bool, connectionMetered);
+        QFETCH(bool, expectSyncPaused);
+
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+        QVERIFY(!_fm->pauseSyncOnMeteredConnection());
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+        const auto folder = addFolderSyncingRemoteRoot(fakeFolder, configDir.path() + u"/folder"_s);
+        QVERIFY(folder);
+
+        _fm->setPauseSyncOnMeteredConnection(pauseSyncOnMeteredConnection);
+        _fm->setConnectionMetered(connectionMetered);
+        QCOMPARE(_fm->pauseSyncOnMeteredConnection(), pauseSyncOnMeteredConnection);
+        QCOMPARE(ConfigFile().pauseSyncOnMeteredConnection(), pauseSyncOnMeteredConnection);
+        QCOMPARE(_fm->isSyncPausedForMeteredConnection(), expectSyncPaused);
+
+        _fm->scheduleFolder(folder);
+        _fm->slotStartScheduledFolderSync();
+        QCOMPARE(_fm->currentSyncFolder() == folder, !expectSyncPaused);
+        QCOMPARE(_fm->scheduleQueue().contains(folder), expectSyncPaused);
+        QVERIFY(!folder->syncPaused());
+
+        // A newly created FolderMan restores the setting, but not the connection state.
+        FolderMan::resetInstance();
+        QCOMPARE(FolderMan::instance()->pauseSyncOnMeteredConnection(), pauseSyncOnMeteredConnection);
+        QVERIFY(!FolderMan::instance()->isSyncPausedForMeteredConnection());
+        _fm = FolderMan::instance();
+    }
+
+    void testMeteredConnectionPauseFollowsSetting()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+        const auto folder = addFolderSyncingRemoteRoot(fakeFolder, configDir.path() + u"/folder"_s);
+        QVERIFY(folder);
+
+        QSignalSpy stateChangeSpy(_fm.get(), &FolderMan::folderSyncStateChange);
+
+        // Without the setting a metered connection changes nothing.
+        _fm->setConnectionMetered(true);
+        QVERIFY(!_fm->isSyncPausedForMeteredConnection());
+        QCOMPARE(stateChangeSpy.count(), 0);
+
+        // Enabling the setting while metered pauses at once and refreshes the folder state.
+        _fm->setPauseSyncOnMeteredConnection(true);
+        QVERIFY(_fm->isSyncPausedForMeteredConnection());
+        QCOMPARE(stateChangeSpy.count(), 1);
+        QCOMPARE(stateChangeSpy.takeFirst().first().value<Folder *>(), folder);
+
+        // Repeated reports of the same connection state are no transition.
+        _fm->setConnectionMetered(true);
+        _fm->setPauseSyncOnMeteredConnection(true);
+        QCOMPARE(stateChangeSpy.count(), 0);
+
+        // Disabling the setting resumes and schedules the folder.
+        _fm->setPauseSyncOnMeteredConnection(false);
+        QVERIFY(!_fm->isSyncPausedForMeteredConnection());
+        QVERIFY(!stateChangeSpy.isEmpty());
+        QVERIFY(_fm->scheduleQueue().contains(folder));
+        _fm->slotStartScheduledFolderSync();
+        QCOMPARE(_fm->currentSyncFolder(), folder);
+    }
+
+    void testMeteredConnectionResumeKeepsManualPause()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+        const auto automaticFolder = addFolderSyncingRemoteRoot(fakeFolder, configDir.path() + u"/automatic"_s);
+        const auto pausedBeforeFolder = addFolderSyncingRemoteRoot(fakeFolder, configDir.path() + u"/pausedBefore"_s);
+        const auto pausedWhileMeteredFolder = addFolderSyncingRemoteRoot(fakeFolder, configDir.path() + u"/pausedWhileMetered"_s);
+        QVERIFY(automaticFolder);
+        QVERIFY(pausedBeforeFolder);
+        QVERIFY(pausedWhileMeteredFolder);
+        _fm->_scheduledFolders.clear();
+
+        pausedBeforeFolder->setSyncPaused(true);
+        _fm->setPauseSyncOnMeteredConnection(true);
+        _fm->setConnectionMetered(true);
+        QVERIFY(_fm->isSyncPausedForMeteredConnection());
+        pausedWhileMeteredFolder->setSyncPaused(true);
+
+        // The metered pause leaves the folders' own pause state alone.
+        QVERIFY(!automaticFolder->syncPaused());
+        QVERIFY(pausedBeforeFolder->syncPaused());
+        QVERIFY(pausedWhileMeteredFolder->syncPaused());
+
+        _fm->scheduleFolder(automaticFolder);
+        _fm->slotStartScheduledFolderSync();
+        QVERIFY(!_fm->currentSyncFolder());
+        QVERIFY(_fm->scheduleQueue().contains(automaticFolder));
+
+        _fm->setConnectionMetered(false);
+        QVERIFY(!_fm->isSyncPausedForMeteredConnection());
+        QVERIFY(!automaticFolder->syncPaused());
+        QVERIFY(pausedBeforeFolder->syncPaused());
+        QVERIFY(pausedWhileMeteredFolder->syncPaused());
+        QCOMPARE(_fm->scheduleQueue().size(), 1);
+        QCOMPARE(_fm->scheduleQueue().head(), automaticFolder);
+
+        _fm->slotStartScheduledFolderSync();
+        QCOMPARE(_fm->currentSyncFolder(), automaticFolder);
+    }
+
+    void testMeteredConnectionTerminatesRunningSync()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.setServerOverride([this](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (request.attribute(QNetworkRequest::CustomVerbAttribute).toByteArray() == "PROPFIND") {
+                return new FakeHangingReply(operation, request, this);
+            }
+            return nullptr;
+        });
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+        const auto folder = addFolderSyncingRemoteRoot(fakeFolder, configDir.path() + u"/folder"_s);
+        QVERIFY(folder);
+        _fm->setPauseSyncOnMeteredConnection(true);
+
+        _fm->scheduleFolder(folder);
+        _fm->slotStartScheduledFolderSync();
+        QCOMPARE(_fm->currentSyncFolder(), folder);
+        QTRY_VERIFY(folder->isSyncRunning());
+
+        _fm->setConnectionMetered(true);
+        QTRY_VERIFY(!folder->isSyncRunning());
+        QVERIFY(!folder->syncPaused());
+        QVERIFY(!_fm->scheduleQueue().contains(folder));
+
+        _fm->setConnectionMetered(false);
+        QVERIFY(_fm->scheduleQueue().contains(folder));
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE

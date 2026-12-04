@@ -177,6 +177,10 @@ public:
     [[nodiscard]] bool moveToTrash() const;
     void setMoveToTrash(bool);
 
+    /** Whether synchronization pauses while the network connection is metered */
+    [[nodiscard]] bool pauseSyncOnMeteredConnection() const;
+    void setPauseSyncOnMeteredConnection(bool pause);
+
     [[nodiscard]] bool showMainDialogAsNormalWindow() const;
 
     static bool setConfDir(const QString &value);
@@ -355,6 +359,7 @@ public:
     static constexpr char notifyExistingFoldersOverLimitC[] = "notifyExistingFoldersOverLimit";
     static constexpr char stopSyncingExistingFoldersOverLimitC[] = "stopSyncingExistingFoldersOverLimit";
     static constexpr char moveToTrashC[] = "moveToTrash";
+    static constexpr char pauseSyncOnMeteredConnectionC[] = "pauseSyncOnMeteredConnection";
     static constexpr char updateChannelC[] = "updateChannel";
     static constexpr char autoUpdateCheckC[] = "autoUpdateCheck";
     static constexpr char skipUpdateCheckC[] = "skipUpdateCheck";

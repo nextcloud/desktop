@@ -1244,6 +1244,16 @@ void ConfigFile::setMoveToTrash(bool isChecked)
     setValue(moveToTrashC, isChecked);
 }
 
+bool ConfigFile::pauseSyncOnMeteredConnection() const
+{
+    return getValue(pauseSyncOnMeteredConnectionC, QString(), false).toBool();
+}
+
+void ConfigFile::setPauseSyncOnMeteredConnection(bool pause)
+{
+    setValue(pauseSyncOnMeteredConnectionC, pause);
+}
+
 bool ConfigFile::showMainDialogAsNormalWindow() const {
     return getValue(showMainDialogAsNormalWindowC, {}, false).toBool();
 }

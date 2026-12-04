@@ -515,6 +515,7 @@ Application::Application(int &argc, char **argv)
     // Can't use onlineStateChanged because it is always true on modern systems because of many interfaces
     connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
         this, &Application::slotSystemOnlineConfigurationChanged);
+    setupMeteredConnectionMonitoring();
 
 #if defined(BUILD_UPDATER)
     // Update checks
@@ -896,6 +897,18 @@ void Application::slotCleanup()
 
     _gui->slotShutdown();
     _gui->deleteLater();
+}
+
+void Application::setupMeteredConnectionMonitoring()
+{
+    if (!QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Metered)) {
+        qCInfo(lcApplication) << "No network information backend reports metered connections.";
+        return;
+    }
+
+    const auto networkInformation = QNetworkInformation::instance();
+    connect(networkInformation, &QNetworkInformation::isMeteredChanged, _folderManager.data(), &FolderMan::setConnectionMetered);
+    _folderManager->setConnectionMetered(networkInformation->isMetered());
 }
 
 // FIXME: This is not ideal yet since a ConnectionValidator might already be running and is in

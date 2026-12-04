@@ -34,6 +34,7 @@ public Q_SLOTS:
 private Q_SLOTS:
     void saveMiscSettings();
     void slotShowInExplorerNavigationPane(bool checked);
+    void slotPauseSyncOnMeteredConnection(bool checked);
     void slotIgnoreFilesEditor();
     void slotCreateDebugArchive();
     void loadMiscSettings();
@@ -49,6 +50,7 @@ private:
     void pickDebugArchiveLocation(std::function<void(const QString &)> completion);
     void updateMoveFilesToTrashVfsWarningIcon();
     void updateMoveFilesToTrashVfsWarningVisibility();
+    void updatePauseSyncOnMeteredConnectionAvailability();
 
     Ui::AdvancedSettings *_ui;
     DebugArchiveLocationPicker _debugArchiveLocationPicker;

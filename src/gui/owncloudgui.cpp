@@ -442,6 +442,10 @@ void ownCloudGui::slotComputeOverallSyncStatus()
         _tray->setIcon(Theme::instance()->syncStateIcon(SyncResult::Paused, true));
         _tray->setToolTip(tr("Account synchronization is disabled"));
         return;
+    } else if (FolderMan::instance()->isSyncPausedForMeteredConnection() && !FolderMan::instance()->map().isEmpty()) {
+        _tray->setIcon(Theme::instance()->syncStateIcon(SyncResult::Paused, true));
+        _tray->setToolTip(tr("Sync paused: the network connection is metered"));
+        return;
     }
 
     // display the info of the least successful sync (eg. do not just display the result of the latest sync)

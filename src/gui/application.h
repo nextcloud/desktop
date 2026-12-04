@@ -134,6 +134,7 @@ private:
     AccountManager::AccountsRestoreResult restoreLegacyAccount();
     void setupConfigFile();
     void setupAccountsAndFolders();
+    void setupMeteredConnectionMonitoring();
 
     void showMainDialogRemoteCommand();
     void parseOptionsRemoteCommand(const QStringList &options);

@@ -67,6 +67,7 @@ FolderMan::FolderMan(QObject *parent)
     connect(this, &FolderMan::folderSyncStateChange, _socketApi.data(), &SocketApi::slotUpdateFolderView);
 
     ConfigFile cfg;
+    _pauseSyncOnMeteredConnection = cfg.pauseSyncOnMeteredConnection();
     std::chrono::milliseconds polltime = cfg.remotePollInterval();
     qCInfo(lcFolderMan) << "setting remote poll timer interval to" << polltime.count() << "msec";
     _etagPollTimer.setInterval(polltime.count());
@@ -1036,6 +1037,57 @@ void FolderMan::setSyncEnabled(bool enabled)
     Q_EMIT folderSyncStateChange(nullptr);
 }
 
+bool FolderMan::pauseSyncOnMeteredConnection() const
+{
+    return _pauseSyncOnMeteredConnection;
+}
+
+void FolderMan::setPauseSyncOnMeteredConnection(bool pause)
+{
+    ConfigFile().setPauseSyncOnMeteredConnection(pause);
+    const auto wasPaused = isSyncPausedForMeteredConnection();
+    _pauseSyncOnMeteredConnection = pause;
+    applySyncPausedForMeteredConnection(wasPaused);
+}
+
+bool FolderMan::isSyncPausedForMeteredConnection() const
+{
+    return _pauseSyncOnMeteredConnection && _connectionMetered;
+}
+
+void FolderMan::setConnectionMetered(bool metered)
+{
+    qCInfo(lcFolderMan) << "Network connection is metered:" << metered;
+    const auto wasPaused = isSyncPausedForMeteredConnection();
+    _connectionMetered = metered;
+    applySyncPausedForMeteredConnection(wasPaused);
+}
+
+void FolderMan::applySyncPausedForMeteredConnection(bool wasPaused)
+{
+    const auto paused = isSyncPausedForMeteredConnection();
+    if (paused == wasPaused) {
+        return;
+    }
+
+    if (paused) {
+        qCInfo(lcFolderMan) << "Pausing synchronization on the metered connection";
+        for (const auto folder : std::as_const(_folderMap)) {
+            if (folder->isSyncRunning()) {
+                folder->slotTerminateSync();
+            }
+        }
+    } else {
+        qCInfo(lcFolderMan) << "Resuming synchronization, the connection is no longer metered";
+        scheduleAllFolders();
+        startScheduledSyncSoon();
+    }
+
+    for (const auto folder : std::as_const(_folderMap)) {
+        Q_EMIT folderSyncStateChange(folder);
+    }
+}
+
 void FolderMan::startScheduledSyncSoon()
 {
     if (_startScheduledSyncTimer.isActive()) {
@@ -1099,6 +1151,11 @@ void FolderMan::slotStartScheduledFolderSync()
 
     if (!_syncEnabled) {
         qCInfo(lcFolderMan) << "FolderMan: Syncing is disabled, no scheduling.";
+        return;
+    }
+
+    if (isSyncPausedForMeteredConnection()) {
+        qCInfo(lcFolderMan) << "FolderMan: Syncing is paused on the metered connection, no scheduling.";
         return;
     }
 

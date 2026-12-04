@@ -200,6 +200,16 @@ void SyncStatusSummary::setSyncStateForFolder(const Folder *folder)
     }
 
     updateNeedsSandboxReapproval();
+
+    if (FolderMan::instance()->isSyncPausedForMeteredConnection()) {
+        setSyncing(false);
+        setTotalFiles(0);
+        setSyncStatusString(tr("Sync paused"));
+        setSyncStatusDetailString(tr("The network connection is metered"));
+        setSyncIcon(Theme::instance()->pause());
+        return;
+    }
+
     setSyncState(state);
 }
 
