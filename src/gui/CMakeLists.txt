@@ -170,6 +170,8 @@ set(client_SRCS
     userinfo.cpp
     vfsdownloaderrordialog.h
     vfsdownloaderrordialog.cpp
+    windowshortcutfilter.h
+    windowshortcutfilter.cpp
     accountstate.h
     accountstate.cpp
     authenticationdialog.h

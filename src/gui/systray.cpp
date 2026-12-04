@@ -875,6 +875,7 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
         }
 
         _fileDetailDialogs.append(dialog);
+        Utility::rememberWindowGeometry(dialog, u"FileDetailsWindow"_s);
 
         dialog->show();
         dialog->raise();
@@ -921,6 +922,7 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
     configureMacOSExpandedQuickWindow(dialog);
 #endif
 
+    Utility::rememberWindowGeometry(dialog, u"ShareDialog"_s);
     dialog->show();
     dialog->raise();
     dialog->requestActivate();

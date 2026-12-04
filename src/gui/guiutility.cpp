@@ -7,9 +7,10 @@
 #include "guiutility.h"
 
 #include "config.h"
+#include "configfile.h"
 
-#include <QClipboard>
 #include <QApplication>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QLabel>
@@ -19,6 +20,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QUrlQuery>
+#include <QWindow>
 
 #include "common/asserts.h"
 #include "common/vfs.h"
@@ -199,4 +201,15 @@ void Utility::customizeHintLabel(QLabel *label)
     textColor.setAlpha(128);
     palette.setColor(QPalette::Text, textColor);
     label->setPalette(palette);
+}
+
+void Utility::rememberWindowGeometry(QWindow *window, const QString &name)
+{
+    window->setObjectName(name);
+    ConfigFile().restoreGeometry(window);
+    QObject::connect(window, &QWindow::visibleChanged, window, [window](const bool visible) {
+        if (!visible) {
+            ConfigFile().saveGeometry(window);
+        }
+    });
 }
