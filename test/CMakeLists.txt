@@ -211,6 +211,11 @@ add_test(NAME AccountWizardWindowQmlTest
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/accountwizard/tst_accountwizardwindow.qml"
 )
 set_tests_properties(AccountWizardWindowQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    # Without a font directory, the offscreen platform on Windows draws every glyph as a box as wide as the font size.
+    file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" account_wizard_font_dir)
+    set_property(TEST AccountWizardWindowQmlTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${account_wizard_font_dir}")
+endif()
 add_executable(SearchQmlTest qml/search/searchqmltestrunner.cpp)
 target_link_libraries(SearchQmlTest PRIVATE nextcloudCore nextcloudGuiSearch nextcloudGuiSearchplugin Qt::QuickTest)
 target_compile_definitions(SearchQmlTest PRIVATE
