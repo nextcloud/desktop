@@ -71,6 +71,7 @@ private:
     qint64 _taskId;
     QPointer<SimpleApiJob> _job;
     QTimer _deadline;
+    QUrl _storedDownloadUrl;
     QString _name;
     QString _previewSource;
     bool _storedFile = false;

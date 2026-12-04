@@ -18,8 +18,6 @@ ColumnLayout {
 
     required property NC.AssistantController assistantController
 
-    readonly property Item conversationFocusItem: conversationPicker
-
     property double conversationToDelete: -1
     property string conversationTitleToDelete: ""
 
@@ -125,13 +123,14 @@ ColumnLayout {
         assistantController: root.assistantController
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumHeight: 0
+        Layout.minimumHeight: Style.standardPrimaryButtonHeight
         Layout.preferredHeight: 0
     }
 
     Loader {
         active: root.assistantController.pendingActions.length > 0
         visible: active
+        Layout.minimumHeight: item ? item.minimumPanelHeight : 0
         Layout.fillWidth: true
         sourceComponent: AssistantActionConfirmation {
             assistantController: root.assistantController

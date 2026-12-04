@@ -140,7 +140,10 @@ QVariantList AssistantController::chatAttachments(const QString &text, const QVa
         fileRows.insert(result.at(row).toMap().value(u"fileId"_s).toLongLong(), row);
     }
     const auto base = Utility::concatUrlPath(_account->url(), u"/"_s);
-    const auto filePath = QRegularExpression{u"^%1(?:index\\.php/)?f/([1-9][0-9]*)/?$"_s.arg(QRegularExpression::escape(base.path()))};
+    const auto token = _account->capabilities().globalScaleToken();
+    const auto prefix = token.isEmpty() ? u"f"_s : u"(?:f|gf/%1)"_s.arg(QRegularExpression::escape(QString::fromLatin1(QUrl::toPercentEncoding(token))));
+    const auto filePath =
+        QRegularExpression{u"^%1(?:index\\.php/)?%2/([1-9][0-9]*)/?$"_s.arg(QRegularExpression::escape(base.path(QUrl::FullyEncoded)), prefix)};
     const auto taskPaths = QList<QRegularExpression>{
         QRegularExpression{
             u"^%1ocs/v2\\.php/apps/assistant/api/v1/task/([1-9][0-9]*)/output-file/([1-9][0-9]*)/download/?$"_s.arg(QRegularExpression::escape(base.path()))},
@@ -155,12 +158,15 @@ QVariantList AssistantController::chatAttachments(const QString &text, const QVa
                 continue;
             }
             const auto url = chatLinkUrl(format.anchorHref());
-            if (url.scheme() != base.scheme() || url.host() != base.host() || url.port() != base.port()) {
+            if (url.scheme() != base.scheme() || url.port() != base.port()) {
                 continue;
             }
-            const auto match = filePath.match(url.path());
+            const auto match = filePath.match(url.path(QUrl::FullyEncoded));
             auto fileId = match.hasMatch() ? match.captured(1).toLongLong() : -1;
             auto taskId = qint64{-1};
+            if (url.host() != base.host() && (fileId <= 0 || url.host() != _account->internalLinkUrl(QByteArray::number(fileId)).host())) {
+                continue;
+            }
             for (const auto &taskPath : taskPaths) {
                 const auto taskMatch = taskPath.match(url.path());
                 if (taskMatch.hasMatch()) {
