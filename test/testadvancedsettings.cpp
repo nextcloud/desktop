@@ -7,6 +7,7 @@
 
 #include "configfile.h"
 #include "logger.h"
+#include "syncoptions.h"
 
 #include <KZip>
 
@@ -15,6 +16,7 @@
 #include <QDir>
 #include <QMessageBox>
 #include <QScopeGuard>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -205,6 +207,55 @@ private Q_SLOTS:
 
         QVERIFY(!dialogShown);
         QVERIFY(!QFile::exists(destination));
+    }
+
+    void parallelNetworkJobsSpinBoxSavesTheChosenLimit()
+    {
+        ConfigFile().setMaxParallelNetworkJobs(SyncOptions::parallelNetworkJobsAutomatic);
+
+        AdvancedSettings settings;
+        const auto spinBox = settings.findChild<QSpinBox *>(u"parallelNetworkJobsSpinBox"_s);
+        QVERIFY(spinBox);
+        QCOMPARE(spinBox->minimum(), SyncOptions::parallelNetworkJobsAutomatic);
+        QCOMPARE(spinBox->maximum(), SyncOptions::parallelNetworkJobsLimitMax);
+        QCOMPARE(spinBox->value(), SyncOptions::parallelNetworkJobsAutomatic);
+        QVERIFY(!spinBox->specialValueText().isEmpty());
+        QCOMPARE(spinBox->text(), spinBox->specialValueText());
+
+        spinBox->setValue(1);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), 1);
+
+        spinBox->setValue(SyncOptions::parallelNetworkJobsLimitMax + 1);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), SyncOptions::parallelNetworkJobsLimitMax);
+
+        spinBox->setValue(SyncOptions::parallelNetworkJobsAutomatic);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), SyncOptions::parallelNetworkJobsAutomatic);
+    }
+
+    void parallelNetworkJobsSpinBoxShowsTheConfiguredLimit_data()
+    {
+        QTest::addColumn<int>("configuredLimit");
+        QTest::addColumn<int>("shownLimit");
+
+        QTest::newRow("automatic") << SyncOptions::parallelNetworkJobsAutomatic << SyncOptions::parallelNetworkJobsAutomatic;
+        QTest::newRow("one") << 1 << 1;
+        QTest::newRow("maximum") << SyncOptions::parallelNetworkJobsLimitMax << SyncOptions::parallelNetworkJobsLimitMax;
+        QTest::newRow("above maximum") << SyncOptions::parallelNetworkJobsLimitMax + 1 << SyncOptions::parallelNetworkJobsLimitMax;
+        QTest::newRow("negative") << -1 << SyncOptions::parallelNetworkJobsAutomatic;
+    }
+
+    void parallelNetworkJobsSpinBoxShowsTheConfiguredLimit()
+    {
+        QFETCH(int, configuredLimit);
+        QFETCH(int, shownLimit);
+
+        ConfigFile().setMaxParallelNetworkJobs(configuredLimit);
+
+        AdvancedSettings settings;
+        const auto spinBox = settings.findChild<QSpinBox *>(u"parallelNetworkJobsSpinBox"_s);
+        QVERIFY(spinBox);
+        QCOMPARE(spinBox->value(), shownLimit);
+        QCOMPARE(ConfigFile().maxParallelNetworkJobs(), configuredLimit);
     }
 };
 

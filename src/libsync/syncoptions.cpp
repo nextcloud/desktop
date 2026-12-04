@@ -39,6 +39,19 @@ void SyncOptions::setMaxChunkSize(const qint64 maxChunkSize)
     _maxChunkSize = ::qBound(_minChunkSize, maxChunkSize, _maxChunkSize);
 }
 
+int SyncOptions::parallelNetworkJobs(const int configuredLimit, const int serverMaxConcurrentUploads, const bool isHttp2Supported)
+{
+    const auto hasServerMaximum = serverMaxConcurrentUploads > 0;
+    if (configuredLimit > parallelNetworkJobsAutomatic) {
+        const auto limit = qMin(configuredLimit, parallelNetworkJobsLimitMax);
+        return hasServerMaximum ? qMin(limit, serverMaxConcurrentUploads) : limit;
+    }
+    if (hasServerMaximum) {
+        return serverMaxConcurrentUploads;
+    }
+    return isHttp2Supported ? parallelNetworkJobsHttp2 : parallelNetworkJobsHttp1;
+}
+
 void SyncOptions::fillFromEnvironmentVariables()
 {
     QByteArray chunkSizeEnv = qgetenv("OWNCLOUD_CHUNK_SIZE");

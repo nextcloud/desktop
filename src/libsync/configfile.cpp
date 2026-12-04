@@ -20,6 +20,7 @@
 #include "settings/servermanagedsettings.h"
 #include "settings/settingpriorities.h"
 #include "settings/settingsources.h"
+#include "syncoptions.h"
 #include "theme.h"
 #include "updatechannel.h"
 #include "version.h"
@@ -60,6 +61,7 @@ static constexpr char chunkSizeC[] = "chunkSize";
 static constexpr char minChunkSizeC[] = "minChunkSize";
 static constexpr char maxChunkSizeC[] = "maxChunkSize";
 static constexpr char targetChunkUploadDurationC[] = "targetChunkUploadDuration";
+static constexpr char maxParallelNetworkJobsC[] = "maxParallelNetworkJobs";
 static constexpr char automaticLogDirC[] = "logToTemporaryLogDir";
 static constexpr char logDirC[] = "logDir";
 static constexpr char logDebugC[] = "logDebug";
@@ -1178,6 +1180,16 @@ void ConfigFile::setUploadLimit(int kbytes)
 void ConfigFile::setDownloadLimit(int kbytes)
 {
     setValue(downloadLimitC, kbytes);
+}
+
+int ConfigFile::maxParallelNetworkJobs() const
+{
+    return getValue(maxParallelNetworkJobsC, QString(), SyncOptions::parallelNetworkJobsAutomatic).toInt();
+}
+
+void ConfigFile::setMaxParallelNetworkJobs(int jobs)
+{
+    setValue(maxParallelNetworkJobsC, jobs);
 }
 
 QPair<bool, qint64> ConfigFile::newBigFolderSizeLimit() const

@@ -606,7 +606,7 @@ void SettingsDialog::customizeStyle()
                                  " }"
                                  "#startupSeparator, #serverNotificationsSeparator, #chatNotificationsSeparator,"
                                  "#callNotificationsSeparator, #existingFolderLimitSeparator,"
-                                 "#stopExistingFolderNowBigSyncSeparator, #remotePollIntervalSeparator,"
+                                 "#stopExistingFolderNowBigSyncSeparator, #parallelNetworkJobsSeparator, #remotePollIntervalSeparator,"
                                  "#moveFilesToTrashSeparator, #showInExplorerNavigationPaneSeparator,"
                                  "#updateControlsSeparator {"
                                  " color: %1;"
