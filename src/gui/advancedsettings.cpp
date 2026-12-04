@@ -31,21 +31,22 @@
 
 #include <KZip>
 
-#include <QDir>
-#include <QDirIterator>
 #include <QAbstractButton>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QLoggingCategory>
 #include <QLabel>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QOperatingSystemVersion>
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QStyle>
 #include <QVector>
 
@@ -70,11 +71,12 @@ ZipEntry fileInfoToZipEntry(const QFileInfo &info)
     };
 }
 
-ZipEntry fileInfoToLogZipEntry(const QFileInfo &info)
+void appendLogDirectory(QVector<ZipEntry> &list, const QString &path, const QString &archivePrefix, const QStringList &nameFilters = {})
 {
-    auto entry = fileInfoToZipEntry(info);
-    entry.zipFilename.prepend(QStringLiteral("logs/"));
-    return entry;
+    const auto files = QDir(path).entryInfoList(nameFilters, QDir::Files);
+    for (const auto &file : files) {
+        list.append({file.absoluteFilePath(), archivePrefix + file.fileName()});
+    }
 }
 
 QVector<ZipEntry> syncFolderToDatabaseZipEntry(OCC::Folder *f)
@@ -105,15 +107,17 @@ QVector<ZipEntry> createDebugArchiveFileList()
     list.append(fileInfoToZipEntry(QFileInfo(cfg.configFile())));
 
     const auto logger = OCC::Logger::instance();
+    const auto logDir = logger->logDir();
 
-    if (!logger->logDir().isEmpty()) {
-        QDir dir(logger->logDir());
-        const auto infoList = dir.entryInfoList(QDir::Files);
-        std::transform(std::cbegin(infoList), std::cend(infoList),
-                       std::back_inserter(list),
-                       fileInfoToLogZipEntry);
+    if (!logDir.isEmpty()) {
+        appendLogDirectory(list, logDir, u"logs/"_s);
     } else if (!logger->logFile().isEmpty()) {
         list.append(fileInfoToZipEntry(QFileInfo(logger->logFile())));
+    }
+
+    const auto temporaryLogDir = logger->lastTemporaryLogDir();
+    if (!temporaryLogDir.isEmpty() && (logDir.isEmpty() || QDir(temporaryLogDir) != QDir(logDir))) {
+        appendLogDirectory(list, temporaryLogDir, u"temporary-logs/"_s, {u"*_nextcloud.log.*"_s, u"*_permanent_delete.log.*"_s});
     }
 
     const auto folders = OCC::FolderMan::instance()->map().values();

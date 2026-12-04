@@ -34,9 +34,6 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *) override;
-
-protected Q_SLOTS:
-    void togglePermanentLogging(bool enabled);
 };
 
 } // namespace
