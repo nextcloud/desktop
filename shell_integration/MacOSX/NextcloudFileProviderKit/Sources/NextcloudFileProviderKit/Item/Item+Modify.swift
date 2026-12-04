@@ -152,6 +152,10 @@ public extension Item {
             }
         } else {
             guard moveError == .success else {
+                if sourceETag != nil, moveError.isNotFoundError {
+                    signalUploadReconciliation(for: domain)
+                    return (nil, Self.uploadVerificationRetryError(progress: progress))
+                }
                 logger.error(
                     "Could not move the item.",
                     [.item: itemIdentifier, .url: newRemotePath, .error: moveError]

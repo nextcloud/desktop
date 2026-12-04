@@ -1114,7 +1114,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         guard let sourceItem = item(remotePath: remotePathSource, account: account.ncKitAccount) else {
             print("Could not get item for remote path source\(remotePathSource)")
-            return (account.ncKitAccount, nil, .urlError)
+            return (account.ncKitAccount, nil, NKError(statusCode: 404, fallbackDescription: "Not found"))
         }
         if let ifMatch = lastMoveIfMatchHeader, ifMatch != "\"\(sourceItem.versionIdentifier)\"" {
             return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))

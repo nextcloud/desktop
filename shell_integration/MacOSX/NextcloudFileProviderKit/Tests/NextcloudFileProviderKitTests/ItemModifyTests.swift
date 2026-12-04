@@ -644,6 +644,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.replacementAtSource)
     }
 
+    func testNewRenameAndEditRetriesWhenSourceMovesAfterVerification() async throws {
+        try await assertAcceptedUploadMoveRetry(.sourceMovedDuringReadback)
+    }
+
     func testNewRenameAndEditLeavesDivergentServerVersionAtItsPath() async throws {
         try await assertAcceptedUploadMoveRetry(.divergentContents)
     }
@@ -673,6 +677,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         case renameWithContents
         case renameInNewParent
         case replacementAtSource
+        case sourceMovedDuringReadback
         case divergentContents
         case legacyVerification
         case legacyReplay
@@ -908,6 +913,17 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             try expectedContents.write(to: contentsURL)
             remoteInterface.omitUploadETag = false
         }
+        let newSourcePath = account.davFilesUrl + "/remote-new-source.txt"
+        if moveRequest == .sourceMovedDuringReadback {
+            remoteInterface.downloadCompletionHandler = {
+                let (_, _, moveError) = await otherClient.move(
+                    remotePathSource: relocatedPath,
+                    remotePathDestination: newSourcePath,
+                    account: account
+                )
+                XCTAssertEqual(moveError, .success)
+            }
+        }
 
         let baseVersion: NSFileProviderItemVersion
         if moveRequest == .legacyReplay {
@@ -932,6 +948,14 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
             XCTAssertEqual(replacement.remotePath, relocatedPath)
             XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, original.remotePath())
+            XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+            XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification, true)
+            return
+        }
+        if moveRequest == .sourceMovedDuringReadback {
+            XCTAssertNil(reported)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertEqual(remoteItem.remotePath, newSourcePath)
             XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
             XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification, true)
             return
