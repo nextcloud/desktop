@@ -760,6 +760,49 @@ struct EnumeratorPersistenceTests {
         #expect(child.status == pending.status)
     }
 
+    @Test(arguments: ReadKind.allCases)
+    func olderReadCannotReplaceCompletedUpload(kind: ReadKind) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let manager = manager
+        remote.enumerateHandler = {
+            // The in-flight read still returns file-v1 after the upload completes locally.
+            _ = try? manager.recordSuccessfulUpload(
+                pending,
+                uploadedOcId: pending.ocId,
+                etag: "uploaded-etag",
+                modificationDate: pending.date,
+                size: pending.size
+            )
+        }
+
+        if kind == .folderMissingChild {
+            folder.children.removeAll()
+        }
+        let stale = await read(kind)
+
+        #expect(stale.changes == nil)
+        if kind == .folderPage {
+            #expect(stale.error == nil)
+            #expect(stale.metadatas?.first { $0.ocId == file.identifier }?.etag == "uploaded-etag")
+        } else {
+            #expect(stale.error == .staleRemoteRead)
+            #expect(stale.metadatas == nil)
+        }
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "uploaded-etag")
+
+        remote.enumerateHandler = nil
+        if kind == .folderMissingChild {
+            folder.children = [file]
+        }
+        file.versionIdentifier = "server-v3"
+        let fresh = await read(kind)
+
+        #expect(fresh.error == nil)
+        #expect(fresh.metadatas?.first { $0.ocId == file.identifier }?.etag == "server-v3")
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-v3")
+    }
+
     @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
@@ -816,6 +859,13 @@ struct EnumeratorPersistenceTests {
         #expect(refreshed.remotePath() == destination)
         #expect(refreshed.etag == "server-after-conflict")
         #expect(manager.itemMetadata(ocId: file.identifier) == refreshed)
+    }
+
+    enum ReadKind: CaseIterable {
+        case singleItem
+        case folderChanges
+        case folderPage
+        case folderMissingChild
     }
 
     @Test func completedUploadUpdatesTheExistingRow() async throws {
@@ -1014,6 +1064,24 @@ struct EnumeratorPersistenceTests {
             contents: url,
             dbManager: manager
         )
+    }
+
+    private func read(_ kind: ReadKind) async -> RemoteReadResult {
+        switch kind {
+            case .singleItem:
+                await readFile()
+            case .folderChanges, .folderMissingChild:
+                await readFolder()
+            case .folderPage:
+                await Enumerator.readServerUrl(
+                    folder.remotePath,
+                    pageSettings: (page: nil, index: 0, size: 10),
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: manager,
+                    log: FileProviderLogMock()
+                )
+        }
     }
 
     private func readFile() async -> RemoteReadResult {

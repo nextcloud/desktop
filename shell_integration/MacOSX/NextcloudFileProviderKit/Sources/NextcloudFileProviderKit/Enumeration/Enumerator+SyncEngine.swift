@@ -12,6 +12,7 @@ extension Enumerator {
         cachedSince: Date? = nil,
         listingStart: Date? = nil,
         dbManager: FilesDatabaseManager,
+        readStartedAt: Date? = nil,
         log: any FileProviderLogging
     ) -> (metadatas: [SendableItemMetadata]?, error: NKError?) {
         let isFirstPage = pageIndex == 0
@@ -48,7 +49,12 @@ extension Enumerator {
             return child
         }
         let dbStart = clock.now
-        guard let metadatas = dbManager.persistPaginatedMetadata(target: target, children: children, cachedSince: cachedSince) else {
+        guard let metadatas = dbManager.persistPaginatedMetadata(
+            target: target,
+            children: children,
+            cachedSince: cachedSince,
+            readStartedAt: readStartedAt
+        ) else {
             return (nil, .metadataDatabaseWriteFailed)
         }
 
@@ -78,6 +84,7 @@ extension Enumerator {
         recordVisit: Bool = true,
         listedWithoutStoredRow: Set<String> = [],
         storedAtListingStart: (time: Date, paths: [String: String])?,
+        readStartedAt: Date,
         log: any FileProviderLogging
     ) async -> (
         metadatas: [SendableItemMetadata]?,
@@ -91,7 +98,15 @@ extension Enumerator {
         if let pageIndex {
             // Persist off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
             let (metadatas, error) = await dbManager.perform { dbManager in
-                handlePagedReadResults(files: files, pageIndex: pageIndex, cachedSince: cachedSince, listingStart: listingStart, dbManager: dbManager, log: log)
+                handlePagedReadResults(
+                    files: files,
+                    pageIndex: pageIndex,
+                    cachedSince: cachedSince,
+                    listingStart: listingStart,
+                    dbManager: dbManager,
+                    readStartedAt: readStartedAt,
+                    log: log
+                )
             }
             return (metadatas, nil, error)
         }
@@ -140,7 +155,7 @@ extension Enumerator {
         files.insert(directory, at: 0)
 
         guard !Task.isCancelled else { return (nil, nil, .cancelled) }
-        let (changes, batchElapsed) = await dbManager.perform { [files] dbManager in
+        let (result, batchElapsed) = await dbManager.perform { [files] dbManager in
             let batchClock = ContinuousClock()
             let batchStart = batchClock.now
             let batchWriteState = signposter.beginInterval(
@@ -148,19 +163,22 @@ extension Enumerator {
                 id: signposter.makeSignpostID(),
                 "serverUrl=\(serverUrl, privacy: .public) items=\(files.count)"
             )
-            let changes = dbManager.depth1ReadUpdateItemMetadatas(
-                account: account.ncKitAccount,
-                serverUrl: listedServerUrl,
-                updatedMetadatas: files,
-                keepExistingDownloadState: true,
-                preserveDeletedTarget: preserveDeletedTarget,
-                recordVisit: recordVisit,
-                listedWithoutStoredRow: listedWithoutStoredRow,
-                storedAtListingStart: storedAtListingStart
-            )
+            let result = Result {
+                try dbManager.reconcileDepth1Read(
+                    account: account.ncKitAccount,
+                    serverUrl: listedServerUrl,
+                    updatedMetadatas: files,
+                    keepExistingDownloadState: true,
+                    preserveDeletedTarget: preserveDeletedTarget,
+                    recordVisit: recordVisit,
+                    listedWithoutStoredRow: listedWithoutStoredRow,
+                    storedAtListingStart: storedAtListingStart,
+                    readStartedAt: readStartedAt
+                )
+            }
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
-            return (changes, batchClock.now - batchStart)
+            return (result, batchClock.now - batchStart)
         }
 
         // The non-paginated depth-1 write (change / working-set full-folder re-read) is the measured
@@ -173,12 +191,15 @@ extension Enumerator {
             [.url: serverUrl]
         )
 
-        guard let changes else {
-            logger.error("Could not persist directory metadata.", [.url: serverUrl])
-            return (nil, nil, .metadataDatabaseWriteFailed)
+        switch result {
+            case let .success(changes):
+                return (files, changes, nil)
+            case let .failure(error as NKError) where error == .staleRemoteRead:
+                return (nil, nil, error)
+            case let .failure(error):
+                logger.error("Could not persist directory metadata.", [.url: serverUrl, .error: error])
+                return (nil, nil, .metadataDatabaseWriteFailed)
         }
-
-        return (files, changes, nil)
     }
 
     ///
@@ -190,7 +211,7 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:readStartedAt:log:)`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -322,6 +343,7 @@ extension Enumerator {
         )
         let networkClock = ContinuousClock()
         let networkStart = networkClock.now
+        let readStartedAt = Date()
 
         let registeringTaskHandler: @Sendable (URLSessionTask) -> Void = { task in
             taskHandler(task)
@@ -397,11 +419,14 @@ extension Enumerator {
             do {
                 let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
                     received,
+                    readStartedAt: readStartedAt,
                     isCancelled: isCancelled
                 )
                 return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
             } catch is CancellationError {
                 return RemoteReadResult(error: .cancelled)
+            } catch let error as NKError {
+                return RemoteReadResult(error: error)
             } catch {
                 logger.error("Could not reconcile remote item metadata.", [.item: received.ocId, .error: error])
                 return RemoteReadResult(error: .metadataDatabaseWriteFailed)
@@ -457,6 +482,7 @@ extension Enumerator {
                 recordVisit: recordVisit,
                 listedWithoutStoredRow: listedWithoutStoredRow,
                 storedAtListingStart: storedAtListingStart,
+                readStartedAt: readStartedAt,
                 log: logger.log
             )
 
@@ -470,7 +496,13 @@ extension Enumerator {
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
-                files: files, pageIndex: pageIndex, cachedSince: cachedSince, listingStart: listingStart, dbManager: dbManager, log: log
+                files: files,
+                pageIndex: pageIndex,
+                cachedSince: cachedSince,
+                listingStart: listingStart,
+                dbManager: dbManager,
+                readStartedAt: readStartedAt,
+                log: log
             )
             return RemoteReadResult(metadatas: metadatas, nextPage: nextPage, error: error)
         } else {

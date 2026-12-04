@@ -4,6 +4,7 @@
 @preconcurrency import FileProvider
 import Foundation
 import GRDB
+import NextcloudKit
 import os
 
 ///
@@ -600,6 +601,19 @@ public final class FilesDatabaseManager: Sendable {
         logger.debug("Added item metadata.", [.item: metadata.ocId, .name: metadata.fileName, .url: metadata.serverUrl])
     }
 
+    private func isStaleFileListing(
+        _ stored: ItemMetadataRecord,
+        incoming: SendableItemMetadata,
+        readStartedAt: Date?
+    ) -> Bool {
+        guard !stored.directory, let readStartedAt, stored.syncTime > readStartedAt else { return false }
+
+        return stored.deleted
+            || (stored.status == Status.uploadError.rawValue && stored.uploaded)
+            || stored.etag != incoming.etag
+            || !stored.hasSameLocation(as: incoming)
+    }
+
     /// Rows of the listed directory which the listing no longer contains. A row already marked deleted is returned again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row.
     private func processItemMetadatasToDelete(
         existingMetadatas: [ItemMetadataRecord],
@@ -626,6 +640,7 @@ public final class FilesDatabaseManager: Sendable {
         updatedMetadatas: [SendableItemMetadata],
         keepExistingDownloadState: Bool,
         listedWithoutStoredRow: Set<String>,
+        readStartedAt: Date?,
         in db: Database
     ) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
         var returningNewMetadatas: [SendableItemMetadata] = []
@@ -652,6 +667,9 @@ public final class FilesDatabaseManager: Sendable {
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             if let stored, stored.hasPendingUpload {
                 continue
+            }
+            if let stored, isStaleFileListing(stored, incoming: updatedMetadata, readStartedAt: readStartedAt) {
+                throw NKError.staleRemoteRead
             }
 
             // Another listing stored this folder after this one checked for a second mount; the next listing decides where it belongs.
@@ -731,7 +749,36 @@ public final class FilesDatabaseManager: Sendable {
         listedWithoutStoredRow: Set<String> = [],
         storedAtListingStart: (time: Date, paths: [String: String])? = nil
     ) -> ChangeSet? {
-        write("Could not update any item metadatas.", [.account: account, .url: serverUrl], durability: .relaxed) { db -> ChangeSet? in
+        do {
+            return try reconcileDepth1Read(
+                account: account,
+                serverUrl: serverUrl,
+                updatedMetadatas: updatedMetadatas,
+                keepExistingDownloadState: keepExistingDownloadState,
+                preserveDeletedTarget: preserveDeletedTarget,
+                recordVisit: recordVisit,
+                listedWithoutStoredRow: listedWithoutStoredRow,
+                storedAtListingStart: storedAtListingStart,
+                readStartedAt: nil
+            )
+        } catch {
+            logger.error("Could not update any item metadatas.", [.account: account, .url: serverUrl, .error: error])
+            return nil
+        }
+    }
+
+    func reconcileDepth1Read(
+        account: String,
+        serverUrl: String,
+        updatedMetadatas: [SendableItemMetadata],
+        keepExistingDownloadState: Bool,
+        preserveDeletedTarget: Bool,
+        recordVisit: Bool,
+        listedWithoutStoredRow: Set<String>,
+        storedAtListingStart: (time: Date, paths: [String: String])?,
+        readStartedAt: Date?
+    ) throws -> ChangeSet {
+        try write(durability: .relaxed) { db in
             if let storedAtListingStart {
                 let listedByOcId = Dictionary(
                     updatedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
@@ -757,8 +804,8 @@ public final class FilesDatabaseManager: Sendable {
                     }
 
                     if let movedAway {
-                        logger.info("Not writing a listing which would move back an item another write moved since the listing was requested.", [.item: movedAway.ocId, .url: serverUrl])
-                        return nil
+                        logger.info("Deferring a listing that would undo a newer move.", [.item: movedAway.ocId, .url: serverUrl])
+                        throw NKError.staleRemoteRead
                     }
                 }
             }
@@ -810,6 +857,11 @@ public final class FilesDatabaseManager: Sendable {
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas
             )
+            if let readStartedAt,
+               rowsNoLongerListed.contains(where: { !$0.directory && !$0.deleted && $0.syncTime > readStartedAt })
+            {
+                throw NKError.staleRemoteRead
+            }
             let metadatasToDelete = rowsNoLongerListed.map {
                 var metadata = $0.metadata
                 metadata.deleted = true
@@ -822,6 +874,7 @@ public final class FilesDatabaseManager: Sendable {
                 updatedMetadatas: updatedChildMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
                 listedWithoutStoredRow: listedWithoutStoredRow,
+                readStartedAt: readStartedAt,
                 in: db
             )
 
@@ -941,7 +994,7 @@ public final class FilesDatabaseManager: Sendable {
                 deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
                 alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
             )
-        } ?? nil
+        }
     }
 
     /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
@@ -1023,6 +1076,7 @@ public final class FilesDatabaseManager: Sendable {
     /// Reconcile a single server item against the current row in the same transaction as the write.
     func reconcileItemMetadataFromRemoteRead(
         _ received: SendableItemMetadata,
+        readStartedAt: Date,
         isCancelled: @Sendable @escaping () -> Bool
     ) async throws -> (metadata: SendableItemMetadata, changes: ChangeSet) {
         // GRDB's async writer handles Swift task cancellation while waiting for the writer.
@@ -1037,6 +1091,10 @@ public final class FilesDatabaseManager: Sendable {
                     if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
                         if existing.hasPendingUpload {
                             return (existing.metadata, ChangeSet())
+                        }
+                        // An upload or lock change can finish while PROPFIND is in flight.
+                        guard existing.syncTime <= readStartedAt else {
+                            throw NKError.staleRemoteRead
                         }
                         metadata = existing.mergingRemoteMetadata(
                             received,
@@ -1145,7 +1203,12 @@ public final class FilesDatabaseManager: Sendable {
     /// Returns the metadata for the children after commit, or `nil` if the transaction fails.
     ///
     /// `cachedSince` is when the server listed the result set the page is cut from. A child whose row was stored after it is newer than the page: the row stays as it is and is returned as stored, unless it is a tombstone, which is left out.
-    func persistPaginatedMetadata(target: SendableItemMetadata?, children: [SendableItemMetadata], cachedSince: Date? = nil) -> [SendableItemMetadata]? {
+    func persistPaginatedMetadata(
+        target: SendableItemMetadata?,
+        children: [SendableItemMetadata],
+        cachedSince: Date? = nil,
+        readStartedAt: Date? = nil
+    ) -> [SendableItemMetadata]? {
         var currentItem: SendableItemMetadata?
         do {
             return try write(durability: .relaxed) { db in
@@ -1154,16 +1217,19 @@ public final class FilesDatabaseManager: Sendable {
                     _ = try addItemMetadataPreservingLocalState(
                         target,
                         isTargetDirectory: target.directory,
+                        readStartedAt: readStartedAt,
                         in: db
                     )
                 }
 
                 let savedChildren = try children.compactMap { child -> SendableItemMetadata? in
                     currentItem = child
-                    if let cachedSince, let stored = try itemMetadata(ocId: child.ocId, in: db), stored.syncTime > cachedSince {
-                        return stored.deleted ? nil : stored.metadata
-                    }
-                    return try addItemMetadataPreservingLocalState(child, in: db)
+                    return try addItemMetadataPreservingLocalState(
+                        child,
+                        cachedSince: cachedSince,
+                        readStartedAt: readStartedAt,
+                        in: db
+                    )
                 }
                 currentItem = nil
                 return savedChildren
@@ -1183,12 +1249,25 @@ public final class FilesDatabaseManager: Sendable {
     private func addItemMetadataPreservingLocalState(
         _ metadata: SendableItemMetadata,
         isTargetDirectory: Bool = false,
+        cachedSince: Date? = nil,
+        readStartedAt: Date?,
         in db: Database
-    ) throws -> SendableItemMetadata {
+    ) throws -> SendableItemMetadata? {
         var toWrite = metadata
         var unchangedSince: Int64?
 
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
+            let newerThanCachedPage = cachedSince.map { existing.syncTime > $0 } ?? false
+            if newerThanCachedPage || isStaleFileListing(existing, incoming: metadata, readStartedAt: readStartedAt) {
+                guard !existing.deleted else { return nil }
+                if !existing.directory,
+                   existing.serverUrl.precomposedStringWithCanonicalMapping != metadata.serverUrl.precomposedStringWithCanonicalMapping
+                {
+                    return nil
+                }
+                return existing.metadata
+            }
+
             // A listing describes the server copy while the local edit is still pending.
             if existing.hasPendingUpload {
                 return existing.metadata
