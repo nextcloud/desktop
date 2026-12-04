@@ -659,6 +659,439 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteFolder.children.map(\.identifier), [original.ocId])
     }
 
+    func testAcceptedUploadRetryDoesNotReplayMoveAfterServerRelocation() async throws {
+        try await assertAcceptedUploadMoveRetry(.replay)
+    }
+
+    func testAcceptedUploadRetryWithNewerContentsKeepsRelocatedPath() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayWithNewerContents)
+    }
+
+    func testAcceptedUploadRetryKeepsServerMoveBackToOriginalSource() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAtOriginalSource)
+    }
+
+    func testAcceptedUploadRetryKeepsLocalMoveBackToOriginalSource() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAfterLocalMoveBack)
+    }
+
+    func testAcceptedUploadRetryKeepsLocalMoveAfterInterruptedUpload() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAfterInterruptedUploadLocalMove)
+    }
+
+    func testAcceptedUploadRetryKeepsReconciledMoveAfterInterruptedUpload() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAfterInterruptedUploadReconciledMove)
+    }
+
+    func testNewMoveCanReturnToAcceptedDestinationWithIdenticalContents() async throws {
+        try await assertAcceptedUploadMoveRetry(.moveBackWithAcceptedContents)
+    }
+
+    func testNewMoveCanReturnToAcceptedDestinationWithNewerContents() async throws {
+        try await assertAcceptedUploadMoveRetry(.moveBackWithNewerContents)
+    }
+
+    func testNewMoveCanReturnToAcceptedDestinationAfterUnpaginatedListing() async throws {
+        try await assertAcceptedUploadMoveRetry(.moveBackWithNewerContents, baseVersionFromFolderListing: true)
+    }
+
+    func testRenameOnlyRequestStillMovesPendingUploadAfterServerRelocation() async throws {
+        try await assertAcceptedUploadMoveRetry(.renameOnly)
+    }
+
+    func testNewRenameWithAcceptedContentsStillAppliesTheNewDestination() async throws {
+        try await assertAcceptedUploadMoveRetry(.renameWithContents)
+    }
+
+    func testRenameWithAcceptedFilenameStillAppliesInTheNewParent() async throws {
+        try await assertAcceptedUploadMoveRetry(.renameInNewParent)
+    }
+
+    func testNewRenameAndEditDoesNotMoveAReplacementAtTheSourcePath() async throws {
+        try await assertAcceptedUploadMoveRetry(.replacementAtSource)
+    }
+
+    func testNewRenameAndEditRetriesWhenSourceMovesAfterVerification() async throws {
+        try await assertAcceptedUploadMoveRetry(.sourceMovedDuringReadback)
+    }
+
+    func testNewRenameAndEditLeavesDivergentServerVersionAtItsPath() async throws {
+        try await assertAcceptedUploadMoveRetry(.divergentContents)
+    }
+
+    func testRenameAndEditKeepsExplicitDestinationWithAnOlderVerificationRecord() async throws {
+        try await assertAcceptedUploadMoveRetry(.legacyVerification)
+    }
+
+    func testOlderVerificationRecordRemembersItsDestinationWhenTheItemIsRediscovered() async throws {
+        try await assertAcceptedUploadMoveRetry(.legacyReplay)
+    }
+
+    func testRenameAndEditDoesNotMoveASecondDivergentServerVersion() async throws {
+        try await assertAcceptedUploadMoveRetry(.guardedServerEdit)
+    }
+
+    private enum PendingUploadMoveRequest {
+        case replay
+        case replayWithNewerContents
+        case replayAtOriginalSource
+        case replayAfterLocalMoveBack
+        case replayAfterInterruptedUploadLocalMove
+        case replayAfterInterruptedUploadReconciledMove
+        case moveBackWithAcceptedContents
+        case moveBackWithNewerContents
+        case renameOnly
+        case renameWithContents
+        case renameInNewParent
+        case replacementAtSource
+        case sourceMovedDuringReadback
+        case divergentContents
+        case legacyVerification
+        case legacyReplay
+        case guardedServerEdit
+    }
+
+    private func assertAcceptedUploadMoveRetry(
+        _ moveRequest: PendingUploadMoveRequest,
+        baseVersionFromFolderListing: Bool = false
+    ) async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
+        let original = remoteItem.toItemMetadata(account: account)
+        dbManager.addItemMetadata(original)
+        dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: account))
+        var target = original
+        target.apply(fileName: "first-target.txt")
+        target.serverUrl = remoteFolder.remotePath
+        let originalItem = Item(
+            metadata: original,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+        let originalTarget = Item(
+            metadata: target,
+            parentItemIdentifier: .init(remoteFolder.identifier),
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+        let originalFields: NSFileProviderItemFields = [.filename, .parentItemIdentifier, .contents]
+        let contents = Data("Accepted edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        remoteInterface.omitUploadETag = true
+        remoteInterface.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        let (_, firstError) = await originalItem.modify(
+            itemTarget: originalTarget,
+            baseVersion: originalItem.itemVersion,
+            changedFields: originalFields,
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertEqual((firstError as? CocoaError)?.code, .fileWriteUnknown)
+        XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, original.remotePath())
+        XCTAssertEqual(remoteItem.remotePath, target.remotePath())
+        XCTAssertEqual(remoteItem.data, contents)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        var accepted = try XCTUnwrap(dbManager.itemMetadata(ocId: original.ocId))
+        XCTAssertTrue(accepted.awaitsUploadVerification)
+        if moveRequest == .legacyVerification || moveRequest == .legacyReplay {
+            let digest = try XCTUnwrap(accepted.acceptedUploadDigest)
+            accepted.session = "verify-upload:\(digest):\(UUID().uuidString)"
+            dbManager.addItemMetadata(accepted)
+        } else if moveRequest == .guardedServerEdit {
+            XCTAssertNotNil(dbManager.recordUploadFailure(
+                accepted,
+                errorDescription: "Conflict",
+                staleLockToken: nil,
+                serverVersionConflict: true,
+                recovery: .conflict(needsRefresh: true)
+            ))
+        }
+
+        let resumesInterruptedUpload = moveRequest == .replayAfterInterruptedUploadLocalMove
+            || moveRequest == .replayAfterInterruptedUploadReconciledMove
+        if resumesInterruptedUpload {
+            // Persist an attempt whose process stopped before sending its replacement PUT.
+            accepted = try XCTUnwrap(dbManager.setStatusForItemMetadata(
+                accepted,
+                status: .uploading,
+                replacingVerifiedUpload: true
+            ))
+            XCTAssertEqual(accepted.status, Status.uploading.rawValue)
+            XCTAssertTrue(accepted.awaitsUploadVerification)
+        }
+
+        let databaseURL = try XCTUnwrap(dbManager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseURL.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock()
+        )
+        let acceptedETag = "accepted-etag"
+        remoteItem.versionIdentifier = acceptedETag
+        let otherClient = MockRemoteInterface(account: account, rootItem: rootItem)
+        let movesBackLocally = moveRequest == .replayAfterLocalMoveBack || moveRequest == .replayAfterInterruptedUploadLocalMove
+        let returnsToOriginalSource = moveRequest == .replayAtOriginalSource || movesBackLocally || resumesInterruptedUpload
+        let relocatedPath = returnsToOriginalSource ? original.remotePath() : account.davFilesUrl + "/server-relocated.txt"
+        if movesBackLocally {
+            let itemAtTarget = Item(
+                metadata: accepted,
+                parentItemIdentifier: originalTarget.parentItemIdentifier,
+                account: account,
+                remoteInterface: otherClient,
+                dbManager: reopened
+            )
+            let (moved, moveError) = await itemAtTarget.modify(
+                itemTarget: originalItem,
+                baseVersion: itemAtTarget.itemVersion,
+                changedFields: [.filename, .parentItemIdentifier],
+                contents: nil,
+                dbManager: reopened
+            )
+            XCTAssertNil(moveError)
+            let movedMetadata = try XCTUnwrap(moved?.metadata)
+            XCTAssertEqual(movedMetadata.remotePath(), relocatedPath)
+            XCTAssertEqual(movedMetadata.status, Status.uploadError.rawValue)
+            XCTAssertEqual(otherClient.lastMoveIfMatchHeader, "\"\(acceptedETag)\"")
+            reopened.renameItemMetadata(ocId: original.ocId, newServerUrl: original.serverUrl, newFileName: original.fileName)
+            XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.session, movedMetadata.session)
+        } else {
+            let (_, _, moveError) = await otherClient.move(
+                remotePathSource: target.remotePath(),
+                remotePathDestination: relocatedPath,
+                account: account
+            )
+            XCTAssertEqual(moveError, .success)
+            if moveRequest == .replayAfterInterruptedUploadReconciledMove {
+                let moved = try await reopened.reconcileCompletedMove(
+                    ocId: original.ocId,
+                    sourcePath: target.remotePath(),
+                    newServerUrl: original.serverUrl,
+                    newFileName: original.fileName,
+                    isCancelled: { false }
+                )
+                XCTAssertEqual(moved.remotePath(), relocatedPath)
+                XCTAssertEqual(moved.status, Status.uploadError.rawValue)
+            }
+        }
+        remoteInterface.downloadError = nil
+        var listedVersions = [NSFileProviderItemVersion]()
+        let readCount = baseVersionFromFolderListing ? 2 : 1
+        for _ in 0 ..< readCount {
+            let read = await Enumerator.readServerUrl(
+                baseVersionFromFolderListing ? account.davFilesUrl : relocatedPath,
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                depth: baseVersionFromFolderListing ? .targetAndDirectChildren : .target,
+                log: FileProviderLogMock()
+            )
+            XCTAssertNil(read.error)
+            if baseVersionFromFolderListing {
+                let listedMetadata = try XCTUnwrap(read.metadatas?.first { $0.ocId == original.ocId })
+                let listedItems = try await [listedMetadata].toFileProviderItems(
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: reopened,
+                    log: FileProviderLogMock()
+                )
+                let listedItem = try XCTUnwrap(listedItems.first)
+                XCTAssertEqual(listedItem.metadata.remotePath(), relocatedPath)
+                listedVersions.append(listedItem.itemVersion)
+            }
+        }
+        if baseVersionFromFolderListing {
+            let downloadRead = await Enumerator.readServerUrl(
+                account.davFilesUrl,
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                expectedDirectoryOcId: rootItem.identifier,
+                depth: .targetAndDirectChildren,
+                log: FileProviderLogMock()
+            )
+            XCTAssertNil(downloadRead.error)
+            let listedDownload = try XCTUnwrap(downloadRead.metadatas?.first { $0.ocId == original.ocId })
+            XCTAssertEqual(listedDownload.etag, acceptedETag)
+        }
+
+        let currentItem = await Item.storedItem(
+            identifier: originalItem.itemIdentifier,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: reopened,
+            log: FileProviderLogMock()
+        )
+        let current = try XCTUnwrap(currentItem)
+        XCTAssertEqual(current.metadata.remotePath(), relocatedPath)
+        XCTAssertEqual(current.parentItemIdentifier, .rootContainer)
+        for version in listedVersions {
+            XCTAssertEqual(version.metadataVersion, current.itemVersion.metadataVersion)
+            XCTAssertEqual(version.contentVersion, current.itemVersion.contentVersion)
+        }
+        if moveRequest == .guardedServerEdit {
+            XCTAssertEqual(current.metadata.etag, acceptedETag)
+            XCTAssertEqual(current.metadata.uploadRecovery?.conflictNeedsRefresh, false)
+        } else {
+            XCTAssertTrue(current.metadata.awaitsUploadVerification)
+            XCTAssertEqual(current.itemVersion.contentVersion, originalItem.itemVersion.contentVersion)
+            XCTAssertNotEqual(current.itemVersion.metadataVersion, originalItem.itemVersion.metadataVersion)
+        }
+
+        let replacement: MockRemoteItem?
+        if moveRequest == .replacementAtSource {
+            let (_, _, remoteRenameError) = await otherClient.move(
+                remotePathSource: relocatedPath,
+                remotePathDestination: account.davFilesUrl + "/remote-original.txt",
+                account: account
+            )
+            XCTAssertEqual(remoteRenameError, .success)
+            let item = MockRemoteItem(
+                identifier: "replacement",
+                name: current.filename,
+                remotePath: relocatedPath,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            item.parent = rootItem
+            rootItem.children.append(item)
+            replacement = item
+        } else {
+            replacement = nil
+        }
+        let externalContents = Data("External edit".utf8)
+        if moveRequest == .divergentContents || moveRequest == .guardedServerEdit {
+            remoteItem.versionIdentifier = "external-etag"
+            remoteItem.data = externalContents
+        }
+
+        let requested: Item
+        let requestedFields: NSFileProviderItemFields
+        let expectedPath: String
+        let replaysAcceptedMove = moveRequest == .replay
+            || moveRequest == .legacyReplay
+            || moveRequest == .replayWithNewerContents
+            || returnsToOriginalSource
+        let movesBack = moveRequest == .moveBackWithAcceptedContents || moveRequest == .moveBackWithNewerContents
+        if replaysAcceptedMove || movesBack {
+            requested = originalTarget
+            requestedFields = originalFields
+            expectedPath = movesBack ? target.remotePath() : relocatedPath
+        } else {
+            var rename = current.metadata
+            rename.apply(fileName: moveRequest == .renameInNewParent ? target.fileName : "user-rename.txt")
+            let parentIdentifier: NSFileProviderItemIdentifier
+            if moveRequest == .renameWithContents {
+                rename.serverUrl = remoteFolder.remotePath
+                parentIdentifier = .init(remoteFolder.identifier)
+            } else {
+                parentIdentifier = current.parentItemIdentifier
+            }
+            requested = Item(
+                metadata: rename,
+                parentItemIdentifier: parentIdentifier,
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: reopened
+            )
+            requestedFields = switch moveRequest {
+                case .renameOnly: [.filename]
+                case .renameInNewParent: [.filename, .contents]
+                default: originalFields
+            }
+            expectedPath = rename.remotePath()
+        }
+
+        let sendsNewerContents = moveRequest == .replayWithNewerContents || moveRequest == .moveBackWithNewerContents
+        let expectedContents = sendsNewerContents ? Data("Newer edit".utf8) : contents
+        if sendsNewerContents {
+            try expectedContents.write(to: contentsURL)
+            remoteInterface.omitUploadETag = false
+        }
+        let newSourcePath = account.davFilesUrl + "/remote-new-source.txt"
+        if moveRequest == .sourceMovedDuringReadback {
+            remoteInterface.downloadCompletionHandler = {
+                let (_, _, moveError) = await otherClient.move(
+                    remotePathSource: relocatedPath,
+                    remotePathDestination: newSourcePath,
+                    account: account
+                )
+                XCTAssertEqual(moveError, .success)
+            }
+        }
+
+        let baseVersion: NSFileProviderItemVersion
+        if let latestListedVersion = listedVersions.last {
+            baseVersion = latestListedVersion
+        } else if moveRequest == .legacyReplay {
+            let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            baseVersion = NSFileProviderItemVersion(
+                contentVersion: originalItem.itemVersion.contentVersion,
+                metadataVersion: Data("\(original.etag)|\(extensionVersion)".utf8)
+            )
+        } else {
+            baseVersion = moveRequest == .guardedServerEdit || movesBack ? current.itemVersion : originalItem.itemVersion
+        }
+
+        let (reported, error) = await current.modify(
+            itemTarget: requested,
+            baseVersion: baseVersion,
+            changedFields: requestedFields,
+            contents: moveRequest == .renameOnly ? nil : contentsURL,
+            dbManager: reopened
+        )
+
+        if let replacement {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertEqual(replacement.remotePath, relocatedPath)
+            XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, original.remotePath())
+            XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+            XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification, true)
+            return
+        }
+        if moveRequest == .sourceMovedDuringReadback {
+            XCTAssertNil(reported)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertEqual(remoteItem.remotePath, newSourcePath)
+            XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+            XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification, true)
+            return
+        }
+        if moveRequest == .divergentContents || moveRequest == .guardedServerEdit {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertEqual(remoteItem.remotePath, relocatedPath)
+            XCTAssertEqual(remoteItem.data, externalContents)
+            XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, original.remotePath())
+            XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+            return
+        }
+        XCTAssertNil(error)
+        XCTAssertEqual(reported?.metadata.remotePath(), expectedPath)
+        let stored = try XCTUnwrap(reopened.itemMetadata(ocId: original.ocId))
+        XCTAssertEqual(stored.remotePath(), expectedPath)
+        XCTAssertEqual(stored.awaitsUploadVerification, moveRequest == .renameOnly)
+        XCTAssertEqual(stored.etag, moveRequest == .renameOnly ? original.etag : acceptedETag)
+        XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, replaysAcceptedMove ? original.remotePath() : relocatedPath)
+        XCTAssertEqual(remoteInterface.lastMoveIfMatchHeader, replaysAcceptedMove ? nil : "\"\(acceptedETag)\"")
+        let expectedDownloads = moveRequest == .renameOnly ? 1 : (replaysAcceptedMove ? 2 : 3)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, expectedDownloads)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, sendsNewerContents ? 2 : 1)
+        if sendsNewerContents {
+            XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(acceptedETag)\"")
+        }
+        XCTAssertEqual(remoteItem.remotePath, expectedPath)
+        XCTAssertEqual(remoteItem.data, expectedContents)
+    }
+
     /// Real Nextcloud servers echo the upload's `X-OC-Mtime` back via a
     /// `Last-Modified` IMF-fixdate, which collapses to 1 s precision. APFS stores
     /// sub-second mtimes, so if the file provider trusted the server's response
@@ -2982,6 +3415,45 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteItem.data, newContents)
         XCTAssertEqual(remoteInterface.lastChunkedUploadOverwrite, true)
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.chunkUploadId)
+    }
+
+    func testGuardedChunkedModifyKeepsTheDestinationETagAndLock() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let lockToken = "existing-lock"
+        var metadata = remoteItem.toItemMetadata(account: account)
+        metadata.lockToken = lockToken
+        metadata.session = UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier()
+        dbManager.addItemMetadata(metadata)
+        let item = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+
+        let contents = Data("Edit after conflict refresh".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        let (reported, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            forcedChunkSize: 8,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        XCTAssertEqual(reported?.itemIdentifier, item.itemIdentifier)
+        XCTAssertEqual(remote.chunkUploadOperationCount, 1)
+        XCTAssertEqual(remote.lastChunkedUploadDestinationEtag, metadata.etag)
+        XCTAssertEqual(remote.lastUploadIfMatchHeader, "\"\(metadata.etag)\"")
+        XCTAssertEqual(remote.lastUploadIfHeader, "<\(metadata.remotePath())> (<opaquelocktoken:\(lockToken)>)")
+        XCTAssertEqual(remoteItem.data, contents)
     }
 
     func testSuccessfulChunkedModifyPreservesChunkUploadIdentifierWhenCleanupFails() async throws {

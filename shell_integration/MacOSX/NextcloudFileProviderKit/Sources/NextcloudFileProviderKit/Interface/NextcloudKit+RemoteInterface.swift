@@ -167,31 +167,29 @@ extension NextcloudKit: RemoteInterface {
                 return ("", nil, nil, .other(.urlError))
             }
 
-            // The tagged condition always checks the final destination, even on requests to the upload folder.
+            // A tagged condition applies to the destination while the SDK stages and assembles the chunks.
             var headers = options.customHeader ?? [:]
-            let conditionalHeaders = ["if", "if-match", "if-none-match"]
-            guard !headers.keys.contains(where: { conditionalHeaders.contains($0.lowercased()) }) else {
+            let matchHeaders = ["if-match", "if-none-match"]
+            guard !headers.keys.contains(where: { matchHeaders.contains($0.lowercased()) }) else {
                 return ("", nil, nil, .other(.urlError))
             }
-            headers["If"] = "<\(destination)> ([\"\(destinationEtag)\"])"
-            uploadOptions = NKRequestOptions(
-                endpoint: options.endpoint,
-                version: options.version,
-                customHeader: headers,
-                customUserAgent: options.customUserAgent,
-                contentType: options.contentType,
-                e2eToken: options.e2eToken,
-                timeout: options.timeout,
-                taskDescription: options.taskDescription,
-                createProperties: options.createProperties,
-                removeProperties: options.removeProperties,
-                checkInterceptor: options.checkInterceptor,
-                paginate: options.paginate,
-                paginateToken: options.paginateToken,
-                paginateOffset: options.paginateOffset,
-                paginateCount: options.paginateCount,
-                queue: options.queue
-            )
+            let taggedPrefix = "<\(destination)> ("
+            let match = "[\"\(destinationEtag)\"]"
+            if let lockHeader = headers.keys.first(where: { $0.caseInsensitiveCompare("If") == .orderedSame }),
+               let lockCondition = headers.removeValue(forKey: lockHeader)
+            {
+                let expectedPrefixes = [taggedPrefix, "<\(remotePath)> ("]
+                guard let prefix = expectedPrefixes.first(where: lockCondition.hasPrefix),
+                      lockCondition.hasSuffix(")")
+                else {
+                    return ("", nil, nil, .other(.urlError))
+                }
+                let lock = lockCondition.dropFirst(prefix.count).dropLast()
+                headers["If"] = "\(taggedPrefix)\(lock) \(match))"
+            } else {
+                headers["If"] = "\(taggedPrefix)\(match))"
+            }
+            uploadOptions = options.withUploadHeaders(headers)
         } else {
             uploadOptions = options
         }
@@ -276,6 +274,22 @@ extension NextcloudKit: RemoteInterface {
         } catch is CancellationError {
             return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(NKError(error: URLError(.cancelled))))
         } catch let error as NKError {
+            if error == .errorChunkCreateFolder,
+               let condition = uploadOptions.customHeader?["If"],
+               !Task.isCancelled
+            {
+                // The SDK can mask a destination precondition failure during staging.
+                let probe = await readFileOrFolderAsync(
+                    serverUrlFileName: remotePath,
+                    depth: "0",
+                    account: account.ncKitAccount,
+                    options: options.withUploadHeaders(["If": condition]),
+                    taskHandler: taskHandler
+                )
+                if probe.error.isPreconditionFailedError || probe.error.isLockedError || probe.error.isNotFoundError || probe.error.isCancelledError {
+                    return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(probe.error))
+                }
+            }
             let failure: UploadFailure = (!overwrite || destinationEtag != nil) && assembling && error.isPreconditionFailedError
                 ? .destinationCollision(error)
                 : .other(error)

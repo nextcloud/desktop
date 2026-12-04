@@ -33,6 +33,9 @@ extension ItemMetadata {
         if merged.etag == etag {
             merged.fileProviderContentVersion = fileProviderContentVersion
         }
+        if ocId == metadata.ocId, let needsRefresh = uploadRecovery?.conflictNeedsRefresh {
+            merged.session = needsRefresh ? UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier() : session
+        }
 
         return merged
     }
