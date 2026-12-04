@@ -20,6 +20,8 @@ jobs:
         with:
           fetch-depth: 2
       - name: Configure and compile
+        env:
+          CMAKE_TEST_LAUNCHER: /bin/sh;${{ github.workspace }}/.github/scripts/run-linux-test.sh
         run: |
           mkdir build
           cd build
@@ -30,7 +32,7 @@ jobs:
           cd build
           useradd -m -s /bin/bash test
           chown -R test:test .
-          su -c 'xvfb-run ctest --output-on-failure' test
+          su -c 'ctest --output-on-failure --parallel 4' test
       - name: Analyze C++ code with clang-tidy
         run: |
           mkdir clang-tidy-result
