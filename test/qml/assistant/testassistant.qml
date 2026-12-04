@@ -213,7 +213,7 @@ Item {
             compare(messageList.itemAtIndex(0).objectName, "assistantMessageDelegate")
         }
 
-        function test_tabFromInputReachesConversationPicker() {
+        function test_tabCycleIncludesSendAndConversationPicker() {
             const window = createAssistantWindow()
             assistantTestSetup.completeChatLoad()
             assistantTestSetup.selectConversationAndCompleteMessages()
@@ -225,11 +225,19 @@ Item {
             window.requestActivate()
             input.forceActiveFocus(Qt.TabFocusReason)
             tryCompare(input, "activeFocus", true)
-            compare(input.KeyNavigation.tab, picker)
+            const send = findChild(window, "assistantSendButton")
+            input.text = "Draft"
+            tryCompare(send, "enabled", true)
             assistantTestSetup.keyClickInWindow(window, Qt.Key_Tab, Qt.NoModifier)
-            tryCompare(picker, "activeFocus", true)
-            assistantTestSetup.keyClickInWindow(window, Qt.Key_Tab, Qt.ShiftModifier)
-            tryCompare(input, "activeFocus", true)
+            tryCompare(send, "activeFocus", true)
+            const visited = []
+            while (!input.activeFocus) {
+                const focused = window.activeFocusItem
+                verify(focused !== null && !visited.includes(focused))
+                visited.push(focused)
+                assistantTestSetup.keyClickInWindow(window, Qt.Key_Tab, Qt.NoModifier)
+            }
+            verify(visited.includes(picker))
         }
 
         function test_longTitlesStayOnOneLine() {
@@ -268,6 +276,8 @@ Item {
         function test_actionButtons(data) {
             const window = createAssistantWindow()
             assistantTestSetup.completeChatLoad()
+            window.width = window.minimumWidth
+            window.height = window.minimumHeight
             assistantTestSetup.seedPendingActions()
             const panel = findChild(window, "assistantActionConfirmation")
             verify(panel !== null)
@@ -275,6 +285,10 @@ Item {
             tryVerify(() => scroll.contentHeight > scroll.height)
             const confirm = findChild(panel, "assistantConfirmActionsButton")
             const cancel = findChild(panel, "assistantCancelActionsButton")
+            const input = findChild(window, "assistantQuestionInput")
+            const list = findChild(window, "assistantMessageList")
+            tryVerify(() => list.height > 0 && [confirm, cancel].every(button =>
+                button.mapToItem(input, 0, button.height).y <= 0))
             verify(confirm.enabled)
             verify(cancel.enabled)
             mouseClick(data.confirm ? confirm : cancel)
@@ -423,6 +437,12 @@ Item {
             mouseWheel(textItem, viewport.width / 2, viewport.height / 2, -120, 0)
             tryVerify(() => viewport.contentX > 0)
             viewport.cancelFlick()
+            viewport.contentX = viewport.width * 2
+            const x = viewport.contentX + 10
+            const y = textItem.positionToRectangle(textItem.length / 2).y
+                + textItem.cursorRectangle.height / 2
+            mouseDrag(textItem, x, y, viewport.width / 2, 0, Qt.LeftButton)
+            verify(textItem.selectedText.length > 0)
             createdObject.text = "Short response"
             tryVerify(() => !scrollbar.visible)
             tryCompare(viewport, "contentX", 0)

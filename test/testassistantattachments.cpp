@@ -30,11 +30,12 @@ private:
 
     static QJsonDocument fileInfo(const QString &name)
     {
-        return QJsonDocument{QJsonObject{{u"ocs"_s,
-                                          QJsonObject{
-                                              {u"meta"_s, QJsonObject{{u"statuscode"_s, 100}}},
-                                              {u"data"_s, QJsonObject{{u"name"_s, name}}},
-                                          }}}};
+        return QJsonDocument{
+            QJsonObject{{u"ocs"_s,
+                         QJsonObject{
+                             {u"meta"_s, QJsonObject{{u"statuscode"_s, 100}}},
+                             {u"data"_s, QJsonObject{{u"name"_s, name}, {u"path"_s, u"/alice/files/Shared reports/"_s + name}, {u"owner"_s, u"bob"_s}}},
+                         }}}};
     }
 
     static QByteArray preview()
@@ -53,6 +54,7 @@ private Q_SLOTS:
         _requests.clear();
         _account = Account::create();
         _account->setUrl(QUrl(u"https://cloud.example/nextcloud"_s));
+        _account->setDavUser(u"alice"_s);
         _network = new FakeQNAM({});
         _account->setCredentials(new FakeCredentials{_network});
     }
@@ -101,7 +103,7 @@ private Q_SLOTS:
         QVERIFY(!image.isNull());
         QCOMPARE(image.pixelColor(0, 0), QColor(Qt::red));
         QCOMPARE(attachment.openUrl(), QUrl(u"https://cloud.example/nextcloud/index.php/f/12"_s));
-        QVERIFY(attachment.downloadUrl().path().endsWith("/file/12/display"_L1));
+        QCOMPARE(attachment.downloadUrl(), QUrl(u"https://cloud.example/nextcloud/remote.php/dav/files/alice/Shared%20reports/Report.pdf"_s));
         QCOMPARE(_requests.size(), 2);
         QCOMPARE(_requests[0].url().path(), u"/nextcloud/ocs/v2.php/apps/assistant/api/v1/file/12/info"_s);
         QCOMPARE(_requests[1].url().path(), u"/nextcloud/index.php/core/preview"_s);

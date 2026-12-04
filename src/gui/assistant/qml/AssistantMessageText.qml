@@ -60,6 +60,10 @@ Item {
             id: messageText
             objectName: "assistantMessageText"
             width: viewport.width
+            containmentMask: Item {
+                width: viewport.contentWidth
+                height: messageText.height
+            }
             height: implicitHeight
             text: root.text
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere

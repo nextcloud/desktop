@@ -467,6 +467,16 @@ private Q_SLOTS:
         QCOMPARE(fixture.client->generateChatSessionCount, 1);
     }
 
+    void globalScaleAttachmentsRequireAccountToken()
+    {
+        ControllerFixture fixture;
+        fixture.account->setUrl(QUrl(u"https://cloud.example/cloud"_s));
+        fixture.account->setCapabilities({{u"globalscale"_s, QVariantMap{{u"token"_s, u"a/b"_s}}}});
+        const auto rows = fixture.controller.chatAttachments(u"[File](index.php/gf/a%2Fb/12) [Wrong](gf/other/13) [Split](gf/a/b/14)"_s, {});
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().toMap().value(u"fileId"_s).toLongLong(), 12);
+    }
+
     void chatLinksResolveAgainstAccountAndRejectNonWebSchemes()
     {
         using namespace Qt::StringLiterals;

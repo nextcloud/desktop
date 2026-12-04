@@ -24,6 +24,9 @@ Pane {
         && action.name.length > 0 && action.args !== null && typeof action.args === "object"
         && !Array.isArray(action.args))
 
+    readonly property real minimumPanelHeight: topPadding + bottomPadding + heading.implicitHeight
+        + buttons.implicitHeight + contentItem.spacing * 2
+
     padding: Style.standardSpacing
 
     background: Rectangle {
@@ -44,6 +47,7 @@ Pane {
         spacing: Style.smallSpacing
 
         EnforcedPlainTextLabel {
+            id: heading
             text: qsTr("The Assistant wants to perform sensitive actions on your behalf.")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
@@ -56,6 +60,7 @@ Pane {
             contentWidth: availableWidth
             contentHeight: details.implicitHeight
             Layout.fillWidth: true
+            Layout.minimumHeight: 0
             Layout.preferredHeight: Math.min(details.implicitHeight, Style.assistantActionDetailsMaximumHeight)
 
             ColumnLayout {
@@ -75,6 +80,7 @@ Pane {
         }
 
         RowLayout {
+            id: buttons
             Layout.alignment: Qt.AlignRight
             spacing: Style.wizardFooterSpacing
 
