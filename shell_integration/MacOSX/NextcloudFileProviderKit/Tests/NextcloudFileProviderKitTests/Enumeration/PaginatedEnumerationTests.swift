@@ -27,7 +27,9 @@ struct PaginatedEnumerationTests {
         manager = DatabaseTestSuites.makeManager(account: account)
         rootItem = MockRemoteItem.rootItem(account: account)
         remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
         remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
         folder = MockRemoteItem(
             identifier: "folder", versionIdentifier: "folder-v1", name: "folder", remotePath: rootItem.remotePath + "/folder", directory: true,
             account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
@@ -349,6 +351,38 @@ struct PaginatedEnumerationTests {
             try await observer.enumerateItemsPage(page: page)
         }
 
+        #expect(!observer.items.map(\.itemIdentifier.rawValue).contains("f2"), "The listing shifted between the pages.")
+        #expect(manager.itemMetadata(ocId: "f2")?.deleted == false, "f2 is still on the server.")
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A listing made of two listings concludes no deletion.")
+        }
+    }
+
+    @Test(arguments: [4, 7])
+    func aListingWhoseFollowUpPagesGoWithoutTheTokenTombstonesNothing(childCount: Int) async throws {
+        // A release whose cached pages lose their folders' mark gets every follow-up page requested without the token, which the server lists afresh.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""micro": 11"##, with: ##""micro": 4"##)
+        for child in Array(folder.children.dropFirst(childCount)) {
+            folder.removeChild(child)
+        }
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // The first page held the folder, f0 and f1. With f0 gone and a child added, the next listing has the total of the first and starts at f3, so f2 is on no page.
+        try folder.removeChild(#require(folder.children.first { $0.identifier == "f0" }))
+        folder.addChild(MockRemoteItem(
+            identifier: "added", name: "added.txt", remotePath: folder.remotePath + "/added.txt", data: Data([UInt8(childCount)]),
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        ))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(remoteInterface.paginatedReadTokens.allSatisfy { $0 == nil }, "No page went out with the token.")
         #expect(!observer.items.map(\.itemIdentifier.rawValue).contains("f2"), "The listing shifted between the pages.")
         #expect(manager.itemMetadata(ocId: "f2")?.deleted == false, "f2 is still on the server.")
         for ocId in ["gone", "goneDir", "deep"] {
