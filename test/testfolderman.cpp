@@ -138,6 +138,63 @@ private Q_SLOTS:
         QCOMPARE(_openedInternalLinks.size(), 2);
     }
 
+    void testWatcherLostChangesForcesFullLocalDiscovery()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        const auto previousFileAge = SyncEngine::minimumFileAgeForUpload;
+        SyncEngine::minimumFileAgeForUpload = std::chrono::milliseconds(0);
+        const auto restoreFileAge = qScopeGuard([previousFileAge] {
+            SyncEngine::minimumFileAgeForUpload = previousFileAge;
+        });
+
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+        auto folderDef = folderDefinition(fakeFolder.localPath());
+        folderDef.targetPath.clear();
+        const auto folder = _fm->addFolder(&fakeFolder.accountState(), folderDef);
+        QVERIFY(folder);
+        QVERIFY(folder->canSync());
+
+        // FolderMan delays each scheduled sync based on the previous sync's
+        // duration, so allow for slow CI machines.
+        constexpr auto syncTimeoutMs = 15000;
+        QSignalSpy syncFinishedSpy(folder, &Folder::syncFinished);
+        const auto waitForSync = [&syncFinishedSpy]() {
+            syncFinishedSpy.clear();
+            return syncFinishedSpy.wait(syncTimeoutMs);
+        };
+        const auto lastDiscoveryStyle = [folder]() {
+            return folder->syncEngine().lastLocalDiscoveryStyle();
+        };
+
+        // The watcher loses changes while the first sync is running. That sync
+        // does a full local discovery, but it may already have passed the
+        // affected paths, so the sync it schedules must do one as well.
+        connect(folder, &Folder::syncStarted, folder, &Folder::slotWatcherLostChanges, Qt::SingleShotConnection);
+        _fm->scheduleFolder(folder);
+        QVERIFY(waitForSync());
+        QCOMPARE(lastDiscoveryStyle(), LocalDiscoveryStyle::FilesystemOnly);
+        QVERIFY(waitForSync());
+        QCOMPARE(lastDiscoveryStyle(), LocalDiscoveryStyle::FilesystemOnly);
+
+        // Without lost changes, the next sync may read from the database.
+        _fm->scheduleFolder(folder);
+        QVERIFY(waitForSync());
+        QCOMPARE(lastDiscoveryStyle(), LocalDiscoveryStyle::DatabaseAndFilesystem);
+
+        // Lost changes while idle schedule a sync with full local discovery.
+        folder->slotWatcherLostChanges();
+        QVERIFY(waitForSync());
+        QCOMPARE(lastDiscoveryStyle(), LocalDiscoveryStyle::FilesystemOnly);
+    }
+
     void testDeleteEncryptedFiles()
     {
         FolderMan::resetInstance();
