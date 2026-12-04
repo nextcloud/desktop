@@ -22,7 +22,10 @@
 #include <QDesktopServices>
 
 #include "configfile.h"
+#include "debugarchive.h"
 #include "logger.h"
+
+using namespace Qt::StringLiterals;
 
 namespace OCC {
 
@@ -30,6 +33,9 @@ namespace OCC {
 
 LogBrowser::LogBrowser(QWidget *parent)
     : QDialog(parent)
+    , _debugArchiveLocationPicker([this](std::function<void(const QString &)> completion) {
+        pickDebugArchiveLocation(this, std::move(completion));
+    })
 {
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     setObjectName("LogBrowser"); // for save/restoreGeometry()
@@ -74,6 +80,12 @@ LogBrowser::LogBrowser(QWidget *parent)
     });
     mainLayout->addWidget(openFolderButton);
 
+    auto createDebugArchiveButton = new QPushButton;
+    createDebugArchiveButton->setObjectName(u"debugArchiveButton"_s);
+    createDebugArchiveButton->setText(tr("Create debug archive"));
+    connect(createDebugArchiveButton, &QPushButton::clicked, this, &LogBrowser::slotCreateDebugArchive);
+    mainLayout->addWidget(createDebugArchiveButton);
+
     auto *btnbox = new QDialogButtonBox;
     QPushButton *closeBtn = btnbox->addButton(QDialogButtonBox::Close);
     connect(closeBtn, &QAbstractButton::clicked, this, &QWidget::close);
@@ -115,6 +127,11 @@ void LogBrowser::togglePermanentLogging(bool enabled)
     } else {
         logger->disableTemporaryFolderLogDir();
     }
+}
+
+void LogBrowser::slotCreateDebugArchive()
+{
+    createDebugArchive(this, _debugArchiveLocationPicker);
 }
 
 } // namespace

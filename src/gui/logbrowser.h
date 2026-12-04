@@ -19,6 +19,8 @@
 #include <QPushButton>
 #include <QLabel>
 
+#include <functional>
+
 namespace OCC {
 
 /**
@@ -37,6 +39,14 @@ protected:
 
 protected Q_SLOTS:
     void togglePermanentLogging(bool enabled);
+    void slotCreateDebugArchive();
+
+private:
+    using DebugArchiveLocationPicker = std::function<void(std::function<void(const QString &)>)>;
+
+    friend class LogBrowserTestAccess;
+
+    DebugArchiveLocationPicker _debugArchiveLocationPicker;
 };
 
 } // namespace
