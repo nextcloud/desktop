@@ -23,8 +23,33 @@ enum CreateUploadChecksum {
             }
             guard readBuffer else { break }
         }
-        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        return "SHA256:\(digest)"
+        return header(forDigest: Data(hash.finalize()))
+    }
+
+    static func header(forDigest digest: Data) -> String {
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "SHA256:\(hex)"
+    }
+
+    static func listedSHA256(_ checksums: [String]) -> Data? {
+        let prefix = "sha256:"
+        let hexLength = SHA256.Digest.byteCount * 2
+        let sha256 = Set(checksums.filter { $0.hasPrefix(prefix) })
+        guard sha256.count == 1, let checksum = sha256.first else { return nil }
+        let hex = checksum.dropFirst(prefix.count)
+        guard hex.utf8.count == hexLength,
+              hex.allSatisfy(\.isHexDigit)
+        else { return nil }
+
+        var digest = Data()
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let end = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index ..< end], radix: 16) else { return nil }
+            digest.append(byte)
+            index = end
+        }
+        return digest
     }
 
     static func listed(

@@ -109,6 +109,7 @@ func upload(
     options: NKRequestOptions = .init(queue: .global(qos: .utility)),
     creatingNewFile: Bool = false,
     destinationEtag: String? = nil,
+    contentChecksum: String? = nil,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void = { _ in },
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
@@ -131,6 +132,7 @@ func upload(
             options: options,
             creatingNewFile: creatingNewFile,
             destinationEtag: destinationEtag,
+            contentChecksum: contentChecksum,
             log: log,
             requestHandler: { request in
                 cancellation.register(request: request)
@@ -161,6 +163,7 @@ private func performUpload(
     options: NKRequestOptions,
     creatingNewFile: Bool,
     destinationEtag: String?,
+    contentChecksum: String?,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void,
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
@@ -410,9 +413,14 @@ private func performUpload(
                 headers["OC-Checksum"] = createAttempt.checksum
             }
             uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
-        } else if let destinationEtag {
+        } else if destinationEtag != nil || contentChecksum != nil {
             var headers = options.customHeader ?? [:]
-            headers["If-Match"] = "\"\(destinationEtag)\""
+            if let destinationEtag {
+                headers["If-Match"] = "\"\(destinationEtag)\""
+            }
+            if let contentChecksum {
+                headers["OC-Checksum"] = contentChecksum
+            }
             uploadOptions = options.withUploadHeaders(headers)
         } else {
             uploadOptions = options
@@ -557,7 +565,7 @@ private func performUpload(
         progressHandler: progressHandler,
         assemblyChecksum: {
             createAttempt = try recordCreateAttempt()
-            return createAttempt?.checksum
+            return createAttempt?.checksum ?? contentChecksum
         },
         chunkUploadCompleteHandler: { chunk in
             uploadLogger.info(
