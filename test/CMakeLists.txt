@@ -137,6 +137,7 @@ if(NOT APPLE)
     endif()
 endif()
 nextcloud_add_test(TrayActivationPolicy)
+nextcloud_add_test(TrayStartupPolicy)
 
 if(WIN32)
     nextcloud_add_test(NavigationPaneEntryPolicy)
