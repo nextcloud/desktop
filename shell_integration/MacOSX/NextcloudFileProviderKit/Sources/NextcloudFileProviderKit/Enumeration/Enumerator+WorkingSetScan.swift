@@ -143,6 +143,7 @@ extension Enumerator {
         // advancing the working-set sync point past changes this pass could not discover.
         var hadReadFailure = storedMaterialisedItems == nil
         var failedItemIds = Set<String>()
+        var failedDirectories = [SendableItemMetadata]()
         var notFoundOcIds = Set<String>()
 
         // Reads are issued in waves by remote-path depth, so a directory's read is merged before the deeper items it covers are read.
@@ -211,6 +212,9 @@ extension Enumerator {
                     )
                     hadReadFailure = true
                     failedItemIds.insert(itemToScan.ocId)
+                    if itemToScan.directory {
+                        failedDirectories.append(itemToScan)
+                    }
                     scannedItemIds.insert(itemToScan.ocId)
                     return
                 } else {
@@ -301,33 +305,78 @@ extension Enumerator {
 
         accumulatedDeletions.removeAll { survivingOcIds.contains($0.ocId) }
 
-        var reportedDeletions = [SendableItemMetadata]()
-        for deletedMetadata in accumulatedDeletions {
-            // Check and write in one transaction, so a move that commits in between is not overwritten.
-            let deleteMarked: SendableItemMetadata? = dbManager.write("Could not mark item deleted.", [.item: deletedMetadata.ocId]) { db in
-                let current = try dbManager.itemMetadata(ocId: deletedMetadata.ocId, in: db)?.metadata
+        // A failed ancestor listing could have missed a rename. Retry a 404 and its missing descendants together.
+        let deferredDirectoryPaths = accumulatedDeletions.compactMap { item -> String? in
+            guard item.directory,
+                  notFoundOcIds.contains(item.ocId),
+                  failedDirectories.contains(where: { item.isDescendant(of: $0.remotePath()) })
+            else { return nil }
 
-                if (current ?? deletedMetadata).status >= Status.inUpload.rawValue {
-                    logger.info("Skipping deletion of item with pending upload.", [.item: deletedMetadata.ocId])
-                    return nil
+            return item.remotePath()
+        }
+        accumulatedDeletions.removeAll { item in
+            notFoundOcIds.contains(item.ocId)
+                && deferredDirectoryPaths.contains { item.hasSameRemotePath(as: $0) || item.isDescendant(of: $0) }
+        }
+
+        var reportedDeletions = [SendableItemMetadata]()
+        var reportedDeletionIds = Set<String>()
+        for deletedMetadata in accumulatedDeletions {
+            guard !reportedDeletionIds.contains(deletedMetadata.ocId) else { continue }
+
+            // Check and write in one transaction, so a move that commits in between is not overwritten.
+            let marked = dbManager.write("Could not mark item deleted.", [.item: deletedMetadata.ocId]) { db -> [SendableItemMetadata] in
+                let current = try dbManager.itemMetadata(ocId: deletedMetadata.ocId, in: db)?.metadata
+                let metadata = current ?? deletedMetadata
+
+                if try dbManager.mustKeepForPendingUpload(metadata, in: db) {
+                    logger.info("Skipping deletion because an upload is pending.", [.item: deletedMetadata.ocId])
+                    return []
                 }
 
                 // A move that reached the database during the scan makes a 404 about the old path, not the item.
-                if notFoundOcIds.contains(deletedMetadata.ocId), let current, !current.hasSameRemotePath(as: deletedMetadata.remotePath()) {
+                if let current,
+                   notFoundOcIds.contains(deletedMetadata.ocId) || !current.deleted,
+                   !current.hasSameLocation(as: deletedMetadata)
+                {
                     logger.debug("Ignoring deletion of an item that has since moved.", [.item: deletedMetadata.ocId])
-                    return nil
+                    return []
                 }
 
-                var deleteMarked = deletedMetadata
-                deleteMarked.deleted = true
-                deleteMarked.syncTime = Date()
-                try dbManager.insertItemMetadata(deleteMarked, in: db)
-                return deleteMarked
-            } ?? nil
+                // Placeholders have no individual scan. Use their locations after all reads have had a chance to discover moves.
+                var deletions = [metadata]
+                if metadata.directory {
+                    let descendants = try dbManager.deletableDescendants(of: metadata, in: db)
+                    let failedSubdirectoryPaths = failedDirectories.filter {
+                        $0.isDescendant(of: metadata.remotePath())
+                    }.map { $0.remotePath() }
+                    deletions += descendants.filter { child in
+                        let isMaterialised = child.directory ? child.visitedDirectory : child.downloaded
+                        return !isMaterialised
+                            && !reportedDeletionIds.contains(child.ocId)
+                            && !survivingOcIds.contains(child.ocId)
+                            && !failedItemIds.contains(child.ocId)
+                            && !failedSubdirectoryPaths.contains { child.isDescendant(of: $0) }
+                    }.map(\.metadata)
+                }
 
-            if let deleteMarked {
-                reportedDeletions.append(deleteMarked)
+                let syncTime = Date()
+                return try deletions.map { metadata in
+                    var deleteMarked = metadata
+                    deleteMarked.deleted = true
+                    deleteMarked.syncTime = syncTime
+                    try dbManager.insertItemMetadata(deleteMarked, in: db)
+                    return deleteMarked
+                }
             }
+
+            guard let marked else {
+                hadReadFailure = true
+                continue
+            }
+
+            reportedDeletions += marked
+            reportedDeletionIds.formUnion(marked.map(\.ocId))
         }
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order.

@@ -106,6 +106,65 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
     }
 
+    @Test(arguments: [false, true])
+    func workingSetKeepsADeletedFoldersPendingUploadOnReplay(rootVisited: Bool) async throws {
+        let root = try #require(remote.rootItem)
+        var rootMetadata = root.toItemMetadata(account: account)
+        rootMetadata.visitedDirectory = rootVisited
+        rootMetadata.syncTime = Date(timeIntervalSinceNow: -120)
+        manager.addItemMetadata(rootMetadata)
+
+        var folderMetadata = try #require(manager.itemMetadata(ocId: folder.identifier))
+        folderMetadata.syncTime = Date()
+        manager.addItemMetadata(folderMetadata)
+
+        var fileMetadata = try #require(manager.itemMetadata(ocId: file.identifier))
+        fileMetadata.downloaded = true
+        fileMetadata.uploaded = false
+        fileMetadata.status = Status.uploadError.rawValue
+        fileMetadata.syncTime = Date()
+        manager.addItemMetadata(fileMetadata)
+        root.children.removeAll()
+
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let firstPass = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        try await firstPass.enumerateChanges(from: anchor)
+        await MainActor.run {}
+
+        #expect(firstPass.deletedItemIdentifiers.isEmpty)
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+
+        let sibling = MockRemoteItem(
+            identifier: "unrelated",
+            versionIdentifier: "unrelated-v2",
+            name: "unrelated.txt",
+            remotePath: account.davFilesUrl + "/unrelated.txt",
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        sibling.parent = root
+        root.children = [sibling]
+        var siblingMetadata = sibling.toItemMetadata(account: account)
+        siblingMetadata.etag = "unrelated-v1"
+        siblingMetadata.downloaded = true
+        siblingMetadata.syncTime = rootMetadata.syncTime
+        manager.addItemMetadata(siblingMetadata)
+
+        let replay = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        try await replay.enumerateChanges(from: anchor)
+        await MainActor.run {}
+
+        #expect(replay.deletedItemIdentifiers.isEmpty)
+        #expect(replay.changedItems.contains { $0.itemIdentifier.rawValue == sibling.identifier })
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == false)
+        let retainedFile = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(!retainedFile.deleted)
+        #expect(retainedFile.status == Status.uploadError.rawValue)
+    }
+
     @Test func containerChangeEnumerationReportsThePersistenceError() async throws {
         file.versionIdentifier = "file-v2"
         try manager.setItemMetadataWriteFailureForTesting(true)
@@ -316,7 +375,7 @@ struct EnumeratorPersistenceTests {
         try await observer.enumerateChanges(from: Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity))
 
         #expect(remote.readOperationCount == 1)
-        #expect(observer.deletedItemIdentifiers == [.init(folder.identifier)])
+        #expect(Set(observer.deletedItemIdentifiers) == [.init(folder.identifier), .init(file.identifier)])
     }
 
     private func storeFolderAndFile(at previousAccount: Account) throws {

@@ -254,6 +254,23 @@ public extension FilesDatabaseManager {
 }
 
 extension FilesDatabaseManager {
+    /// A pending upload needs its ancestor directories to resolve during working-set replay.
+    func mustKeepForPendingUpload(_ metadata: any ItemMetadata, in db: Database) throws -> Bool {
+        if metadata.status >= Status.inUpload.rawValue {
+            return true
+        }
+        guard metadata.directory else { return false }
+
+        return try !ItemMetadataRecord
+            .filter(
+                ItemMetadataRecord.Columns.account == metadata.account
+                    && ItemMetadataRecord.Columns.deleted == false
+                    && ItemMetadataRecord.Columns.status >= Status.inUpload.rawValue
+                    && ItemMetadataRecord.hasServerUrl(equalTo: metadata.remotePath(), includingDescendants: true)
+            )
+            .isEmpty(db)
+    }
+
     /// The character between a parked directory's name and its identifier in its holding name, doubled when the directory was already deleted.
     static let holdingNameSeparator = "\u{1}"
 
@@ -262,6 +279,37 @@ extension FilesDatabaseManager {
             .filter(key: ocId)
             .filter(ItemMetadataRecord.Columns.directory == true)
             .fetchRecord(db, logger: logger)
+    }
+
+    func deletableDescendants(of directory: SendableItemMetadata, in db: Database) throws -> [ItemMetadataRecord] {
+        guard directory.uploaded,
+              directory.status < Status.inUpload.rawValue,
+              !directory.isLockFileOfLocalOrigin,
+              !directory.isTrashed
+        else { return [] }
+
+        typealias Columns = ItemMetadataRecord.Columns
+        let hasReplacement = try !ItemMetadataRecord
+            .filter(
+                Columns.account == directory.account
+                    && Columns.directory == true
+                    && Columns.deleted == false
+                    && Columns.ocId != directory.ocId
+                    && ItemMetadataRecord.hasLocation(serverUrl: directory.serverUrl, fileName: directory.fileName)
+            )
+            .isEmpty(db)
+        guard !hasReplacement else { return [] }
+
+        return try ItemMetadataRecord
+            .filter(
+                Columns.account == directory.account
+                    && Columns.uploaded == true
+                    && Columns.status < Status.inUpload.rawValue
+                    && Columns.isLockFileOfLocalOrigin == false
+                    && ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true)
+            )
+            .fetchRecords(db, logger: logger)
+            .filter { !$0.isTrashed }
     }
 
     ///
