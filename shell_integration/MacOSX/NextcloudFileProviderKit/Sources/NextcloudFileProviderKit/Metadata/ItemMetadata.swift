@@ -19,6 +19,8 @@ public enum Status: Int {
     case uploadError = 4
 }
 
+let uploadVerificationSessionPrefix = "verify-upload:"
+
 ///
 /// Requirements for the data model implementations of file provider items.
 ///
@@ -139,6 +141,18 @@ public extension ItemMetadata {
 
     internal var hasPendingUpload: Bool {
         !deleted && (isUpload || (!uploaded && status == Status.uploadError.rawValue))
+    }
+
+    var awaitsUploadVerification: Bool {
+        acceptedUploadDigest != nil
+    }
+
+    var acceptedUploadDigest: String? {
+        guard status == Status.uploadError.rawValue || status == Status.uploading.rawValue,
+              let session,
+              session.hasPrefix(uploadVerificationSessionPrefix)
+        else { return nil }
+        return session.dropFirst(uploadVerificationSessionPrefix.count).split(separator: ":").first.map(String.init)
     }
 
     var isTrashed: Bool {

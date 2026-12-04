@@ -526,7 +526,7 @@ public final class FilesDatabaseManager: Sendable {
                   !attemptID.isEmpty,
                   var current = try itemMetadata(ocId: attempted.ocId, in: db),
                   !current.deleted,
-                  current.status == Status.uploading.rawValue,
+                  current.status == Status.uploading.rawValue || current.awaitsUploadVerification,
                   current.session == attemptID,
                   current.account == attempted.account,
                   current.hasSameLocation(as: attempted) || uploadedOcId == current.ocId
@@ -876,12 +876,23 @@ public final class FilesDatabaseManager: Sendable {
     /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
     public func setStatusForItemMetadata(
         _ metadata: SendableItemMetadata,
-        status: Status
+        status: Status,
+        replacingVerifiedUpload: Bool = false
     ) -> SendableItemMetadata? {
         write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
             guard var record = try itemMetadata(ocId: metadata.ocId, in: db), !record.deleted else {
                 logger.debug("Cannot update the status of a missing item.", [.item: metadata.ocId])
                 return nil
+            }
+            if status == .uploading {
+                if replacingVerifiedUpload {
+                    guard let digest = record.acceptedUploadDigest, record.session == metadata.session else { return nil }
+                    record.session = uploadVerificationSessionPrefix + digest + ":" + UUID().uuidString
+                } else if record.awaitsUploadVerification {
+                    return record.metadata
+                } else {
+                    record.session = UUID().uuidString
+                }
             }
 
             record.status = status.rawValue
@@ -889,9 +900,6 @@ public final class FilesDatabaseManager: Sendable {
                 record.downloaded = false
             } else if record.isUpload {
                 record.uploaded = false
-            }
-            if status == .uploading {
-                record.session = UUID().uuidString
             }
 
             try record.upsertRow(db)
@@ -907,25 +915,27 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
-    /// Mark the attempt that sent the edit as failed while preserving other local state.
+    /// Keep a verification session when the server accepted the edit and its version is still unknown.
+    @discardableResult
     func recordUploadFailure(
         _ attempted: SendableItemMetadata,
         errorDescription: String,
         staleLockToken: String?,
-        serverVersionConflict: Bool
-    ) {
-        write("Could not record upload failure.", [.item: attempted.ocId]) { db in
+        serverVersionConflict: Bool,
+        acceptedDigest: String? = nil
+    ) -> SendableItemMetadata? {
+        write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
             guard let attemptID = attempted.session,
                   !attemptID.isEmpty,
                   var record = try itemMetadata(ocId: attempted.ocId, in: db),
                   !record.deleted,
-                  record.status == Status.uploading.rawValue,
+                  record.status == Status.uploading.rawValue || record.awaitsUploadVerification,
                   record.session == attemptID
-            else { return }
+            else { return nil }
 
             try record.updateChanges(db) {
                 $0.status = Status.uploadError.rawValue
-                $0.session = ""
+                $0.session = acceptedDigest.map { uploadVerificationSessionPrefix + $0 + ":" + UUID().uuidString } ?? ""
                 $0.sessionError = errorDescription
                 if serverVersionConflict {
                     // File Provider keeps the rejected edit. Enumeration can refresh the server copy.
@@ -936,7 +946,8 @@ public final class FilesDatabaseManager: Sendable {
                     $0.lockToken = nil
                 }
             }
-        }
+            return record.metadata
+        } ?? nil
     }
 
     /// Persist `metadata`, evicting any other live row at its logical address first.

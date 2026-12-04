@@ -884,33 +884,185 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?])
-    func uploadWithoutUsableETagLeavesThePreviousMetadataIntact(responseETag: String?) async throws {
+    func uploadWithoutUsableETagVerifiesTheCommittedVersion(responseETag: String?) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Uploaded without a usable response ETag".utf8)
         remote.omitUploadETag = responseETag == nil
-        file.versionIdentifier = responseETag ?? "file-v2"
-        var readUploadedFile = false
-        remote.enumerateCallHandler = { [file] path, _, _, _, _, _, _, _ in
-            if path == file.remotePath {
-                readUploadedFile = true
-            }
-        }
+        remote.uploadResponseETag = responseETag
+        file.versionIdentifier = "file-v2"
 
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: modifiedAt)
 
-        #expect(reported == nil)
-        #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
-        #expect(!readUploadedFile)
+        #expect(error == nil)
         #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
         #expect(file.data == contents)
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(reported?.metadata == stored)
+        #expect(stored.etag == "file-v2")
+        #expect(stored.fileProviderContentVersion == stored.etag)
+        #expect(stored.size == Int64(contents.count))
+        #expect(stored.date == modifiedAt)
+        #expect(stored.status == Status.normal.rawValue)
+    }
+
+    enum UploadRetryVerification: CaseIterable {
+        case matchingContents
+        case changedContents
+        case partialResponse
+        case unavailable
+    }
+
+    @Test(arguments: UploadRetryVerification.allCases, [false, true])
+    func uploadRetryVerifiesContentsWithoutWritingAgain(
+        verification: UploadRetryVerification,
+        useNativeConflictHandling: Bool
+    ) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Uploaded contents".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let options: NSFileProviderModifyItemOptions = if useNativeConflictHandling, #available(macOS 26.0, *) {
+            .failOnConflict
+        } else {
+            []
+        }
+        let unavailable = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        remote.omitUploadETag = true
+        remote.downloadError = unavailable
+        file.versionIdentifier = "file-v2"
+
+        let (firstItem, firstError) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: modifiedAt, options: options)
+
+        #expect(firstItem == nil)
+        #expect(firstError as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.data == contents)
+        let stored = try #require(manager.itemMetadata(ocId: original.ocId))
         #expect(stored.etag == original.etag)
-        #expect(stored.fileProviderContentVersion == original.fileProviderContentVersion)
-        #expect(stored.size == original.size)
-        #expect(stored.date == original.date)
-        #expect(stored.syncTime == original.syncTime)
-        #expect(stored.status == Status.uploadError.rawValue)
         #expect(stored.hasPendingUpload)
+        #expect(stored.awaitsUploadVerification)
+
+        remote.downloadError = verification == .unavailable
+            ? NKError(statusCode: 412, fallbackDescription: "Precondition failed") : nil
+        if verification == .partialResponse {
+            remote.conditionalDownloadStatusCode = 206
+        }
+        if verification == .changedContents {
+            file.data = Data("Different content".utf8)
+            #expect(file.data?.count == contents.count)
+            #expect(file.modificationDate == modifiedAt)
+            file.versionIdentifier = "other-edit"
+        }
+
+        let databaseURL = try #require(manager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseURL.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults
+        )
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            options: options,
+            database: reopened
+        )
+
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 2)
+        #expect(remote.lastDownloadIfMatchHeader == "\"\(file.versionIdentifier)\"")
+        let afterRetry = try #require(reopened.itemMetadata(ocId: original.ocId))
+        switch verification {
+            case .matchingContents:
+                #expect(error == nil)
+                #expect(reported?.metadata == afterRetry)
+                #expect(afterRetry.etag == "file-v2")
+                #expect(afterRetry.size == Int64(contents.count))
+                #expect(afterRetry.status == Status.normal.rawValue)
+            case .changedContents:
+                #expect(reported == nil)
+                if #available(macOS 26.0, *) {
+                    let code: NSFileProviderError.Code = useNativeConflictHandling ? .localVersionConflictingWithServer : .cannotSynchronize
+                    #expect(error as? NSFileProviderError == NSFileProviderError(code))
+                    #expect(afterRetry.hasPendingUpload == !useNativeConflictHandling)
+                } else {
+                    #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+                }
+                #expect(afterRetry.etag == original.etag)
+                #expect(file.data != contents)
+            case .partialResponse, .unavailable:
+                #expect(reported == nil)
+                #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+                #expect(afterRetry.etag == original.etag)
+                #expect(afterRetry.hasPendingUpload)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryVerifiesAcceptedVersionBeforeSendingNewerLocalEdit(useNativeConflictHandling: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let firstContents = Data("First local edit".utf8)
+        let newerContents = Data("Second local edit".utf8)
+        let firstModifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let newerModifiedAt = Date(timeIntervalSince1970: 1_700_000_300.250)
+        let options: NSFileProviderModifyItemOptions = if useNativeConflictHandling, #available(macOS 26.0, *) {
+            .failOnConflict
+        } else {
+            []
+        }
+        remote.omitUploadETag = true
+        remote.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        file.versionIdentifier = "file-v2"
+
+        let (firstItem, firstError) = try await uploadEdit(
+            metadata: original,
+            contents: firstContents,
+            modifiedAt: firstModifiedAt,
+            options: options
+        )
+
+        #expect(firstItem == nil)
+        #expect(firstError as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.data == firstContents)
+        #expect(manager.itemMetadata(ocId: original.ocId)?.awaitsUploadVerification == true)
+
+        let databaseURL = try #require(manager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseURL.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults
+        )
+        remote.downloadError = nil
+        remote.omitUploadETag = false
+        remote.uploadHandler = { [remote, remotePath = file.remotePath, accountKey = account.ncKitAccount] in
+            remote.item(remotePath: remotePath, account: accountKey)?.versionIdentifier = "file-v3"
+        }
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: newerContents,
+            modifiedAt: newerModifiedAt,
+            options: options,
+            database: reopened
+        )
+
+        #expect(error == nil)
+        #expect(remote.downloadOperationCount == 2)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(file.data == newerContents)
+        let stored = try #require(reopened.itemMetadata(ocId: original.ocId))
+        #expect(reported?.metadata == stored)
+        #expect(stored.etag == "file-v3")
+        #expect(stored.date == newerModifiedAt)
+        #expect(stored.status == Status.normal.rawValue)
     }
 
     @Test func failedCompletionUpdateReturnsAnErrorWithoutPublishingPartOfTheUpload() async throws {
@@ -931,6 +1083,7 @@ struct EnumeratorPersistenceTests {
         #expect(stored.date == original.date)
         #expect(stored.syncTime == original.syncTime)
         #expect(stored.hasPendingUpload)
+        #expect(stored.awaitsUploadVerification)
     }
 
     @Test(arguments: [true, false])
@@ -995,8 +1148,11 @@ struct EnumeratorPersistenceTests {
     private func uploadEdit(
         metadata: SendableItemMetadata,
         contents: Data,
-        modifiedAt: Date
+        modifiedAt: Date,
+        options: NSFileProviderModifyItemOptions = [],
+        database: FilesDatabaseManager? = nil
     ) async throws -> (Item?, Error?) {
+        let manager = database ?? manager
         let parent = NSFileProviderItemIdentifier(folder.identifier)
         let item = Item(
             metadata: metadata,
@@ -1022,6 +1178,7 @@ struct EnumeratorPersistenceTests {
             baseVersion: item.itemVersion,
             changedFields: [.contents, .contentModificationDate],
             contents: url,
+            options: options,
             dbManager: manager
         )
     }

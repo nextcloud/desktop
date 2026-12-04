@@ -586,8 +586,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var downloadRequest: DownloadRequest?
     public var downloadTask: URLSessionTask?
     public var downloadError: NKError?
+    public var conditionalDownloadStatusCode = 200
     public private(set) var downloadOperationCount = 0
     public private(set) var downloadDestinationURL: URL?
+    public private(set) var lastDownloadIfMatchHeader: String?
     public var thumbnailHandler: (@Sendable (URL, @Sendable @escaping (URLSessionTask) -> Void) async -> Void)?
     public var thumbnailCompletionHandler: (@Sendable () -> Void)?
     public var thumbnailData: Data?
@@ -633,6 +635,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// Use this to simulate server-side upload rejections (e.g. 404 path gone, 507 quota).
     public var uploadError: NKError?
     public var omitUploadETag = false
+    public var uploadResponseETag: String?
 
     public var uploadIdentifierOverride: String?
 
@@ -934,7 +937,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }()
 
         let identifier = item.identifier
-        let etag = omitUploadETag ? nil : item.versionIdentifier
+        let etag = omitUploadETag ? nil : uploadResponseETag ?? item.versionIdentifier
         let size = item.size
         await uploadCompletionHandler?()
         return (account.ncKitAccount, identifier, etag, responseDate, size, nil, .success)
@@ -1195,7 +1198,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         serverUrlFileName: Any,
         fileNameLocalPath: String,
         account: String,
-        options _: NKRequestOptions,
+        options: NKRequestOptions,
         requestHandler: @escaping (_ request: DownloadRequest) -> Void = { _ in },
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void = { _ in },
         progressHandler _: @escaping (_ progress: Progress) -> Void = { _ in }
@@ -1206,6 +1209,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     ) {
         downloadOperationCount += 1
         downloadDestinationURL = URL(fileURLWithPath: fileNameLocalPath)
+        let ifMatch = options.customHeader?["If-Match"]
+        lastDownloadIfMatchHeader = ifMatch
         if let downloadRequest {
             requestHandler(downloadRequest)
         }
@@ -1233,6 +1238,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         guard let item = item(remotePath: serverUrlFileName, account: account.ncKitAccount) else {
             return (account.ncKitAccount, nil, .urlError)
         }
+        if let ifMatch, ifMatch != "\"\(item.versionIdentifier)\"" {
+            return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
+        }
 
         let localUrl = URL(fileURLWithPath: fileNameLocalPath)
 
@@ -1251,6 +1259,24 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
 
         await downloadCompletionHandler?()
+        if let ifMatch, let requestURL = URL(string: serverUrlFileName) {
+            let response = HTTPURLResponse(
+                url: requestURL,
+                statusCode: conditionalDownloadStatusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["ETag": ifMatch]
+            )
+            let download = AFDownloadResponse<URL?>(
+                request: nil,
+                response: response,
+                fileURL: localUrl,
+                resumeData: nil,
+                metrics: nil,
+                serializationDuration: 0,
+                result: .success(localUrl)
+            )
+            return (account.ncKitAccount, download, .success)
+        }
         return (account.ncKitAccount, nil, .success)
     }
 
