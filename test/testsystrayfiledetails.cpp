@@ -119,7 +119,11 @@ private Q_SLOTS:
         });
 
         const auto account = fakeFolder.account();
-        account->setCapabilities({{u"sharing"_s, QVariantMap{}}});
+        const auto legacySharing = QVariantMap{{u"api_enabled"_s, true}};
+        account->setCapabilities({
+            {u"files_sharing"_s, legacySharing},
+            {u"sharing"_s, QVariantMap{}},
+        });
         QVERIFY(account->capabilities().unifiedSharingAvailable());
 
         const auto folder = folderMan->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
@@ -138,14 +142,14 @@ private Q_SLOTS:
         const auto localPath = fakeFolder.localPath() + u"A/a1"_s;
         const auto fileDetailsWindowType = u"FileDetailsWindow"_s;
         const auto shareDialogType = u"ShareDialog"_s;
+        const auto tray = Systray::instance();
 
-        Systray::instance()->createShareDialog(localPath);
+        tray->createShareDialog(localPath);
         QCOMPARE(visibleWindowsForPath(localPath, shareDialogType).size(), 1);
         QVERIFY(visibleWindowsForPath(localPath, fileDetailsWindowType).isEmpty());
 
         // Mirrors the application wiring of the file manager "Activity" entry.
-        const auto activityConnection =
-            connect(folderMan->socketApi(), &SocketApi::fileActivityCommandReceived, Systray::instance(), &Systray::createFileActivityDialog);
+        const auto activityConnection = connect(folderMan->socketApi(), &SocketApi::fileActivityCommandReceived, tray, &Systray::createFileActivityDialog);
         const auto disconnectActivity = qScopeGuard([activityConnection] {
             disconnect(activityConnection);
         });
@@ -158,14 +162,37 @@ private Q_SLOTS:
 
         const auto fileDetailsWindows = visibleWindowsForPath(localPath, fileDetailsWindowType);
         QCOMPARE(fileDetailsWindows.size(), 1);
+        const auto activityTab = fileDetailsWindows.constFirst()->findChild<QObject *>(u"fileDetailsActivityTab"_s);
+        QVERIFY(activityTab);
+        QVERIFY(activityTab->property("checked").toBool());
         const auto shareDialogs = visibleWindowsForPath(localPath, shareDialogType);
         QCOMPARE(shareDialogs.size(), 1);
 
-        // An open file details window for the same item does not take over the unified sharing dialog.
+        tray->createShareDialog(localPath);
+        QCOMPARE(visibleWindowsForPath(localPath, shareDialogType), shareDialogs);
+        QVERIFY(activityTab->property("checked").toBool());
+
         shareDialogs.constFirst()->close();
-        Systray::instance()->createShareDialog(localPath);
-        QCOMPARE(visibleWindowsForPath(localPath, shareDialogType).size(), 1);
+        tray->createShareDialog(localPath);
+        const auto reopenedShareDialogs = visibleWindowsForPath(localPath, shareDialogType);
+        QCOMPARE(reopenedShareDialogs.size(), 1);
         QCOMPARE(visibleWindowsForPath(localPath, fileDetailsWindowType), fileDetailsWindows);
+        QVERIFY(activityTab->property("checked").toBool());
+
+        reopenedShareDialogs.constFirst()->close();
+        fileDetailsWindows.constFirst()->close();
+        account->setCapabilities({{u"files_sharing"_s, legacySharing}});
+        tray->createShareDialog(localPath);
+        QVERIFY(visibleWindowsForPath(localPath, shareDialogType).isEmpty());
+        const auto legacyWindows = visibleWindowsForPath(localPath, fileDetailsWindowType);
+        QCOMPARE(legacyWindows.size(), 1);
+        const auto legacyActivityTab = legacyWindows.constFirst()->findChild<QObject *>(u"fileDetailsActivityTab"_s);
+        QVERIFY(legacyActivityTab);
+        QVERIFY(!legacyActivityTab->property("checked").toBool());
+
+        tray->createFileActivityDialog(localPath);
+        QCOMPARE(visibleWindowsForPath(localPath, fileDetailsWindowType), legacyWindows);
+        QVERIFY(legacyActivityTab->property("checked").toBool());
     }
 
 private:

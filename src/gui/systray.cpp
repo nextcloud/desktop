@@ -840,6 +840,9 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
     const auto opensUnifiedSharing = opensUnifiedSharingDialog(page, unifiedSharingAvailable, resolvedFileId);
     if (raiseFileDetailDialogs(opensUnifiedSharing ? _unifiedSharingDialogs : _fileDetailDialogs, localPath)) {
         qCDebug(lcSystray) << "Reopening an existing file details dialog for " << localPath;
+        if (!opensUnifiedSharing) {
+            Q_EMIT showFileDetailsPage(localPath, page);
+        }
         return;
     }
 
@@ -876,6 +879,7 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
         dialog->show();
         dialog->raise();
         dialog->requestActivate();
+        Q_EMIT showFileDetailsPage(localPath, page);
 
     } else {
         qCWarning(lcSystray) << fileDetailsDialog.errorString();
@@ -925,13 +929,11 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
 void Systray::createShareDialog(const QString &localPath, const QString &fileId)
 {
     createFileDetailsDialog(localPath, FileDetailsPage::Sharing, fileId);
-    Q_EMIT showFileDetailsPage(localPath, FileDetailsPage::Sharing);
 }
 
 void Systray::createFileActivityDialog(const QString &localPath)
 {
     createFileDetailsDialog(localPath, FileDetailsPage::Activity);
-    Q_EMIT showFileDetailsPage(localPath, FileDetailsPage::Activity);
 }
 
 void Systray::showFileActionsDialog(const QString &localPath)
