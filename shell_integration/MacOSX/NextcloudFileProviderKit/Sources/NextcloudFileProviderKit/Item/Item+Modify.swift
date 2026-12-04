@@ -251,7 +251,7 @@ public extension Item {
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> String? {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
-            let source = await readUploadFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
+            let source = await readSourceFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
             guard source.error == .success,
                   let file = source.file,
                   file.ocId == itemIdentifier.rawValue,
@@ -261,7 +261,7 @@ public extension Item {
         }
     }
 
-    private func readUploadFile(
+    internal func readSourceFile(
         at path: String,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
@@ -420,7 +420,7 @@ public extension Item {
     ) async -> UploadVerification {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             guard !cancellation.isCancelled else { return .unavailable }
-            let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: taskHandler)
+            let source = await readSourceFile(at: remotePath, cancellation: cancellation, taskHandler: taskHandler)
             if source.error.isNotFoundError {
                 return .relocated
             }
@@ -718,7 +718,7 @@ public extension Item {
                 let expectedOcId = metadata.ocId
                 // A stale lock or a relocated file can also fail the write condition.
                 let versionChanged = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation -> Bool? in
-                    let source = await readUploadFile(at: remotePath, cancellation: cancellation, taskHandler: registerTask)
+                    let source = await readSourceFile(at: remotePath, cancellation: cancellation, taskHandler: registerTask)
                     guard let file = source.file,
                           file.ocId == expectedOcId,
                           !file.directory,
