@@ -134,13 +134,9 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
     {
         QMutexLocker lock(&_mutex);
 
-        if (!logFile().isEmpty() && linesCounter >= MaxLogLinesCount) {
+        if (!_logDirectory.isEmpty() && _logstream && linesCounter >= MaxLogLinesCount) {
             linesCounter = 0;
-            if (_logstream) {
-                _logstream->flush();
-            }
-            closeNoLock();
-            enterNextLogFileNoLock(QStringLiteral("nextcloud.log"), LogType::Log);
+            enterNextLogFileNoLock(_logDirectory, _logExpire, u"nextcloud.log"_s, LogType::Log);
         }
         ++linesCounter;
 
@@ -160,8 +156,8 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
         if (_permanentDeleteLogStream && ctx.category && strcmp(ctx.category, lcPermanentLog().categoryName()) == 0) {
             (*_permanentDeleteLogStream) << msg << "\n";
             _permanentDeleteLogStream->flush();
-            if (_permanentDeleteLogFile.size() > 10LL * 1024LL) {
-                enterNextLogFileNoLock(QStringLiteral("permanent_delete.log"), LogType::DeleteLog);
+            if (_permanentDeleteLogFile->size() > 10LL * 1024LL) {
+                enterNextLogFileNoLock(_logDirectory, _logExpire, u"permanent_delete.log"_s, LogType::DeleteLog);
             }
         }
         if (type == QtFatalMsg) {
@@ -178,7 +174,7 @@ void Logger::closeNoLock()
     if (_logstream)
     {
         _logstream->flush();
-        _logFile.close();
+        _logFile->close();
         _logstream.reset();
     }
 }
@@ -186,19 +182,19 @@ void Logger::closeNoLock()
 QString Logger::logFile() const
 {
     QMutexLocker locker(&_mutex);
-    return _logFile.fileName();
+    return _logFile ? _logFile->fileName() : QString{};
 }
 
 void Logger::setLogFile(const QString &name)
 {
     QMutexLocker locker(&_mutex);
-    setLogFileNoLock(name);
+    setLogFileNoLock(name, LogType::Log);
 }
 
 void Logger::setPermanentDeleteLogFile(const QString &name)
 {
     QMutexLocker locker(&_mutex);
-    setPermanentDeleteLogFileNoLock(name);
+    setLogFileNoLock(name, LogType::DeleteLog);
 }
 
 void Logger::setLogExpire(int expire)
@@ -232,31 +228,62 @@ QString Logger::temporaryFolderLogDirPath() const
     return QDir::temp().filePath(QStringLiteral(APPLICATION_SHORTNAME "-logdir"));
 }
 
-void Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder)
+bool Logger::isLoggingToTemporaryFolder() const
 {
-    const auto temporaryDir = temporaryFolderLogDirPath();
+    const auto lock = QMutexLocker(&_mutex);
+    return _temporaryFolderLogDir;
+}
+
+QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder)
+{
+    QString explicitLogFile;
     {
         const auto lock = QMutexLocker(&_mutex);
-        _logDirectory = logFile.isEmpty() ? logDir : QString{};
-        _logExpire = logExpire;
-        _temporaryFolderLogDir = temporaryFolder && logFile.isEmpty() && QDir().mkpath(temporaryDir);
-
-        if (_temporaryFolderLogDir) {
-            // Restrict access to logs in the temporary folder to the owner.
-            QFile(temporaryDir).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-            _logDirectory = temporaryDir;
-            _logExpire = TemporaryLogRetentionHours;
+        const auto sameExplicitFile = _explicitLogFile == logFile && _logstream;
+        if (!logFile.isEmpty() && (sameExplicitFile || setLogFileNoLock(logFile, LogType::Log))) {
+            _explicitLogFile = logFile;
+            _logDirectory.clear();
+            _logExpire = logExpire;
+            _temporaryFolderLogDir = false;
+            setLogFileNoLock({}, LogType::DeleteLog);
+        } else if (logFile.isEmpty() || !_logstream) {
+            auto temporaryConfigured = false;
+            if (temporaryFolder) {
+                const auto temporaryDir = temporaryFolderLogDirPath();
+                if (QDir().mkpath(temporaryDir)) {
+                    // Restrict access to logs in the temporary folder to the owner.
+                    QFile(temporaryDir).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+                    temporaryConfigured = configureLogDirectoryNoLock(temporaryDir, TemporaryLogRetentionHours, true);
+                }
+            }
+            if (!temporaryConfigured && (!temporaryFolder || !_logstream)) {
+                configureLogDirectoryNoLock(logDir, logExpire, false);
+            }
         }
-
-        if (_logDirectory.isEmpty()) {
-            setLogFileNoLock(logFile);
-            setPermanentDeleteLogFileNoLock({});
-        } else {
-            enterNextLogFileNoLock(u"nextcloud.log"_s, LogType::Log);
-            enterNextLogFileNoLock(u"permanent_delete.log"_s, LogType::DeleteLog);
-        }
+        explicitLogFile = _explicitLogFile;
     }
     applyLogRules();
+    return explicitLogFile;
+}
+
+bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry, bool temporary)
+{
+    if (directory.isEmpty()) {
+        setLogFileNoLock({}, LogType::Log);
+        setLogFileNoLock({}, LogType::DeleteLog);
+    } else if (!enterNextLogFileNoLock(directory, expiry, u"nextcloud.log"_s, LogType::Log)) {
+        return false;
+    }
+
+    _logDirectory = directory;
+    _logExpire = expiry;
+    _temporaryFolderLogDir = temporary;
+    _explicitLogFile.clear();
+
+    if (!directory.isEmpty()) {
+        enterNextLogFileNoLock(directory, expiry, u"permanent_delete.log"_s, LogType::DeleteLog);
+    }
+    return true;
 }
 
 void Logger::setLogRules(const QSet<QString> &rules)
@@ -297,11 +324,10 @@ void Logger::dumpCrashLog()
     qDebug() << "crash log written in" << logFile.fileName();
 }
 
-void Logger::enterNextLogFileNoLock(const QString &baseFileName, LogType type)
+bool Logger::enterNextLogFileNoLock(const QString &directory, int expiry, const QString &baseFileName, LogType type)
 {
-    if (!_logDirectory.isEmpty()) {
-
-        QDir dir(_logDirectory);
+    if (!directory.isEmpty()) {
+        QDir dir(directory);
         if (!dir.exists()) {
             dir.mkpath(".");
         }
@@ -313,21 +339,12 @@ void Logger::enterNextLogFileNoLock(const QString &baseFileName, LogType type)
 
         // Expire old log files and deal with conflicts
         const auto files = dir.entryList({QStringLiteral("*owncloud.log.*"), QStringLiteral("*%1.*").arg(baseFileName)}, QDir::Files, QDir::Name);
-        for (const auto &s : files) {
-            if (_logExpire > 0) {
-                QFileInfo fileInfo(dir.absoluteFilePath(s));
-                if (fileInfo.lastModified().addSecs(60 * 60 * _logExpire) < now) {
-                    dir.remove(s);
-                }
-            }
-        }
-
         const auto regexpText = QString{"%1\\.(\\d+).*"}.arg(QRegularExpression::escape(newLogName));
         const auto anchoredPatternRegexpText = QRegularExpression::anchoredPattern(regexpText);
         const QRegularExpression rx(regexpText);
         int maxNumber = -1;
         const auto collidingFileNames = dir.entryList({QStringLiteral("%1.*").arg(newLogName)}, QDir::Files, QDir::Name);
-        for(const auto &fileName : collidingFileNames) {
+        for (const auto &fileName : collidingFileNames) {
             const auto rxMatch = rx.match(fileName);
             if (rxMatch.hasMatch()) {
                 maxNumber = qMax(maxNumber, rxMatch.captured(1).toInt());
@@ -335,17 +352,19 @@ void Logger::enterNextLogFileNoLock(const QString &baseFileName, LogType type)
         }
         newLogName.append("." + QString::number(maxNumber + 1));
 
-        auto previousLog = QString{};
-        switch (type)
-        {
-        case OCC::Logger::LogType::Log:
-            previousLog = _logFile.fileName();
-            setLogFileNoLock(dir.filePath(newLogName));
-            break;
-        case OCC::Logger::LogType::DeleteLog:
-            previousLog = _permanentDeleteLogFile.fileName();
-            setPermanentDeleteLogFileNoLock(dir.filePath(newLogName));
-            break;
+        const auto &currentFile = type == LogType::Log ? _logFile : _permanentDeleteLogFile;
+        const auto previousLog = currentFile && !_logDirectory.isEmpty() ? currentFile->fileName() : QString{};
+        if (!setLogFileNoLock(dir.filePath(newLogName), type, QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            return false;
+        }
+
+        for (const auto &s : files) {
+            if (expiry > 0) {
+                QFileInfo fileInfo(dir.absoluteFilePath(s));
+                if (fileInfo.lastModified().addSecs(60 * 60 * expiry) < now) {
+                    dir.remove(s);
+                }
+            }
         }
 
         // Compress the previous log file. On a restart this can be the most recent
@@ -362,81 +381,51 @@ void Logger::enterNextLogFileNoLock(const QString &baseFileName, LogType type)
                 QFile::remove(compressedName);
             }
         }
+        return true;
     }
+    return false;
 }
 
-void Logger::setLogFileNoLock(const QString &name)
+bool Logger::setLogFileNoLock(const QString &name, LogType type, QIODevice::OpenMode openMode)
 {
-    if (_logstream) {
-        _logstream.reset(nullptr);
-        _logFile.close();
-    }
+    auto &file = type == LogType::Log ? _logFile : _permanentDeleteLogFile;
+    auto &stream = type == LogType::Log ? _logstream : _permanentDeleteLogStream;
 
     if (name.isEmpty()) {
-        return;
+        stream.reset();
+        file.reset();
+        return true;
     }
 
-    bool openSucceeded = false;
-    if (name == QLatin1String("-")) {
-        openSucceeded = _logFile.open(stdout, QIODevice::WriteOnly);
-    } else {
-        _logFile.setFileName(name);
-        openSucceeded = _logFile.open(QIODevice::WriteOnly);
+    auto replacement = std::make_unique<QFile>();
+    const auto standardOutput = name == u"-"_s;
+    if (!standardOutput) {
+        replacement->setFileName(name);
     }
-
-    if (!openSucceeded) {
+    const auto opened = standardOutput ? replacement->open(stdout, openMode) : replacement->open(openMode);
+    if (!opened) {
         if (!_didShowLogWriteError) {
             _didShowLogWriteError = true;
-            postGuiMessage(tr("Error"),
-                           QString(tr("<nobr>File \"%1\"<br/>cannot be opened for writing.<br/><br/>"
-                                      "The log output <b>cannot</b> be saved!</nobr>"))
-                               .arg(name));
+            //: %1 is the path of the log file the client could not open.
+            const auto message = tr("<nobr>File \"%1\"<br/>cannot be opened for writing.<br/><br/>"
+                                    "The log output <b>cannot</b> be saved!</nobr>")
+                                     .arg(name);
+            postGuiMessage(tr("Error"), message);
         }
-        return;
+        return false;
     }
 
     _didShowLogWriteError = false;
-    _logstream.reset(new QTextStream(&_logFile));
-}
-
-void Logger::setPermanentDeleteLogFileNoLock(const QString &name)
-{
-    if (_permanentDeleteLogStream) {
-        _permanentDeleteLogStream.reset(nullptr);
-        _permanentDeleteLogFile.close();
-    }
-
-    if (name.isEmpty()) {
-        return;
-    }
-
-    bool openSucceeded = false;
-    if (name == QLatin1String("-")) {
-        openSucceeded = _permanentDeleteLogFile.open(stdout, QIODevice::WriteOnly);
-    } else {
-        _permanentDeleteLogFile.setFileName(name);
-        openSucceeded = _permanentDeleteLogFile.open(QIODevice::WriteOnly);
-    }
-
-    if (!openSucceeded) {
-        if (!_didShowLogWriteError) {
-            _didShowLogWriteError = true;
-            postGuiMessage(tr("Error"),
-                           QString(tr("<nobr>File \"%1\"<br/>cannot be opened for writing.<br/><br/>"
-                                      "The log output <b>cannot</b> be saved!</nobr>"))
-                               .arg(name));
-        }
-        return;
-    }
-
-    _didShowLogWriteError = false;
-    _permanentDeleteLogStream.reset(new QTextStream(&_permanentDeleteLogFile));
+    stream.reset();
+    file = std::move(replacement);
+    stream.reset(new QTextStream(file.get()));
+    return true;
 }
 
 void Logger::enterNextLogFile(const QString &baseFileName, LogType type)
 {
     QMutexLocker locker(&_mutex);
-    enterNextLogFileNoLock(baseFileName, type);
+    enterNextLogFileNoLock(_logDirectory, _logExpire, baseFileName, type);
 }
 
 } // namespace OCC

@@ -192,6 +192,38 @@ private Q_SLOTS:
         QVERIFY(nextcloudDebugEnabled());
     }
 
+    void testFailedDestinationSwitchKeepsCurrentLog()
+    {
+        auto logger = Logger::instance();
+        const auto blockedPath = _tempDir.filePath(u"blocked-directory"_s);
+        QFile blocker(blockedPath);
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+
+        logger->configureLogOutput({}, {}, LogRetentionHours, true);
+        const auto activeLogFile = logger->logFile();
+        const auto activeLogDir = logger->logDir();
+        QVERIFY(logger->isLoggingToFile());
+
+        logger->configureLogOutput({}, blockedPath, LogRetentionHours, false);
+
+        QVERIFY(logger->isLoggingToFile());
+        QCOMPARE(logger->logFile(), activeLogFile);
+        QCOMPARE(logger->logDir(), activeLogDir);
+        QVERIFY(nextcloudDebugEnabled());
+    }
+
+    void testRejectedExplicitFileFallsBackToTemporaryLogging()
+    {
+        auto logger = Logger::instance();
+        const auto invalidLogFile = _tempDir.filePath(u"missing-parent/explicit.log"_s);
+        QVERIFY(logger->configureLogOutput(invalidLogFile, {}, LogRetentionHours, true).isEmpty());
+
+        QVERIFY(logger->isLoggingToFile());
+        QCOMPARE(logger->logDir(), logger->temporaryFolderLogDirPath());
+        QVERIFY(nextcloudDebugEnabled());
+    }
+
     void testExplicitFileTakesPrecedenceOverTemporaryLogging()
     {
         auto logger = Logger::instance();
@@ -201,11 +233,19 @@ private Q_SLOTS:
         logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
         QVERIFY(nextcloudDebugEnabled());
 
-        logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours, true);
+        QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours, true), logFile);
         QVERIFY(logger->isLoggingToFile());
         QCOMPARE(logger->logFile(), logFile);
         QVERIFY(logger->logDir().isEmpty());
         QVERIFY(!nextcloudDebugEnabled());
+
+        logger->setLogFlush(true);
+        const auto message = u"Written before reapplying the explicit destination"_s;
+        logger->doLog(QtInfoMsg, QMessageLogContext(), message);
+        QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours, true), logFile);
+        QFile explicitLog(logFile);
+        QVERIFY(explicitLog.open(QIODevice::ReadOnly));
+        QVERIFY(explicitLog.readAll().contains(message.toUtf8()));
     }
 
     void testDisablingTemporaryFolderLogDirKeepsRequestedDebug()
