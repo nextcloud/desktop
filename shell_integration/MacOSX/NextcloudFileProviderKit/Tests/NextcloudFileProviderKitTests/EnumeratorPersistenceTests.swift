@@ -646,6 +646,178 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v1")
     }
 
+    @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
+    func workingSetAndTargetReadsKeepPendingUpload(status: Int) async throws {
+        manager.setMaterializationStates([(ocId: folder.identifier, downloaded: nil, visitedDirectory: false)])
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = status
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.chunkUploadId = "pending-chunks"
+        pending.sessionError = status == Status.uploadError.rawValue ? "upload failed" : nil
+        manager.addItemMetadata(pending)
+        file.versionIdentifier = "file-v2"
+        var listedPaths: [String] = []
+        remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            #expect(depth == .targetAndDirectChildren)
+            listedPaths.append(path)
+        }
+
+        let observer = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        try await observer.enumerateChanges(from: anchor)
+
+        #expect(listedPaths == [account.davFilesUrl, folder.remotePath])
+        #expect(manager.itemMetadata(ocId: file.identifier) == pending)
+        #expect(observer.changedItems.isEmpty)
+        #expect(observer.deletedItemIdentifiers.isEmpty)
+
+        remote.enumerateCallHandler = nil
+        let target = await readFile()
+        #expect(target.error == nil)
+        #expect(target.metadatas == [pending])
+        #expect(target.changes?.isEmpty == true)
+        #expect(manager.itemMetadata(ocId: file.identifier) == pending)
+    }
+
+    @Test func fileReadReportsPinSetDuringRequest() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let manager = manager
+        remote.enumerateHandler = {
+            _ = try? manager.set(keepDownloaded: true, for: original)
+        }
+        file.versionIdentifier = "file-v2"
+
+        let result = await Enumerator.readServerUrl(
+            file.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(result.error == nil)
+        #expect(stored.etag == "file-v2")
+        #expect(stored.keepDownloaded)
+        #expect(result.metadatas == [stored])
+        #expect(result.changes?.updated == [stored])
+    }
+
+    @Test func failedFileCacheWriteReturnsReconciledMetadata() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        _ = try manager.set(keepDownloaded: true, for: original)
+        file.versionIdentifier = "file-v2"
+        try manager.setItemMetadataWriteFailureForTesting(true)
+
+        let result = await Enumerator.readServerUrl(
+            file.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == nil)
+        let metadata = try #require(result.metadatas?.first)
+        #expect(metadata.etag == "file-v2")
+        #expect(metadata.keepDownloaded)
+        #expect(result.changes?.updated == [metadata])
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == original.etag)
+    }
+
+    @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
+    func folderReadKeepsPendingChildUpload(status: Int) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        pending.status = status
+        pending.chunkUploadId = "pending-chunks"
+        pending.fileProviderContentVersion = "pending-version"
+        manager.addItemMetadata(pending)
+
+        file.versionIdentifier = "file-v2"
+        let result = await readFolder()
+
+        #expect(result.error == nil)
+        #expect(manager.itemMetadata(ocId: file.identifier) == pending)
+        #expect(result.changes?.isEmpty == true)
+        let listing = try #require(result.metadatas)
+        let listedDirectory = try #require(listing.first)
+        var listedFile = try #require(listing.first { $0.ocId == file.identifier })
+        #expect(listedFile.etag == "file-v2")
+        listedFile.apply(fileName: "listed.txt")
+        listedFile.e2eEncrypted = true
+        let handedOver = Enumerator.storedRows(for: [listedDirectory, listedFile], dbManager: manager)
+        let child = try #require(handedOver.first { $0.ocId == file.identifier })
+        #expect(child.fileName == listedFile.fileName)
+        #expect(child.e2eEncrypted)
+        #expect(child.etag == pending.etag)
+        #expect(child.fileProviderContentVersion == pending.fileProviderContentVersion)
+        #expect(child.chunkUploadId == pending.chunkUploadId)
+        #expect(child.session == pending.session)
+        #expect(child.status == pending.status)
+    }
+
+    @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        manager.recordUploadFailure(
+            pending,
+            errorDescription: "Precondition Failed",
+            staleLockToken: nil,
+            serverVersionConflict: true
+        )
+        file.versionIdentifier = "server-after-conflict"
+
+        let result = await readFolder()
+
+        #expect(result.error == nil)
+        #expect(result.changes?.created.isEmpty == true)
+        #expect(result.changes?.updated.first?.etag == "server-after-conflict")
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-after-conflict")
+    }
+
+    @Test func oldParentListingKeepsAnUnrefreshedUploadConflict() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        manager.recordUploadFailure(
+            pending,
+            errorDescription: "Precondition Failed",
+            staleLockToken: nil,
+            serverVersionConflict: true
+        )
+        let destination = account.davFilesUrl + "/" + file.name
+        let (_, _, moveError) = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: destination,
+            account: account
+        )
+        try #require(moveError == .success)
+        file.versionIdentifier = "server-after-conflict"
+
+        let oldFolder = await readFolder()
+        #expect(oldFolder.error == nil)
+        #expect(oldFolder.changes?.deleted.isEmpty == true)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.status == Status.uploadError.rawValue)
+
+        let newFolder = await Enumerator.readServerUrl(
+            account.davFilesUrl,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .targetAndDirectChildren,
+            log: FileProviderLogMock()
+        )
+        #expect(newFolder.error == nil)
+        let refreshed = try #require(newFolder.changes?.updated.first { $0.ocId == file.identifier })
+        #expect(refreshed.remotePath() == destination)
+        #expect(refreshed.etag == "server-after-conflict")
+        #expect(manager.itemMetadata(ocId: file.identifier) == refreshed)
+    }
+
     @Test func completedUploadUpdatesTheExistingRow() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         var pinned = original

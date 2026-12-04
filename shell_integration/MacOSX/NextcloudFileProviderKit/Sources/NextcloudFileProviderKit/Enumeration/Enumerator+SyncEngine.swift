@@ -184,7 +184,9 @@ extension Enumerator {
     ///
     /// A depth-1 listing with the local state stored after the write, in the server's order.
     ///
-    /// The fresh conversions carry the server defaults for the local-only fields, so the system would render pinned or downloaded children as neither. Each listed item keeps the listed state, its name, version and encryption included, and takes the local state from its stored row as the paged writer merges it, plus the stored transfer status with its upload flag: the write leaves a row with a pending or failed transfer as it was, and another write can change a row before it is read back. A lock token is kept only while the item stays where it is stored, as the depth-1 write does for the children it rewrites. A row at the listed location in the same stored remote state and encryption keeps its stamp when that is newer than the listing's. A child without a stored row in the listed folder, and an item whose row is a tombstone or waits at a holding path, is handed over as converted.
+    /// Keep the listed names and encryption state, with the local flags and transfer status from the store.
+    /// An uploaded file with a pending edit also keeps its stored content version and upload bookkeeping.
+    /// A tombstone, a parked item or an item stored outside the listed folder keeps the server conversion.
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
@@ -221,6 +223,14 @@ extension Enumerator {
             )
             handedOver.status = stored.status
             handedOver.uploaded = stored.uploaded
+            if !stored.directory, stored.hasPendingUpload {
+                handedOver.etag = stored.etag
+                handedOver.fileProviderContentVersion = stored.fileProviderContentVersion
+                handedOver.chunkUploadId = stored.chunkUploadId
+                handedOver.session = stored.session
+                handedOver.sessionError = stored.sessionError
+                handedOver.sessionTaskIdentifier = stored.sessionTaskIdentifier
+            }
             // A row a later write moved or changed in its remote state or its encryption keeps the listing's stamp, so that state is not dated as handed over.
             if stored.hasSameLocation(as: converted), stored.isInSameDatabaseStoreableRemoteState(converted), stored.e2eEncrypted == converted.e2eEncrypted {
                 handedOver.syncTime = max(converted.syncTime, stored.syncTime)
@@ -384,34 +394,18 @@ extension Enumerator {
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
-            // Read and merge off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
-            let (metadata, changes) = await dbManager.perform {
-                dbManager -> (SendableItemMetadata, ChangeSet) in
-                if let existing = dbManager.itemMetadata(ocId: received.ocId) {
-                    let metadata = existing.mergingRemoteMetadata(
-                        received,
-                        preserveVisitedDirectory: true,
-                        preserveDownloadState: true,
-                        lock: .preserveLocal
-                    )
-                    return (metadata, ChangeSet(updated: [metadata]))
-                }
-
-                // Inherit the parent's pin so the overlay and content policy match its siblings.
-                var metadata = received
-                metadata.keepDownloaded = dbManager.inheritedKeepDownloaded(for: metadata)
-                return (metadata, ChangeSet(created: [metadata]))
-            }
-
             do {
-                try await dbManager.addItemMetadataFromRemoteRead(metadata, isCancelled: isCancelled)
+                let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
+                    received,
+                    isCancelled: isCancelled
+                )
+                return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
             } catch is CancellationError {
                 return RemoteReadResult(error: .cancelled)
             } catch {
-                // A single-item lookup can still return the server result if caching fails.
-                logger.error("Could not persist remote item metadata.", [.item: metadata.ocId, .error: error])
+                logger.error("Could not reconcile remote item metadata.", [.item: received.ocId, .error: error])
+                return RemoteReadResult(error: .metadataDatabaseWriteFailed)
             }
-            return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
         }
 
         // Generally speaking a PROPFIND will provide the target of the PROPFIND as the first result

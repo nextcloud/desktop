@@ -609,6 +609,10 @@ public final class FilesDatabaseManager: Sendable {
         var deletedMetadatas: [ItemMetadataRecord] = []
 
         for existingMetadata in existingMetadatas where !updatedOcIds.contains(existingMetadata.ocId) {
+            // A rejected edit can be refreshed at another path without reporting it as deleted.
+            guard !existingMetadata.hasPendingUpload,
+                  existingMetadata.status != Status.uploadError.rawValue || !existingMetadata.uploaded
+            else { continue }
             deletedMetadatas.append(existingMetadata)
 
             logger.debug("Deleting item metadata during update.", [.item: existingMetadata.ocId])
@@ -617,7 +621,13 @@ public final class FilesDatabaseManager: Sendable {
         return deletedMetadatas
     }
 
-    private func processItemMetadatasToUpdate(existingMetadatas: [ItemMetadataRecord], updatedMetadatas: [SendableItemMetadata], keepExistingDownloadState: Bool, listedWithoutStoredRow: Set<String>, in db: Database) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
+    private func processItemMetadatasToUpdate(
+        existingMetadatas: [ItemMetadataRecord],
+        updatedMetadatas: [SendableItemMetadata],
+        keepExistingDownloadState: Bool,
+        listedWithoutStoredRow: Set<String>,
+        in db: Database
+    ) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
         var returningNewMetadatas: [SendableItemMetadata] = []
         var returningUpdatedMetadatas: [SendableItemMetadata] = []
         var directoriesNeedingRename: [SendableItemMetadata] = []
@@ -639,6 +649,10 @@ public final class FilesDatabaseManager: Sendable {
 
         for var updatedMetadata in updatedMetadatas {
             let listedHere = existingByOcId[updatedMetadata.ocId]
+            let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
+            if let stored, stored.hasPendingUpload {
+                continue
+            }
 
             // Another listing stored this folder after this one checked for a second mount; the next listing decides where it belongs.
             if listedHere == nil, listedWithoutStoredRow.contains(updatedMetadata.ocId), storedElsewhereByOcId[updatedMetadata.ocId].map({ !$0.deleted }) == true {
@@ -647,10 +661,12 @@ public final class FilesDatabaseManager: Sendable {
             }
 
             // A listed item stored at another path was moved here by the server: it keeps downloaded, visited and the pin, and like a new item it takes the server's transfer status.
-            if let existingMetadata = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId],
+            if let existingMetadata = stored,
                listedHere != nil || !existingMetadata.hasSameLocation(as: updatedMetadata)
             {
-                if listedHere == nil || (existingMetadata.status == Status.normal.rawValue && !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)) {
+                let canRefreshFromServer = existingMetadata.status == Status.normal.rawValue
+                    || (existingMetadata.status == Status.uploadError.rawValue && existingMetadata.uploaded)
+                if listedHere == nil || (canRefreshFromServer && !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)) {
                     let pathChanged = !updatedMetadata.hasSameLocation(as: existingMetadata)
 
                     if updatedMetadata.directory, pathChanged {
@@ -966,7 +982,8 @@ public final class FilesDatabaseManager: Sendable {
     func recordUploadFailure(
         _ attempted: SendableItemMetadata,
         errorDescription: String,
-        staleLockToken: String?
+        staleLockToken: String?,
+        serverVersionConflict: Bool
     ) {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db in
             guard let attemptID = attempted.session,
@@ -981,6 +998,11 @@ public final class FilesDatabaseManager: Sendable {
                 $0.status = Status.uploadError.rawValue
                 $0.session = ""
                 $0.sessionError = errorDescription
+                if serverVersionConflict {
+                    // File Provider keeps the rejected edit. Enumeration can refresh the server copy.
+                    $0.uploaded = true
+                    $0.syncTime = Date()
+                }
                 if let staleLockToken, $0.lockToken == staleLockToken {
                     $0.lockToken = nil
                 }
@@ -998,19 +1020,53 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Save the item metadata returned by the server. Roll back the write if cancellation is detected before commit.
-    func addItemMetadataFromRemoteRead(
-        _ metadata: SendableItemMetadata,
+    /// Reconcile a single server item against the current row in the same transaction as the write.
+    func reconcileItemMetadataFromRemoteRead(
+        _ received: SendableItemMetadata,
         isCancelled: @Sendable @escaping () -> Bool
-    ) async throws {
+    ) async throws -> (metadata: SendableItemMetadata, changes: ChangeSet) {
         // GRDB's async writer handles Swift task cancellation while waiting for the writer.
         try await writer.writeWithoutTransaction { db in
-            try self.writeTransaction(in: db, durability: .full) { db in
-                guard !isCancelled() else { throw CancellationError() }
-                _ = try self.placeDirectory(metadata, in: db)
-                try self.insertItemMetadata(metadata, in: db)
-                // Progress can be cancelled before its handler cancels the Swift task.
-                guard !isCancelled() else { throw CancellationError() }
+            var prepared: (metadata: SendableItemMetadata, changes: ChangeSet)?
+            do {
+                return try self.writeTransaction(in: db, durability: .full) { db in
+                    guard !isCancelled() else { throw CancellationError() }
+
+                    let metadata: SendableItemMetadata
+                    let changes: ChangeSet
+                    if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
+                        if existing.hasPendingUpload {
+                            return (existing.metadata, ChangeSet())
+                        }
+                        metadata = existing.mergingRemoteMetadata(
+                            received,
+                            preserveVisitedDirectory: true,
+                            preserveDownloadState: true,
+                            lock: .preserveLocal
+                        )
+                        changes = ChangeSet(updated: [metadata])
+                    } else {
+                        var newMetadata = received
+                        newMetadata.keepDownloaded = try self.inheritedKeepDownloaded(for: received, in: db)
+                        metadata = newMetadata
+                        changes = ChangeSet(created: [metadata])
+                    }
+
+                    prepared = (metadata, changes)
+                    _ = try self.placeDirectory(metadata, in: db)
+                    try self.insertItemMetadata(metadata, in: db)
+                    // Progress can be cancelled before its handler cancels the Swift task.
+                    guard !isCancelled() else { throw CancellationError() }
+                    return (metadata, changes)
+                }
+            } catch {
+                if error is CancellationError || isCancelled() {
+                    throw CancellationError()
+                }
+                guard let prepared else { throw error }
+                // A single-item lookup can still return the reconciled result if caching fails.
+                self.logger.error("Could not persist remote item metadata.", [.item: received.ocId, .error: error])
+                return prepared
             }
         }
     }
@@ -1133,9 +1189,8 @@ public final class FilesDatabaseManager: Sendable {
         var unchangedSince: Int64?
 
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
-            let hasFailedUpload = !existing.uploaded && existing.status == Status.uploadError.rawValue
             // A listing describes the server copy while the local edit is still pending.
-            if !existing.deleted, existing.isUpload || hasFailedUpload {
+            if existing.hasPendingUpload {
                 return existing.metadata
             }
 
