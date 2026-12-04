@@ -532,6 +532,8 @@ Item {
             compare(findChild(fileCard, "assistantAttachmentName").text, "Archive.zip")
             verify(findChild(fileCard, "assistantAttachmentPreviewError").visible)
             verify(findChild(fileCard, "assistantAttachmentDownload").enabled)
+            compare(fileCard.attachment.downloadUrl.toString(),
+                "https://cloud.example/remote.php/dav/files/alice/Archive.zip")
             verify(findChild(fileCard, "assistantAttachmentOpen").visible)
             const retry = findChild(fileCard, "assistantAttachmentRetry")
             mouseClick(retry)

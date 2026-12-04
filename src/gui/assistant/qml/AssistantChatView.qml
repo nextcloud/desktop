@@ -23,7 +23,7 @@ ColumnLayout {
 
     signal newConversationStarted()
 
-    spacing: Style.wizardSectionSpacing
+    spacing: root.assistantController.pendingActions.length ? Style.smallSpacing : Style.wizardSectionSpacing
 
     RowLayout {
         spacing: Style.wizardFooterSpacing
@@ -123,14 +123,16 @@ ColumnLayout {
         assistantController: root.assistantController
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumHeight: Style.standardPrimaryButtonHeight
+        Layout.minimumHeight: Style.wizardBodyFontPixelSize
         Layout.preferredHeight: 0
     }
 
     Loader {
         active: root.assistantController.pendingActions.length > 0
         visible: active
+        Layout.fillHeight: true
         Layout.minimumHeight: item ? item.minimumPanelHeight : 0
+        Layout.maximumHeight: implicitHeight
         Layout.fillWidth: true
         sourceComponent: AssistantActionConfirmation {
             assistantController: root.assistantController
