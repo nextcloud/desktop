@@ -518,6 +518,77 @@ public final class FilesDatabaseManager: Sendable {
 
     // MARK: - Writing
 
+    enum UploadCompletionError: Error {
+        case attemptNoLongerApplies
+        case metadataNotStored(SendableItemMetadata)
+    }
+
+    /// Commit the accepted content version and transfer state for the attempt that sent the edit.
+    func recordSuccessfulUpload(
+        _ attempted: SendableItemMetadata,
+        remotePath: String? = nil,
+        uploadedOcId: String?,
+        etag: String?,
+        modificationDate: Date,
+        size: Int64
+    ) throws -> SendableItemMetadata {
+        var prepared: SendableItemMetadata?
+        do {
+            return try write(durability: .full) { db in
+                guard let attemptID = attempted.session,
+                      !attemptID.isEmpty,
+                      var current = try itemMetadata(ocId: attempted.ocId, in: db),
+                      !current.deleted,
+                      current.status == Status.uploading.rawValue,
+                      current.session == attemptID,
+                      current.account == attempted.account,
+                      current.hasSameRemotePath(as: remotePath ?? attempted.remotePath()) || uploadedOcId == current.ocId
+                else { throw UploadCompletionError.attemptNoLongerApplies }
+                if let uploadedOcId, !uploadedOcId.isEmpty, uploadedOcId != current.ocId {
+                    throw UploadCompletionError.attemptNoLongerApplies
+                }
+
+                try current.updateChanges(db) {
+                    $0.status = Status.normal.rawValue
+                    $0.date = modificationDate
+                    if let etag {
+                        $0.etag = etag
+                        $0.fileProviderContentVersion = etag
+                    }
+                    $0.size = size
+                    $0.session = ""
+                    $0.sessionError = ""
+                    $0.sessionTaskIdentifier = 0
+                    $0.downloaded = true
+                    $0.uploaded = true
+                    $0.syncTime = Date()
+                    prepared = $0.metadata
+                }
+                return current.metadata
+            }
+        } catch {
+            guard let prepared else { throw error }
+            logger.error("Could not store accepted upload metadata.", [.item: attempted.ocId, .error: error])
+            write("Could not settle the accepted upload attempt.", [.item: attempted.ocId]) { db in
+                guard var current = try itemMetadata(ocId: attempted.ocId, in: db),
+                      !current.deleted,
+                      current.status == Status.uploading.rawValue,
+                      current.session == attempted.session
+                else { return }
+
+                try current.updateChanges(db) {
+                    $0.status = Status.normal.rawValue
+                    $0.uploaded = true
+                    $0.session = ""
+                    $0.sessionError = ""
+                    $0.sessionTaskIdentifier = 0
+                    $0.syncTime = Date()
+                }
+            }
+            throw UploadCompletionError.metadataNotStored(prepared)
+        }
+    }
+
     /// Persist `metadata`, evicting any other live row at its logical address first.
     func insertItemMetadata(_ metadata: SendableItemMetadata, in db: Database) throws {
         guard !metadata.ocId.isEmpty else {
@@ -857,14 +928,14 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
-    /// If setting a downloading or uploading status, also modified the relevant boolean properties
-    /// of the item metadata object
+    /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
     public func setStatusForItemMetadata(
-        _ metadata: SendableItemMetadata, status: Status
+        _ metadata: SendableItemMetadata,
+        status: Status
     ) -> SendableItemMetadata? {
         write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
             guard var record = try itemMetadata(ocId: metadata.ocId, in: db) else {
-                logger.debug("Did not update status for item metadata as it was not found. ocID: \(metadata.ocId)")
+                logger.debug("Cannot update the status of a missing item.", [.item: metadata.ocId])
                 return nil
             }
 
@@ -873,6 +944,9 @@ public final class FilesDatabaseManager: Sendable {
                 record.downloaded = false
             } else if record.isUpload {
                 record.uploaded = false
+            }
+            if status == .uploading {
+                record.session = UUID().uuidString
             }
 
             try record.upsertRow(db)
@@ -888,16 +962,24 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
-    /// Update the current upload state without writing back metadata captured before the transfer.
-    func recordUploadFailure(ocId: String, errorDescription: String, staleLockToken: String?) {
-        write("Could not record upload failure.", [.item: ocId]) { db in
-            guard var record = try itemMetadata(ocId: ocId, in: db),
+    /// Mark the attempt that sent the edit as failed while preserving other local state.
+    func recordUploadFailure(
+        _ attempted: SendableItemMetadata,
+        errorDescription: String,
+        staleLockToken: String?
+    ) {
+        write("Could not record upload failure.", [.item: attempted.ocId]) { db in
+            guard let attemptID = attempted.session,
+                  !attemptID.isEmpty,
+                  var record = try itemMetadata(ocId: attempted.ocId, in: db),
                   !record.deleted,
-                  record.status == Status.uploading.rawValue
+                  record.status == Status.uploading.rawValue,
+                  record.session == attemptID
             else { return }
 
             try record.updateChanges(db) {
                 $0.status = Status.uploadError.rawValue
+                $0.session = ""
                 $0.sessionError = errorDescription
                 if let staleLockToken, $0.lockToken == staleLockToken {
                     $0.lockToken = nil
