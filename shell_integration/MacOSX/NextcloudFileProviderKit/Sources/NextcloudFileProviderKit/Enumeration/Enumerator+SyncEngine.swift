@@ -137,14 +137,16 @@ extension Enumerator {
                 id: signposter.makeSignpostID(),
                 "serverUrl=\(serverUrl, privacy: .public) items=\(files.count)"
             )
-            let result = dbManager.reconcileDepth1Read(
-                account: account.ncKitAccount,
-                serverUrl: serverUrl,
-                updatedMetadatas: files,
-                keepExistingDownloadState: true,
-                preserveDeletedTarget: preserveDeletedTarget,
-                readStartedAt: readStartedAt
-            )
+            let result = Result {
+                try dbManager.reconcileDepth1Read(
+                    account: account.ncKitAccount,
+                    serverUrl: serverUrl,
+                    updatedMetadatas: files,
+                    keepExistingDownloadState: true,
+                    preserveDeletedTarget: preserveDeletedTarget,
+                    readStartedAt: readStartedAt
+                )
+            }
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
             return (result, batchClock.now - batchStart)
@@ -160,12 +162,15 @@ extension Enumerator {
             [.url: serverUrl]
         )
 
-        guard let result else {
-            logger.error("Could not persist directory metadata.", [.url: serverUrl])
-            return (nil, nil, .metadataDatabaseWriteFailed)
+        switch result {
+            case let .success(listing):
+                return (listing.metadatas, listing.changes, nil)
+            case let .failure(error as NKError) where error == .staleRemoteRead:
+                return (nil, nil, error)
+            case let .failure(error):
+                logger.error("Could not persist directory metadata.", [.url: serverUrl, .error: error])
+                return (nil, nil, .metadataDatabaseWriteFailed)
         }
-
-        return (result.metadatas, result.changes, nil)
     }
 
     /// READ THIS CAREFULLY.

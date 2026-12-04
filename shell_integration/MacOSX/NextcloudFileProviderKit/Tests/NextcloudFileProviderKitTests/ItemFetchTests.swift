@@ -1503,6 +1503,102 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    func testDirectoryFetchPublishesETagOfBytesFetchedDuringUploadConflict() async throws {
+        try await assertDirectoryFetchRetriesListingAfterUploadConflict(.newConflict)
+    }
+
+    func testDirectoryFetchUsesLiveVersionAfterAnotherReadRefreshesUploadConflict() async throws {
+        try await assertDirectoryFetchRetriesListingAfterUploadConflict(.refreshedConflict)
+    }
+
+    func testDirectoryFetchDoesNotReportMissingFolderWhenItMovesBeforeListingRetry() async throws {
+        try await assertDirectoryFetchRetriesListingAfterUploadConflict(.movedDirectory)
+    }
+
+    private enum ConflictedDirectoryRead {
+        case newConflict
+        case refreshedConflict
+        case movedDirectory
+    }
+
+    private func assertDirectoryFetchRetriesListingAfterUploadConflict(
+        _ outcome: ConflictedDirectoryRead
+    ) async throws {
+        let (item, remoteInterface, directory) = makeFetchItem(directory: true)
+        let child = try XCTUnwrap(directory.children.first)
+        let dbManager = Self.dbManager
+        var directoryMetadata = item.metadata
+        directoryMetadata.contentType = UTType.directory.identifier
+        dbManager.addItemMetadata(directoryMetadata)
+        let original = child.toNKFile().toItemMetadata()
+        dbManager.addItemMetadata(original)
+        let attempt = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+
+        let serverBytes = Data("The newer server contents".utf8)
+        let serverETag = "newer-server-etag"
+        child.data = serverBytes
+        child.versionIdentifier = serverETag
+        let directoryPath = directory.remotePath
+        let movedDirectoryPath = directoryPath + "-relocated"
+        remoteInterface.enumerateHandler = { [weak remoteInterface] in
+            guard let remoteInterface else { return }
+            if outcome == .movedDirectory, remoteInterface.readOperationCount == 2 {
+                let (_, _, moveError) = await remoteInterface.move(
+                    remotePathSource: directoryPath,
+                    remotePathDestination: movedDirectoryPath,
+                    account: Self.account
+                )
+                XCTAssertEqual(moveError, .success)
+                return
+            }
+            guard remoteInterface.readOperationCount == 1 else { return }
+            do {
+                let conflict = try XCTUnwrap(dbManager.recordUploadFailure(
+                    attempt,
+                    errorDescription: "The server copy changed.",
+                    staleLockToken: nil,
+                    serverVersionConflict: true,
+                    recovery: .conflict(needsRefresh: true)
+                ))
+                XCTAssertEqual(conflict.uploadRecovery?.conflictNeedsRefresh, true)
+                XCTAssertEqual(conflict.etag, original.etag)
+                if outcome == .refreshedConflict {
+                    var earlierVersion = original
+                    earlierVersion.etag = "earlier-server-etag"
+                    earlierVersion.syncTime = Date()
+                    let refreshed = try await dbManager.reconcileItemMetadataFromRemoteRead(
+                        earlierVersion,
+                        readStartedAt: Date(),
+                        isCancelled: { false }
+                    )
+                    XCTAssertEqual(refreshed.metadata.uploadRecovery?.conflictNeedsRefresh, false)
+                }
+            } catch {
+                XCTFail("Could not simulate the upload conflict: \(error)")
+            }
+        }
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (url, _, error) = await item.fetchContents(dbManager: dbManager)
+
+        XCTAssertEqual(remoteInterface.readOperationCount, 2)
+        if outcome == .movedDirectory {
+            XCTAssertNil(url)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadUnknown)
+            XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+            XCTAssertEqual(directory.remotePath, movedDirectoryPath)
+            return
+        }
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, directory.children.count)
+        let destination = try XCTUnwrap(url).appendingPathComponent(child.name)
+        XCTAssertEqual(try Data(contentsOf: destination), serverBytes)
+        let downloaded = try XCTUnwrap(dbManager.itemMetadata(ocId: child.identifier))
+        XCTAssertEqual(downloaded.remotePath(), child.remotePath)
+        XCTAssertEqual(downloaded.etag, serverETag)
+        XCTAssertEqual(downloaded.uploadRecovery?.conflictNeedsRefresh, false)
+    }
+
     func testDirectoryFetchRefreshesAliasTypeWhenChildVersionChanges() async throws {
         let (item, remoteInterface, directory) = makeFetchItem(directory: true)
         let changed = directory.children[0]

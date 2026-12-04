@@ -768,14 +768,19 @@ public final class FilesDatabaseManager: Sendable {
         preserveDeletedTarget: Bool = false,
         readStartedAt: Date? = nil
     ) -> ChangeSet? {
-        reconcileDepth1Read(
-            account: account,
-            serverUrl: serverUrl,
-            updatedMetadatas: updatedMetadatas,
-            keepExistingDownloadState: keepExistingDownloadState,
-            preserveDeletedTarget: preserveDeletedTarget,
-            readStartedAt: readStartedAt
-        )?.changes
+        do {
+            return try reconcileDepth1Read(
+                account: account,
+                serverUrl: serverUrl,
+                updatedMetadatas: updatedMetadatas,
+                keepExistingDownloadState: keepExistingDownloadState,
+                preserveDeletedTarget: preserveDeletedTarget,
+                readStartedAt: readStartedAt
+            ).changes
+        } catch {
+            logger.error("Could not update any item metadatas.", [.account: account, .url: serverUrl, .error: error])
+            return nil
+        }
     }
 
     func reconcileDepth1Read(
@@ -785,8 +790,8 @@ public final class FilesDatabaseManager: Sendable {
         keepExistingDownloadState: Bool,
         preserveDeletedTarget: Bool,
         readStartedAt: Date?
-    ) -> (metadatas: [SendableItemMetadata], changes: ChangeSet)? {
-        write("Could not update any item metadatas.", [.account: account, .url: serverUrl], durability: .relaxed) { db in
+    ) throws -> (metadatas: [SendableItemMetadata], changes: ChangeSet) {
+        try write(durability: .relaxed) { db in
             // Find the metadatas that we previously knew to be on the server for this account
             // (we need to check if they were uploaded to prevent deleting ignored/lock files)
             //
@@ -849,6 +854,11 @@ public final class FilesDatabaseManager: Sendable {
                 storedListingItemIds: &storedListingItemIds,
                 in: db
             )
+
+            // Recursive downloads publish the version from the listing that supplies their child paths.
+            if preserveDeletedTarget, !storedListingItemIds.isEmpty {
+                throw NKError.staleRemoteRead
+            }
 
             var metadatasToUpdate = metadatasToChange.updatedMetadatas
             var metadatasToCreate = metadatasToChange.newMetadatas
