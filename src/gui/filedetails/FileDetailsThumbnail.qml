@@ -42,6 +42,7 @@ Item {
         objectName: "fileDetailsThumbnailImage"
 
         anchors.fill: parent
+        cache: false
         source: root.thumbnailSource
         sourceSize.width: root.pixelSize
         sourceSize.height: root.pixelSize
