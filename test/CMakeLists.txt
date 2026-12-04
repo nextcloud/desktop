@@ -57,9 +57,7 @@ nextcloud_add_test(ChecksumValidator)
 nextcloud_add_test(ClientSideEncryption)
 nextcloud_add_test(ClientSideEncryptionV2)
 
-if (NOT APPLE)
-    nextcloud_add_test(ExcludedFiles)
-endif()
+nextcloud_add_test(ExcludedFiles)
 
 nextcloud_add_test(Utility)
 
@@ -67,10 +65,7 @@ if (APPLE)
     add_subdirectory(macOS)
 endif()
 
-if (NOT APPLE)
-    nextcloud_add_test(SyncEngine)
-endif()
-
+nextcloud_add_test(SyncEngine)
 nextcloud_add_test(SyncVirtualFiles)
 add_dependencies(SyncVirtualFilesTest nextcloudsync_vfs_suffix)
 
@@ -213,6 +208,11 @@ add_test(NAME AccountWizardWindowQmlTest
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/accountwizard/tst_accountwizardwindow.qml"
 )
 set_tests_properties(AccountWizardWindowQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    # Without a font directory, the offscreen platform on Windows draws every glyph as a box as wide as the font size.
+    file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" account_wizard_font_dir)
+    set_property(TEST AccountWizardWindowQmlTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${account_wizard_font_dir}")
+endif()
 add_executable(SearchQmlTest qml/search/searchqmltestrunner.cpp)
 target_link_libraries(SearchQmlTest PRIVATE nextcloudCore nextcloudGuiSearch nextcloudGuiSearchplugin Qt::QuickTest)
 target_compile_definitions(SearchQmlTest PRIVATE
@@ -288,6 +288,7 @@ nextcloud_add_test(Account)
 nextcloud_add_test(AccountManager)
 nextcloud_add_test(AccountState)
 nextcloud_add_test(AccountWizardController)
+nextcloud_add_test(Application)
 nextcloud_add_test(BrowserReAuthController)
 nextcloud_add_test(ConnectionValidator)
 nextcloud_add_test(Folder)

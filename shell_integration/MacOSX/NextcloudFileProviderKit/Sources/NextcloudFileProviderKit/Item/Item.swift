@@ -130,7 +130,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         Self.filename(for: metadata)
     }
 
-    static func filename(for metadata: SendableItemMetadata) -> String {
+    static func filename(for metadata: any ItemMetadata) -> String {
         metadata.isTrashed && !metadata.trashbinFileName.isEmpty ?
             metadata.trashbinFileName : !metadata.fileName.isEmpty ?
             metadata.fileName : "unnamed file"
@@ -140,7 +140,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         Self.contentType(for: metadata)
     }
 
-    static func contentType(for metadata: SendableItemMetadata) -> UTType {
+    static func contentType(for metadata: any ItemMetadata) -> UTType {
         let filename = Self.filename(for: metadata)
         if metadata.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue || (metadata.contentType.isEmpty && metadata.directory) {
             return .folder
