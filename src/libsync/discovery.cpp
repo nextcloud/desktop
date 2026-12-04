@@ -140,8 +140,12 @@ void ProcessDirectoryJob::process()
         return;
     }
 
+    const auto isCasePreserving = Utility::fsCasePreserving();
     for (auto &e : _localNormalQueryEntries) {
         entries[e.name].localEntry = e;
+        if (isCasePreserving) {
+            _caseFoldedLocalNames.insert(e.name.toCaseFolded());
+        }
     }
     if (isVfsWithSuffix()) {
         // For vfs-suffix the local data for suffixed files should usually be associated
@@ -1385,12 +1389,16 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
     };
 
-    if (localEntry.type == ItemTypeSkipError) {
+    const auto keepUnreadableLocalItem = [&] {
         _childIgnored = true;
         item->_instruction = CSYNC_INSTRUCTION_IGNORE;
         item->_status = SyncFileItem::SoftError;
         item->_errorString = tr("Could not read local file. It will be checked again on a later sync.");
         Q_EMIT _discoveryData->itemDiscovered(item);
+    };
+
+    if (localEntry.type == ItemTypeSkipError) {
+        keepUnreadableLocalItem();
         return;
     }
 
@@ -1431,6 +1439,11 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         } else if (!serverModified) {
             // Removed locally: also remove on the server.
             if (!dbEntry._serverHasIgnoredFiles) {
+                if (_queryLocal == NormalQuery && !isLocalRemovalConfirmed(path)) {
+                    qCWarning(lcDisco) << "Item" << item->_file << "is missing from the local listing but not confirmed as deleted, keeping it on the server.";
+                    keepUnreadableLocalItem();
+                    return;
+                }
 #if !defined QT_NO_DEBUG
                 qCInfo(lcDisco) << "File" << item->_file << "was deleted locally. Going to delete it on the server.";
 #endif
@@ -2618,6 +2631,14 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
     pool->start(localJob); // QThreadPool takes ownership
 }
 
+bool ProcessDirectoryJob::isLocalRemovalConfirmed(const PathTuple &path) const
+{
+    // On case insensitive file systems a listed entry that differs only in case answers for this path.
+    if (_caseFoldedLocalNames.contains(QFileInfo(path._local).fileName().toCaseFolded())) {
+        return true;
+    }
+    return FileSystem::isConfirmedMissing(_discoveryData->_localDir + path._local);
+}
 
 bool ProcessDirectoryJob::isVfsWithSuffix() const
 {

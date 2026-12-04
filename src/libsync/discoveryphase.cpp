@@ -363,9 +363,8 @@ void DiscoverySingleLocalDirectoryJob::run() {
         } else if (errno == ENOENT) {
             errorString = tr("Directory not found: %1").arg(localPath);
         } else if (errno == ENOTDIR) {
-            // Not a directory..
-            // Just consider it is empty
-            Q_EMIT finished(QVector<LocalInfo>{});
+            // The parent listing reported a directory, so its content is unknown rather than empty.
+            Q_EMIT finishedNonFatalError(errorString);
             return;
         }
         Q_EMIT finishedFatalError(errorString);

@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QCoreApplication>
 
+#include <cerrno>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -476,6 +477,24 @@ bool FileSystem::fileExists(const QString &filename, const QFileInfo &fileInfo)
         re = QFileInfo::exists(filename);
     }
     return re;
+}
+
+bool FileSystem::isConfirmedMissing(const QString &filename)
+{
+#ifdef Q_OS_WIN
+    const auto path = longWinPath(filename);
+    if (GetFileAttributesW(reinterpret_cast<const wchar_t *>(path.utf16())) != INVALID_FILE_ATTRIBUTES) {
+        return false;
+    }
+    const auto error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+#else
+    struct stat statBuffer{};
+    if (lstat(QFile::encodeName(filename).constData(), &statBuffer) == 0) {
+        return false;
+    }
+    return errno == ENOENT || errno == ENOTDIR;
+#endif
 }
 
 bool FileSystem::isDir(const QString &filename, const QFileInfo &fileInfo)

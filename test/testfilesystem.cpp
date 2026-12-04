@@ -23,6 +23,8 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <securitybaseapi.h>
+#else
+#include <unistd.h>
 #endif
 
 using namespace OCC;
@@ -142,7 +144,48 @@ private Q_SLOTS:
         QCOMPARE(FileSystem::setFolderPermissions("nonexistentDirectory", FileSystem::FolderPermissions::ReadOnly, &permissionsDidChange), false);
         QCOMPARE(permissionsDidChange, false);
     }
+
+    void testIsConfirmedMissingInUnsearchableDirectory()
+    {
+        if (geteuid() == 0) {
+            QSKIP("Needs a non root user so lstat() fails inside an unsearchable directory");
+        }
+
+        QTemporaryDir temporaryDirectory;
+        QVERIFY(temporaryDirectory.isValid());
+        const auto folderPath = temporaryDirectory.filePath(u"locked"_s);
+        QVERIFY(QDir().mkdir(folderPath));
+        const auto filePath = folderPath + u"/file.txt"_s;
+        QFile file(filePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        QVERIFY(QFile::setPermissions(folderPath, QFileDevice::ReadOwner));
+        const auto confirmedMissing = FileSystem::isConfirmedMissing(filePath);
+        QVERIFY(QFile::setPermissions(folderPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+        // Permission denied says nothing about whether the file is there.
+        QVERIFY(!confirmedMissing);
+    }
 #endif
+
+    void testIsConfirmedMissing()
+    {
+        QTemporaryDir temporaryDirectory;
+        QVERIFY(temporaryDirectory.isValid());
+        const auto filePath = temporaryDirectory.filePath(u"file.txt"_s);
+        QFile file(filePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        QVERIFY(!FileSystem::isConfirmedMissing(filePath));
+        QVERIFY(!FileSystem::isConfirmedMissing(temporaryDirectory.path()));
+        QVERIFY(FileSystem::isConfirmedMissing(temporaryDirectory.filePath(u"missing.txt"_s)));
+        QVERIFY(FileSystem::isConfirmedMissing(temporaryDirectory.filePath(u"missing/file.txt"_s)));
+#ifndef Q_OS_WIN
+        QVERIFY(FileSystem::isConfirmedMissing(filePath + u"/below-a-file.txt"_s));
+#endif
+    }
 
     void testSetFileReadOnlyLongPath()
     {
