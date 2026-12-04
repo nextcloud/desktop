@@ -7,6 +7,7 @@
 #ifndef GUIUTILITY_H
 #define GUIUTILITY_H
 
+#include <QMessageBox>
 #include <QString>
 #include <QUrl>
 #include <QWidget>
@@ -16,6 +17,7 @@
 #include "common/pinstate.h"
 
 class QLabel;
+class QPushButton;
 
 namespace OCC {
 namespace Utility {
@@ -53,6 +55,29 @@ namespace Utility {
 
     /** Dim a hint label while preserving its current palette. */
     void customizeHintLabel(QLabel *label);
+
+    /** Add a button that confirms a destructive action, such as removing a connection.
+     *
+     * On macOS the button gets QMessageBox::DestructiveRole, which native alerts show in red.
+     * Other platforms use @p role, so that their button order stays the same.
+     */
+    QPushButton *addDestructiveButton(QMessageBox *messageBox, const QString &text, QMessageBox::ButtonRole role);
+
+    /** Show a message box and return at once, like QDialog::open().
+     *
+     * On macOS the text takes the form of a native alert, and with a visible parent window the
+     * message box is shown as a native alert sheet of that window. Without one, Qt shows the
+     * message box itself: Qt would start a native application-modal alert from a timer, which
+     * keeps all other Qt timers from firing until the alert is closed.
+     */
+    void openMessageBox(QMessageBox *messageBox);
+
+    /** Show a message box and return once it is closed, like QDialog::exec().
+     *
+     * On macOS the text takes the form of a native alert, so that Qt can show it as one. It is
+     * not shown as a sheet: Qt does not run native alert sheets from a nested event loop.
+     */
+    void execMessageBox(QMessageBox *messageBox);
 
 } // namespace Utility
 } // namespace OCC

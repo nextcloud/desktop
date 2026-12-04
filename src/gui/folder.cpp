@@ -6,6 +6,7 @@
 
 #include "common/syncjournaldb.h"
 #include "config.h"
+#include "guiutility.h"
 
 #include "account.h"
 #include "accountmanager.h"
@@ -1838,7 +1839,7 @@ void Folder::slotAboutToRemoveAllFiles(SyncFileItem::Direction dir, std::functio
         setSyncPaused(oldPaused);
     });
     connect(this, &Folder::destroyed, msgBox, &QMessageBox::deleteLater);
-    msgBox->open();
+    Utility::openMessageBox(msgBox);
 }
 
 void Folder::removeLocalE2eFiles()

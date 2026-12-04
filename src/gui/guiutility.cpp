@@ -22,6 +22,10 @@
 
 #include "common/asserts.h"
 #include "common/vfs.h"
+
+#ifdef Q_OS_MACOS
+#include "macOS/nativealert_mac.h"
+#endif
 using namespace OCC;
 
 Q_LOGGING_CATEGORY(lcUtility, "nextcloud.gui.utility", QtInfoMsg)
@@ -199,4 +203,33 @@ void Utility::customizeHintLabel(QLabel *label)
     textColor.setAlpha(128);
     palette.setColor(QPalette::Text, textColor);
     label->setPalette(palette);
+}
+
+QPushButton *Utility::addDestructiveButton(QMessageBox *messageBox, const QString &text, QMessageBox::ButtonRole role)
+{
+#ifdef Q_OS_MACOS
+    Q_UNUSED(role)
+    return messageBox->addButton(text, QMessageBox::DestructiveRole);
+#else
+    return messageBox->addButton(text, role);
+#endif
+}
+
+void Utility::openMessageBox(QMessageBox *messageBox)
+{
+#ifdef Q_OS_MACOS
+    Mac::NativeAlert::usePlainAlertText(messageBox);
+    if (Mac::NativeAlert::openSheet(messageBox)) {
+        return;
+    }
+#endif
+    messageBox->open();
+}
+
+void Utility::execMessageBox(QMessageBox *messageBox)
+{
+#ifdef Q_OS_MACOS
+    Mac::NativeAlert::usePlainAlertText(messageBox);
+#endif
+    messageBox->exec();
 }

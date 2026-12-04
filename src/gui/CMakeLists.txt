@@ -310,6 +310,8 @@ IF( APPLE )
         macOS/macsandboxfolderpicker.mm
         macOS/macsandboxpanelutils.h
         macOS/macsandboxpanelutils.mm
+        macOS/nativealert_mac.h
+        macOS/nativealert_mac.mm
         # macOS tray account popup: one type per header/implementation pair.
         # Shared foundation first, then the base hover view, rows, popups and the
         # public entry point (OCC::showMacOSTrayPopup / hideMacOSTrayPopup).
@@ -383,6 +385,7 @@ IF( APPLE )
         macOS/macsandboxfilepicker.mm
         macOS/macsandboxfolderpicker.mm
         macOS/macsandboxpanelutils.mm
+        macOS/nativealert_mac.mm
         macOS/trayaccountpopup/ncactionrow.mm
         macOS/trayaccountpopup/ncpointinghandbutton.mm
         macOS/trayaccountpopup/ncalertboxrow.mm

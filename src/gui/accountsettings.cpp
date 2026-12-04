@@ -987,7 +987,7 @@ void AccountSettings::slotRemoveCurrentFolder()
             QMessageBox::NoButton,
             this);
         messageBox->setAttribute(Qt::WA_DeleteOnClose);
-        const auto yesButton = messageBox->addButton(tr("Remove Folder Sync Connection"), QMessageBox::YesRole);
+        const auto yesButton = Utility::addDestructiveButton(messageBox, tr("Remove Folder Sync Connection"), QMessageBox::YesRole);
         messageBox->addButton(tr("Cancel"), QMessageBox::NoRole);
         connect(messageBox, &QMessageBox::finished, this, [messageBox, yesButton, folder, row, this]{
             if (messageBox->clickedButton() == yesButton) {
@@ -998,7 +998,7 @@ void AccountSettings::slotRemoveCurrentFolder()
                 Q_EMIT folderChanged();
             }
         });
-        messageBox->open();
+        Utility::openMessageBox(messageBox);
     }
 }
 
@@ -1204,7 +1204,7 @@ void AccountSettings::slotDisableVfsCurrentFolder()
             switchVfsOff();
         }
     });
-    msgBox->open();
+    Utility::openMessageBox(msgBox);
 }
 
 void AccountSettings::slotSetCurrentFolderAvailability(PinState state)
@@ -1390,7 +1390,7 @@ void AccountSettings::slotEnableCurrentFolder(bool terminate)
                 connect(msgbox, &QMessageBox::accepted, this, [this]{
                     slotEnableCurrentFolder(true);
                 });
-                msgbox->open();
+                Utility::openMessageBox(msgbox);
                 return;
             }
         }
@@ -2098,7 +2098,7 @@ void AccountSettings::slotResetFileProviderDomain()
                 _accountState->account()->userIdAtHostWithPort());
         }
     });
-    messageBox->open();
+    Utility::openMessageBox(messageBox);
 #endif
 }
 

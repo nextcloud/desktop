@@ -17,6 +17,7 @@
 #include "creds/abstractcredentials.h"
 #include "folder.h"
 #include "folderman.h"
+#include "guiutility.h"
 #include "logger.h"
 #include "pushnotifications.h"
 #include "socketapi/socketapi.h"
@@ -194,7 +195,7 @@ bool Application::configVersionMigration()
         box.addButton(tr("Quit"), QMessageBox::AcceptRole);
         auto continueBtn = box.addButton(tr("Continue"), QMessageBox::DestructiveRole);
 
-        box.exec();
+        Utility::execMessageBox(&box);
         if (box.clickedButton() != continueBtn) {
             QTimer::singleShot(0, qApp, &QCoreApplication::quit);
             return false;

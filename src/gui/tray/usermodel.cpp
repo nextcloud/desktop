@@ -2302,10 +2302,10 @@ void UserModel::removeAccount(const int id)
                               "<p><b>Note:</b> This will <b>not</b> delete any files.</p>")
                                .arg(Utility::escape(_users[id]->name())),
                            QMessageBox::NoButton);
-    const auto * const yesButton = messageBox.addButton(tr("Remove connection"), QMessageBox::YesRole);
+    const auto *const yesButton = Utility::addDestructiveButton(&messageBox, tr("Remove connection"), QMessageBox::YesRole);
     messageBox.addButton(tr("Cancel"), QMessageBox::NoRole);
 
-    messageBox.exec();
+    Utility::execMessageBox(&messageBox);
     if (messageBox.clickedButton() != yesButton) {
         return;
     }
