@@ -14,6 +14,8 @@
 #include <QTextStream>
 #include <QRecursiveMutex>
 
+#include <memory>
+
 #include "common/utility.h"
 #include "owncloudlib.h"
 
@@ -67,7 +69,10 @@ public:
     /** Returns where the automatic logdir would be */
     [[nodiscard]] QString temporaryFolderLogDirPath() const;
 
-    void configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder);
+    [[nodiscard]] bool isLoggingToTemporaryFolder() const;
+
+    // Returns the active explicit file, or an empty string when using directory logging.
+    QString configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder);
 
     void addLogRule(const QSet<QString> &rules) {
         setLogRules(_logRules + rules);
@@ -92,12 +97,12 @@ private:
 
     void closeNoLock();
     void dumpCrashLog();
-    void enterNextLogFileNoLock(const QString &baseFileName, LogType type);
-    void setLogFileNoLock(const QString &name);
-    void setPermanentDeleteLogFileNoLock(const QString &name);
+    bool configureLogDirectoryNoLock(const QString &directory, int expiry, bool temporary);
+    bool enterNextLogFileNoLock(const QString &directory, int expiry, const QString &baseFileName, LogType type);
+    bool setLogFileNoLock(const QString &name, LogType type, QIODevice::OpenMode openMode = QIODevice::WriteOnly);
     void applyLogRules();
 
-    QFile _logFile;
+    std::unique_ptr<QFile> _logFile;
     bool _doFileFlush = false;
     int _linesCounter = 0;
     int _logExpire = 0;
@@ -105,11 +110,12 @@ private:
     QScopedPointer<QTextStream> _logstream;
     mutable QRecursiveMutex _mutex;
     QString _logDirectory;
+    QString _explicitLogFile;
     bool _temporaryFolderLogDir = false;
     QSet<QString> _logRules;
     QVector<QString> _crashLog;
     int _crashLogIndex = 0;
-    QFile _permanentDeleteLogFile;
+    std::unique_ptr<QFile> _permanentDeleteLogFile;
     QScopedPointer<QTextStream> _permanentDeleteLogStream;
     bool _didShowLogWriteError = false;
 };

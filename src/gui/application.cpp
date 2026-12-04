@@ -944,20 +944,22 @@ void Application::slotownCloudWizardDone(int res)
     }
 }
 
-void Application::setTemporaryFolderLoggingEnabled(bool enabled)
+bool Application::setTemporaryFolderLoggingEnabled(bool enabled)
 {
-    ConfigFile().setAutomaticLogDir(enabled);
     if (_logFile.isEmpty() && _logDir.isEmpty()) {
-        setupLogOutput();
+        setupLogOutput(enabled);
+        enabled = Logger::instance()->isLoggingToTemporaryFolder();
     }
+    ConfigFile().setAutomaticLogDir(enabled);
+    return enabled;
 }
 
-void Application::setupLogOutput()
+void Application::setupLogOutput(bool temporaryFolder)
 {
     const auto config = ConfigFile();
     const auto directory = _logDir.isEmpty() ? config.logDir() : _logDir;
     const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
-    Logger::instance()->configureLogOutput(_logFile, directory, expiry, _logDir.isEmpty() && config.automaticLogDir());
+    _logFile = Logger::instance()->configureLogOutput(_logFile, directory, expiry, _logDir.isEmpty() && temporaryFolder);
 }
 
 void Application::setupLogging()
@@ -977,7 +979,7 @@ void Application::setupLogging()
     logger->setLogDebug(true);
 #endif
 
-    setupLogOutput();
+    setupLogOutput(ConfigFile().automaticLogDir());
 
     qCInfo(lcApplication) << "##################" << _theme->appName()
                           << "locale:" << QLocale::system().name()

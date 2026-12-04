@@ -9,17 +9,18 @@
 #include <cstdio>
 #include <iostream>
 
-#include <QDialogButtonBox>
-#include <QLayout>
-#include <QPushButton>
-#include <QLabel>
-#include <QDir>
-#include <QTextStream>
-#include <QMessageBox>
-#include <QCoreApplication>
-#include <QSettings>
 #include <QAction>
+#include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QLabel>
+#include <QLayout>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QTextStream>
 
 #include "application.h"
 #include "configfile.h"
@@ -56,7 +57,14 @@ LogBrowser::LogBrowser(QWidget *parent)
     auto enableLoggingButton = new QCheckBox;
     enableLoggingButton->setText(tr("Enable logging to temporary folder"));
     enableLoggingButton->setChecked(ConfigFile().automaticLogDir());
-    connect(enableLoggingButton, &QCheckBox::toggled, this, &LogBrowser::togglePermanentLogging);
+    const auto applyLoggingPreference = [enableLoggingButton](bool enabled) {
+        if (const auto app = qobject_cast<Application *>(qApp)) {
+            const auto checked = app->setTemporaryFolderLoggingEnabled(enabled);
+            const auto blocker = QSignalBlocker(enableLoggingButton);
+            enableLoggingButton->setChecked(checked);
+        }
+    };
+    connect(enableLoggingButton, &QCheckBox::toggled, this, applyLoggingPreference);
     mainLayout->addWidget(enableLoggingButton);
 
     label = new QLabel(
@@ -101,13 +109,6 @@ void LogBrowser::closeEvent(QCloseEvent *)
 {
     ConfigFile cfg;
     cfg.saveGeometry(this);
-}
-
-void LogBrowser::togglePermanentLogging(bool enabled)
-{
-    if (const auto app = qobject_cast<Application *>(qApp)) {
-        app->setTemporaryFolderLoggingEnabled(enabled);
-    }
 }
 
 } // namespace
