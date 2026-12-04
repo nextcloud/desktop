@@ -11,6 +11,7 @@
 #include "../../src/gui/macOS/findersyncservice.mm"
 
 #include "configfile.h"
+#include "theme.h"
 
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -84,6 +85,20 @@ private Q_SLOTS:
         QTRY_COMPARE(callbackCount, 1);
         QCoreApplication::processEvents();
         QCOMPARE(callbackCount, 1);
+    }
+
+    void localizedStringsIncludeMenuTitleWhenIntegrationIsDisabled()
+    {
+        OCC::Mac::FinderSyncService service;
+        QVERIFY(!service.socketApi());
+        const auto delegate = (__bridge id<FinderSyncAppProtocol>)service.delegate();
+        __block auto completed = false;
+        [delegate getLocalizedStringsWithCompletionHandler:^(NSDictionary<NSString *, NSString *> *strings, NSError *error) {
+            QVERIFY(error == nil);
+            QCOMPARE(QString::fromNSString(strings[@"CONTEXT_MENU_TITLE"]), OCC::Theme::instance()->appNameGUI());
+            completed = true;
+        }];
+        QTRY_VERIFY(completed);
     }
 };
 

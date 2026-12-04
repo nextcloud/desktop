@@ -353,15 +353,8 @@ QMap<QString, QString> FinderSyncService::getLocalizedStrings() const
 {
     QMap<QString, QString> result;
 
-    if (!_socketApi) {
-        return result;
-    }
-
-    // Create mock listener to capture responses
     ResponseCapturingListener listener;
-
-    // Call SocketApi command (synchronous)
-    _socketApi->command_GET_STRINGS(QString(), &listener);
+    SocketApi::command_GET_STRINGS(QString(), &listener);
 
     // Parse responses
     // Format: STRING:KEY:VALUE between GET_STRINGS:BEGIN and GET_STRINGS:END
