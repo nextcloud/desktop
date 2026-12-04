@@ -7,6 +7,8 @@
 nextcloud_add_test(FinderSyncBrokerIdentity)
 nextcloud_add_test(FinderSyncPathNormalization)
 nextcloud_add_test(SystraySyncControlMacOS)
+nextcloud_add_test(SyncStatusWidgetPublisher)
+nextcloud_add_test(SyncStatusWidgetBridge)
 nextcloud_add_test(MacSandboxUtility)
 
 nextcloud_add_test(CocoaInitializerMacOS)

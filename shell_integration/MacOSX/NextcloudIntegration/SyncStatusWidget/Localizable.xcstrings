@@ -1,0 +1,234 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ is not running" : {
+      "comment" : "Widget detail when the desktop client has quit. %@ is the application name, for example Nextcloud.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not running"
+          }
+        }
+      }
+    },
+    "%lld files" : {
+      "comment" : "Widget detail while syncing. %lld is the number of files in the running sync.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Offline" : {
+      "comment" : "Sync state of an account that cannot reach its server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline"
+          }
+        }
+      }
+    },
+    "On" : {
+      "comment" : "Control Center toggle state while syncing is enabled.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On"
+          }
+        }
+      }
+    },
+    "Open %@ to see the sync status." : {
+      "comment" : "Widget text before the desktop client has published a sync status. %@ is the application name, for example Nextcloud.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open %@ to see the sync status."
+          }
+        }
+      }
+    },
+    "Pause" : {
+      "comment" : "Widget button that pauses syncing of all folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "comment" : "Sync state of an account whose folders are all paused.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused"
+          }
+        }
+      }
+    },
+    "Pauses or resumes syncing of all folders." : {
+      "comment" : "Description of the pause and resume action and control.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pauses or resumes syncing of all folders."
+          }
+        }
+      }
+    },
+    "Resume" : {
+      "comment" : "Widget button that resumes syncing of all folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        }
+      }
+    },
+    "Shows the sync status of your accounts." : {
+      "comment" : "Description of the sync status widget in the widget gallery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the sync status of your accounts."
+          }
+        }
+      }
+    },
+    "Sync enabled" : {
+      "comment" : "Parameter of the pause and resume action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync enabled"
+          }
+        }
+      }
+    },
+    "Sync error" : {
+      "comment" : "Sync state of an account whose last sync failed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync error"
+          }
+        }
+      }
+    },
+    "Sync Files" : {
+      "comment" : "Name of the pause and resume action and of the Control Center toggle.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync Files"
+          }
+        }
+      }
+    },
+    "Sync Status" : {
+      "comment" : "Name of the sync status widget in the widget gallery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync Status"
+          }
+        }
+      }
+    },
+    "Synced %@" : {
+      "comment" : "Widget detail when all accounts are up to date. %@ is a relative time, for example 5 minutes ago.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced %@"
+          }
+        }
+      }
+    },
+    "Synced %@ ago" : {
+      "comment" : "Widget detail when all accounts are up to date, on macOS 13 and 14. %@ is a relative time, for example 5 min, 3 sec.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced %@ ago"
+          }
+        }
+      }
+    },
+    "Syncing" : {
+      "comment" : "Sync state of an account that is syncing.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        }
+      }
+    },
+    "Up to date" : {
+      "comment" : "Sync state of an account without pending changes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to date"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.1"
+}

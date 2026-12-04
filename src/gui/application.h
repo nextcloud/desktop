@@ -47,6 +47,8 @@ class SslErrorDialog;
 namespace Mac {
 class FinderSyncXPC;
 class FinderSyncService;
+class SyncStatusWidgetCommandObserver;
+class SyncStatusWidgetPublisher;
 }
 #endif
 
@@ -183,6 +185,8 @@ private:
     std::unique_ptr<Mac::FinderSyncXPC> _finderSyncXPC;
     std::unique_ptr<Mac::FinderSyncService> _finderSyncService;
     QSet<QString> _registeredFinderSyncPaths;
+    std::unique_ptr<Mac::SyncStatusWidgetPublisher> _syncStatusWidgetPublisher;
+    std::unique_ptr<Mac::SyncStatusWidgetCommandObserver> _syncStatusWidgetCommandObserver;
 #endif
 };
 

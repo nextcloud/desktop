@@ -47,6 +47,21 @@
 		C2B573F51B1DAD6400303B36 /* ok.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573ED1B1DAD6400303B36 /* ok.iconset */; };
 		C2B573F71B1DAD6400303B36 /* sync.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573EF1B1DAD6400303B36 /* sync.iconset */; };
 		C2B573F91B1DAD6400303B36 /* warning.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573F11B1DAD6400303B36 /* warning.iconset */; };
+		AAD1000E2F90000100662E00 /* AccountStatusRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100012F90000100662E00 /* AccountStatusRow.swift */; };
+		AAD1000F2F90000100662E00 /* ExtensionConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100022F90000100662E00 /* ExtensionConfiguration.swift */; };
+		AAD100102F90000100662E00 /* PauseResumeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100032F90000100662E00 /* PauseResumeButton.swift */; };
+		AAD100112F90000100662E00 /* SetSyncEnabledIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100042F90000100662E00 /* SetSyncEnabledIntent.swift */; };
+		AAD100122F90000100662E00 /* SyncControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100052F90000100662E00 /* SyncControl.swift */; };
+		AAD100132F90000100662E00 /* SyncEnabledValueProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100062F90000100662E00 /* SyncEnabledValueProvider.swift */; };
+		AAD100142F90000100662E00 /* SyncState+Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100072F90000100662E00 /* SyncState+Appearance.swift */; };
+		AAD100152F90000100662E00 /* SyncStatusEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100082F90000100662E00 /* SyncStatusEntry.swift */; };
+		AAD100162F90000100662E00 /* SyncStatusProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD100092F90000100662E00 /* SyncStatusProvider.swift */; };
+		AAD100172F90000100662E00 /* SyncStatusSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD1000A2F90000100662E00 /* SyncStatusSummaryView.swift */; };
+		AAD100182F90000100662E00 /* SyncStatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD1000B2F90000100662E00 /* SyncStatusWidget.swift */; };
+		AAD100192F90000100662E00 /* SyncStatusWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD1000C2F90000100662E00 /* SyncStatusWidgetBundle.swift */; };
+		AAD1001A2F90000100662E00 /* SyncStatusWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD1000D2F90000100662E00 /* SyncStatusWidgetView.swift */; };
+		AAD1001D2F90000100662E00 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AAD1001C2F90000100662E00 /* Localizable.xcstrings */; };
+		AAD100292F90000100662E00 /* SyncStatusWidgetKit in Frameworks */ = {isa = PBXBuildFile; productRef = AAD100282F90000100662E00 /* SyncStatusWidgetKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +159,22 @@
 		C2B573ED1B1DAD6400303B36 /* ok.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = ok.iconset; path = ../../icons/nopadding/ok.iconset; sourceTree = SOURCE_ROOT; };
 		C2B573EF1B1DAD6400303B36 /* sync.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = sync.iconset; path = ../../icons/nopadding/sync.iconset; sourceTree = SOURCE_ROOT; };
 		C2B573F11B1DAD6400303B36 /* warning.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = warning.iconset; path = ../../icons/nopadding/warning.iconset; sourceTree = SOURCE_ROOT; };
+		AAD100012F90000100662E00 /* AccountStatusRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStatusRow.swift; sourceTree = "<group>"; };
+		AAD100022F90000100662E00 /* ExtensionConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionConfiguration.swift; sourceTree = "<group>"; };
+		AAD100032F90000100662E00 /* PauseResumeButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PauseResumeButton.swift; sourceTree = "<group>"; };
+		AAD100042F90000100662E00 /* SetSyncEnabledIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetSyncEnabledIntent.swift; sourceTree = "<group>"; };
+		AAD100052F90000100662E00 /* SyncControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncControl.swift; sourceTree = "<group>"; };
+		AAD100062F90000100662E00 /* SyncEnabledValueProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEnabledValueProvider.swift; sourceTree = "<group>"; };
+		AAD100072F90000100662E00 /* SyncState+Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SyncState+Appearance.swift"; sourceTree = "<group>"; };
+		AAD100082F90000100662E00 /* SyncStatusEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusEntry.swift; sourceTree = "<group>"; };
+		AAD100092F90000100662E00 /* SyncStatusProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusProvider.swift; sourceTree = "<group>"; };
+		AAD1000A2F90000100662E00 /* SyncStatusSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusSummaryView.swift; sourceTree = "<group>"; };
+		AAD1000B2F90000100662E00 /* SyncStatusWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusWidget.swift; sourceTree = "<group>"; };
+		AAD1000C2F90000100662E00 /* SyncStatusWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusWidgetBundle.swift; sourceTree = "<group>"; };
+		AAD1000D2F90000100662E00 /* SyncStatusWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusWidgetView.swift; sourceTree = "<group>"; };
+		AAD1001B2F90000100662E00 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AAD1001C2F90000100662E00 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		AAD1001E2F90000100662E00 /* SyncStatusWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SyncStatusWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -183,6 +214,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAD100212F90000100662E00 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AAD100292F90000100662E00 /* SyncStatusWidgetKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -309,6 +348,7 @@
 				AABF00012F4A000100662E00 /* FinderSyncBroker */,
 				538E396B27F4765000FA63D5 /* FileProviderExt */,
 				53B9797F2B84C81F002DA742 /* FileProviderUIExt */,
+				AAD1001F2F90000100662E00 /* SyncStatusWidget */,
 				538E396827F4765000FA63D5 /* Frameworks */,
 				C2B573B21B1CD91E00303B36 /* Products */,
 			);
@@ -322,6 +362,7 @@
 				AABF00072F4A000100662E00 /* FinderSyncBroker.app */,
 				538E396727F4765000FA63D5 /* FileProviderExt.appex */,
 				53B9797E2B84C81F002DA742 /* FileProviderUIExt.appex */,
+				AAD1001E2F90000100662E00 /* SyncStatusWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -368,6 +409,28 @@
 				C2B573DA1B1CD9CE00303B36 /* Info.plist */,
 			);
 			name = "Supporting Files";
+			sourceTree = "<group>";
+		};
+		AAD1001F2F90000100662E00 /* SyncStatusWidget */ = {
+			isa = PBXGroup;
+			children = (
+				AAD100012F90000100662E00 /* AccountStatusRow.swift */,
+				AAD100022F90000100662E00 /* ExtensionConfiguration.swift */,
+				AAD100032F90000100662E00 /* PauseResumeButton.swift */,
+				AAD100042F90000100662E00 /* SetSyncEnabledIntent.swift */,
+				AAD100052F90000100662E00 /* SyncControl.swift */,
+				AAD100062F90000100662E00 /* SyncEnabledValueProvider.swift */,
+				AAD100072F90000100662E00 /* SyncState+Appearance.swift */,
+				AAD100082F90000100662E00 /* SyncStatusEntry.swift */,
+				AAD100092F90000100662E00 /* SyncStatusProvider.swift */,
+				AAD1000A2F90000100662E00 /* SyncStatusSummaryView.swift */,
+				AAD1000B2F90000100662E00 /* SyncStatusWidget.swift */,
+				AAD1000C2F90000100662E00 /* SyncStatusWidgetBundle.swift */,
+				AAD1000D2F90000100662E00 /* SyncStatusWidgetView.swift */,
+				AAD1001B2F90000100662E00 /* Info.plist */,
+				AAD1001C2F90000100662E00 /* Localizable.xcstrings */,
+			);
+			path = SyncStatusWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -489,6 +552,26 @@
 			name = FinderSyncExt;
 			productName = FinderSyncExt;
 			productReference = C2B573D71B1CD9CE00303B36 /* FinderSyncExt.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		AAD100232F90000100662E00 /* SyncStatusWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AAD100262F90000100662E00 /* Build configuration list for PBXNativeTarget "SyncStatusWidget" */;
+			buildPhases = (
+				AAD100202F90000100662E00 /* Sources */,
+				AAD100212F90000100662E00 /* Frameworks */,
+				AAD100222F90000100662E00 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SyncStatusWidget;
+			packageProductDependencies = (
+				AAD100282F90000100662E00 /* SyncStatusWidgetKit */,
+			);
+			productName = SyncStatusWidget;
+			productReference = AAD1001E2F90000100662E00 /* SyncStatusWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -642,6 +725,7 @@
 			packageReferences = (
 				53651E422BBC0C7F00ECAC29 /* XCRemoteSwiftPackageReference "SuggestionsTextFieldKit" */,
 				AA5FB9E42EF54F410018BDAE /* XCLocalSwiftPackageReference "../NextcloudFileProviderKit" */,
+				AAD100272F90000100662E00 /* XCLocalSwiftPackageReference "../SyncStatusWidgetKit" */,
 			);
 			productRefGroup = C2B573B21B1CD91E00303B36 /* Products */;
 			projectDirPath = "";
@@ -652,6 +736,7 @@
 				AABF000E2F4A000100662E00 /* FinderSyncBroker */,
 				538E396627F4765000FA63D5 /* FileProviderExt */,
 				53B9797D2B84C81F002DA742 /* FileProviderUIExt */,
+				AAD100232F90000100662E00 /* SyncStatusWidget */,
 				AA0A62F22E8EA929007F4A7A /* NextcloudDev */,
 			);
 		};
@@ -704,6 +789,14 @@
 				C2B573F71B1DAD6400303B36 /* sync.iconset in Resources */,
 				C2B573F41B1DAD6400303B36 /* ok_swm.iconset in Resources */,
 				C2B573F51B1DAD6400303B36 /* ok.iconset in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAD100222F90000100662E00 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AAD1001D2F90000100662E00 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -781,6 +874,26 @@
 			files = (
 				AABBD8972F3CB64800662E00 /* FinderSyncXPCManager.m in Sources */,
 				C2B573DE1B1CD9CE00303B36 /* FinderSync.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAD100202F90000100662E00 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AAD1000E2F90000100662E00 /* AccountStatusRow.swift in Sources */,
+				AAD1000F2F90000100662E00 /* ExtensionConfiguration.swift in Sources */,
+				AAD100102F90000100662E00 /* PauseResumeButton.swift in Sources */,
+				AAD100112F90000100662E00 /* SetSyncEnabledIntent.swift in Sources */,
+				AAD100122F90000100662E00 /* SyncControl.swift in Sources */,
+				AAD100132F90000100662E00 /* SyncEnabledValueProvider.swift in Sources */,
+				AAD100142F90000100662E00 /* SyncState+Appearance.swift in Sources */,
+				AAD100152F90000100662E00 /* SyncStatusEntry.swift in Sources */,
+				AAD100162F90000100662E00 /* SyncStatusProvider.swift in Sources */,
+				AAD100172F90000100662E00 /* SyncStatusSummaryView.swift in Sources */,
+				AAD100182F90000100662E00 /* SyncStatusWidget.swift in Sources */,
+				AAD100192F90000100662E00 /* SyncStatusWidgetBundle.swift in Sources */,
+				AAD1001A2F90000100662E00 /* SyncStatusWidgetView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1450,6 +1563,80 @@
 			};
 			name = Release;
 		};
+		AAD100242F90000100662E00 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				DEAD_CODE_STRIPPING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SyncStatusWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		AAD100252F90000100662E00 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SyncStatusWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1516,12 +1703,25 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		AAD100262F90000100662E00 /* Build configuration list for PBXNativeTarget "SyncStatusWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AAD100242F90000100662E00 /* Debug */,
+				AAD100252F90000100662E00 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
 		AA5FB9E42EF54F410018BDAE /* XCLocalSwiftPackageReference "../NextcloudFileProviderKit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../NextcloudFileProviderKit;
+		};
+		AAD100272F90000100662E00 /* XCLocalSwiftPackageReference "../SyncStatusWidgetKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../SyncStatusWidgetKit;
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -1550,6 +1750,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA5FB9E42EF54F410018BDAE /* XCLocalSwiftPackageReference "../NextcloudFileProviderKit" */;
 			productName = NextcloudFileProviderKit;
+		};
+		AAD100282F90000100662E00 /* SyncStatusWidgetKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AAD100272F90000100662E00 /* XCLocalSwiftPackageReference "../SyncStatusWidgetKit" */;
+			productName = SyncStatusWidgetKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

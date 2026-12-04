@@ -47,6 +47,10 @@
 #include "macOS/findersyncxpc.h"
 #include "macOS/findersyncservice.h"
 #include "macOS/lowpowergpu_mac.h"
+
+#include "macOS/syncstatuswidgetcenter.h"
+#include "macOS/syncstatuswidgetcommandobserver.h"
+#include "macOS/syncstatuswidgetpublisher.h"
 #endif
 
 #include <QLocale>
@@ -652,6 +656,19 @@ Application::Application(int &argc, char **argv)
     });
 
     qCInfo(lcApplication) << "FinderSync XPC initialized";
+
+#if defined(BUILD_MACOS_WIDGETS)
+    if (const auto snapshotPath = Mac::SyncStatusWidgetCenter::snapshotPath(); !snapshotPath.isEmpty()) {
+        _syncStatusWidgetPublisher = std::make_unique<Mac::SyncStatusWidgetPublisher>(snapshotPath, &Mac::SyncStatusWidgetCenter::reloadWidgets);
+        _syncStatusWidgetCommandObserver = std::make_unique<Mac::SyncStatusWidgetCommandObserver>();
+        connect(_syncStatusWidgetCommandObserver.get(),
+                &Mac::SyncStatusWidgetCommandObserver::commandReceived,
+                _syncStatusWidgetPublisher.get(),
+                &Mac::SyncStatusWidgetPublisher::applyCommand);
+    } else {
+        qCWarning(lcApplication) << "The app group container is not available, the sync status widget stays empty";
+    }
+#endif
 #endif
 }
 
@@ -884,6 +901,12 @@ void Application::slotAccountStateAdded(AccountState *accountState)
 
 void Application::slotCleanup()
 {
+#if defined(BUILD_MACOS_WIDGETS)
+    if (_syncStatusWidgetPublisher) {
+        _syncStatusWidgetPublisher->publishClientStopped();
+    }
+#endif
+
     AccountManager::instance()->save();
     FolderMan::instance()->unloadAndDeleteAllFolders();
 
