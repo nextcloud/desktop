@@ -6,6 +6,8 @@
 
 #include <QtCore>
 
+#include <array>
+
 #include "activitydata.h"
 #include "folderman.h"
 
@@ -30,6 +32,17 @@ QUrl stringToUrl(const QUrl &accountUrl, const QString &link) {
 
     return url;
 };
+
+// keep the contents inside the {braces} in sync with server's \OCP\RichObjectStrings\IValidator::PLACEHOLDER_REGEX
+const QRegularExpression subjectRichParameterRe(uR"#(({[A-Za-z][A-Za-z0-9\-_.]+}))#"_s);
+const QRegularExpression subjectRichParameterBracesRe(u"[{}]"_s);
+
+constexpr auto userRichParameterType = "user"_L1;
+
+// Rich parameter keys server apps use for the person who did something, most specific first:
+// "user" (notifications of comments, sharing, Talk, announcements; files activities),
+// "actor" (sharing and calendar activities), "author" (comments activities).
+constexpr std::array personRichParameterKeys = {"user"_L1, "actor"_L1, "author"_L1};
 }
 
 namespace OCC {
@@ -76,6 +89,7 @@ OCC::Activity Activity::fromActivityJson(const QJsonObject &json, const AccountP
 
     Activity activity;
     activity._type = Activity::ActivityType;
+    activity._app = json.value("app"_L1).toString();
     activity._objectType = json.value("object_type"_L1).toString();
     activity._objectId = json.value("object_id"_L1).toInt();
     activity._objectName = json.value("object_name"_L1).toString();
@@ -97,10 +111,6 @@ OCC::Activity Activity::fromActivityJson(const QJsonObject &json, const AccountP
     if(richSubjectData.size() > 1) {
         activity._subjectRich = richSubjectData[0].toString();
         auto parameters = richSubjectData[1].toObject();
-        // keep the contents inside the {braces} in sync with server's \OCP\RichObjectStrings\IValidator::PLACEHOLDER_REGEX
-        const QRegularExpression subjectRichParameterRe(uR"#(({[A-Za-z][A-Za-z0-9\-_.]+}))#"_s);
-        const QRegularExpression subjectRichParameterBracesRe(u"[{}]"_s);
-
         for (auto i = parameters.begin(); i != parameters.end(); ++i) {
             const auto parameterJsonObject = i.value().toObject();
 
@@ -111,6 +121,7 @@ OCC::Activity Activity::fromActivityJson(const QJsonObject &json, const AccountP
                 parameterJsonObject.value("name"_L1).toString(),
                 parameterJsonObject.contains("path"_L1) ? parameterJsonObject.value("path"_L1).toString() : QString(),
                 richParamLink,
+                parameterJsonObject.value("server"_L1).toString(),
             });
 
             if (activity._objectType == "calendar"_L1 && activity._link.isEmpty()) {
@@ -343,6 +354,52 @@ QString Activity::subjectWithoutRichParameter(const QString &parameterKey) const
     }
 
     return normalizedPreviewText(displayString);
+}
+
+QStringList Activity::subjectRichParameterKeysInSubjectOrder() const
+{
+    auto keys = QStringList{};
+    auto placeholderMatch = subjectRichParameterRe.globalMatch(_subjectRich);
+    while (placeholderMatch.hasNext()) {
+        auto key = placeholderMatch.next().captured(1);
+        key.remove(subjectRichParameterBracesRe);
+        if (_subjectRichParameters.contains(key) && !keys.contains(key)) {
+            keys.append(key);
+        }
+    }
+
+    const auto allKeys = _subjectRichParameters.keys();
+    for (const auto &key : allKeys) {
+        if (!keys.contains(key)) {
+            keys.append(key);
+        }
+    }
+    return keys;
+}
+
+QString Activity::subjectPersonUserId() const
+{
+    const auto localUserId = [this](const QString &key) {
+        const auto parameter = _subjectRichParameters.value(key).value<Activity::RichSubjectParameter>();
+        if (parameter.type != userRichParameterType || !parameter.server.isEmpty()) {
+            return QString{};
+        }
+        return parameter.id;
+    };
+
+    for (const auto key : personRichParameterKeys) {
+        if (const auto userId = localUserId(key); !userId.isEmpty()) {
+            return userId;
+        }
+    }
+
+    const auto keys = subjectRichParameterKeysInSubjectOrder();
+    for (const auto &key : keys) {
+        if (const auto userId = localUserId(key); !userId.isEmpty()) {
+            return userId;
+        }
+    }
+    return {};
 }
 
 QString Activity::compactNotificationTitle() const
