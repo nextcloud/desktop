@@ -783,6 +783,38 @@ private Q_SLOTS:
         QCOMPARE(*pinStates.rawForPath("orphan-while-closed"_ba), PinState::Inherited);
     }
 
+    void testStaleFlagsCleanupRetriedAfterRollback()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"stale-flags-rollback.db"_s));
+        QVERIFY(journal.open());
+        auto pinStates = journal.internalPinStates();
+        pinStates.setForPath("orphan"_ba, PinState::OnlineOnly);
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::OnlineOnly);
+
+        journal.commitIfNeededAndStartNewTransaction(u"cleanup"_s);
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+
+        auto *const connection = journal._db.sqliteDb();
+        sqlite3_commit_hook(
+            connection,
+            [](void *) {
+                return 1;
+            },
+            nullptr);
+        journal.commit(u"reject cleanup commit"_s, false);
+        sqlite3_commit_hook(connection, nullptr, nullptr);
+        QVERIFY(sqlite3_get_autocommit(connection));
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::OnlineOnly);
+
+        journal.commitIfNeededAndStartNewTransaction(u"retry cleanup"_s);
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+        QVERIFY(!sqlite3_get_autocommit(connection));
+        journal.commit(u"finish retry"_s, false);
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+    }
+
 private:
     SyncJournalDb _db;
 };

@@ -279,6 +279,11 @@ void SyncJournalDb::commitTransaction()
     if (_transaction == 1) {
         if (!_db.commit()) {
             qCWarning(lcDb) << "ERROR committing to the database:" << _db.error();
+            // SQLite counts rolled-back writes in the connection's change counter.
+            _totalChangesAfterStaleFlagsCleanup.reset();
+            if (const auto connection = _db.sqliteDb(); !connection || sqlite3_get_autocommit(connection)) {
+                _transaction = 0;
+            }
             return;
         }
         _transaction = 0;
