@@ -263,6 +263,12 @@ endif()
 
 if( UNIX AND NOT APPLE )
     nextcloud_add_test(InotifyWatcher)
+    if(BUILD_SHELL_INTEGRATION AND BUILD_SHELL_INTEGRATION_NAUTILUS)
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME NautilusSocketTest COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/testnautilussocket.py")
+        endif()
+    endif()
 endif()
 
 if (WIN32)

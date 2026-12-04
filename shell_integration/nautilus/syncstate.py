@@ -62,10 +62,15 @@ class SocketConnect(GObject.GObject):
             GObject.timeout_add(5000, self._connectToSocketServer)
 
     def reconnect(self):
-        self._sock.close()
+        if not self.connected:
+            return
         self.connected = False
         GObject.source_remove(self._watch_id)
+        self._sock.close()
+        self._remainder = b''
         GObject.timeout_add(5000, self._connectToSocketServer)
+        for path in list(self.registered_paths):
+            self.handle_server_response('UNREGISTER_PATH:' + path)
 
     def sendCommand(self, cmd):
         # print("Server command: " + cmd)
@@ -88,7 +93,8 @@ class SocketConnect(GObject.GObject):
             try:
                 self._sock.connect(sock_file) # fails if sock_file doesn't exist
                 self.connected = True
-                self._watch_id = GObject.io_add_watch(self._sock, GObject.IO_IN, self._handle_notify)
+                conditions = GObject.IO_IN | GObject.IO_HUP | GObject.IO_ERR
+                self._watch_id = GObject.io_add_watch(self._sock, conditions, self._handle_notify)
 
                 self.sendCommand('VERSION:\n')
                 self.sendCommand('GET_STRINGS:\n')
@@ -102,19 +108,29 @@ class SocketConnect(GObject.GObject):
 
         return True  # Run again, if enabled via timeout_add()
 
-    # Reads data that becomes available.
-    # New responses can be accessed with get_available_responses().
-    # Returns false if no data was received within timeout
-    def read_socket_data_with_timeout(self, timeout):
-        self._sock.settimeout(timeout)
+    def _read_socket_data(self):
         try:
-            self._remainder += self._sock.recv(1024)
+            data = self._sock.recv(1024)
         except socket.timeout:
             return False
-        else:
-            return True
+        except socket.error:
+            data = b''
+
+        if not data:
+            self.reconnect()
+            return False
+        self._remainder += data
+        return True
+
+    def read_socket_data_with_timeout(self, timeout):
+        if not self.connected:
+            return False
+        self._sock.settimeout(timeout)
+        try:
+            return self._read_socket_data()
         finally:
-            self._sock.settimeout(None)
+            if self.connected:
+                self._sock.settimeout(None)
 
     # Parses response lines out of collected data, returns list of strings
     def get_available_responses(self):
@@ -128,16 +144,15 @@ class SocketConnect(GObject.GObject):
 
     # Notify is the raw answer from the socket
     def _handle_notify(self, source, condition):
-        # Blocking is ok since we're notified of available data
-        self._remainder += self._sock.recv(1024)
-
-        if len(self._remainder) == 0:
+        if not condition & GObject.IO_IN:
+            self.reconnect()
             return False
 
-        for line in self.get_available_responses():
-            self.handle_server_response(line)
+        if self._read_socket_data():
+            for line in self.get_available_responses():
+                self.handle_server_response(line)
 
-        return True  # Run again
+        return self.connected
 
     def handle_server_response(self, line):
         # print("Server response: " + line)
@@ -152,12 +167,7 @@ class SocketConnect(GObject.GObject):
         if action == 'REGISTER_PATH':
             self.registered_paths[args[0]] = 1
         elif action == 'UNREGISTER_PATH':
-            del self.registered_paths[args[0]]
-
-            # Check if there are no paths left. If so, its usual
-            # that mirall went away. Try reconnecting.
-            if not self.registered_paths:
-                self.reconnect()
+            self.registered_paths.pop(args[0], None)
 
     def _get_version(self, action, args):
         if action == 'VERSION':
