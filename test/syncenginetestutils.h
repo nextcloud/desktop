@@ -287,6 +287,10 @@ class FakePropfindReply : public FakeReply
     Q_OBJECT
 public:
     QByteArray payload;
+    // The <d:response> elements of a listing created from a FileInfo, in payload order
+    QList<QByteArray> responses;
+
+    static QByteArray multistatusPayload(const QList<QByteArray> &responses);
 
     explicit FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent);
     explicit FakePropfindReply(const QByteArray &replyContents, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent);
@@ -591,6 +595,17 @@ private:
 
     QString _serverVersion = QStringLiteral("10.0.0");
 
+    struct PaginatedListing {
+        QUrl url;
+        QList<QByteArray> responses;
+    };
+    bool _propfindPaginationEnabled = false;
+    bool _propfindPaginationCacheAvailable = true;
+    qint64 _propfindPaginationTokenCount = 0;
+    QHash<QByteArray, PaginatedListing> _propfindPaginatedListings;
+
+    QNetworkReply *createPropfindReply(FileInfo &info, Operation op, const QNetworkRequest &request);
+
 public:
     FakeQNAM(FileInfo initialRoot);
     FileInfo &currentRemoteState() { return _remoteRootFileInfo; }
@@ -607,6 +622,17 @@ public:
     QNetworkReply *overrideReplyWithError(QString fileName, Operation op, QNetworkRequest newRequest);
 
     void setServerVersion(const QString &version);
+
+    // Answers PROPFIND requests with X-NC-Paginate headers like the server's dav app does
+    void setPropfindPaginationEnabled(bool enabled)
+    {
+        _propfindPaginationEnabled = enabled;
+    }
+    // Without a cache, the server hands out pagination tokens it does not know on the next request
+    void setPropfindPaginationCacheAvailable(bool available)
+    {
+        _propfindPaginationCacheAvailable = available;
+    }
 
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request,
