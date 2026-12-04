@@ -221,6 +221,7 @@ static QString leftIncludeLast(const QString &arr, const QChar &c)
 }
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 ExcludedFiles::ExcludedFiles(const QString &localPath)
     : _localPath(localPath)
@@ -293,7 +294,7 @@ void ExcludedFiles::setClientVersion(ExcludedFiles::Version version)
     _clientVersion = version;
 }
 
-void ExcludedFiles::loadExcludeFilePatterns(const QString &basePath, QFile &file)
+QStringList ExcludedFiles::readExcludeFilePatterns(QFile &file) const
 {
     QStringList patterns;
     while (!file.atEnd()) {
@@ -322,10 +323,75 @@ void ExcludedFiles::loadExcludeFilePatterns(const QString &basePath, QFile &file
         csync_exclude_expand_escapes(line);
         patterns.append(QString::fromUtf8(line));
     }
-    _allExcludes[basePath].append(patterns);
+    return patterns;
+}
+
+bool ExcludedFiles::loadExcludeFile(const QString &filePath, const QFileInfo &fileInfo)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        _loadedExcludeFiles.remove(filePath);
+        return false;
+    }
+    _loadedExcludeFiles.insert(filePath, {readExcludeFilePatterns(file), fileInfo.lastModified(), fileInfo.size()});
+    return true;
+}
+
+void ExcludedFiles::loadDirectoryExcludeFile(const BasePathString &basePath)
+{
+    const auto excludeFilePath = QString(basePath) + u".sync-exclude.lst"_s;
+    const QFileInfo excludeFileInfo(excludeFilePath);
+    if (!FileSystem::isReadable(excludeFilePath, excludeFileInfo)) {
+#if !defined QT_NO_DEBUG
+        qWarning() << "System exclude list file could not be read:" << excludeFilePath;
+#endif
+        if (_loadedExcludeFiles.remove(excludeFilePath)) {
+            rebuildExcludes(basePath);
+        }
+        return;
+    }
+
+    const auto loaded = _loadedExcludeFiles.constFind(excludeFilePath);
+    if (loaded != _loadedExcludeFiles.cend() && loaded->lastModified == excludeFileInfo.lastModified() && loaded->size == excludeFileInfo.size()) {
+        return;
+    }
+
+    addExcludeFilePath(excludeFilePath);
+    loadExcludeFile(excludeFilePath, excludeFileInfo);
+    rebuildExcludes(basePath);
+}
+
+void ExcludedFiles::rebuildExcludes(const BasePathString &basePath)
+{
+    for (auto *regexes :
+         {&_bnameTraversalRegexFile, &_bnameTraversalRegexDir, &_fullTraversalRegexFile, &_fullTraversalRegexDir, &_fullRegexFile, &_fullRegexDir}) {
+        regexes->remove(basePath);
+    }
+
+    QStringList patterns;
+    auto hasPatternSource = false;
+    const auto excludeFiles = _excludeFiles.value(basePath);
+    for (const auto &excludeFile : excludeFiles) {
+        const auto loaded = _loadedExcludeFiles.constFind(excludeFile);
+        if (loaded != _loadedExcludeFiles.cend()) {
+            patterns.append(loaded->patterns);
+            hasPatternSource = true;
+        }
+    }
+    const auto manualExcludes = _manualExcludes.constFind(basePath);
+    if (manualExcludes != _manualExcludes.cend()) {
+        patterns.append(*manualExcludes);
+        hasPatternSource = true;
+    }
+
+    if (!hasPatternSource) {
+        _allExcludes.remove(basePath);
+        return;
+    }
+    _allExcludes[basePath] = patterns;
 
     // nothing to prepare if the user decided to not exclude anything
-    if (!_allExcludes.value(basePath).isEmpty()){
+    if (!patterns.isEmpty()) {
         prepare(basePath);
     }
 }
@@ -333,6 +399,7 @@ void ExcludedFiles::loadExcludeFilePatterns(const QString &basePath, QFile &file
 bool ExcludedFiles::reloadExcludeFiles()
 {
     _allExcludes.clear();
+    _loadedExcludeFiles.clear();
     // clear all regex
     _bnameTraversalRegexFile.clear();
     _bnameTraversalRegexDir.clear();
@@ -351,27 +418,27 @@ bool ExcludedFiles::reloadExcludeFiles()
         auto &excludeFiles = *itValue;
         for (auto excludeFileIt = std::begin(excludeFiles); excludeFileIt != std::end(excludeFiles); ) {
             const auto &excludeFile = *excludeFileIt;
-            QFile file(excludeFile);
-            if (!file.exists()) {
+            const QFileInfo excludeFileInfo(excludeFile);
+            if (!excludeFileInfo.exists()) {
                 qWarning() << "Exclude list file does not exist, skipping:" << excludeFile;
                 excludeFileIt = excludeFiles.erase(excludeFileIt);
                 continue;
             }
 
-            if (file.open(QIODevice::ReadOnly)) {
-                loadExcludeFilePatterns(basePath, file);
-            } else {
+            if (!loadExcludeFile(excludeFile, excludeFileInfo)) {
                 success = false;
                 qWarning() << "System exclude list file could not be opened:" << excludeFile;
             }
             ++excludeFileIt;
         }
+        rebuildExcludes(basePath);
     }
 
-    auto endManual = _manualExcludes.cend();
-    for (auto kv = _manualExcludes.cbegin(); kv != endManual; ++kv) {
-        _allExcludes[kv.key()].append(kv.value());
-        prepare(kv.key());
+    const auto manualBasePaths = _manualExcludes.keys();
+    for (const auto &basePath : manualBasePaths) {
+        if (!_excludeFiles.contains(basePath)) {
+            rebuildExcludes(basePath);
+        }
     }
 
     return success;
@@ -457,22 +524,14 @@ CSYNC_EXCLUDE_TYPE ExcludedFiles::traversalPatternMatch(const QString &path, Ite
     if (match != CSYNC_NOT_EXCLUDED) {
         return match;
     }
-    if (_allExcludes.isEmpty()) {
-        return CSYNC_NOT_EXCLUDED;
-    }
 
     // Directories are guaranteed to be visited before their files
     if (filetype == ItemTypeDirectory) {
-        const auto basePath = QString(_localPath + path + QLatin1Char('/'));
-        const QString absolutePath = basePath + QStringLiteral(".sync-exclude.lst");
-        if (FileSystem::isReadable(absolutePath)) {
-            addExcludeFilePath(absolutePath);
-            reloadExcludeFiles();
-        } else {
-#if !defined QT_NO_DEBUG
-            qWarning() << "System exclude list file could not be read:" << absolutePath;
-#endif
-        }
+        loadDirectoryExcludeFile(QString(_localPath + path + u'/'));
+    }
+
+    if (_allExcludes.isEmpty()) {
+        return CSYNC_NOT_EXCLUDED;
     }
 
     // Check the bname part of the path to see whether the full
