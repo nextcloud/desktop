@@ -262,6 +262,28 @@ private Q_SLOTS:
         QVERIFY(!capabilities.userStatus());
     }
 
+    void testTalkFeatureAvailable_featureListed_returnTrue()
+    {
+        const QVariantMap capabilitiesMap{
+            {"spreed", QVariantMap{{"features", QVariantList{"chat-v2", "conversation-v4", "media-caption"}}}},
+        };
+
+        const OCC::Capabilities capabilities(capabilitiesMap);
+
+        QVERIFY(capabilities.talkFeatureAvailable("conversation-v4"));
+        QVERIFY(capabilities.talkFeatureAvailable("media-caption"));
+        QVERIFY(!capabilities.talkFeatureAvailable("chat-permission"));
+    }
+
+    void testTalkFeatureAvailable_talkNotEnabled_returnFalse()
+    {
+        const OCC::Capabilities withoutTalk(QVariantMap{});
+        QVERIFY(!withoutTalk.talkFeatureAvailable("conversation-v4"));
+
+        const OCC::Capabilities withoutFeatures(QVariantMap{{"spreed", QVariantMap{}}});
+        QVERIFY(!withoutFeatures.talkFeatureAvailable("conversation-v4"));
+    }
+
     void testUserStatusSupportsEmoji_supportsEmojiAvailable_returnTrue()
     {
         QVariantMap userStatusMap;

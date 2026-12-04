@@ -499,6 +499,8 @@ Application::Application(int &argc, char **argv)
     connect(FolderMan::instance()->socketApi(), &SocketApi::fileActionsCommandReceived,
             _gui.data(), &ownCloudGui::slotShowFileActionsDialog);
 
+    connect(FolderMan::instance()->socketApi(), &SocketApi::sendToTalkCommandReceived, _gui.data(), &ownCloudGui::slotShowSendToTalkDialog);
+
     connect(FolderMan::instance()->socketApi(), &SocketApi::resolveConflictCommandReceived,
             _gui.data(), &ownCloudGui::slotResolveConflict);
 

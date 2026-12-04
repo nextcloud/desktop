@@ -244,6 +244,7 @@ public:
         QStringLiteral("EDIT"),
         QStringLiteral("FILE_ACTIONS"),
         QStringLiteral("FILES_GOVERNANCE_LABELS"),
+        QStringLiteral("SEND_TO_TALK"),
     };
 
     if (!allowedCommands.contains(qCommand)) {

@@ -37,6 +37,8 @@
 #endif
 #include "hydrationjob.h"
 
+#include "talk/sendtotalkmodel.h"
+
 #include <array>
 #include <QBitArray>
 #include <QUrl>
@@ -248,6 +250,11 @@ QString contextMenuMoveAndUploadText() { return OCC::SocketApi::tr("Move and Upl
 QString contextMenuCopyPrivateLinkText() { return OCC::SocketApi::tr("Copy Private Link to Clipboard"); }
 QString contextMenuSendPrivateLinkByEmailText() { return OCC::SocketApi::tr("Send Private Link by Email …"); }
 #endif
+//: Context menu entry that shares the file or folder into a Talk conversation
+QString contextMenuSendToTalkText()
+{
+    return OCC::SocketApi::tr("Send to Talk …");
+}
 }
 
 namespace OCC {
@@ -882,6 +889,25 @@ void SocketApi::command_FILE_ACTIONS(const QString &localFile, SocketListener *l
     Q_UNUSED(listener);
 
     processFileActionsRequest(localFile);
+}
+
+void SocketApi::command_SEND_TO_TALK(const QString &localFile, SocketListener *listener)
+{
+    Q_UNUSED(listener);
+
+    const auto fileData = FileData::get(localFile);
+    if (!fileData.folder) {
+        qCWarning(lcSocketApi) << "Unknown path" << localFile;
+        return;
+    }
+
+    const auto account = fileData.folder->accountState()->account();
+    if (!SendToTalkModel::canSendToTalk(account->capabilities(), fileData.journalRecord())) {
+        qCWarning(lcSocketApi) << "Sending to Talk is not possible for" << localFile;
+        return;
+    }
+
+    Q_EMIT sendToTalkCommandReceived(account, fileData.localPath, fileData.serverRelativePath);
 }
 
 void SocketApi::command_FILES_GOVERNANCE_LABELS(const QString &localFile, SocketListener *listener)
@@ -1544,6 +1570,9 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
         const auto itemEncryptionFlag = isE2eEncryptedPath ? SharingContextItemEncryptedFlag::EncryptedItem : SharingContextItemEncryptedFlag::NotEncryptedItem;
         const auto rootE2eeFolderFlag = isE2eEncryptedRootFolder ? SharingContextItemRootEncryptedFolderFlag::RootEncryptedFolder : SharingContextItemRootEncryptedFolderFlag::NonRootEncryptedFolder;
         sendSharingContextMenuOptions(fileData, listener, itemEncryptionFlag, rootE2eeFolderFlag);
+        if (SendToTalkModel::canSendToTalk(syncFolder->accountState()->account()->capabilities(), record)) {
+            listener->sendMessage("MENU_ITEM:SEND_TO_TALK::"_L1 + contextMenuSendToTalkText());
+        }
         sendFileActionsContextMenuOptions(fileData, listener);
         sendFilesGovernanceLabelsMenuOptions(fileInfo, fileData, listener);
 

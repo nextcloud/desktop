@@ -93,6 +93,14 @@
 				<key>NSExtensionFileProviderActionName</key>
 				<string>Copy Internal Link</string>
 			</dict>
+			<dict>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>fileproviderItems.@count == 1 &amp;&amp; SUBQUERY ( fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo.displaySendToTalk == true ).@count == 1</string>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>com.nextcloud.desktopclient.FileProviderExt.SendToTalkAction</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>Send to Talk…</string>
+			</dict>
 		</array>
 		<key>NSExtensionFileProviderAllowsContextualMenuDownloadEntry</key>
 		<false/>

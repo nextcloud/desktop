@@ -288,6 +288,11 @@ bool Capabilities::userStatusSupportsBusy() const
     return userStatusMap.value("supports_busy", false).toBool();
 }
 
+bool Capabilities::talkFeatureAvailable(const QString &feature) const
+{
+    return _capabilities.value(u"spreed"_s).toMap().value(u"features"_s).toStringList().contains(feature);
+}
+
 bool Capabilities::ncAssistantEnabled() const
 {
     if (_capabilities.contains("assistant")

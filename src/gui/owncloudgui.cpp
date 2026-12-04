@@ -47,6 +47,8 @@
 #include "tray/trayactivationpolicy.h"
 #include "wizard/accountwizardcontroller.h"
 
+#include "talk/sendtotalkmodel.h"
+
 #include "filesystem.h"
 #include "common/utility_mac_sandbox.h"
 
@@ -140,6 +142,10 @@ ownCloudGui::ownCloudGui(Application *parent)
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::syncStateChanged, this, &ownCloudGui::slotComputeOverallSyncStatus);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showFileActionsDialog, _tray.data(), &Systray::slotShowFileProviderFileActionsDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showUnifiedSharingDialog, _tray.data(), &Systray::slotShowFileProviderUnifiedSharingDialog);
+    connect(Mac::FileProvider::instance()->service(),
+            &Mac::FileProviderService::showSendToTalkDialog,
+            _tray.data(),
+            &Systray::slotShowFileProviderSendToTalkDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::openItemInBrowserRequested, this, &ownCloudGui::slotOpenItemInBrowserFromFileProvider);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::copyInternalLinkRequested, this, &ownCloudGui::slotCopyInternalLinkFromFileProvider);
 #endif
@@ -168,6 +174,7 @@ ownCloudGui::ownCloudGui(Application *parent)
     qmlRegisterType<GetAvailableGovernanceLabels>("com.nextcloud.desktopclient", 1, 0, "GetAvailableGovernanceLabels");
     qmlRegisterType<GetGovernanceLabels>("com.nextcloud.desktopclient", 1, 0, "GetGovernanceLabels");
     qmlRegisterType<GovernanceLabelsListModel>("com.nextcloud.desktopclient", 1, 0, "GovernanceLabelsListModel");
+    qmlRegisterType<SendToTalkModel>("com.nextcloud.desktopclient", 1, 0, "SendToTalkModel");
 
     qmlRegisterUncreatableType<QAbstractItemModel>("com.nextcloud.desktopclient", 1, 0, "QAbstractItemModel", "QAbstractItemModel");
     qmlRegisterUncreatableType<AssistantController>(
@@ -818,6 +825,11 @@ void ownCloudGui::slotShowFileActivityDialog(const QString &localPath) const
 void ownCloudGui::slotShowFileActionsDialog(const QString &localPath) const
 {
     _tray->showFileActionsDialog(localPath);
+}
+
+void ownCloudGui::slotShowSendToTalkDialog(const AccountPtr &account, const QString &localPath, const QString &serverPath) const
+{
+    _tray->createSendToTalkDialog(account, localPath, serverPath);
 }
 
 void ownCloudGui::slotResolveConflict(const QString &conflictedPath, const QString &basePath, const QString &baseName, const QString &folderAlias) const

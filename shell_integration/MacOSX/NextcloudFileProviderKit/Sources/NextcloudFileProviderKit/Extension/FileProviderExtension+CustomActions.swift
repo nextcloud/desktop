@@ -105,6 +105,42 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                 completionHandler(nil)
 
                 return Progress()
+            case .sendToTalk:
+                guard let itemIdentifier = itemIdentifiers.first else {
+                    logger.error("Failed to get first item identifier for send to Talk action.")
+                    completionHandler(NSFileProviderError(.noSuchItem))
+                    return Progress()
+                }
+
+                guard let ncAccount, let dbManager else {
+                    logger.error("Cannot send item to Talk because the account or the database is not available.", [.item: itemIdentifier])
+                    completionHandler(NSFileProviderError(.cannotSynchronize))
+                    return Progress()
+                }
+
+                guard let metadata = dbManager.itemMetadata(itemIdentifier) else {
+                    logger.error("Failed to get metadata for send to Talk action.", [.item: itemIdentifier])
+                    completionHandler(NSFileProviderError(.noSuchItem))
+                    return Progress()
+                }
+
+                // The share API takes the path relative to the user's root folder.
+                let remoteItemPath = (metadata.serverUrl + "/" + metadata.fileName).replacingOccurrences(of: ncAccount.davFilesUrl, with: "")
+
+                Task {
+                    guard let userVisibleURL = try await manager?.getUserVisibleURL(for: itemIdentifier) else {
+                        logger.error("Failed to get user-visible URL for send to Talk action.", [.item: itemIdentifier])
+                        completionHandler(NSFileProviderError(.noSuchItem))
+                        return
+                    }
+
+                    let domainIdentifier = domain.identifier.rawValue
+                    logger.info("Telling main app to present send to Talk.", [.item: remoteItemPath, .domain: domainIdentifier])
+                    app?.presentSendToTalk(remoteItemPath: remoteItemPath, localPath: userVisibleURL.path, forDomainIdentifier: domainIdentifier)
+                    completionHandler(nil)
+                }
+
+                return Progress()
             case .keepDownloaded:
                 return performKeepDownloadedAction(keepDownloaded: true, onItemsWithIdentifiers: itemIdentifiers, completionHandler: completionHandler)
             case .evictAutomatically:

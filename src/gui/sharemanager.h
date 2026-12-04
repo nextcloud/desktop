@@ -11,15 +11,15 @@
 #include "sharee.h"
 #include "sharepermissions.h"
 
-#include <QObject>
 #include <QDate>
-#include <QString>
+#include <QJsonObject>
 #include <QList>
+#include <QObject>
 #include <QSharedPointer>
+#include <QString>
 #include <QUrl>
 
 class QJsonDocument;
-class QJsonObject;
 
 namespace OCC {
 
@@ -385,19 +385,21 @@ public:
      * Tell the manager to create a new share
      *
      * @param path The path of the share relative to the user folder on the server
-     * @param shareType The type of share (TypeUser, TypeGroup, TypeRemote)
+     * @param shareType The type of share (TypeUser, TypeGroup, TypeRemote, TypeRoom)
      * @param Permissions The share permissions
+     * @param talkMetaData Talk chat message metadata for TypeRoom shares, such as a caption
      *
      * On success the signal shareCreated is emitted
      * In case of a server error the serverError signal is emitted
      */
     void createShare(const QString &path,
-        const Share::ShareType shareType,
-        const QString shareWith,
-        const Share::Permissions permissions,
-        const QString &password = "");
+                     const Share::ShareType shareType,
+                     const QString shareWith,
+                     const Share::Permissions permissions,
+                     const QString &password = "",
+                     const QJsonObject &talkMetaData = {});
 
-        /**
+    /**
      * Tell the manager to create and start new UpdateE2eeShareMetadataJob job
      *
      * @param fullRemotePath The path of the share relative to the user folder on the server

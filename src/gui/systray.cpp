@@ -739,6 +739,32 @@ void Systray::createGovernanceLabelsDialog(AccountPtr account, const QString &fi
     dialogWindow->requestActivate();
 }
 
+void Systray::createSendToTalkDialog(const AccountPtr &account, const QString &localPath, const QString &serverPath)
+{
+    QQmlComponent sendToTalkDialog(trayEngine(), u"qrc:/qml/src/gui/talk/SendToTalkDialog.qml"_s);
+    if (sendToTalkDialog.isError()) {
+        qCWarning(lcSystray) << sendToTalkDialog.errorString();
+        return;
+    }
+
+    // The dialog gets deallocated by a call from the QML side to the destroyDialog slot
+    const auto createdDialog = sendToTalkDialog.createWithInitialProperties({
+        {u"account"_s, QVariant::fromValue(account)},
+        {u"localPath"_s, localPath},
+        {u"serverPath"_s, serverPath},
+    });
+    const auto dialog = qobject_cast<QQuickWindow *>(createdDialog);
+    if (!dialog) {
+        qCWarning(lcSystray) << "Send to Talk dialog resulted in creation of object that was not a window!";
+        delete createdDialog;
+        return;
+    }
+
+    dialog->show();
+    dialog->raise();
+    dialog->requestActivate();
+}
+
 void Systray::createEncryptionTokenDiscoveryDialog()
 {
     if (_encryptionTokenDiscoveryDialog) {
@@ -936,6 +962,18 @@ void Systray::showFileActionsDialog(const QString &localPath)
 void Systray::slotShowFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)
 {
     createFileProviderFileActionsDialog(fileId, localPath, remoteItemPath, fileProviderDomainIdentifier);
+}
+
+void Systray::slotShowFileProviderSendToTalkDialog(const QString &remoteItemPath, const QString &localPath, const QString &fileProviderDomainIdentifier)
+{
+    const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
+    if (!accountState) {
+        qCWarning(lcSystray) << "Could not open send to Talk dialog for" << localPath << "no account found for domain identifier"
+                             << fileProviderDomainIdentifier;
+        return;
+    }
+
+    createSendToTalkDialog(accountState->account(), localPath, remoteItemPath);
 }
 
 void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)
