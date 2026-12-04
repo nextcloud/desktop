@@ -5,10 +5,12 @@
 import NextcloudKit
 
 extension Enumerator {
+    /// - Parameter listingStart: When the listing's first page was requested. No child is stamped earlier, so a clock set back since cannot make the last page take a returned child for one no page returned.
     static func handlePagedReadResults(
         files: [NKFile],
         pageIndex: Int,
         cachedSince: Date? = nil,
+        listingStart: Date? = nil,
         dbManager: FilesDatabaseManager,
         log: any FileProviderLogging
     ) -> (metadatas: [SendableItemMetadata]?, error: NKError?) {
@@ -38,7 +40,13 @@ extension Enumerator {
             target = metadata
         }
 
-        let children = files.dropFirst(isFirstPage ? 1 : 0).map { $0.toItemMetadata() }
+        let children = files.dropFirst(isFirstPage ? 1 : 0).map { file in
+            var child = file.toItemMetadata()
+            if let listingStart {
+                child.syncTime = max(child.syncTime, listingStart)
+            }
+            return child
+        }
         let dbStart = clock.now
         guard let metadatas = dbManager.persistPaginatedMetadata(target: target, children: children, cachedSince: cachedSince) else {
             return (nil, .metadataDatabaseWriteFailed)
@@ -65,6 +73,7 @@ extension Enumerator {
         files: [NKFile],
         pageIndex: Int?,
         cachedSince: Date? = nil,
+        listingStart: Date? = nil,
         preserveDeletedTarget: Bool,
         recordVisit: Bool = true,
         log: any FileProviderLogging
@@ -80,7 +89,7 @@ extension Enumerator {
         if let pageIndex {
             // Persist off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
             let (metadatas, error) = await dbManager.perform { dbManager in
-                handlePagedReadResults(files: files, pageIndex: pageIndex, cachedSince: cachedSince, dbManager: dbManager, log: log)
+                handlePagedReadResults(files: files, pageIndex: pageIndex, cachedSince: cachedSince, listingStart: listingStart, dbManager: dbManager, log: log)
             }
             return (metadatas, nil, error)
         }
@@ -175,7 +184,7 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:preserveDeletedTarget:recordVisit:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:log:)`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -232,7 +241,8 @@ extension Enumerator {
     /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
     /// This means that if you decide to use this method to implement change enumeration, you will
     /// have to collect the full results of all the pages before proceeding with discovering what
-    /// has changed relative to the state of the local database -- manually!
+    /// has changed relative to the state of the local database -- manually! The item enumeration
+    /// does so by date once its last page is in; see `Enumerator.dropChildrenNotListed(since:)`.
     ///
     /// Non-paginated reads will update the database with all of the discovered files and folders
     /// that have been found to be created, updated, and deleted. No extra work required.
@@ -240,6 +250,7 @@ extension Enumerator {
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
         cachedSince: Date? = nil,
+        listingStart: Date? = nil,
         account: Account,
         sourceMetadata: SendableItemMetadata? = nil,
         remoteInterface: RemoteInterface,
@@ -356,7 +367,7 @@ extension Enumerator {
             logger.error("Received no items.", [.url: serverUrl])
             // This is technically possible when doing a paginated request with the index too high.
             // It's technically not an error reply.
-            return RemoteReadResult(metadatas: [], nextPage: nextPage)
+            return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
@@ -433,6 +444,7 @@ extension Enumerator {
                 files: files,
                 pageIndex: pageSettings?.index,
                 cachedSince: cachedSince,
+                listingStart: listingStart,
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
                 recordVisit: recordVisit,
                 log: logger.log
@@ -442,11 +454,12 @@ extension Enumerator {
                 metadatas: depth1Read.metadatas,
                 changes: depth1Read.changes,
                 nextPage: nextPage,
-                error: depth1Read.readError
+                error: depth1Read.readError,
+                entriesListed: pageSettings == nil ? nil : enumeratedFiles.count
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
-                files: files, pageIndex: pageIndex, cachedSince: cachedSince, dbManager: dbManager, log: log
+                files: files, pageIndex: pageIndex, cachedSince: cachedSince, listingStart: listingStart, dbManager: dbManager, log: log
             )
             return RemoteReadResult(metadatas: metadatas, nextPage: nextPage, error: error)
         } else {

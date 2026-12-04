@@ -411,6 +411,27 @@ extension DatabaseTestSuites {
             #expect(liveRows(at: filesUrl + "/dst/Project", named: "Report.docx").map(\.ocId) == ["new-report"])
         }
 
+        /// A folder parked because a new folder took its name is reported deleted alone: the children which moved to the holding path with it wait for its placement.
+        @Test func aParkedFolderIsReportedDeletedWithoutItsChildren() throws {
+            var oldDocs = metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true)
+            oldDocs.visitedDirectory = true
+            var oldFile = metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
+            oldFile.downloaded = true
+            var uploading = metadata("uploading", "draft.txt", at: filesUrl + "/dst/Docs")
+            uploading.status = Status.uploading.rawValue
+            var removed = metadata("removed", "removed.txt", at: filesUrl + "/dst/Docs")
+            removed.deleted = true
+            store(metadata("dst", "dst", at: filesUrl, directory: true), oldDocs, oldFile, uploading, removed)
+            let anchor = Date()
+
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+
+            #expect(manager.itemMetadata(ocId: "old-docs")?.fileName == "Docs\u{1}old-docs")
+            let pending = try #require(manager.pendingWorkingSetChanges(since: anchor))
+            #expect(pending.deleted.map(\.ocId).contains("old-docs"))
+            #expect(Set(pending.deleted.map(\.ocId)).isDisjoint(with: ["old-file", "uploading", "removed"]))
+        }
+
         /// A file with a pending upload moves along with its parked folder and keeps its status.
         @Test func aFileWithAPendingUploadMovesWithItsParkedFolder() {
             var pending = metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")

@@ -91,7 +91,8 @@ extension Enumerator {
             let pageWorkStart = pageWorkClock.now
 
             let cursor = paginationCursor(from: page)
-            let listingStart = cursor.index == 0 ? Date() : cursor.startedAt
+            // Rows a page writes carry a `syncTime` no earlier than this moment, even when the clock is set back meanwhile, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing.
+            var listingStart: Date? = cursor.index == 0 ? Date() : cursor.startedAt
 
             // Check server version to determine if pagination should be enabled.
             // Pagination was fixed in Nextcloud 31 (server bug: https://github.com/nextcloud/server/issues/53674)
@@ -119,6 +120,7 @@ extension Enumerator {
                     serverUrl,
                     pageSettings: pageSettings,
                     cachedSince: cachedSince,
+                    listingStart: listingStart,
                     account: account,
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
@@ -157,15 +159,63 @@ extension Enumerator {
                 return
             }
 
+            // A follow-up page carries a token of its own only when the server could not serve it from the cache its first page created and listed the directory again, and one requested without the token is listed again anyway. Its pages then come from two listings and a child can fall between them, so the listing concludes nothing.
+            let listedAgain = pageSettings?.page == nil || nextPage?.token.map { $0 != cursor.token } == true
+            if cursor.index > 0, listedAgain {
+                logger.info("Concluding no deletion: the server listed the directory again between pages.", [.url: serverUrl])
+                listingStart = nil
+            }
+
             let serverItemTotal = nextPage?.total ?? cursor.total
             // Cached follow-up pages omit X-NC-Paginate-Total; keep it so the stop check below still fires.
             nextPage?.total = serverItemTotal
-            nextPage?.startedAt = listingStart
+
+            // Counted as the server sent them: a second mount the read leaves out still filled the page. The target comes back on the first page only.
+            let entriesReturned = readResult.entriesListed ?? items.count + (cursor.index == 0 ? 1 : 0)
+
+            // A page the server did not fill is its own end-of-listing marker, and counting up to the total it reported
+            // says the same thing. Absent either, a missing next page says only that this response carried no pagination
+            // headers; the tail may still be there. Newer servers send a first page which the listing fills exactly without
+            // pagination headers; it is the whole listing, but looks the same as a page whose headers were lost on the way,
+            // so it concludes nothing either.
+            var listingReachedTheEnd = entriesReturned < pageItemCount
+
             if let pendingPage = nextPage, let serverItemTotal, pendingPage.index * pageItemCount >= serverItemTotal {
                 // Server will sometimes provide a valid next page data even though there are no
                 // items to enumerate anymore
                 logger.debug("No more items to enumerate, stopping paged enumeration.")
                 nextPage = nil
+                listingReachedTheEnd = true
+            }
+
+            // Every listing holds the directory itself on its first page, and pages short of the total the server reported lost entries on the way. A proxy's login page served with status 200 is read as a successful listing without a single entry.
+            let answeredWithoutEntry = cursor.index == 0 && entriesReturned == 0
+            let fellShortOfTheTotal = serverItemTotal.map { cursor.index * pageItemCount + entriesReturned < $0 } ?? false
+            if answeredWithoutEntry || fellShortOfTheTotal {
+                listingReachedTheEnd = false
+            }
+            let pageSummary = "page \(cursor.index) returned \(entriesReturned) of \(pageItemCount) entries, server total \(serverItemTotal.map(String.init) ?? "unknown")"
+
+            // The system takes a finished listing for the whole container and drops the children it did not return, which the store keeps.
+            if pageSettings != nil, answeredWithoutEntry || (nextPage == nil && fellShortOfTheTotal) {
+                logger.error("Finishing enumeration with an error: the listing stopped before the end the server reported.", [.url: serverUrl, .name: pageSummary])
+                observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
+                return
+            }
+            nextPage?.startedAt = listingStart
+
+            if pageSettings != nil, nextPage == nil, let listingStart {
+                if listingReachedTheEnd {
+                    dropChildrenNotListed(since: listingStart)
+                } else {
+                    logger.error(
+                        "Concluding no deletion: the listing stopped before the end the server reported.",
+                        [
+                            .url: serverUrl,
+                            .name: pageSummary
+                        ]
+                    )
+                }
             }
 
             logger.info(
@@ -210,24 +260,24 @@ extension Enumerator {
     ///
     /// The framework's default initial pages are not valid Nextcloud pagination tokens, so they —
     /// and any page that fails to decode — map to a fresh first-page cursor `(index: 0, total: nil,
-    /// page: nil, startedAt: nil)`. A decoded continuation returns its stored index, total and listing
-    /// start alongside the original page, which the server needs as the pagination token.
+    /// page: nil, startedAt: nil, token: nil)`. A decoded continuation returns what it stored, the token
+    /// the server issued among it, alongside the original page.
     ///
     private func paginationCursor(
         from page: NSFileProviderPage
-    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?) {
+    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?, token: String?) {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (index: 0, total: nil, page: nil, startedAt: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil, token: nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (index: 0, total: nil, page: nil, startedAt: nil)
+            return (index: 0, total: nil, page: nil, startedAt: nil, token: nil)
         }
 
-        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt)
+        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt, token: response.token)
     }
 
     ///
@@ -240,6 +290,21 @@ extension Enumerator {
             case 31: (capabilities.minor, capabilities.patch) >= (0, 11)
             case 32: (capabilities.minor, capabilities.patch) >= (0, 2)
             default: capabilities.major > 32
+        }
+    }
+
+    ///
+    /// Tombstone the stored children a complete paginated listing did not return.
+    ///
+    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
+    ///
+    private func dropChildrenNotListed(since listingStart: Date) {
+        guard let dropped = dbManager.deleteChildrenNotListed(of: serverUrl, account: account.ncKitAccount, since: listingStart) else {
+            return
+        }
+
+        if !dropped.isEmpty {
+            logger.info("Tombstoned the children a paginated listing no longer returned.", [.url: serverUrl, .name: "\(dropped.count)"])
         }
     }
 

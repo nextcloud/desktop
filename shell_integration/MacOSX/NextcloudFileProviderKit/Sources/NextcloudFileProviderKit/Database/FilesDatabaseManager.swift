@@ -1029,6 +1029,18 @@ public final class FilesDatabaseManager: Sendable {
                 // Writing other non-normal rows resets their state.
                 if existing.visitedDirectory == toWrite.visitedDirectory {
                     logger.debug("Skipping item metadata write; database already holds this remote state.", [.item: toWrite.ocId, .name: toWrite.fileName])
+
+                    // The row is not rewritten, but it was listed: a listing concludes about the
+                    // children it did not return by the stamp of the ones it did, so the stamp moves
+                    // on its own, and the reported mark moves with it.
+                    let unchangedRevision = try revision(ocId: toWrite.ocId, in: db)
+                    try ItemMetadataRecord
+                        .filter(key: toWrite.ocId)
+                        .updateAll(db, ItemMetadataRecord.Columns.syncTime.set(to: max(toWrite.syncTime, existing.syncTime).timeIntervalSinceReferenceDate))
+                    toWrite.syncTime = max(toWrite.syncTime, existing.syncTime)
+                    if let unchangedRevision {
+                        try carryReportedMark(ocId: toWrite.ocId, unchangedSince: unchangedRevision, in: db)
+                    }
                     return toWrite
                 }
 
@@ -1134,6 +1146,8 @@ public final class FilesDatabaseManager: Sendable {
         itemMetadata.updateLocation(serverUrl: newServerUrl, fileName: newFileName)
         itemMetadata.fileNameView = newFileName
         itemMetadata.lockToken = nil
+        // Stamped, so a listing of the new parent started before the move does not take the row for one it never returned.
+        itemMetadata.syncTime = Date()
 
         try itemMetadata.upsertRow(db)
 
@@ -1164,6 +1178,8 @@ public final class FilesDatabaseManager: Sendable {
                 metadata.fileName = newFileName
                 metadata.fileNameView = newFileName
                 metadata.lockToken = nil
+                // Stamped, so a listing of the new parent started before the move does not take the row for one it never returned.
+                metadata.syncTime = Date()
                 _ = try self.placeDirectory(metadata, in: db)
                 try self.insertItemMetadata(metadata, in: db)
                 guard !isCancelled() else { throw CancellationError() }
@@ -1344,17 +1360,9 @@ public final class FilesDatabaseManager: Sendable {
                 }
             }
 
-            // Look for deleted children recursively. A deleted directory whose name a live directory took was recreated: what is below the name now belongs to the new directory.
-            for deletedDirectory in deletedItems.filter(\.directory) {
-                let recreated = try ItemMetadataRecord
-                    .filter(
-                        ItemMetadataRecord.hasLocation(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName)
-                            && ItemMetadataRecord.Columns.directory == true
-                            && ItemMetadataRecord.Columns.deleted == false
-                            && ItemMetadataRecord.Columns.ocId != deletedDirectory.ocId
-                    )
-                    .fetchCount(db) > 0
-                guard !recreated else {
+            // Look for deleted children recursively. Only rows marked deleted themselves are reported, as a deletion keeps a pending upload live. A folder parked at a holding path keeps its children for the placement to come, so it is reported alone. A deleted directory whose name a live directory took was recreated: what is below the name now belongs to the new directory.
+            for deletedDirectory in deletedItems.filter(\.directory) where !deletedDirectory.isAtHoldingPath {
+                guard try !isRecreated(deletedDirectory, in: db) else {
                     continue
                 }
 
@@ -1363,6 +1371,7 @@ public final class FilesDatabaseManager: Sendable {
                     .filter(
                         ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
                             && ItemMetadataRecord.syncedAfter(date)
+                            && ItemMetadataRecord.Columns.deleted == true
                     )
                     .fetchRecords(db, logger: logger)
 

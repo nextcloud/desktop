@@ -199,10 +199,13 @@ extension FilesDatabaseManager {
                         continue
                     }
 
-                    try ItemMetadataRecord
+                    let stillDeleted = ItemMetadataRecord
                         .filter(key: deletion.ocId)
                         .filter(ItemMetadataRecord.Columns.deleted == true && ItemMetadataRecord.revisionColumn == revision)
-                        .deleteAll(db)
+                    for directory in try stillDeleted.filter(ItemMetadataRecord.Columns.directory == true).fetchRecords(db, logger: logger) {
+                        try removeRowsBelow(deletedDirectory: directory, in: db)
+                    }
+                    try stillDeleted.deleteAll(db)
                 }
             } else {
                 for chunk in deletions.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
@@ -265,6 +268,30 @@ extension FilesDatabaseManager {
         }
 
         return session
+    }
+
+    ///
+    /// Remove the rows below a deleted directory whose deletion the system accepted, as the system removes the contents of a deleted container itself.
+    ///
+    /// The rows the recursive tombstone keeps live are kept: uploads in transit, lock files of local origin and rows at a holding path. Nothing is removed below a parked directory or a location a live directory took since, as what is there belongs to the placement to come or to that directory.
+    ///
+    private func removeRowsBelow(deletedDirectory directory: ItemMetadataRecord, in db: Database) throws {
+        guard !directory.isAtHoldingPath, try !isRecreated(directory, in: db) else {
+            return
+        }
+
+        let removable = try ItemMetadataRecord
+            .filter(ItemMetadataRecord.Columns.account == directory.account)
+            .filter(ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true))
+            .filter(ItemMetadataRecord.Columns.status < Status.inUpload.rawValue)
+            .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
+            .fetchRecords(db, logger: logger)
+            .filter { !$0.isAtHoldingPath }
+            .map(\.ocId)
+
+        for chunk in removable.chunked(into: Self.inClauseChunkSize) {
+            try ItemMetadataRecord.filter(chunk.contains(ItemMetadataRecord.Columns.ocId)).deleteAll(db)
+        }
     }
 
     private func changeDeliveryItems(

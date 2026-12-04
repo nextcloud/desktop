@@ -607,7 +607,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     }
 
     /// A mount point read page by page keeps the permissions its parent listed, while a subfolder on the same page still takes the listed value.
-    func testHandlePagedReadResultsTargetDirectoryKeepsPermissionsListedByParent() {
+    func testHandlePagedReadResultsTargetDirectoryKeepsPermissionsListedByParent() throws {
         let dbManager = Self.dbManager
         let subfolder = MockRemoteItem(
             identifier: "subfolder",
@@ -641,9 +641,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(dbManager.itemMetadata(ocId: remoteFolder.identifier)?.permissions, "RMGCK", "The folder's own read must keep the permissions its parent listed.")
         XCTAssertEqual(dbManager.itemMetadata(ocId: subfolder.identifier)?.permissions, "RMGCK", "A listed subfolder must take the permissions from the listing.")
 
-        let firstWrite = dbManager.itemMetadata(ocId: remoteFolder.identifier)?.syncTime
+        let firstWrite = try XCTUnwrap(dbManager.itemMetadata(ocId: remoteFolder.identifier))
         _ = Enumerator.handlePagedReadResults(files: [ownRead, listedChild], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock())
-        XCTAssertEqual(dbManager.itemMetadata(ocId: remoteFolder.identifier)?.syncTime, firstWrite, "Re-reading an unchanged mount point must not rewrite its row.")
+        let secondWrite = try XCTUnwrap(dbManager.itemMetadata(ocId: remoteFolder.identifier))
+        XCTAssertTrue(secondWrite.isInSameDatabaseStoreableRemoteState(firstWrite), "Re-reading an unchanged mount point must not rewrite its row.")
+        XCTAssertEqual(secondWrite.permissions, "RMGCK", "The permissions its parent listed survive the second read.")
     }
 
     /// The root container has no parent listing, so a paged read of it must still store its own permissions.
@@ -2618,6 +2620,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
         remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
             .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        // A server which lists the folder again for every page issues a new token with each.
+        remoteInterface.omitsTokenOnFollowUpPages = false
 
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 
