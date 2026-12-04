@@ -31,11 +31,15 @@ QString processDescription(const pid_t pid)
 
 QString quitReasonDescription(NSAppleEventDescriptor *const reason)
 {
+    using namespace Qt::StringLiterals;
+
     if (reason == nil) {
         return QStringLiteral("none given");
     }
 
     switch (reason.typeCodeValue) {
+    case kAEQuitAll:
+        return u"QuitAll"_s;
     case kAELogOut:
         return QStringLiteral("LogOut");
     case kAEReallyLogOut:
@@ -69,8 +73,12 @@ QString quitRequestDescription(NSAppleEventDescriptor *const event)
     }
 
     const auto senderPid = [event attributeDescriptorForKeyword:keySenderPIDAttr].int32Value;
-    return QStringLiteral("quit Apple event from %1, reason: %2")
-        .arg(processDescription(senderPid), quitReasonDescription([event attributeDescriptorForKeyword:kAEQuitReason]));
+    auto *reason = [event paramDescriptorForKeyword:kAEQuitReason];
+    if (reason == nil) {
+        reason = [event attributeDescriptorForKeyword:kAEQuitReason];
+    }
+
+    return QStringLiteral("quit Apple event from %1, reason: %2").arg(processDescription(senderPid), quitReasonDescription(reason));
 }
 
 QString currentQuitRequestDescription()

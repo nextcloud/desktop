@@ -100,27 +100,37 @@ private Q_SLOTS:
 
     void testReceivedQuitAppleEventNamesSenderAndReason_data()
     {
-        QTest::addColumn<OSType>("reason");
+        using namespace Qt::StringLiterals;
+
+        QTest::addColumn<OSType>("parameterReason");
+        QTest::addColumn<OSType>("attributeReason");
         QTest::addColumn<QString>("expectedReason");
 
-        QTest::newRow("no reason") << noQuitReason << QStringLiteral("none given");
-        QTest::newRow("log out") << OSType{kAELogOut} << QStringLiteral("LogOut");
-        QTest::newRow("really log out") << OSType{kAEReallyLogOut} << QStringLiteral("ReallyLogOut");
-        QTest::newRow("show restart dialog") << OSType{kAEShowRestartDialog} << QStringLiteral("ShowRestartDialog");
-        QTest::newRow("restart") << OSType{kAERestart} << QStringLiteral("Restart");
-        QTest::newRow("show shutdown dialog") << OSType{kAEShowShutdownDialog} << QStringLiteral("ShowShutdownDialog");
-        QTest::newRow("shut down") << OSType{kAEShutDown} << QStringLiteral("ShutDown");
-        QTest::newRow("unknown reason") << unknownQuitReason << QStringLiteral("'abcd'");
+        QTest::newRow("no reason") << noQuitReason << noQuitReason << u"none given"_s;
+        QTest::newRow("log out attribute") << noQuitReason << OSType{kAELogOut} << u"LogOut"_s;
+        QTest::newRow("really log out attribute") << noQuitReason << OSType{kAEReallyLogOut} << u"ReallyLogOut"_s;
+        QTest::newRow("show restart dialog attribute") << noQuitReason << OSType{kAEShowRestartDialog} << u"ShowRestartDialog"_s;
+        QTest::newRow("restart attribute") << noQuitReason << OSType{kAERestart} << u"Restart"_s;
+        QTest::newRow("show shutdown dialog attribute") << noQuitReason << OSType{kAEShowShutdownDialog} << u"ShowShutdownDialog"_s;
+        QTest::newRow("shut down attribute") << noQuitReason << OSType{kAEShutDown} << u"ShutDown"_s;
+        QTest::newRow("unknown reason attribute") << noQuitReason << unknownQuitReason << u"'abcd'"_s;
+        QTest::newRow("really log out parameter") << OSType{kAEReallyLogOut} << noQuitReason << u"ReallyLogOut"_s;
+        QTest::newRow("quit all parameter") << OSType{kAEQuitAll} << noQuitReason << u"QuitAll"_s;
+        QTest::newRow("parameter takes precedence") << OSType{kAEReallyLogOut} << OSType{kAEShutDown} << u"ReallyLogOut"_s;
     }
 
     void testReceivedQuitAppleEventNamesSenderAndReason()
     {
-        QFETCH(OSType, reason);
+        QFETCH(OSType, parameterReason);
+        QFETCH(OSType, attributeReason);
         QFETCH(QString, expectedReason);
 
         const auto event = quitAppleEventToSelf();
-        if (reason != noQuitReason) {
-            [event setAttributeDescriptor:[NSAppleEventDescriptor descriptorWithTypeCode:reason] forKeyword:kAEQuitReason];
+        if (parameterReason != noQuitReason) {
+            [event setParamDescriptor:[NSAppleEventDescriptor descriptorWithEnumCode:parameterReason] forKeyword:kAEQuitReason];
+        }
+        if (attributeReason != noQuitReason) {
+            [event setAttributeDescriptor:[NSAppleEventDescriptor descriptorWithTypeCode:attributeReason] forKeyword:kAEQuitReason];
         }
 
         // Apple events sent to the current process are dispatched synchronously to its handler.
