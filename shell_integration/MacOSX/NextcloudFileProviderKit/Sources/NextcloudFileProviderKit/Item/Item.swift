@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import CryptoKit
 @preconcurrency import FileProvider
 import NextcloudKit
 import UniformTypeIdentifiers
@@ -123,7 +124,25 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         }
 
         let contentVersion = metadata.fileProviderContentVersion ?? metadata.etag
-        return NSFileProviderItemVersion(contentVersion: Data(contentVersion.utf8), metadataVersion: Data(metadataVersionString.utf8))
+        let attributes = Data(metadataVersionString.utf8)
+        // Hash variable-length fields to keep the file metadata version within File Provider's size limit.
+        let metadataVersion = metadata.directory ? attributes : locationMetadataVersion + Data(SHA256.hash(data: attributes))
+        return NSFileProviderItemVersion(
+            contentVersion: Data(contentVersion.utf8),
+            metadataVersion: metadataVersion
+        )
+    }
+
+    private var locationMetadataVersion: Data {
+        let relocation = metadata.uploadRecovery?.acceptedLocation?.relocationIdentifier?.uuidString ?? ""
+        let location = "\(parentItemIdentifier.rawValue)\0\(filename)\0\(relocation)"
+        let locationBytes = Data(location.precomposedStringWithCanonicalMapping.utf8)
+        return Data("nc-location-v1:".utf8) + Data(SHA256.hash(data: locationBytes))
+    }
+
+    func isBasedOnCurrentLocation(_ version: NSFileProviderItemVersion) -> Bool {
+        // Older versions carry no location prefix.
+        version.metadataVersion.starts(with: locationMetadataVersion)
     }
 
     public var filename: String {
