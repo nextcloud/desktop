@@ -30,6 +30,8 @@
 #include <QElapsedTimer>
 #include <QNetworkInformation>
 
+#include <optional>
+
 class QMessageBox;
 class QSystemTrayIcon;
 class QSocket;
@@ -84,6 +86,12 @@ public:
 
     bool event(QEvent *event) override;
 
+    /**
+     * Returns the paused state of all sync folders that a command-line option
+     * asks for: true for --pause, false for --resume, no value for any other option.
+     */
+    [[nodiscard]] static std::optional<bool> requestedSyncPausedForOption(const QString &option);
+
 public Q_SLOTS:
     // TODO: this should not be public
     void slotownCloudWizardDone(int);
@@ -129,6 +137,7 @@ private:
 
     void showMainDialogRemoteCommand();
     void parseOptionsRemoteCommand(const QStringList &options);
+    void applyRequestedSyncPaused();
 
     /**
      * Maybe a newer version of the client was used with this config file:
@@ -156,6 +165,7 @@ private:
     // options from command line:
     bool _showLogWindow = false;
     bool _quitInstance = false;
+    std::optional<bool> _requestedSyncPaused;
     QString _logFile;
     QString _logDir;
     int _logExpire = 0;

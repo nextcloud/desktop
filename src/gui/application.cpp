@@ -64,6 +64,8 @@
 
 #include <iostream>
 
+using namespace Qt::StringLiterals;
+
 class QSocket;
 
 namespace OCC {
@@ -77,6 +79,8 @@ static const char optionsC[] =
     "  --help, -h                       Show the available command-line options and exit.\n"
     "  --version, -v                    Show version information and exit.\n"
     "  --quit, -q                       Quit the running desktop client.\n"
+    "  --pause                          Pause synchronization of all folders.\n"
+    "  --resume                         Resume synchronization of all folders.\n"
     "  --confdir <directory>            Use a different configuration directory.\n"
     "  --background                     Start without opening the main dialog.\n"
     "  --set-language <language>        Save the interface language and exit.\n"
@@ -435,6 +439,7 @@ Application::Application(int &argc, char **argv)
 
     // create accounts and folders from a legacy desktop client or from the current config file
     setupAccountsAndFolders();
+    applyRequestedSyncPaused();
 
     if (AccountSetupCommandLineManager::instance()->isCommandLineParsed()) {
         if (!AccountSetupCommandLineManager::instance()->setupAccountFromCommandLine()) {
@@ -744,11 +749,13 @@ void Application::showMainDialogRemoteCommand()
 void Application::parseOptionsRemoteCommand(const QStringList &options)
 {
     _showLogWindow = false;
+    _requestedSyncPaused.reset();
     parseOptions(options);
     setupLogging();
     if (_showLogWindow) {
         _gui->slotToggleLogBrowser(); // _showLogWindow is set in parseOptions.
     }
+    applyRequestedSyncPaused();
     if (_quitInstance) {
         qApp->quit();
     }
@@ -1025,6 +1032,8 @@ void Application::parseOptions(const QStringList &options)
             break;
         } else if (option == QLatin1String("--quit") || option == QLatin1String("-q")) {
             _quitInstance = true;
+        } else if (const auto requestedSyncPaused = requestedSyncPausedForOption(option); requestedSyncPaused.has_value()) {
+            _requestedSyncPaused = requestedSyncPaused;
         } else if (option == QLatin1String("--logwindow") || option == QLatin1String("-l")) {
             _showLogWindow = true;
         } else if (option == QLatin1String("--logfile")) {
@@ -1131,6 +1140,27 @@ void Application::parseOptions(const QStringList &options)
     if (shouldExit) {
         std::exit(0);
     }
+}
+
+std::optional<bool> Application::requestedSyncPausedForOption(const QString &option)
+{
+    if (option == "--pause"_L1) {
+        return true;
+    }
+    if (option == "--resume"_L1) {
+        return false;
+    }
+    return {};
+}
+
+void Application::applyRequestedSyncPaused()
+{
+    if (!_requestedSyncPaused.has_value()) {
+        return;
+    }
+
+    qCInfo(lcApplication) << "Setting all sync folders paused from the command line:" << *_requestedSyncPaused;
+    FolderMan::instance()->setSyncPausedForAllFolders(*_requestedSyncPaused);
 }
 
 // Helpers for displaying messages. Note that there is no console on Windows.
