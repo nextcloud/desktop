@@ -34,7 +34,7 @@ private:
             QJsonObject{{u"ocs"_s,
                          QJsonObject{
                              {u"meta"_s, QJsonObject{{u"statuscode"_s, 100}}},
-                             {u"data"_s, QJsonObject{{u"name"_s, name}, {u"path"_s, u"/alice/files/Shared reports/"_s + name}, {u"owner"_s, u"bob"_s}}},
+                             {u"data"_s, QJsonObject{{u"name"_s, name}, {u"path"_s, u"/alice/files/Shared reports/%1"_s.arg(name)}, {u"owner"_s, u"bob"_s}}},
                          }}}};
     }
 
