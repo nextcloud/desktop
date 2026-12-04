@@ -458,7 +458,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
                 dbManager: dbManager
             )
             XCTAssertNil(reported)
-            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
             XCTAssertNil(retryRemote.lastMoveRemotePathSource)
             XCTAssertEqual(retryRemote.uploadOperationCount, 0)
         }

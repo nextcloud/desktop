@@ -546,7 +546,9 @@ public extension Item {
     ) async -> (Item?, Error?) {
         let changesRemoteItem = !changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])
         if changesRemoteItem, !dbManager.beginItemModification(ocId: itemIdentifier.rawValue) {
-            return (nil, NSFileProviderError(.cannotSynchronize))
+            // File Provider retries this error without waiting for a domain signal.
+            let cancelled = progress.isCancelled || Task.isCancelled
+            return (nil, CocoaError(cancelled ? .userCancelled : .fileWriteUnknown))
         }
         defer {
             if changesRemoteItem {

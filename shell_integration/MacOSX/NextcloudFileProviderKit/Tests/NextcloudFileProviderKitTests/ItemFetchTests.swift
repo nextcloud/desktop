@@ -1550,6 +1550,65 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    func testEditCanRetryAfterParentFetchReleasesChild() async throws {
+        let (parent, downloadRemote, directory) = makeFetchItem(directory: true)
+        let child = try XCTUnwrap(directory.children.first)
+        let dbManager = Self.dbManager
+        let original = child.toNKFile().toItemMetadata()
+        dbManager.addItemMetadata(original)
+        defer { removeDownloadedDirectory(remoteInterface: downloadRemote) }
+
+        let editRemote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let item = Item(
+            metadata: original,
+            parentItemIdentifier: parent.itemIdentifier,
+            account: Self.account,
+            remoteInterface: editRemote,
+            dbManager: dbManager
+        )
+        let newName = "renamed.txt"
+        var renamed = original
+        renamed.apply(fileName: newName)
+        let target = Item(
+            metadata: renamed,
+            parentItemIdentifier: parent.itemIdentifier,
+            account: Self.account,
+            remoteInterface: editRemote,
+            dbManager: dbManager
+        )
+
+        let attempted = expectation(description: "Edit attempted during child download")
+        let childName = child.name
+        downloadRemote.downloadHandler = { [weak downloadRemote] in
+            guard downloadRemote?.downloadDestinationURL?.lastPathComponent == childName else { return }
+            let (modified, error) = await item.modify(
+                itemTarget: target,
+                changedFields: [.filename],
+                contents: nil,
+                dbManager: dbManager
+            )
+            XCTAssertNil(modified)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertNil(editRemote.lastMoveRemotePathSource)
+            attempted.fulfill()
+        }
+
+        let (url, _, fetchError) = await parent.fetchContents(dbManager: dbManager)
+        XCTAssertNotNil(url)
+        XCTAssertNil(fetchError)
+        await fulfillment(of: [attempted], timeout: TimeInterval(asyncTestTimeout.components.seconds))
+
+        let (modified, retryError) = await item.modify(
+            itemTarget: target,
+            changedFields: [.filename],
+            contents: nil,
+            dbManager: dbManager
+        )
+        XCTAssertNil(retryError)
+        XCTAssertEqual(modified?.filename, newName)
+        XCTAssertEqual(child.name, newName)
+    }
+
     func testDirectoryFetchRetriesAListingOvertakenByAnUpload() async throws {
         try await assertDirectoryFetchRetriesListingAfterUpload(directoryMoves: false)
     }
