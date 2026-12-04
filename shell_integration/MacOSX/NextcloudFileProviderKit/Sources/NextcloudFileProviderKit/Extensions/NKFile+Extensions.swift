@@ -24,16 +24,26 @@ extension NKFile {
 
         // Support for finding the correct filename for e2ee files should go here
 
-        // Don't ask me why, NextcloudKit renames and moves the root folder details
-        // Also don't ask me why, but, NextcloudKit marks the NKFile for this as not a directory
         let rootServerUrl = urlBase + Account.webDavFilesUrlSuffix + userId
-        // Behind a webroot, NextcloudKit leaves the files root as a directory named after the user, at the path its parser returns, which the root's children carry.
-        let listedRootServerUrl = fileName == userId ? Account.davResponseForms(of: rootServerUrl, below: urlBase).first { $0 == "\(serverUrl)/\(fileName)" } : nil
-        let rootRequiresFixup = listedRootServerUrl != nil || serverUrl == rootServerUrl && fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
+        let rootFileName = NextcloudKit.shared.nkCommonInstance.rootFileName
+        let hasSyntheticRootName = fileName == rootFileName
+        let hasLegacyRootName = fileName.utf8.elementsEqual(userId.utf8)
+
+        // Keep the DAV parser's URL for the root so it matches the parent URL of its children.
+        let listedRootServerUrl: String? = if hasSyntheticRootName || hasLegacyRootName {
+            Account.davResponseForms(of: rootServerUrl, below: urlBase).first { root in
+                let matchesSyntheticRoot = hasSyntheticRootName && root.utf8.elementsEqual(serverUrl.utf8)
+                let matchesLegacyRoot = hasLegacyRootName && root.utf8.elementsEqual("\(serverUrl)/\(fileName)".utf8)
+                return matchesSyntheticRoot || matchesLegacyRoot
+            }
+        } else {
+            nil
+        }
+        let rootRequiresFixup = listedRootServerUrl != nil
         let ocId = rootRequiresFixup ? NSFileProviderItemIdentifier.rootContainer.rawValue : ocId
-        let directory = rootRequiresFixup ? true : directory
-        let itemServerUrl = rootRequiresFixup ? listedRootServerUrl ?? rootServerUrl : serverUrl
-        let itemFileName = rootRequiresFixup ? NextcloudKit.shared.nkCommonInstance.rootFileName : fileName
+        let directory = rootRequiresFixup || directory
+        let itemServerUrl = listedRootServerUrl ?? serverUrl
+        let itemFileName = rootRequiresFixup ? rootFileName : fileName
 
         return SendableItemMetadata(
             ocId: ocId,
