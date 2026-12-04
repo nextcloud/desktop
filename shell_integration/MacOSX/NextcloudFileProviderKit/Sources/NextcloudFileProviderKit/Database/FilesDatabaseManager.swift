@@ -91,7 +91,8 @@ public final class FilesDatabaseManager: Sendable {
         operation: DownloadOperation,
         etag: String,
         remotePath: String,
-        wasDeleted: Bool
+        wasDeleted: Bool,
+        abandonedUpload: SendableItemMetadata?
     )
 
     let logger: FileProviderLogger
