@@ -612,6 +612,14 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         try await assertAcceptedUploadMoveRetry(.replayAfterLocalMoveBack)
     }
 
+    func testAcceptedUploadRetryKeepsLocalMoveAfterInterruptedUpload() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAfterInterruptedUploadLocalMove)
+    }
+
+    func testAcceptedUploadRetryKeepsReconciledMoveAfterInterruptedUpload() async throws {
+        try await assertAcceptedUploadMoveRetry(.replayAfterInterruptedUploadReconciledMove)
+    }
+
     func testNewMoveCanReturnToAcceptedDestinationWithIdenticalContents() async throws {
         try await assertAcceptedUploadMoveRetry(.moveBackWithAcceptedContents)
     }
@@ -657,6 +665,8 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         case replayWithNewerContents
         case replayAtOriginalSource
         case replayAfterLocalMoveBack
+        case replayAfterInterruptedUploadLocalMove
+        case replayAfterInterruptedUploadReconciledMove
         case moveBackWithAcceptedContents
         case moveBackWithNewerContents
         case renameOnly
@@ -729,32 +739,54 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             ))
         }
 
+        let resumesInterruptedUpload = moveRequest == .replayAfterInterruptedUploadLocalMove
+            || moveRequest == .replayAfterInterruptedUploadReconciledMove
+        if resumesInterruptedUpload {
+            // Persist an attempt whose process stopped before sending its replacement PUT.
+            accepted = try XCTUnwrap(dbManager.setStatusForItemMetadata(
+                accepted,
+                status: .uploading,
+                replacingVerifiedUpload: true
+            ))
+            XCTAssertEqual(accepted.status, Status.uploading.rawValue)
+            XCTAssertTrue(accepted.awaitsUploadVerification)
+        }
+
+        let databaseURL = try XCTUnwrap(dbManager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseURL.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock()
+        )
         let acceptedETag = "accepted-etag"
         remoteItem.versionIdentifier = acceptedETag
         let otherClient = MockRemoteInterface(account: account, rootItem: rootItem)
-        let returnsToOriginalSource = moveRequest == .replayAtOriginalSource || moveRequest == .replayAfterLocalMoveBack
+        let movesBackLocally = moveRequest == .replayAfterLocalMoveBack || moveRequest == .replayAfterInterruptedUploadLocalMove
+        let returnsToOriginalSource = moveRequest == .replayAtOriginalSource || movesBackLocally || resumesInterruptedUpload
         let relocatedPath = returnsToOriginalSource ? original.remotePath() : account.davFilesUrl + "/server-relocated.txt"
-        if moveRequest == .replayAfterLocalMoveBack {
+        if movesBackLocally {
             let itemAtTarget = Item(
                 metadata: accepted,
                 parentItemIdentifier: originalTarget.parentItemIdentifier,
                 account: account,
                 remoteInterface: otherClient,
-                dbManager: dbManager
+                dbManager: reopened
             )
             let (moved, moveError) = await itemAtTarget.modify(
                 itemTarget: originalItem,
                 baseVersion: itemAtTarget.itemVersion,
                 changedFields: [.filename, .parentItemIdentifier],
                 contents: nil,
-                dbManager: dbManager
+                dbManager: reopened
             )
             XCTAssertNil(moveError)
             let movedMetadata = try XCTUnwrap(moved?.metadata)
             XCTAssertEqual(movedMetadata.remotePath(), relocatedPath)
+            XCTAssertEqual(movedMetadata.status, Status.uploadError.rawValue)
             XCTAssertEqual(otherClient.lastMoveIfMatchHeader, "\"\(acceptedETag)\"")
-            dbManager.renameItemMetadata(ocId: original.ocId, newServerUrl: original.serverUrl, newFileName: original.fileName)
-            XCTAssertEqual(dbManager.itemMetadata(ocId: original.ocId)?.session, movedMetadata.session)
+            reopened.renameItemMetadata(ocId: original.ocId, newServerUrl: original.serverUrl, newFileName: original.fileName)
+            XCTAssertEqual(reopened.itemMetadata(ocId: original.ocId)?.session, movedMetadata.session)
         } else {
             let (_, _, moveError) = await otherClient.move(
                 remotePathSource: target.remotePath(),
@@ -762,6 +794,17 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
                 account: account
             )
             XCTAssertEqual(moveError, .success)
+            if moveRequest == .replayAfterInterruptedUploadReconciledMove {
+                let moved = try await reopened.reconcileCompletedMove(
+                    ocId: original.ocId,
+                    sourcePath: target.remotePath(),
+                    newServerUrl: original.serverUrl,
+                    newFileName: original.fileName,
+                    isCancelled: { false }
+                )
+                XCTAssertEqual(moved.remotePath(), relocatedPath)
+                XCTAssertEqual(moved.status, Status.uploadError.rawValue)
+            }
         }
         remoteInterface.downloadError = nil
         let read = await Enumerator.readServerUrl(
@@ -774,13 +817,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
         XCTAssertNil(read.error)
 
-        let databaseURL = try XCTUnwrap(dbManager.databaseURL)
-        let reopened = try FilesDatabaseManager(
-            account: account,
-            databaseDirectory: databaseURL.deletingLastPathComponent(),
-            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
-            log: FileProviderLogMock()
-        )
         let currentItem = await Item.storedItem(
             identifier: originalItem.itemIdentifier,
             account: account,
@@ -916,11 +952,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(stored.etag, moveRequest == .renameOnly ? original.etag : acceptedETag)
         XCTAssertEqual(remoteInterface.lastMoveRemotePathSource, replaysAcceptedMove ? original.remotePath() : relocatedPath)
         XCTAssertEqual(remoteInterface.lastMoveIfMatchHeader, replaysAcceptedMove ? nil : "\"\(acceptedETag)\"")
-        let expectedDownloads = switch moveRequest {
-            case .renameOnly: 1
-            case .replay, .legacyReplay, .replayWithNewerContents, .replayAtOriginalSource, .replayAfterLocalMoveBack: 2
-            default: 3
-        }
+        let expectedDownloads = moveRequest == .renameOnly ? 1 : (replaysAcceptedMove ? 2 : 3)
         XCTAssertEqual(remoteInterface.downloadOperationCount, expectedDownloads)
         XCTAssertEqual(remoteInterface.uploadOperationCount, sendsNewerContents ? 2 : 1)
         if sendsNewerContents {

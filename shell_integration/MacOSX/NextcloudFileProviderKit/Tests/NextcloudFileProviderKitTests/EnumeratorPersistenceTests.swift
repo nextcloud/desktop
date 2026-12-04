@@ -1361,7 +1361,8 @@ struct EnumeratorPersistenceTests {
         #expect(file.data == newerBytes)
     }
 
-    @Test func interruptedSupersedingUploadCanVerifyTheAcceptedEditAfterReopening() async throws {
+    @Test(arguments: [false, true])
+    func interruptedSupersedingUploadCanVerifyTheAcceptedEditAfterReopening(serverRenamedFile: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Accepted edit".utf8)
         let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
@@ -1386,10 +1387,38 @@ struct EnumeratorPersistenceTests {
         )
         remote.downloadError = nil
 
-        let (reported, error) = try await uploadEdit(metadata: interrupted, contents: contents, modifiedAt: modifiedAt, database: reopened)
+        if serverRenamedFile {
+            let destination = folder.remotePath + "/relocated.txt"
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: file.remotePath,
+                remotePathDestination: destination,
+                account: account
+            )
+            try #require(moveError == .success)
+
+            do {
+                try #require(manager.beginItemModification(ocId: interrupted.ocId))
+                defer { manager.endItemModification(ocId: interrupted.ocId) }
+                let activeRead = await readFile(database: reopened)
+                #expect(activeRead.error == nil)
+                #expect(reopened.itemMetadata(ocId: interrupted.ocId) == interrupted)
+            }
+
+            let read = await readFile(database: reopened)
+            #expect(read.error == nil)
+            let relocated = try #require(read.changes?.updated.first)
+            #expect(relocated.remotePath() == destination)
+            #expect(relocated.status == Status.uploadError.rawValue)
+            #expect(relocated.acceptedUploadDigest == interrupted.acceptedUploadDigest)
+            #expect(relocated.session != interrupted.session)
+        }
+
+        let current = try #require(reopened.itemMetadata(ocId: interrupted.ocId))
+        let (reported, error) = try await uploadEdit(metadata: current, contents: contents, modifiedAt: modifiedAt, database: reopened)
 
         #expect(error == nil)
         #expect(reported?.metadata.etag == "file-v2")
+        #expect(reported?.metadata.remotePath() == file.remotePath)
         #expect(reopened.itemMetadata(ocId: original.ocId)?.status == Status.normal.rawValue)
         #expect(remote.uploadOperationCount == 1)
     }
@@ -1515,12 +1544,12 @@ struct EnumeratorPersistenceTests {
         )
     }
 
-    private func readFile() async -> RemoteReadResult {
+    private func readFile(database: FilesDatabaseManager? = nil) async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             file.remotePath,
             account: account,
             remoteInterface: remote,
-            dbManager: manager,
+            dbManager: database ?? manager,
             depth: .target,
             log: FileProviderLogMock()
         )

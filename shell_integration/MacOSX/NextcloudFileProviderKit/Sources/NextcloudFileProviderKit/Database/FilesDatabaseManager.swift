@@ -593,15 +593,20 @@ public final class FilesDatabaseManager: Sendable {
             return nil
         }
 
-        guard existing.status == Status.uploadError.rawValue,
-              existing.hasPendingUpload,
+        guard existing.hasPendingUpload,
               existing.account == incoming.account,
               !existing.directory,
               !incoming.directory,
               !existing.hasSameLocation(as: incoming)
         else { return nil }
 
+        let isAbandonedVerification = existing.status == Status.uploading.rawValue
+            && existing.awaitsUploadVerification
+            && !hasActiveItemModification(ocId: existing.ocId)
+        guard existing.status == Status.uploadError.rawValue || isAbandonedVerification else { return nil }
+
         var relocated = existing
+        relocated.status = Status.uploadError.rawValue
         if let recovery = existing.uploadRecovery {
             let legacyLocation: UploadRecovery.Location?
             if case .legacyVerification = recovery {
@@ -912,6 +917,10 @@ public final class FilesDatabaseManager: Sendable {
     /// Keep ownership across the MOVE and PUT in a combined edit, before any network side effects.
     func beginItemModification(ocId: String) -> Bool {
         Self.itemModifications.withLock { $0[storeIdentity, default: []].insert(ocId).inserted }
+    }
+
+    private func hasActiveItemModification(ocId: String) -> Bool {
+        Self.itemModifications.withLock { $0[storeIdentity]?.contains(ocId) == true }
     }
 
     func endItemModification(ocId: String) {
@@ -1314,10 +1323,11 @@ public final class FilesDatabaseManager: Sendable {
         let oldFileName = itemMetadata.fileName
         let oldServerUrl = itemMetadata.serverUrl
 
-        if itemMetadata.status == Status.uploadError.rawValue,
-           !itemMetadata.hasSameRemotePath(as: newServerUrl + "/" + newFileName),
+        if !itemMetadata.hasSameRemotePath(as: newServerUrl + "/" + newFileName),
+           itemMetadata.awaitsUploadVerification,
            let session = itemMetadata.uploadRecovery?.sessionAfterRelocation()
         {
+            itemMetadata.status = Status.uploadError.rawValue
             itemMetadata.session = session
         }
         itemMetadata.updateLocation(serverUrl: newServerUrl, fileName: newFileName)
@@ -1349,9 +1359,10 @@ public final class FilesDatabaseManager: Sendable {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
 
-                if metadata.status == Status.uploadError.rawValue,
+                if metadata.awaitsUploadVerification,
                    let session = metadata.uploadRecovery?.sessionAfterRelocation()
                 {
+                    metadata.status = Status.uploadError.rawValue
                     metadata.session = session
                 }
                 metadata.serverUrl = newServerUrl
