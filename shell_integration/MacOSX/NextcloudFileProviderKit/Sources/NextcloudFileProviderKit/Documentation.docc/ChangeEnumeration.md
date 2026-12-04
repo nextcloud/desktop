@@ -121,7 +121,8 @@ row carries a mark and the snapshot differs from the stored state. The snapshot
 was the stored state when the batch was derived, so the stored state is newer.
 When the framework received it, the snapshot would overwrite it; when it did
 not, the row's mark is below its revision, and the derivation reports the
-stored state once its stamp is after the anchor.
+stored state once its stamp is after the anchor. A buffered deletion is left
+out when its row is live again.
 
 A write which changes state the framework must learn about through
 enumeration therefore stamps a `syncTime` after the anchor, as the lock state

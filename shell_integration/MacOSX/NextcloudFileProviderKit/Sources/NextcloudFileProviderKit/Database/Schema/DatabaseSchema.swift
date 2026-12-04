@@ -200,6 +200,7 @@ enum DatabaseSchema {
                 table.column("sequence", .integer).notNull()
                 table.column("metadataData", .blob).notNull()
                 table.column("deleted", .boolean).notNull().defaults(to: false)
+                table.column("revision", .integer)
                 table.primaryKey(["sessionId", "sequence"])
             }
 
