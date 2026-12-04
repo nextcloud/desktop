@@ -410,6 +410,14 @@ IF( APPLE )
         socketapi/socketapi_mac.mm
         APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc
     )
+    if(BUILD_MACOS_APP_INTENTS)
+        list(APPEND client_SRCS
+            macOS/syncintents.h
+            macOS/syncintents.cpp
+            macOS/syncintentsbridge.h
+            macOS/syncintentsbridge.mm)
+        set_property(SOURCE macOS/syncintentsbridge.mm APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
+    endif()
     if (BUILD_FILE_PROVIDER_MODULE)
         list(APPEND client_SRCS
             # XPC Protocol files from shell_integration/MacOSX/NextcloudIntegration/
@@ -763,6 +771,14 @@ target_link_libraries(nextcloud PRIVATE
     nextcloudGuiSharingplugin
 )
 target_compile_definitions(nextcloud PRIVATE QT_NO_KEYWORDS)
+
+if(APPLE AND BUILD_MACOS_APP_INTENTS)
+    cmake_policy(SET CMP0157 NEW)
+    enable_language(Swift)
+    include(AppleAppIntents)
+    add_subdirectory(macOS/appintents)
+    add_app_intents(nextcloud nextcloudAppIntents)
+endif()
 
 if(TARGET PkgConfig::CLOUDPROVIDERS)
     message("Building with libcloudproviderssupport")
