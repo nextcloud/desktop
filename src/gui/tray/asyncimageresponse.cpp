@@ -11,8 +11,10 @@
 #include <QMimeDatabase>
 #include <QPainter>
 #include <QSvgRenderer>
+#include <QUrlQuery>
 
 #include "accountmanager.h"
+#include "common/utility.h"
 
 using namespace Qt::StringLiterals;
 
@@ -87,15 +89,37 @@ void AsyncImageResponse::processNextImage()
     OCC::AccountPtr accountInRequestedServer = nullptr;
 
     const auto accountsList = OCC::AccountManager::instance()->accounts();
-    for (const auto &account : accountsList) {
-        if (account && account->account() && imagePath.startsWith(account->account()->url().toString())) {
-           accountInRequestedServer = account->account();
-           break;
+    auto iconUrl = QUrl(imagePath);
+    if (imagePath.startsWith(u"file-preview/"_s)) {
+        const auto parts = imagePath.split(u'/');
+        if (parts.size() == 3 && !parts[1].isEmpty() && !parts[2].isEmpty()) {
+            for (const auto &state : accountsList) {
+                if (state && state->account() && state->account()->id() == parts[1]) {
+                    accountInRequestedServer = state->account();
+                    break;
+                }
+            }
+            if (accountInRequestedServer) {
+                constexpr auto thumbnailPixelSize = 256;
+                const auto size = QString::number(thumbnailPixelSize);
+                QUrlQuery query;
+                query.addQueryItem(u"fileId"_s, parts[2]);
+                query.addQueryItem(u"x"_s, size);
+                query.addQueryItem(u"y"_s, size);
+                query.addQueryItem(u"a"_s, u"true"_s);
+                iconUrl = OCC::Utility::concatUrlPath(accountInRequestedServer->url(), u"index.php/core/preview"_s, query);
+            }
+        }
+    } else {
+        for (const auto &account : accountsList) {
+            if (account && account->account() && imagePath.startsWith(account->account()->url().toString())) {
+                accountInRequestedServer = account->account();
+                break;
+            }
         }
     }
 
     if (accountInRequestedServer) {
-        const QUrl iconUrl(_imagePaths.at(_index));
         if (iconUrl.isValid() && !iconUrl.scheme().isEmpty()) {
             // fetch the remote resource in the thread of the account (or rather its QNAM)
             // for some reason trying to use `accountInRequestedServer` causes clang 21 to crash for me :(
