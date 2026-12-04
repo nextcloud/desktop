@@ -44,6 +44,14 @@ struct EnumeratedDirectoryReconciliationTests {
         recorder.record(on: remoteInterface)
     }
 
+    /// A mock server which paginates, of the first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
+    private func makePaginatingInterface() -> MockRemoteInterface {
+        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        return paginating
+    }
+
     private func makeFolder(_ name: String, in parent: MockRemoteItem) -> MockRemoteItem {
         let folder = MockRemoteItem(
             identifier: name, versionIdentifier: "\(name)-v1", name: name, remotePath: parent.remotePath + "/" + name, directory: true,
@@ -181,8 +189,7 @@ struct EnumeratedDirectoryReconciliationTests {
     }
 
     @Test func aDirectoryWhoseStoredStateMovedOnWhileItsPagesWereReadIsLeftToTheScan() async throws {
-        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
-        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let paginating = makePaginatingInterface()
         let p = makeFolder("p", in: rootItem)
         let x = makeFolder("x", in: p)
         for index in 0 ..< 7 {
@@ -276,8 +283,7 @@ struct EnumeratedDirectoryReconciliationTests {
     }
 
     @Test func aListingWhoseCleanupFailedReconcilesNothing() async throws {
-        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
-        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let paginating = makePaginatingInterface()
         let folder = makeFolder("folder", in: rootItem)
         for index in 0 ..< 4 {
             makeFile("f\(index)", in: folder)
@@ -364,8 +370,7 @@ struct EnumeratedDirectoryReconciliationTests {
     }
 
     @Test func aDirectoryMovedWhileItsPagesWereReadIsLeftToTheScan() async throws {
-        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
-        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let paginating = makePaginatingInterface()
         let x = makeFolder("x", in: rootItem)
         for index in 0 ..< 7 {
             makeFile("f\(index)", in: x)
@@ -394,8 +399,7 @@ struct EnumeratedDirectoryReconciliationTests {
     }
 
     @Test func aFirstVisitWhoseListingStopsAfterItsFirstPageLeavesTheAncestorsToTheScan() async throws {
-        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
-        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let paginating = makePaginatingInterface()
         let a = makeFolder("a", in: rootItem)
         let b = makeFolder("b", in: a)
         for index in 0 ..< 7 {
@@ -420,8 +424,7 @@ struct EnumeratedDirectoryReconciliationTests {
     }
 
     @Test func aPaginatedEnumerationReconcilesOnItsLastPage() async throws {
-        let paginating = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
-        paginating.capabilities = paginating.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+        let paginating = makePaginatingInterface()
         let folder = makeFolder("folder", in: rootItem)
         for index in 0 ..< 7 {
             makeFile("f\(index)", in: folder)
