@@ -22,6 +22,12 @@ class TestFinderSyncServiceBranding : public QObject
 {
     Q_OBJECT
 
+    enum class FailureMode {
+        Disabled,
+        SocketDestroyed,
+        ServiceDestroyed,
+    };
+
     QTemporaryDir configDirectory;
 
 private Q_SLOTS:
@@ -34,22 +40,24 @@ private Q_SLOTS:
 
     void errorsUseConfiguredApplicationDomain_data()
     {
-        QTest::addColumn<bool>("queuedOwnerDestroyed");
+        QTest::addColumn<FailureMode>("failureMode");
         QTest::addColumn<bool>("menuRequest");
-        QTest::newRow("immediate status") << false << false;
-        QTest::newRow("immediate menu") << false << true;
-        QTest::newRow("queued status") << true << false;
-        QTest::newRow("queued menu") << true << true;
+        QTest::newRow("disabled status") << FailureMode::Disabled << false;
+        QTest::newRow("disabled menu") << FailureMode::Disabled << true;
+        QTest::newRow("stopped socket status") << FailureMode::SocketDestroyed << false;
+        QTest::newRow("stopped socket menu") << FailureMode::SocketDestroyed << true;
+        QTest::newRow("destroyed service status") << FailureMode::ServiceDestroyed << false;
+        QTest::newRow("destroyed service menu") << FailureMode::ServiceDestroyed << true;
     }
 
     void errorsUseConfiguredApplicationDomain()
     {
-        QFETCH(bool, queuedOwnerDestroyed);
+        QFETCH(FailureMode, failureMode);
         QFETCH(bool, menuRequest);
-        OCC::SocketApi socketApi;
         auto service = std::make_unique<OCC::Mac::FinderSyncService>();
-        if (queuedOwnerDestroyed) {
-            service->setSocketApi(&socketApi);
+        auto socketApi = std::make_unique<OCC::SocketApi>();
+        if (failureMode != FailureMode::Disabled) {
+            service->setSocketApi(socketApi.get());
         }
         const auto delegate = (__bridge id<FinderSyncAppProtocol>)service->delegate();
         __block auto callbackCount = 0;
@@ -66,11 +74,14 @@ private Q_SLOTS:
         } else {
             [delegate retrieveFileStatusForPath:@"/outside-sync-root" completionHandler:^(NSString *status, NSError *error) { reply(status, error); }];
         }
-        QCOMPARE(callbackCount, queuedOwnerDestroyed ? 0 : 1);
-        if (queuedOwnerDestroyed) {
+        QCOMPARE(callbackCount, 0);
+        if (failureMode == FailureMode::ServiceDestroyed) {
             service.reset();
-            QTRY_COMPARE(callbackCount, 1);
+        } else if (failureMode == FailureMode::SocketDestroyed) {
+            socketApi.reset();
+            service->setSocketApi(nullptr);
         }
+        QTRY_COMPARE(callbackCount, 1);
         QCoreApplication::processEvents();
         QCOMPARE(callbackCount, 1);
     }

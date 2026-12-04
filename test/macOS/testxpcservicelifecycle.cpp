@@ -88,7 +88,7 @@ private Q_SLOTS:
                                   QCOMPARE(error.code, 1);
                                   QCOMPARE(QString::fromNSString(error.domain), QString::fromLatin1(APPLICATION_REV_DOMAIN ".FinderSyncService"));
                               }];
-            QVERIFY(completed);
+            QTRY_VERIFY(completed);
         }
         QVERIFY(weakDelegate == nil);
     }
@@ -170,7 +170,7 @@ private Q_SLOTS:
         QTRY_VERIFY(completed);
     }
 
-    void destroyingQueuedReplyContextReleasesItsCapture()
+    void replyAfterTeardownReleasesItsCapture()
     {
         __weak id weakToken = nil;
         __block auto completed = false;
@@ -182,14 +182,20 @@ private Q_SLOTS:
             weakToken = token;
             const auto delegate = (__bridge id<FinderSyncAppProtocol>)service->delegate();
             [delegate retrieveFileStatusForPath:@"/outside-sync-root"
-                              completionHandler:^(NSString *, NSError *) {
+                              completionHandler:^(NSString *status, NSError *error) {
                                   QVERIFY(token != nil);
+                                  QVERIFY(status == nil);
+                                  QVERIFY(error != nil);
                                   completed = true;
                               }];
             service.reset();
             socketApi.reset();
         }
         QVERIFY(!completed);
+        QVERIFY(weakToken != nil);
+        @autoreleasepool {
+            QTRY_VERIFY(completed);
+        }
         QVERIFY(weakToken == nil);
     }
 

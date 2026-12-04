@@ -9,9 +9,10 @@
 #import <Foundation/Foundation.h>
 #import "../../../shell_integration/MacOSX/NextcloudIntegration/FinderSyncExt/Services/FinderSyncAppProtocol.h"
 
+#include <QBuffer>
+#include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QMetaObject>
-#include <QBuffer>
 #include <QPointer>
 
 // Note: SocketApi is NOT socket-specific - it's the core business logic class that handles
@@ -32,6 +33,11 @@ Q_LOGGING_CATEGORY(lcMacFinderSyncService, "nextcloud.gui.macfindersyncservice",
 // SocketApi handlers require a listener and write output via sendMessage()
 namespace {
 NSString *const finderSyncServiceErrorDomain = @APPLICATION_REV_DOMAIN ".FinderSyncService";
+
+NSError *finderSyncUnavailableError()
+{
+    return [NSError errorWithDomain:finderSyncServiceErrorDomain code:1 userInfo:@{NSLocalizedDescriptionKey : @"File manager integration is unavailable"}];
+}
 
 class ResponseCapturingListener : public OCC::SocketListener
 {
@@ -65,27 +71,13 @@ public:
     const auto qPath = QString::fromNSString(path);
     qCDebug(OCC::lcMacFinderSyncService) << "FinderSync requesting file status for:" << qPath;
 
-    // Store socketApi pointer after null check to prevent TOCTOU race
-    auto *socketApi = _service ? _service->socketApi() : nullptr;
-    if (!socketApi) {
-        NSError *error = [NSError errorWithDomain:finderSyncServiceErrorDomain
-                                             code:1
-                                         userInfo:@{NSLocalizedDescriptionKey: @"SocketApi not available"}];
-        completionHandler(nil, error);
-        return;
-    }
-
-    // The queued lambda owns the copied reply until it runs or its context is destroyed.
     void (^copiedHandler)(NSString *, NSError *) = [completionHandler copy];
 
-    // Use QMetaObject::invokeMethod to call on the correct thread
-    QMetaObject::invokeMethod(socketApi, [service = QPointer<OCC::Mac::FinderSyncService>(_service), qPath, copiedHandler]() {
+    // XPC callbacks run off the Qt thread, and the socket API can stop before the request runs.
+    const auto replyOnQtThread = [service = QPointer<OCC::Mac::FinderSyncService>(_service), qPath, copiedHandler] {
         auto handler = copiedHandler;
-        if (!service) {
-            handler(nil,
-                    [NSError errorWithDomain:finderSyncServiceErrorDomain
-                                        code:1
-                                    userInfo:@{NSLocalizedDescriptionKey : @"Service not available"}]);
+        if (!service || !service->socketApi()) {
+            handler(nil, finderSyncUnavailableError());
             return;
         }
         // Get file status via FinderSyncService helper (which has friend access to FileData)
@@ -99,7 +91,8 @@ public:
 
         qCDebug(OCC::lcMacFinderSyncService) << "Returning file status:" << statusString << "for:" << qPath;
         handler(statusString.toNSString(), nil);
-    }, Qt::QueuedConnection);
+    };
+    QMetaObject::invokeMethod(QCoreApplication::instance(), replyOnQtThread, Qt::QueuedConnection);
 }
 
 - (void)retrieveFolderStatusForPath:(NSString *)path
@@ -113,25 +106,23 @@ public:
 {
     qCDebug(OCC::lcMacFinderSyncService) << "FinderSync requesting localized strings";
 
-    if (!_service) {
-        NSError *error = [NSError errorWithDomain:finderSyncServiceErrorDomain
-                                             code:1
-                                         userInfo:@{NSLocalizedDescriptionKey: @"Service not available"}];
-        completionHandler(nil, error);
-        return;
-    }
+    void (^copiedHandler)(NSDictionary<NSString *, NSString *> *, NSError *) = [completionHandler copy];
 
-    // Get strings from SocketApi via FinderSyncService helper
-    const auto qStrings = _service->getLocalizedStrings();
+    const auto replyOnQtThread = [service = QPointer<OCC::Mac::FinderSyncService>(_service), copiedHandler] {
+        if (!service) {
+            copiedHandler(nil, finderSyncUnavailableError());
+            return;
+        }
 
-    // Convert QMap to NSDictionary
-    NSMutableDictionary *strings = [NSMutableDictionary dictionary];
-    for (auto it = qStrings.constBegin(); it != qStrings.constEnd(); ++it) {
-        strings[it.key().toNSString()] = it.value().toNSString();
-    }
-
-    qCDebug(OCC::lcMacFinderSyncService) << "Returning" << strings.count << "localized strings";
-    completionHandler([strings copy], nil);
+        const auto qStrings = service->getLocalizedStrings();
+        NSMutableDictionary *strings = [NSMutableDictionary dictionary];
+        for (auto it = qStrings.constBegin(); it != qStrings.constEnd(); ++it) {
+            strings[it.key().toNSString()] = it.value().toNSString();
+        }
+        qCDebug(OCC::lcMacFinderSyncService) << "Returning" << strings.count << "localized strings";
+        copiedHandler([strings copy], nil);
+    };
+    QMetaObject::invokeMethod(QCoreApplication::instance(), replyOnQtThread, Qt::QueuedConnection);
 }
 
 - (void)getMenuItemsForPaths:(NSArray<NSString *> *)paths
@@ -147,33 +138,18 @@ public:
 
     qCDebug(OCC::lcMacFinderSyncService) << "FinderSync requesting menu items for" << paths.count << "paths";
 
-    // Store socketApi pointer after null check to prevent TOCTOU race
-    auto *socketApi = _service ? _service->socketApi() : nullptr;
-    if (!socketApi) {
-        NSError *error = [NSError errorWithDomain:finderSyncServiceErrorDomain
-                                             code:1
-                                         userInfo:@{NSLocalizedDescriptionKey: @"SocketApi not available"}];
-        completionHandler(nil, error);
-        return;
-    }
-
     // Convert NSArray to QStringList
     QStringList qPaths;
     for (NSString *path in paths) {
         qPaths << QString::fromNSString(path).normalized(QString::NormalizationForm_C);
     }
 
-    // The queued lambda owns the copied reply until it runs or its context is destroyed.
     void (^copiedHandler)(NSArray<NSDictionary *> *, NSError *) = [completionHandler copy];
 
-    // Marshal to SocketApi's thread — command handlers touch core Qt/FolderMan state
-    QMetaObject::invokeMethod(socketApi, [service = QPointer<OCC::Mac::FinderSyncService>(_service), qPaths, copiedHandler]() {
+    const auto replyOnQtThread = [service = QPointer<OCC::Mac::FinderSyncService>(_service), qPaths, copiedHandler] {
         auto handler = copiedHandler;
-        if (!service) {
-            handler(nil,
-                    [NSError errorWithDomain:finderSyncServiceErrorDomain
-                                        code:1
-                                    userInfo:@{NSLocalizedDescriptionKey : @"Service not available"}]);
+        if (!service || !service->socketApi()) {
+            handler(nil, finderSyncUnavailableError());
             return;
         }
         // Get menu items from SocketApi via FinderSyncService helper
@@ -191,7 +167,8 @@ public:
 
         qCDebug(OCC::lcMacFinderSyncService) << "Returning" << menuItems.count << "menu items";
         handler([menuItems copy], nil);
-    }, Qt::QueuedConnection);
+    };
+    QMetaObject::invokeMethod(QCoreApplication::instance(), replyOnQtThread, Qt::QueuedConnection);
 }
 
 - (void)executeMenuCommand:(NSString *)command
@@ -207,16 +184,6 @@ public:
 
     qCDebug(OCC::lcMacFinderSyncService) << "FinderSync executing command:" << qCommand
                                          << "for" << qPaths.size() << "paths";
-
-    // Store socketApi pointer after null check to prevent TOCTOU race
-    auto *socketApi = _service ? _service->socketApi() : nullptr;
-    if (!socketApi) {
-        NSError *error = [NSError errorWithDomain:finderSyncServiceErrorDomain
-                                             code:1
-                                         userInfo:@{NSLocalizedDescriptionKey: @"SocketApi not available"}];
-        completionHandler(error);
-        return;
-    }
 
     // Whitelist of commands the FinderSync extension is allowed to invoke.
     // This prevents untrusted XPC clients from calling arbitrary SocketApi methods.
@@ -255,12 +222,16 @@ public:
         return;
     }
 
-    // The queued lambda owns the copied reply until it runs or its context is destroyed.
     void (^copiedHandler)(NSError *) = [completionHandler copy];
 
-    // Use QMetaObject::invokeMethod to execute the command on SocketApi's thread
-    QMetaObject::invokeMethod(socketApi, [socketApi, qCommand, qPaths, copiedHandler]() {
+    const auto replyOnQtThread = [service = QPointer<OCC::Mac::FinderSyncService>(_service), qCommand, qPaths, copiedHandler] {
         auto handler = copiedHandler;
+        auto *socketApi = service ? service->socketApi() : nullptr;
+        if (!socketApi) {
+            handler(finderSyncUnavailableError());
+            return;
+        }
+
         // Build the command method name (e.g., "SHARE" -> "command_SHARE")
         const QString methodName = QStringLiteral("command_%1").arg(qCommand);
 
@@ -289,7 +260,8 @@ public:
                                              userInfo:@{NSLocalizedDescriptionKey: @"Command method not found"}];
             handler(error);
         }
-    }, Qt::QueuedConnection);
+    };
+    QMetaObject::invokeMethod(QCoreApplication::instance(), replyOnQtThread, Qt::QueuedConnection);
 }
 
 - (void)performHandshakeWithReply:(void(^)(void))completionHandler

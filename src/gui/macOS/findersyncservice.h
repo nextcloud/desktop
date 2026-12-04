@@ -50,12 +50,14 @@ public:
      * Note: SocketApi is the core business logic class (not socket-specific) that handles
      * file status queries, menu commands, and sync operations across all platforms.
      *
-     * @param socketApi The SocketApi instance (must remain valid for the lifetime of this service).
+     * Call on the service's Qt thread when the SocketApi starts or stops.
+     *
+     * @param socketApi The current instance, or nullptr when it is stopped.
      */
     void setSocketApi(SocketApi *socketApi);
 
     /**
-     * @brief Get the current SocketApi instance.
+     * @brief Get the current SocketApi instance on the service's Qt thread.
      *
      * @return The SocketApi pointer, or nullptr if not set.
      */
