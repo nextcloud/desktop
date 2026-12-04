@@ -433,6 +433,7 @@ public extension Item {
 
     private func rejectVerifiedUploadConflict(
         _ metadata: SendableItemMetadata,
+        verifiedRemotePath: String,
         domain: NSFileProviderDomain?,
         nativeFailOnConflict: Bool,
         progress: Progress,
@@ -444,6 +445,7 @@ public extension Item {
             errorDescription: retryError.localizedDescription,
             staleLockToken: metadata.lockToken,
             serverVersionConflict: true,
+            verifiedRemotePath: verifiedRemotePath,
             recovery: .conflict(needsRefresh: true)
         ) != nil else { return Self.uploadVerificationRetryError(progress: progress) }
         return uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict)
@@ -589,6 +591,7 @@ public extension Item {
         func finishConflict() -> (Item?, Error?) {
             (nil, rejectVerifiedUploadConflict(
                 metadata,
+                verifiedRemotePath: remotePath,
                 domain: domain,
                 nativeFailOnConflict: nativeFailOnConflict,
                 progress: progress,
@@ -608,7 +611,8 @@ public extension Item {
                         guard let started = dbManager.setStatusForItemMetadata(
                             metadata,
                             status: .uploading,
-                            replacingVerifiedUpload: true
+                            replacingVerifiedUpload: true,
+                            verifiedRemotePath: remotePath
                         ) else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
                         metadata = started
                         ifMatch = etag
@@ -787,14 +791,15 @@ public extension Item {
         do {
             newMetadata = try dbManager.recordSuccessfulUpload(
                 metadata,
-                uploadedOcId: verifiedVersion != nil ? metadata.ocId : response?.ocId,
+                uploadedOcId: verifiedVersion == nil ? response?.ocId : nil,
+                verifiedRemotePath: verifiedVersion != nil ? remotePath : nil,
                 etag: completedETag,
                 modificationDate: newContentModificationDate ?? response?.date ?? metadata.date,
                 size: completedSize
             )
         } catch {
             logger.error("Could not record the completed upload.", [.item: ocId, .error: error])
-            guard response != nil else {
+            if verifiedVersion != nil {
                 return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
             _ = persistAcceptedUpload()
@@ -1186,8 +1191,9 @@ public extension Item {
                    let acceptedDigest = modifiedItem.metadata.acceptedUploadDigest,
                    let newContents
                 {
+                    let sourcePath = modifiedItem.metadata.remotePath()
                     let source = await modifiedItem.verifyUploadedContents(
-                        at: modifiedItem.metadata.remotePath(),
+                        at: sourcePath,
                         expectedOcId: modifiedItem.itemIdentifier.rawValue,
                         progress: progress,
                         taskHandler: { _ in }
@@ -1199,6 +1205,7 @@ public extension Item {
                             guard digest == acceptedDigest || digest == local.digest else {
                                 let error = modifiedItem.rejectVerifiedUploadConflict(
                                     modifiedItem.metadata,
+                                    verifiedRemotePath: sourcePath,
                                     domain: domain,
                                     nativeFailOnConflict: Self.usesNativeConflictHandling(options),
                                     progress: progress,

@@ -518,6 +518,7 @@ public final class FilesDatabaseManager: Sendable {
     func recordSuccessfulUpload(
         _ attempted: SendableItemMetadata,
         uploadedOcId: String?,
+        verifiedRemotePath: String? = nil,
         etag: String,
         modificationDate: Date,
         size: Int64
@@ -529,9 +530,13 @@ public final class FilesDatabaseManager: Sendable {
                   !current.deleted,
                   current.status == Status.uploading.rawValue || current.awaitsUploadVerification,
                   current.session == attemptID,
-                  current.account == attempted.account,
-                  current.hasSameLocation(as: attempted) || uploadedOcId == current.ocId
+                  current.account == attempted.account
             else { throw NSFileProviderError(.cannotSynchronize) }
+            if let verifiedRemotePath {
+                guard current.hasSameRemotePath(as: verifiedRemotePath) else { throw NSFileProviderError(.cannotSynchronize) }
+            } else if !current.hasSameLocation(as: attempted), uploadedOcId != current.ocId {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
 
             try current.updateChanges(db) {
                 $0.status = Status.normal.rawValue
@@ -936,7 +941,8 @@ public final class FilesDatabaseManager: Sendable {
     public func setStatusForItemMetadata(
         _ metadata: SendableItemMetadata,
         status: Status,
-        replacingVerifiedUpload: Bool = false
+        replacingVerifiedUpload: Bool = false,
+        verifiedRemotePath: String? = nil
     ) -> SendableItemMetadata? {
         write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
             guard var record = try itemMetadata(ocId: metadata.ocId, in: db), !record.deleted else {
@@ -947,6 +953,9 @@ public final class FilesDatabaseManager: Sendable {
                 if record.awaitsUploadVerification {
                     guard replacingVerifiedUpload else { return record.metadata }
                     guard record.session == metadata.session else { return nil }
+                    if let verifiedRemotePath, !record.hasSameRemotePath(as: verifiedRemotePath) {
+                        return nil
+                    }
                 } else if replacingVerifiedUpload {
                     return nil
                 }
@@ -980,6 +989,7 @@ public final class FilesDatabaseManager: Sendable {
         errorDescription: String,
         staleLockToken: String?,
         serverVersionConflict: Bool,
+        verifiedRemotePath: String? = nil,
         recovery: UploadRecovery? = nil
     ) -> SendableItemMetadata? {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
@@ -990,6 +1000,9 @@ public final class FilesDatabaseManager: Sendable {
                   record.status == Status.uploading.rawValue || record.awaitsUploadVerification,
                   record.session == attemptID
             else { return nil }
+            if let verifiedRemotePath, !record.hasSameRemotePath(as: verifiedRemotePath) {
+                return nil
+            }
 
             try record.updateChanges(db) {
                 $0.status = Status.uploadError.rawValue
