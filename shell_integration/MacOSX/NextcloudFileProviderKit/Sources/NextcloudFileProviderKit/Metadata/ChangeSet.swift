@@ -32,6 +32,9 @@ public struct ChangeSet: Sendable {
     ///
     public var alreadyDeletedOcIds: Set<String>
 
+    /// This listing could not apply all listed changes while an upload was pending.
+    var hasDeferredRemoteChanges = false
+
     public init(
         created: [SendableItemMetadata] = [],
         updated: [SendableItemMetadata] = [],

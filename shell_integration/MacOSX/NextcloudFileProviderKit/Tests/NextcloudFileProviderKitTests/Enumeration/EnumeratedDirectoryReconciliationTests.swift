@@ -423,6 +423,65 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(first.reported.contains("f6"), "The scan reads what the system never asked for.")
     }
 
+    @Test(arguments: [false, true])
+    func aPaginatedListingLeavesDeferredUploadsToTheScan(rejectedBeforeLastPage: Bool) async throws {
+        let paginating = makePaginatingInterface()
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("f0", in: folder)
+        for index in 1 ..< 4 {
+            _ = makeFile("f\(index)", in: folder)
+        }
+        try await enumerate(rootItem)
+        try await enumerate(folder)
+        let previousStamp = try #require(stamp(folder))
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        file.changeVersion(to: "f-v2")
+
+        await usePaginatedServer(paginating)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier),
+            account: account,
+            remoteInterface: paginating,
+            dbManager: manager,
+            pageSize: 3,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        try #require(observer.page != nil)
+        let reportedFile = try #require(observer.items.first { $0.itemIdentifier.rawValue == file.identifier } as? Item)
+        #expect(reportedFile.metadata.etag == original.etag)
+
+        func rejectUpload() {
+            manager.recordUploadFailure(
+                attempt,
+                errorDescription: "Precondition failed",
+                staleLockToken: nil,
+                serverVersionConflict: true
+            )
+        }
+
+        if rejectedBeforeLastPage {
+            rejectUpload()
+        }
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(observer.isComplete)
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == folder.versionIdentifier)
+        #expect(stamp(folder) == previousStamp)
+
+        if !rejectedBeforeLastPage {
+            rejectUpload()
+        }
+        let refreshed = try await pass()
+        #expect(refreshed.paths == ["", "/folder"])
+        #expect(refreshed.reported.contains(file.identifier))
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "f-v2")
+    }
+
     @Test func aPaginatedEnumerationReconcilesOnItsLastPage() async throws {
         let paginating = makePaginatingInterface()
         let folder = makeFolder("folder", in: rootItem)

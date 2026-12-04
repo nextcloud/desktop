@@ -303,6 +303,41 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.etag == "f-v2")
     }
 
+    @Test func aScanRefreshesAnUploadConflictAfterDeferringTheServerVersion() async throws {
+        let ancestor = makeFolder("ancestor", in: rootItem)
+        let parent = makeFolder("parent", in: ancestor)
+        let file = makeFile("f", in: parent)
+        seedTree()
+        let original = seed(file, downloaded: true)
+        let warmAnchor = try await warmUp()
+
+        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        file.changeVersion(to: "f-v2")
+        let duringUpload = try await pass(from: warmAnchor)
+
+        let changedPaths = ["", "/ancestor", "/ancestor/parent"]
+        #expect(duringUpload.paths == changedPaths)
+        #expect(!duringUpload.reported.contains(file.identifier))
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == original.etag)
+        #expect(manager.scannedRemoteStateForTesting(ocId: parent.identifier) == nil)
+        #expect(manager.scannedRemoteStateForTesting(ocId: ancestor.identifier) == nil)
+
+        manager.recordUploadFailure(
+            attempt,
+            errorDescription: "Precondition failed",
+            staleLockToken: nil,
+            serverVersionConflict: true
+        )
+        let afterRejection = try await pass(from: #require(duringUpload.anchor))
+
+        #expect(afterRejection.paths == changedPaths)
+        #expect(afterRejection.reported.contains(file.identifier))
+        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "f-v2")
+
+        let idle = try await pass(from: #require(afterRejection.anchor))
+        #expect(idle.paths == [""])
+    }
+
     @Test func aDownloadedFileUnderAnUnvisitedDirectoryIsNotReadOnItsOwn() async throws {
         let parent = makeFolder("parent", in: rootItem)
         let f = makeFile("f", in: parent)

@@ -79,7 +79,7 @@ extension FilesDatabaseManager {
     }
 
     ///
-    /// Remember the state at which an item enumeration reconciled a directory, unless a visited directory below it is not reconciled.
+    /// Remember the enumerated state when no descendant visit or direct child upload needs reconciliation.
     ///
     /// The enumeration decides by reads made before this write, and the first visit of a directory below forgets the states of its ancestors only after the visit is stored. A visit stored in between is found here, so the state is not recorded after that forgetting.
     ///
@@ -87,9 +87,10 @@ extension FilesDatabaseManager {
     ///
     func recordEnumeratedDirectoryState(_ state: String, of directory: SendableItemMetadata) -> Bool {
         write("Could not record which directory an item enumeration reconciled.", [.item: directory.ocId], durability: .relaxed) { db in
+            let serverUrl = directory.remotePath()
             let holdsUnreconciledVisit = try ItemMetadataRecord
                 .filter(
-                    ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true)
+                    ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
                         && ItemMetadataRecord.Columns.directory == true
                         && ItemMetadataRecord.Columns.visitedDirectory == true
                         && ItemMetadataRecord.Columns.deleted == false
@@ -99,6 +100,24 @@ extension FilesDatabaseManager {
                 .fetchCount(db) > 0
 
             guard !holdsUnreconciledVisit else {
+                return false
+            }
+
+            // Earlier pages may have left these children at their pre-upload version.
+            let uploadStatuses = [
+                Status.inUpload.rawValue,
+                Status.uploading.rawValue,
+                Status.uploadError.rawValue
+            ]
+            let uploadsReconciled = try ItemMetadataRecord
+                .filter(
+                    ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
+                        && ItemMetadataRecord.Columns.account == directory.account
+                        && ItemMetadataRecord.Columns.deleted == false
+                        && uploadStatuses.contains(ItemMetadataRecord.Columns.status)
+                )
+                .isEmpty(db)
+            guard uploadsReconciled else {
                 return false
             }
 

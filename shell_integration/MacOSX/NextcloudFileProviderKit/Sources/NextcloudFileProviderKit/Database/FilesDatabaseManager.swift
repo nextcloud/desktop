@@ -669,10 +669,16 @@ public final class FilesDatabaseManager: Sendable {
         listedWithoutStoredRow: Set<String>,
         readStartedAt: Date?,
         in db: Database
-    ) throws -> (newMetadatas: [SendableItemMetadata], updatedMetadatas: [SendableItemMetadata], directoriesNeedingRename: [SendableItemMetadata]) {
+    ) throws -> (
+        newMetadatas: [SendableItemMetadata],
+        updatedMetadatas: [SendableItemMetadata],
+        directoriesNeedingRename: [SendableItemMetadata],
+        hasDeferredRemoteChanges: Bool
+    ) {
         var returningNewMetadatas: [SendableItemMetadata] = []
         var returningUpdatedMetadatas: [SendableItemMetadata] = []
         var directoriesNeedingRename: [SendableItemMetadata] = []
+        var hasDeferredRemoteChanges = false
 
         // Keyed once up front; the first occurrence of an identifier wins.
         var existingByOcId: [String: ItemMetadataRecord] = [:]
@@ -693,9 +699,14 @@ public final class FilesDatabaseManager: Sendable {
             let listedHere = existingByOcId[updatedMetadata.ocId]
             let stored = listedHere ?? storedElsewhereByOcId[updatedMetadata.ocId]
             if let stored, stored.hasPendingUpload {
-                if let relocated = relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt) {
+                let relocated = relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt)
+                if let relocated {
                     returningUpdatedMetadatas.append(relocated)
                 }
+                let retained = relocated ?? stored.metadata
+                hasDeferredRemoteChanges = hasDeferredRemoteChanges
+                    || !retained.hasSameLocation(as: updatedMetadata)
+                    || !retained.isInSameDatabaseStoreableRemoteState(updatedMetadata)
                 continue
             }
             if let stored, isStaleFileListing(stored, incoming: updatedMetadata, readStartedAt: readStartedAt) {
@@ -760,7 +771,12 @@ public final class FilesDatabaseManager: Sendable {
             }
         }
 
-        return (returningNewMetadatas, returningUpdatedMetadatas, directoriesNeedingRename)
+        return (
+            returningNewMetadatas,
+            returningUpdatedMetadatas,
+            directoriesNeedingRename,
+            hasDeferredRemoteChanges
+        )
     }
 
     /// ONLY HANDLES UPDATES FOR IMMEDIATE CHILDREN
@@ -1018,12 +1034,14 @@ public final class FilesDatabaseManager: Sendable {
             // Deletions are returned as stored, so a caller that writes them back keeps a parked folder at its holding name.
             let storedDeletions = try itemMetadatas(ocIds: metadatasToDelete.map(\.ocId), in: db)
 
-            return ChangeSet(
+            var changes = ChangeSet(
                 created: metadatasToCreate,
                 updated: metadatasToUpdate,
                 deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
                 alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
             )
+            changes.hasDeferredRemoteChanges = metadatasToChange.hasDeferredRemoteChanges
+            return changes
         }
     }
 

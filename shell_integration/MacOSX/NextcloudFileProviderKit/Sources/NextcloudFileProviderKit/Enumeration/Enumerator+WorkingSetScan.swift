@@ -406,7 +406,11 @@ extension Enumerator {
         // among them: the listing did not look below the directory.
         state.survivingOcIds.formUnion(listedRows.map(\.ocId))
 
-        var allDescentsSucceeded = true
+        var subtreeReconciled = !changes.hasDeferredRemoteChanges
+        if !subtreeReconciled {
+            state.forget(ocId, ancestors: ancestorOcIds)
+        }
+
         var toDescend: [SendableItemMetadata] = []
         // Least recently covered first, so listings which outlast the budget on every pass do not keep their siblings waiting; ties keep the listing order.
         let children = listedRows.dropFirst().enumerated().sorted {
@@ -420,7 +424,7 @@ extension Enumerator {
 
             // A directory is considered once per pass. Reached again at another path or in another state, it moved or changed meanwhile, so this directory is left unreconciled and the next pass lists it again.
             if let reached = state.markReached(child.ocId, path: canonicalChildPath, remoteState: remoteState) {
-                allDescentsSucceeded = allDescentsSucceeded && reached == (canonicalChildPath, remoteState)
+                subtreeReconciled = subtreeReconciled && reached == (canonicalChildPath, remoteState)
                 continue
             }
 
@@ -449,17 +453,17 @@ extension Enumerator {
                 into: toDescend, below: ocId, ancestorOcIds: ancestorOcIds, continuingChain: startsChainBelowParent, readLimiter: readLimiter,
                 state: &state
             )
-            allDescentsSucceeded = allDescentsSucceeded && descents
+            subtreeReconciled = subtreeReconciled && descents
         }
 
         // A descended child not covered in this pass leaves its parent covered no more recently than that child.
         state.coverage[ocId] = toDescend.reduce(state.pass) { min($0, state.coverage[$1.ocId] ?? 0) }
 
-        if allDescentsSucceeded, let remoteStateAsListed {
+        if subtreeReconciled, let remoteStateAsListed {
             state.reconciled[ocId] = remoteStateAsListed
         }
 
-        return allDescentsSucceeded
+        return subtreeReconciled
     }
 
     ///
