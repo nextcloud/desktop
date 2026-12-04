@@ -72,6 +72,19 @@ private Q_SLOTS:
         QVERIFY(weakDelegate == nil);
     }
 
+    void fileProviderDelegateQueuesCommentsRequest()
+    {
+        OCC::Mac::FileProviderService service;
+        const QSignalSpy received(&service, &OCC::Mac::FileProviderService::showFileCommentsDialog);
+        const auto delegate = (__bridge id<AppProtocol>)service.delegate();
+        [delegate presentCommentsForItem:@"123" localPath:@"/Volumes/cloud/report.pdf" forDomainIdentifier:@"domain-id"];
+        QCOMPARE(received.count(), 0);
+        QTRY_COMPARE(received.count(), 1);
+        QCOMPARE(received.first().at(0).toString(), u"123"_s);
+        QCOMPARE(received.first().at(1).toString(), u"/Volumes/cloud/report.pdf"_s);
+        QCOMPARE(received.first().at(2).toString(), u"domain-id"_s);
+    }
+
     void retainedFinderDelegateReportsUnavailableAfterOwnerDestruction()
     {
         __weak id weakDelegate = nil;

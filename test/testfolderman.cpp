@@ -8,6 +8,7 @@
  * any purpose.
  */
 
+#include <QBuffer>
 #include <QDesktopServices>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -15,15 +16,16 @@
 #include <qglobal.h>
 
 #include "QtTest/qtestcase.h"
-#include "common/utility.h"
-#include "folderman.h"
 #include "account.h"
 #include "accountstate.h"
-#include <accountmanager.h>
+#include "common/utility.h"
 #include "configfile.h"
+#include "folderman.h"
 #include "socketapi/socketapi.h"
+#include "socketapi/socketapi_p.h"
 #include "syncenginetestutils.h"
 #include "testhelper.h"
+#include <accountmanager.h>
 
 #ifdef Q_OS_MACOS
 #include "common/utility_mac_sandbox.h"
@@ -136,6 +138,86 @@ private Q_SLOTS:
         QVERIFY(folder->journalDb()->setFileRecord(record));
         QVERIFY(openLink(localFile));
         QCOMPARE(_openedInternalLinks.size(), 2);
+    }
+
+    void commentsSocketAction()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+        const auto account = fakeFolder.account();
+        const auto folder = _fm->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+        QVERIFY(folder);
+        folder->setSyncPaused(true);
+
+        SyncJournalFileRecord record;
+        record._path = "file.txt"_ba;
+        record._fileId = "00000042oc123xyz987e"_ba;
+        record._inode = 1;
+        record._modtime = QDateTime::currentSecsSinceEpoch();
+        record._type = ItemTypeFile;
+        record._etag = "etag"_ba;
+        QVERIFY(folder->journalDb()->setFileRecord(record));
+        const auto localFile = fakeFolder.localPath() + u"file.txt"_s;
+
+        const auto commentsMenuItems = [this](const QString &path) {
+            QBuffer socket;
+            socket.open(QIODevice::ReadWrite);
+            const SocketListener listener(&socket);
+            const auto *listenerPointer = &listener;
+            const auto invoked = QMetaObject::invokeMethod(_fm->socketApi(),
+                                                           "command_GET_MENU_ITEMS",
+                                                           Qt::DirectConnection,
+                                                           QGenericArgument("QString", &path),
+                                                           QGenericArgument("OCC::SocketListener*", &listenerPointer));
+            return invoked ? QString::fromUtf8(socket.data()).split(u'\n', Qt::SkipEmptyParts).filter(u"MENU_ITEM:COMMENTS:"_s)
+                           : QStringList{u"command_GET_MENU_ITEMS could not be invoked"_s};
+        };
+        const auto showComments = [this](const QString &path) {
+            auto *listener = static_cast<OCC::SocketListener *>(nullptr);
+            return QMetaObject::invokeMethod(_fm->socketApi(),
+                                             "command_COMMENTS",
+                                             Qt::DirectConnection,
+                                             QGenericArgument("QString", &path),
+                                             QGenericArgument("OCC::SocketListener*", &listener));
+        };
+        QSignalSpy commandSpy(_fm->socketApi(), &SocketApi::fileCommentsCommandReceived);
+
+        // Servers without the comments app get neither the entry nor the dialog.
+        account->setCapabilities({});
+        QCOMPARE(commentsMenuItems(localFile), QStringList{});
+        QVERIFY(showComments(localFile));
+        QCOMPARE(commandSpy.count(), 0);
+
+        account->setCapabilities({{u"files"_s, QVariantMap{{u"comments"_s, true}}}});
+        QCOMPARE(commentsMenuItems(localFile), QStringList{u"MENU_ITEM:COMMENTS::Comments"_s});
+        QVERIFY(showComments(localFile));
+        QCOMPARE(commandSpy.count(), 1);
+        const auto arguments = commandSpy.takeFirst();
+        QCOMPARE(arguments.at(0).value<AccountPtr>(), account);
+        QCOMPARE(arguments.at(1).toString(), localFile);
+        QCOMPARE(arguments.at(2).toString(), u"42"_s);
+
+        // Files that are not on the server have no comments yet.
+        const auto localOnlyFile = fakeFolder.localPath() + u"local-only.txt"_s;
+        QCOMPARE(commentsMenuItems(localOnlyFile), QStringList{u"MENU_ITEM:COMMENTS:d:Comments"_s});
+        QVERIFY(showComments(localOnlyFile));
+        QVERIFY(showComments(configDir.path() + u"/outside.txt"_s));
+        QCOMPARE(commandSpy.count(), 0);
+
+        // End-to-end encrypted files are unreadable for the server, so they offer no comments.
+        record._e2eEncryptionStatus = SyncJournalFileRecord::EncryptionStatus::EncryptedMigratedV2_0;
+        QVERIFY(folder->journalDb()->setFileRecord(record));
+        QCOMPARE(commentsMenuItems(localFile), QStringList{u"MENU_ITEM:COMMENTS:d:Comments"_s});
+        QVERIFY(showComments(localFile));
+        QCOMPARE(commandSpy.count(), 0);
     }
 
     void testDeleteEncryptedFiles()

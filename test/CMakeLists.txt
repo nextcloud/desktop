@@ -207,6 +207,13 @@ add_test(NAME AccountWizardWindowQmlTest
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/accountwizard/tst_accountwizardwindow.qml"
 )
 set_tests_properties(AccountWizardWindowQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_test(NAME FileCommentsDialogQmlTest
+    COMMAND Qt6::qmltestrunner
+        -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
+        -import "${CMAKE_SOURCE_DIR}/theme"
+        -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/filecomments/tst_filecommentsdialog.qml"
+)
+set_tests_properties(FileCommentsDialogQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_executable(SearchQmlTest qml/search/searchqmltestrunner.cpp)
 target_link_libraries(SearchQmlTest PRIVATE nextcloudCore nextcloudGuiSearch nextcloudGuiSearchplugin Qt::QuickTest)
 target_compile_definitions(SearchQmlTest PRIVATE
@@ -228,6 +235,7 @@ nextcloud_add_test(ShareeModel)
 nextcloud_add_test(SortedShareModel)
 nextcloud_add_test(SecureFileDrop)
 nextcloud_add_test(FileTagModel)
+nextcloud_add_test(FileCommentsModel)
 nextcloud_add_test(SyncConflictsModel)
 nextcloud_add_test(DateFieldBackend)
 nextcloud_add_test(ClientStatusReporting)

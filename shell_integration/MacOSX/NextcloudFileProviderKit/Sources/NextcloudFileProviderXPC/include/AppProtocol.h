@@ -78,6 +78,19 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(copyInternalLink(forItem:remoteItemPath:forDomainIdentifier:));
 
 /**
+ * @brief The file provider extension asks the main app to show the comments on an item.
+ *
+ * Mirrors the classic-sync "Comments" entry exposed via `SocketApi::command_COMMENTS`.
+ *
+ * @param fileId The **numeric** server file id, equal to the WebDAV `fileid` property. The comments endpoint is addressed by it.
+ * @param localPath The local and absolute path of the item.
+ * @param domainIdentifier The file provider domain identifier for the account that owns the item.
+ */
+- (void)presentCommentsForItem:(NSString *)fileId
+                     localPath:(NSString *)localPath
+           forDomainIdentifier:(NSString *)domainIdentifier NS_SWIFT_NAME(presentComments(forItem:localPath:forDomainIdentifier:));
+
+/**
  * @brief The file provider extension can report its synchronization status as a string constant value to the main app through this method.
  * @param status The synchronization status string.
  * @param domainIdentifier The file provider domain identifier for which the status is reported.

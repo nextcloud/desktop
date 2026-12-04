@@ -101,6 +101,7 @@ public Q_SLOTS:
                                         const QString &localPath,
                                         const QString &fileId) const;
     void slotShowFileActivityDialog(const QString &localPath) const;
+    void slotShowFileCommentsDialog(OCC::AccountPtr account, const QString &localPath, const QString &fileId) const;
     void slotShowFileActionsDialog(const QString &localPath) const;
     void slotResolveConflict(const QString &conflictedPath, const QString &basePath, const QString &baseName, const QString &folderAlias) const;
     void slotMoveItem(const QString &localPath, const QString &defaultTarget) const;

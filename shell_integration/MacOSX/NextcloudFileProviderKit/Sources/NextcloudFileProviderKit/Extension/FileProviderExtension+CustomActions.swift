@@ -105,6 +105,40 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                 completionHandler(nil)
 
                 return Progress()
+            case .comments:
+                guard let itemIdentifier = itemIdentifiers.first else {
+                    logger.error("Failed to get first item identifier for comments action.")
+                    completionHandler(NSFileProviderError(.noSuchItem))
+                    return Progress()
+                }
+
+                guard let dbManager else {
+                    logger.error("Cannot fetch metadata for comments action due to database manager not being available.", [.item: itemIdentifier])
+                    completionHandler(NSFileProviderError(.cannotSynchronize))
+                    return Progress()
+                }
+
+                // The server keeps the comments of an item by its numeric file ID.
+                guard let metadata = dbManager.itemMetadata(itemIdentifier), !metadata.fileId.isEmpty else {
+                    logger.error("Cannot show comments because the item has no metadata or fileId.", [.item: itemIdentifier])
+                    completionHandler(NSFileProviderError(.noSuchItem))
+                    return Progress()
+                }
+
+                Task {
+                    guard let userVisibleURL = try await manager?.getUserVisibleURL(for: itemIdentifier) else {
+                        logger.error("Failed to get user-visible URL for comments action.", [.item: itemIdentifier])
+                        completionHandler(NSFileProviderError(.noSuchItem))
+                        return
+                    }
+
+                    let domainIdentifier = domain.identifier.rawValue
+                    logger.info("Telling main app to present comments.", [.item: metadata.path, .domain: domainIdentifier])
+                    app?.presentComments(forItem: metadata.fileId, localPath: userVisibleURL.path, forDomainIdentifier: domainIdentifier)
+                    completionHandler(nil)
+                }
+
+                return Progress()
             case .keepDownloaded:
                 return performKeepDownloadedAction(keepDownloaded: true, onItemsWithIdentifiers: itemIdentifiers, completionHandler: completionHandler)
             case .evictAutomatically:

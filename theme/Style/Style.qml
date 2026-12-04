@@ -292,6 +292,9 @@ QtObject {
     readonly property int defaultWidthGovernanceLabelsDialog: 400
     readonly property int defaultHeightGovernanceLabelsDialog: 300
 
+    readonly property int defaultWidthFileCommentsDialog: 480
+    readonly property int defaultHeightFileCommentsDialog: 560
+
     readonly property double trayFolderListButtonWidthScaleFactor: 1.75
     readonly property double trayFolderStatusIndicatorMouseHoverOpacityFactor: 0.2
 

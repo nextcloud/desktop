@@ -261,6 +261,11 @@ bool Capabilities::filesLockTypeAvailable() const
     return _capabilities["files"].toMap()["api-feature-lock-type"].toByteArray() >= "1.0";
 }
 
+bool Capabilities::filesCommentsAvailable() const
+{
+    return _capabilities["files"].toMap()["comments"].toBool();
+}
+
 bool Capabilities::userStatus() const
 {
     if (!_capabilities.contains("user_status")) {

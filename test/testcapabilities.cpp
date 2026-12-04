@@ -262,6 +262,27 @@ private Q_SLOTS:
         QVERIFY(!capabilities.userStatus());
     }
 
+    void testFilesCommentsAvailable_data()
+    {
+        QTest::addColumn<QVariantMap>("capabilitiesMap");
+        QTest::addColumn<bool>("expected");
+
+        QTest::newRow("comments app enabled") << QVariantMap{{"files", QVariantMap{{"comments", true}}}} << true;
+        QTest::newRow("comments disabled") << QVariantMap{{"files", QVariantMap{{"comments", false}}}} << false;
+        QTest::newRow("files without comments") << QVariantMap{{"files", QVariantMap{{"locking", "1.0"}}}} << false;
+        QTest::newRow("no files capabilities") << QVariantMap{} << false;
+    }
+
+    void testFilesCommentsAvailable()
+    {
+        QFETCH(QVariantMap, capabilitiesMap);
+        QFETCH(bool, expected);
+
+        const OCC::Capabilities capabilities(capabilitiesMap);
+
+        QCOMPARE(capabilities.filesCommentsAvailable(), expected);
+    }
+
     void testUserStatusSupportsEmoji_supportsEmojiAvailable_returnTrue()
     {
         QVariantMap userStatusMap;

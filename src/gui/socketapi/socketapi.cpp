@@ -907,6 +907,34 @@ void SocketApi::command_FILES_GOVERNANCE_LABELS(const QString &localFile, Socket
     Q_EMIT governanceLabelsCommandReceived(fileData.folder->accountState()->account(), fileData.localPath, QString::fromLatin1(record._fileId));
 }
 
+void SocketApi::command_COMMENTS(const QString &localFile, SocketListener *listener)
+{
+    Q_UNUSED(listener);
+
+    const auto fileData = FileData::get(localFile);
+    if (!fileData.folder) {
+        qCWarning(lcSocketApi) << "Unknown path" << localFile;
+        return;
+    }
+
+    const auto account = fileData.folder->accountState()->account();
+    if (!account->capabilities().filesCommentsAvailable()) {
+        qCWarning(lcSocketApi) << "The server does not offer file comments";
+        return;
+    }
+
+    const auto record = fileData.journalRecord();
+    // The comments endpoint needs the file ID without the zero padding of oc:id.
+    auto isNumericFileId = false;
+    const auto fileId = record.numericFileId().toULongLong(&isNumericFileId);
+    if (!record.isValid() || !isNumericFileId || record.isE2eEncrypted() || !record._e2eMangledName.isEmpty()) {
+        qCWarning(lcSocketApi) << "Cannot show comments of a file that is not on the server or is end-to-end encrypted" << localFile;
+        return;
+    }
+
+    Q_EMIT fileCommentsCommandReceived(account, fileData.localPath, QString::number(fileId));
+}
+
 // don't pull the share manager into socketapi unittests
 #ifndef OWNCLOUD_TEST
 
@@ -1529,6 +1557,11 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
         if (!FileSystem::isDir(fileData.localPath)) {
             //: Name of the Activity file action.
             listener->sendMessage(QLatin1String("MENU_ITEM:ACTIVITY") + flagString + tr("Activity"));
+        }
+
+        if (syncFolder->accountState()->account()->capabilities().filesCommentsAvailable()) {
+            //: Name of the file action that shows the comments on a file or folder.
+            listener->sendMessage(QLatin1String("MENU_ITEM:COMMENTS") + flagString + tr("Comments"));
         }
 
         DirectEditor* editor = getDirectEditorForLocalFile(fileData.localPath);

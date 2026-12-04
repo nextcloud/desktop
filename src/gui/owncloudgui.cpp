@@ -19,13 +19,13 @@
 #include "conflictsolver.h"
 #include "emojimodel.h"
 #include "fileactivitylistmodel.h"
+#include "filecomments/filecommentsmodel.h"
 #include "filedetails/datefieldbackend.h"
 #include "filedetails/filedetails.h"
 #include "filedetails/shareemodel.h"
 #include "filedetails/sharemodel.h"
 #include "filedetails/sortedsharemodel.h"
 #include "folderman.h"
-#include "tray/usermodel.h"
 #include "governance/applygovernancelabel.h"
 #include "governance/deletegovernancelabel.h"
 #include "governance/getavailablegovernancelabels.h"
@@ -45,6 +45,7 @@
 #include "theme.h"
 #include "tray/trayaccountappsmodel.h"
 #include "tray/trayactivationpolicy.h"
+#include "tray/usermodel.h"
 #include "wizard/accountwizardcontroller.h"
 
 #include "filesystem.h"
@@ -140,6 +141,10 @@ ownCloudGui::ownCloudGui(Application *parent)
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::syncStateChanged, this, &ownCloudGui::slotComputeOverallSyncStatus);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showFileActionsDialog, _tray.data(), &Systray::slotShowFileProviderFileActionsDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showUnifiedSharingDialog, _tray.data(), &Systray::slotShowFileProviderUnifiedSharingDialog);
+    connect(Mac::FileProvider::instance()->service(),
+            &Mac::FileProviderService::showFileCommentsDialog,
+            _tray.data(),
+            &Systray::slotShowFileProviderFileCommentsDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::openItemInBrowserRequested, this, &ownCloudGui::slotOpenItemInBrowserFromFileProvider);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::copyInternalLinkRequested, this, &ownCloudGui::slotCopyInternalLinkFromFileProvider);
 #endif
@@ -168,6 +173,7 @@ ownCloudGui::ownCloudGui(Application *parent)
     qmlRegisterType<GetAvailableGovernanceLabels>("com.nextcloud.desktopclient", 1, 0, "GetAvailableGovernanceLabels");
     qmlRegisterType<GetGovernanceLabels>("com.nextcloud.desktopclient", 1, 0, "GetGovernanceLabels");
     qmlRegisterType<GovernanceLabelsListModel>("com.nextcloud.desktopclient", 1, 0, "GovernanceLabelsListModel");
+    qmlRegisterType<FileCommentsModel>("com.nextcloud.desktopclient", 1, 0, "FileCommentsModel");
 
     qmlRegisterUncreatableType<QAbstractItemModel>("com.nextcloud.desktopclient", 1, 0, "QAbstractItemModel", "QAbstractItemModel");
     qmlRegisterUncreatableType<AssistantController>(
@@ -813,6 +819,11 @@ void ownCloudGui::slotShowGovernanceLabelsDialog(AccountPtr account,
 void ownCloudGui::slotShowFileActivityDialog(const QString &localPath) const
 {
     _tray->createFileActivityDialog(localPath);
+}
+
+void ownCloudGui::slotShowFileCommentsDialog(AccountPtr account, const QString &localPath, const QString &fileId) const
+{
+    _tray->createFileCommentsDialog(account, localPath, fileId);
 }
 
 void ownCloudGui::slotShowFileActionsDialog(const QString &localPath) const

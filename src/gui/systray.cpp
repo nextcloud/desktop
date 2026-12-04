@@ -739,6 +739,36 @@ void Systray::createGovernanceLabelsDialog(AccountPtr account, const QString &fi
     dialogWindow->requestActivate();
 }
 
+void Systray::createFileCommentsDialog(const AccountPtr &account, const QString &localPath, const QString &fileId)
+{
+    if (!_trayEngine) {
+        qCWarning(lcSystray) << "Could not open comments dialog for" << localPath << "as no tray engine was available";
+        return;
+    }
+
+    QQmlComponent commentsDialog(trayEngine(), QStringLiteral("qrc:/qml/src/gui/filecomments/FileCommentsDialog.qml"));
+    if (commentsDialog.isError()) {
+        qCWarning(lcSystray) << commentsDialog.errorString();
+        return;
+    }
+
+    const QVariantMap initialProperties{
+        {"account", QVariant::fromValue(account)},
+        {"fileId", fileId},
+        {"fileName", QFileInfo(localPath).fileName()},
+    };
+
+    // The dialog is destroyed by the QML side through destroyDialog() when it is closed
+    const auto dialog = qobject_cast<QQuickWindow *>(commentsDialog.createWithInitialProperties(initialProperties));
+    if (!dialog) {
+        qCWarning(lcSystray) << "Comments dialog for" << localPath << "could not be created as a window";
+        return;
+    }
+    dialog->show();
+    dialog->raise();
+    dialog->requestActivate();
+}
+
 void Systray::createEncryptionTokenDiscoveryDialog()
 {
     if (_encryptionTokenDiscoveryDialog) {
@@ -936,6 +966,17 @@ void Systray::showFileActionsDialog(const QString &localPath)
 void Systray::slotShowFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)
 {
     createFileProviderFileActionsDialog(fileId, localPath, remoteItemPath, fileProviderDomainIdentifier);
+}
+
+void Systray::slotShowFileProviderFileCommentsDialog(const QString &fileId, const QString &localPath, const QString &fileProviderDomainIdentifier)
+{
+    const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
+    if (!accountState) {
+        qCWarning(lcSystray) << "Could not open comments dialog for" << localPath << "no account found for domain identifier" << fileProviderDomainIdentifier;
+        return;
+    }
+
+    createFileCommentsDialog(accountState->account(), localPath, fileId);
 }
 
 void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)

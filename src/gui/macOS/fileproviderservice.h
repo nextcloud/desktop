@@ -106,6 +106,17 @@ Q_SIGNALS:
     void copyInternalLinkRequested(const QString &fileId, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
 
     /**
+     * @brief Emitted when a file provider extension asks the main app to show the comments on an item.
+     *
+     * Mirrors the classic-sync "Comments" entry exposed by `SocketApi::command_COMMENTS`.
+     *
+     * @param fileId The **numeric** server file id (WebDAV `fileid`). Not the ocId.
+     * @param localPath The local and absolute path of the item.
+     * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
+     */
+    void showFileCommentsDialog(const QString &fileId, const QString &localPath, const QString &fileProviderDomainIdentifier);
+
+    /**
      * @brief Emitted when a file provider extension reports an item it refused to sync (for now: macOS bundles).
      *
      * Consumers (e.g. `OCC::User`) surface the item in the systray's activity view — the same

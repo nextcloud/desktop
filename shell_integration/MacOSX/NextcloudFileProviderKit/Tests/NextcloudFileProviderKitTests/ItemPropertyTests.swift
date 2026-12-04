@@ -1515,4 +1515,55 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
             "Pinned but undownloaded items have nothing to evict and must not qualify."
         )
     }
+
+    func testItemUserInfoDisplayComments() {
+        var uploadedFile = SendableItemMetadata(ocId: "test-id", fileName: "report.pdf", account: Self.account)
+        uploadedFile.fileId = "123"
+        uploadedFile.uploaded = true
+
+        var folder = uploadedFile
+        folder.directory = true
+        var encrypted = uploadedFile
+        encrypted.e2eEncrypted = true
+        var lockFile = uploadedFile
+        lockFile.isLockFileOfLocalOrigin = true
+        var notUploaded = uploadedFile
+        notUploaded.uploaded = false
+        var withoutFileId = uploadedFile
+        withoutFileId.fileId = ""
+
+        for (name, metadata, expected) in [
+            ("uploaded file", uploadedFile, true),
+            ("uploaded folder", folder, true),
+            ("end-to-end encrypted", encrypted, false),
+            ("lock file of local origin", lockFile, false),
+            ("not uploaded", notUploaded, false),
+            ("no file ID", withoutFileId, false)
+        ] {
+            let item = Item(
+                metadata: metadata,
+                parentItemIdentifier: .rootContainer,
+                account: Self.account,
+                remoteInterface: MockRemoteInterface(account: Self.account),
+                dbManager: Self.dbManager
+            )
+            XCTAssertEqual(item.userInfo?["displayComments"] as? Bool, expected, name)
+
+            // Cross-check the activation rule from `FileProviderExt/Info.plist`: one item only.
+            let activationPredicate = NSPredicate(
+                format: "fileproviderItems.@count == 1 && SUBQUERY ( fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo.displayComments == true ).@count == 1"
+            )
+            XCTAssertEqual(activationPredicate.evaluate(with: ["fileproviderItems": [item]]), expected, name)
+            XCTAssertFalse(activationPredicate.evaluate(with: ["fileproviderItems": [item, item]]), name)
+        }
+
+        let root = Item.rootContainer(
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account),
+            dbManager: Self.dbManager,
+            remoteSupportsTrash: false,
+            log: FileProviderLogMock()
+        )
+        XCTAssertEqual(root.userInfo?["displayComments"] as? Bool, false)
+    }
 }
