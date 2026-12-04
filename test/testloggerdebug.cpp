@@ -12,6 +12,7 @@
 #include <QTest>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 namespace
 {
@@ -60,7 +61,7 @@ private Q_SLOTS:
         logger->setLogRules({});
     }
 
-    void testDisablingDebugRemovesDebugRules()
+    void testDisablingDebugTurnsOffCategories()
     {
         auto logger = Logger::instance();
 
@@ -75,16 +76,45 @@ private Q_SLOTS:
         QVERIFY(!isDebugEnabled("sync.vfs.openvfs"));
     }
 
+    void testDefaultDebugCategoriesFollowSetting_data()
+    {
+        QTest::addColumn<QByteArray>("categoryName");
+        QTest::newRow("current prefix") << QByteArray("nextcloud.gui.systray");
+        QTest::newRow("legacy prefix") << QByteArray("com.nextcloud.sharemodel");
+    }
+
+    void testDefaultDebugCategoriesFollowSetting()
+    {
+        QFETCH(QByteArray, categoryName);
+        const auto category = QLoggingCategory(categoryName.constData());
+        auto logger = Logger::instance();
+
+        logger->setLogDebug(true);
+        QVERIFY(category.isDebugEnabled());
+
+        logger->setLogDebug(false);
+        QVERIFY(!category.isDebugEnabled());
+        QVERIFY(category.isInfoEnabled());
+
+        logger->setupTemporaryFolderLogDir();
+        QVERIFY(category.isDebugEnabled());
+
+        logger->disableTemporaryFolderLogDir();
+        QVERIFY(!category.isDebugEnabled());
+        QVERIFY(category.isInfoEnabled());
+    }
+
     void testDisablingDebugKeepsOtherRules()
     {
         auto logger = Logger::instance();
-        logger->addLogRule({QStringLiteral("sync.httplogger=true")});
+        logger->addLogRule({u"sync.httplogger=true"_s, u"nextcloud.sync.explicit-debug.debug=true"_s});
 
         logger->setLogDebug(true);
         logger->setLogDebug(false);
 
         QVERIFY(!nextcloudDebugEnabled());
         QVERIFY(isDebugEnabled("sync.httplogger"));
+        QVERIFY(isDebugEnabled("nextcloud.sync.explicit-debug"));
     }
 
     void testDisablingDebugTwiceIsHarmless()
@@ -99,7 +129,7 @@ private Q_SLOTS:
         QVERIFY(isDebugEnabled("sync.httplogger"));
     }
 
-    void testDisablingTemporaryFolderLogDirRemovesDebugRules()
+    void testDisablingTemporaryFolderLogDirTurnsOffDebug()
     {
         auto logger = Logger::instance();
 
@@ -113,7 +143,6 @@ private Q_SLOTS:
 
     void testReenablingTemporaryFolderLogging()
     {
-        using namespace Qt::StringLiterals;
         auto logger = Logger::instance();
         const auto logFileName = u"nextcloud.log"_s;
 

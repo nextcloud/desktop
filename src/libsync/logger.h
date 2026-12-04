@@ -106,7 +106,7 @@ private:
     void enterNextLogFileNoLock(const QString &baseFileName, LogType type);
     void setLogFileNoLock(const QString &name);
     void setPermanentDeleteLogFileNoLock(const QString &name);
-    void applyDebugLogRules(bool enabled);
+    void applyLogRules();
 
     QFile _logFile;
     bool _doFileFlush = false;

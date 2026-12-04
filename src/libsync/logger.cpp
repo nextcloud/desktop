@@ -223,17 +223,7 @@ void Logger::setLogFlush(bool flush)
 void Logger::setLogDebug(bool debug)
 {
     _logDebug = debug;
-    applyDebugLogRules(_logDebug || _temporaryFolderLogDir);
-}
-
-void Logger::applyDebugLogRules(bool enabled)
-{
-    const auto debugRules = QSet<QString>{u"nextcloud.*.debug=true"_s, u"sync.vfs.openvfs=true"_s};
-    if (enabled) {
-        addLogRule(debugRules);
-    } else {
-        removeLogRule(debugRules);
-    }
+    applyLogRules();
 }
 
 QString Logger::temporaryFolderLogDirPath() const
@@ -253,10 +243,10 @@ void Logger::setupTemporaryFolderLogDir()
     QFile file(dir);
     file.setPermissions(perm);
 
-    applyDebugLogRules(true);
     setLogExpire(4 /*hours*/);
     setLogDir(dir);
     _temporaryFolderLogDir = true;
+    applyLogRules();
 }
 
 void Logger::disableTemporaryFolderLogDir()
@@ -271,19 +261,33 @@ void Logger::disableTemporaryFolderLogDir()
         _logDirectory.clear();
         _temporaryFolderLogDir = false;
     }
-    applyDebugLogRules(_logDebug);
+    applyLogRules();
 }
 
 void Logger::setLogRules(const QSet<QString> &rules)
 {
     _logRules = rules;
-    QString tmp;
-    QTextStream out(&tmp);
-    for (const auto &p : rules) {
-        out << p << QLatin1Char('\n');
+    applyLogRules();
+}
+
+void Logger::applyLogRules()
+{
+    const auto debugEnabled = _logDebug || _temporaryFolderLogDir;
+    const auto debugValue = debugEnabled ? u"true\n"_s : u"false\n"_s;
+    QString rules;
+    QTextStream out(&rules);
+    out << u"nextcloud.*.debug="_s << debugValue;
+    out << u"com.nextcloud.*.debug="_s << debugValue;
+    if (debugEnabled) {
+        out << u"sync.vfs.openvfs=true\n"_s;
     }
-    qDebug() << tmp;
-    QLoggingCategory::setFilterRules(tmp);
+
+    // Put caller-supplied rules last so they can override the debug defaults.
+    for (const auto &rule : _logRules) {
+        out << rule << u'\n';
+    }
+    qDebug() << rules;
+    QLoggingCategory::setFilterRules(rules);
 }
 
 void Logger::dumpCrashLog()
