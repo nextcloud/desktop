@@ -3,9 +3,29 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "gui/macOS/trayaccountpopup/nchighlightview.h"
 #include "gui/macOS/trayaccountpopup/nchoverview.h"
+#include "traypopupviewtestutils.h"
 
 #include <QtTest>
+
+namespace TestUtils = OCC::Mac::TrayPopupViewTestUtils;
+
+@interface NCRedrawCountingHighlightView : NCHighlightView
+@property (nonatomic) int redrawRequests;
+@end
+
+@implementation NCRedrawCountingHighlightView
+
+- (void)setNeedsDisplay:(BOOL)needsDisplay
+{
+    if (needsDisplay) {
+        ++self.redrawRequests;
+    }
+    [super setNeedsDisplay:needsDisplay];
+}
+
+@end
 
 class TestMacTrayHoverView : public QObject
 {
@@ -69,6 +89,36 @@ private Q_SLOTS:
                 [view mouseExited:exitedEvent];
                 QVERIFY(CGColorEqualToColor(view.layer.backgroundColor, CGColorGetConstantColor(kCGColorClear)));
             }
+        }
+    }
+
+    void highlightRedrawsAfterAppearanceChange()
+    {
+        @autoreleasepool {
+            const auto window =
+                [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 40) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:YES];
+            window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+            const auto view = [[NCHighlightView alloc] init];
+            view.frame = window.contentView.bounds;
+            [window.contentView addSubview:view];
+            [view displayIfNeeded];
+            QVERIFY(TestUtils::brightness(TestUtils::layerBackgroundColor(view.layer)) < 0.5);
+
+            window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            QVERIFY(view.needsDisplay);
+            [view displayIfNeeded];
+            QVERIFY(TestUtils::brightness(TestUtils::layerBackgroundColor(view.layer)) > 0.5);
+        }
+    }
+
+    void highlightRedrawsAfterAccessibilityDisplayChange()
+    {
+        @autoreleasepool {
+            const auto view = [[NCRedrawCountingHighlightView alloc] init];
+            const auto redrawRequestsBefore = view.redrawRequests;
+            [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                                                                          object:NSWorkspace.sharedWorkspace];
+            QCOMPARE(view.redrawRequests, redrawRequestsBefore + 1);
         }
     }
 

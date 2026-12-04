@@ -173,6 +173,20 @@ private Q_SLOTS:
         }
     }
 
+    void hoverViewFollowsAppearanceChange()
+    {
+        @autoreleasepool {
+            const auto previousAppearance = NSApp.appearance;
+            NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+            const auto row = [[NCAccountRow alloc] init];
+            const auto hover = row.subviews.firstObject;
+            row.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            [hover updateLayer];
+            NSApp.appearance = previousAppearance;
+            QVERIFY(TestUtils::brightness(TestUtils::layerBackgroundColor(hover.layer)) > 0.5);
+        }
+    }
+
     void rowOwnsHoverViewAcrossAutoreleasePool()
     {
         NCAccountRow *__attribute__((objc_precise_lifetime)) row = nil;
