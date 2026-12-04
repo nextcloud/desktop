@@ -271,6 +271,10 @@ if( UNIX AND NOT APPLE )
     endif()
 endif()
 
+if(TARGET DolphinOverlayPluginTest)
+    add_test(NAME DolphinOverlayPluginTest COMMAND DolphinOverlayPluginTest)
+endif()
+
 if (WIN32)
     include_directories(
         ${CMAKE_BINARY_DIR}/src/libsync/vfs/cfapi

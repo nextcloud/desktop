@@ -62,3 +62,18 @@ configure_file(ownclouddolphinactionplugin.json.in ${OWNCLOUDDOLPHINACTIONPLUGIN
 kcoreaddons_add_plugin(${OWNCLOUDDOLPHINACTIONPLUGIN} INSTALL_NAMESPACE "kf${QT_MAJOR_VERSION}/kfileitemaction"
                        SOURCES ownclouddolphinactionplugin.cpp)
 target_link_libraries(${OWNCLOUDDOLPHINACTIONPLUGIN} KF${QT_MAJOR_VERSION}::CoreAddons KF${QT_MAJOR_VERSION}::KIOCore KF${QT_MAJOR_VERSION}::KIOWidgets ${OWNCLOUDDOLPHINHELPER})
+
+if(BUILD_TESTING AND BUILD_GUI)
+    find_package(Qt${QT_MAJOR_VERSION} ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Test)
+    add_executable(DolphinOverlayPluginTest testdolphinoverlayplugin.cpp)
+    target_compile_definitions(DolphinOverlayPluginTest PRIVATE
+        DOLPHIN_OVERLAY_PLUGIN_PATH="$<TARGET_FILE:${OWNCLOUDDOLPHINOVERLAYPLUGIN}>"
+    )
+    target_link_libraries(DolphinOverlayPluginTest PRIVATE
+        Qt${QT_MAJOR_VERSION}::Test
+        KF${QT_MAJOR_VERSION}::KIOCore
+        KF${QT_MAJOR_VERSION}::KIOWidgets
+        ${OWNCLOUDDOLPHINHELPER}
+    )
+    add_dependencies(DolphinOverlayPluginTest ${OWNCLOUDDOLPHINOVERLAYPLUGIN})
+endif()

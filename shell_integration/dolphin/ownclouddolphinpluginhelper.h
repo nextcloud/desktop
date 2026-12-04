@@ -5,12 +5,13 @@
  */
 
 #pragma once
-#include <QObject>
+#include "config.h"
+#include "ownclouddolphinpluginhelper_export.h"
 #include <QBasicTimer>
 #include <QLocalSocket>
+#include <QObject>
 #include <QRegularExpression>
-#include "ownclouddolphinpluginhelper_export.h"
-#include "config.h"
+#include <QSet>
 
 class OWNCLOUDDOLPHINPLUGINHELPER_EXPORT OwncloudDolphinPluginHelper : public QObject {
     Q_OBJECT
@@ -19,7 +20,12 @@ public:
 
     [[nodiscard]] bool isConnected() const;
     void sendCommand(const char *data);
-    [[nodiscard]] QVector<QString> paths() const { return _paths; }
+    [[nodiscard]] bool hasRegisteredPaths() const
+    {
+        return isConnected() && !_paths.isEmpty();
+    }
+    [[nodiscard]] bool isRegisteredPath(const QString &path) const;
+    [[nodiscard]] static bool isPathInRoot(const QString &path, const QString &root);
 
     [[nodiscard]] QString contextMenuTitle() const
     {
@@ -41,18 +47,23 @@ public:
 
 Q_SIGNALS:
     void commandRecieved(const QByteArray &cmd);
+    void pathRegistrationChanged(const QString &root, bool registered);
 
 protected:
     void timerEvent(QTimerEvent*) override;
 
+private Q_SLOTS:
+    void tryConnect();
+
 private:
     OwncloudDolphinPluginHelper();
+    ~OwncloudDolphinPluginHelper() override;
     void slotConnected();
+    void slotDisconnected();
     void slotReadyRead();
-    void tryConnect();
     QLocalSocket _socket;
     QByteArray _line;
-    QVector<QString> _paths;
+    QSet<QString> _paths;
     QBasicTimer _connectTimer;
 
     QMap<QString, QString> _strings;

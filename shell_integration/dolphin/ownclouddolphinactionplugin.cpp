@@ -26,20 +26,17 @@ public:
     QList<QAction*> actions(const KFileItemListProperties& fileItemInfos, QWidget* parentWidget) override
     {
         auto helper = OwncloudDolphinPluginHelper::instance();
-        if (!helper->isConnected() || !fileItemInfos.isLocal()) {
+        if (!helper->hasRegisteredPaths() || !fileItemInfos.isLocal()) {
             return {};
         }
 
         // If any of the url is outside of a sync folder, return an empty menu.
         const QList<QUrl> urls = fileItemInfos.urlList();
-        const auto paths = helper->paths();
         QByteArray files;
         for (const auto &url : urls) {
             QDir localPath(url.toLocalFile());
             auto localFile = localPath.canonicalPath();
-            if (!std::any_of(paths.begin(), paths.end(), [&](const QString &s) {
-                    return localFile.startsWith(s);
-                })) {
+            if (!helper->isRegisteredPath(localFile)) {
                 return {};
             }
 
