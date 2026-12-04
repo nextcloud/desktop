@@ -372,18 +372,19 @@ class SyncStateExtension_Nextcloud(GObject.GObject, Nautilus.InfoProvider):
         if os.path.isfile(file):
             fileStatus = socketConnect.sendCommand("RETRIEVE_FILE_STATUS:"+file+"\n");
 
-    def invalidate_items_underneath(self, path):
+    def invalidate_items_underneath(self, path, refresh_status=False):
         update_items = []
         if not socketConnect.nautilusVFSFile_table:
             self.askForOverlay(path)
         else:
-            for p in socketConnect.nautilusVFSFile_table:
-                if p == path or p.startswith(path):
-                    item = socketConnect.nautilusVFSFile_table[p]['item']
-                    update_items.append(p)
+            for filename, item_store in socketConnect.nautilusVFSFile_table.items():
+                if filename == path or filename.startswith(path):
+                    update_items.append(item_store)
 
-            for path1 in update_items:
-                socketConnect.nautilusVFSFile_table[path1]['item'].invalidate_extension_info()
+            for item_store in update_items:
+                if refresh_status:
+                    item_store['skipNextUpdate'] = False
+                item_store['item'].invalidate_extension_info()
 
     # Handles a single line of server response and sets the emblem
     def handle_commands(self, action, args):
@@ -424,7 +425,7 @@ class SyncStateExtension_Nextcloud(GObject.GObject, Nautilus.InfoProvider):
                 self.invalidate_items_underneath(args[0])
 
         elif action == 'REGISTER_PATH':
-            self.invalidate_items_underneath(args[0])
+            self.invalidate_items_underneath(args[0], refresh_status=True)
         elif action == 'UNREGISTER_PATH':
             self.invalidate_items_underneath(args[0])
 

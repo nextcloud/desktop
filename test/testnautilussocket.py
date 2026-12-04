@@ -33,7 +33,8 @@ class NautilusSocketTest(unittest.TestCase):
         self.addCleanup(sockets.stop)
         with mock.patch.dict(sys.modules, {"gi": SimpleNamespace(repository=repository), "gi.repository": repository}):
             extension = Path(__file__).resolve().parents[1] / "shell_integration/nautilus/syncstate.py"
-            self.connection = runpy.run_path(str(extension))["socketConnect"]
+            self.extension = runpy.run_path(str(extension))
+        self.connection = self.extension["socketConnect"]
         self.assert_handshake(self.peer)
 
     def socket_pair(self):
@@ -101,6 +102,43 @@ class NautilusSocketTest(unittest.TestCase):
         self.assertFalse(self.connection.read_socket_data_with_timeout(0.1))
         self.assertFalse(self.connection.connected)
         self.gobject.timeout_add.assert_called_once()
+
+    def test_reregistering_root_refreshes_file_status(self):
+        provider = self.extension["SyncStateExtension_Nextcloud"]()
+        file_path = Path(__file__).resolve()
+        item = mock.Mock()
+        item.get_uri_scheme.return_value = "file"
+        item.get_uri.return_value = file_path.as_uri()
+        item.is_directory.return_value = False
+        register = f"REGISTER_PATH:{file_path.parent}\n".encode()
+        unregister = f"UNREGISTER_PATH:{file_path.parent}\n".encode()
+        status_request = f"RETRIEVE_FILE_STATUS:{file_path}\n".encode()
+        root_status_request = f"RETRIEVE_FOLDER_STATUS:{file_path.parent}\n".encode()
+
+        self.peer.sendall(register)
+        self.assertTrue(self.notify(self.gobject.IO_IN))
+        self.assertEqual(self.peer.recv(1024), root_status_request)
+        provider.update_file_info(item)
+        self.assertEqual(self.peer.recv(1024), status_request)
+        self.peer.sendall(f"STATUS:OK:{file_path}\nSTATUS:SYNC:{file_path}\n".encode())
+        self.assertTrue(self.notify(self.gobject.IO_IN))
+        item.add_emblem.assert_called_with(self.extension["appname"] + "_sync")
+        item.invalidate_extension_info.assert_called_once()
+
+        self.peer.sendall(unregister)
+        self.assertTrue(self.notify(self.gobject.IO_IN))
+        provider.update_file_info(item)
+        item.add_emblem.reset_mock()
+
+        self.peer.sendall(register)
+        self.assertTrue(self.notify(self.gobject.IO_IN))
+        self.assertEqual(item.invalidate_extension_info.call_count, 3)
+        provider.update_file_info(item)
+        item.add_emblem.assert_not_called()
+        self.assertEqual(self.peer.recv(1024), status_request)
+        self.peer.sendall(f"STATUS:OK:{file_path}\n".encode())
+        self.assertTrue(self.notify(self.gobject.IO_IN))
+        item.add_emblem.assert_called_once_with(self.extension["appname"] + "_ok")
 
 
 if __name__ == "__main__":
