@@ -14,6 +14,7 @@
 
 #include "account.h"
 #include "folderman.h"
+#include "friendlyocserror.h"
 #include "sharepermissions.h"
 #include "theme.h"
 #include "updatee2eefolderusersmetadatajob.h"
@@ -366,7 +367,7 @@ void ShareModel::initShareManager()
             }
 
             qCWarning(lcShareModel) << "Error from server from ShareManager class and initShareManager" << code << message;
-            Q_EMIT serverError(code, message);
+            Q_EMIT serverError(code, friendlyOcsError(code, message));
         });
 
         _manager->fetchShares(_sharePath);
@@ -639,7 +640,7 @@ void ShareModel::slotAddShare(const SharePtr &share)
 
     connect(share.data(), &Share::serverError, this, [this] (int code, const QString &message) {
         qCWarning(lcShareModel) << "Error from server from Share class" << code << message;
-        Q_EMIT serverError(code, message);
+        Q_EMIT serverError(code, friendlyOcsError(code, message));
     });
     connect(share.data(), &Share::passwordSetError, this, [this, shareId](const int code, const QString &message) {
         _shareIdRecentlySetPasswords.remove(shareId);
