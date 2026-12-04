@@ -44,9 +44,10 @@
 #include "macOS/fileprovider.h"
 #include "macOS/fileprovidersettingscontroller.h"
 #include "macOS/findersyncbrokerregistrar.h"
-#include "macOS/findersyncxpc.h"
 #include "macOS/findersyncservice.h"
+#include "macOS/findersyncxpc.h"
 #include "macOS/lowpowergpu_mac.h"
+#include "macOS/quitrequest_mac.h"
 #endif
 
 #include <QLocale>
@@ -200,6 +201,7 @@ bool Application::configVersionMigration()
 
         box.exec();
         if (box.clickedButton() != continueBtn) {
+            qCInfo(lcApplication) << "Quitting because the user declined to continue with incompatible settings";
             QTimer::singleShot(0, qApp, &QCoreApplication::quit);
             return false;
         }
@@ -757,6 +759,7 @@ void Application::parseOptionsRemoteCommand(const QStringList &options)
     }
     applyRequestedSyncPaused();
     if (_quitInstance) {
+        qCInfo(lcApplication) << "Quitting because another instance was started with --quit";
         qApp->quit();
     }
 
@@ -1472,6 +1475,12 @@ bool Application::event(QEvent *event)
     } else if (event->type() == QEvent::ApplicationPaletteChange) {
         qCInfo(lcApplication) << "application palette changed";
         Q_EMIT systemPaletteChanged();
+    } else if (event->type() == QEvent::Quit) {
+#ifdef Q_OS_MACOS
+        qCInfo(lcApplication) << "Quit requested:" << Mac::currentQuitRequestDescription();
+#else
+        qCInfo(lcApplication) << "Quit requested";
+#endif
     }
     return QGuiApplication::event(event);
 }

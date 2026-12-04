@@ -124,8 +124,10 @@ ownCloudGui::ownCloudGui(Application *parent)
         this, &ownCloudGui::slotShowSettingsForSandboxReapproval);
 #endif
 
-    connect(_tray.data(), &Systray::shutdown,
-        this, &QCoreApplication::quit);
+    connect(_tray.data(), &Systray::shutdown, this, [] {
+        qCInfo(lcOwnCloudGui) << "Quitting because the user chose to quit from the tray menu";
+        QCoreApplication::quit();
+    });
 
     ProgressDispatcher *pd = ProgressDispatcher::instance();
     connect(pd, &ProgressDispatcher::progressInfo, this,

@@ -304,6 +304,8 @@ IF( APPLE )
         macOS/localnetworkpermission.mm
         macOS/lowpowergpu_mac.h
         macOS/lowpowergpu_mac.mm
+        macOS/quitrequest_mac.h
+        macOS/quitrequest_mac.mm
         macOS/macsandboxfilepicker.h
         macOS/macsandboxfilepicker.mm
         macOS/macsandboxfolderpicker.h
@@ -380,6 +382,7 @@ IF( APPLE )
         systray_mac_common.mm
         notificationsoundplayer_mac.mm
         macOS/lowpowergpu_mac.mm
+        macOS/quitrequest_mac.mm
         macOS/macsandboxfilepicker.mm
         macOS/macsandboxfolderpicker.mm
         macOS/macsandboxpanelutils.mm
