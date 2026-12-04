@@ -29,6 +29,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+constexpr int TemporaryLogRetentionHours = 4;
 constexpr int CrashLogSize = 20;
 constexpr auto MaxLogLinesCount = 50000;
 constexpr auto MaxLogLinesBeforeFlush = 10;
@@ -231,35 +232,29 @@ QString Logger::temporaryFolderLogDirPath() const
     return QDir::temp().filePath(QStringLiteral(APPLICATION_SHORTNAME "-logdir"));
 }
 
-void Logger::setupTemporaryFolderLogDir()
+void Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder)
 {
-    auto dir = temporaryFolderLogDirPath();
-    if (!QDir().mkpath(dir)) {
-        return;
-    }
-
-    // Since we're using the temp folder, lock down permissions to owner only
-    QFile::Permissions perm = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
-    QFile file(dir);
-    file.setPermissions(perm);
-
-    setLogExpire(4 /*hours*/);
-    setLogDir(dir);
-    _temporaryFolderLogDir = true;
-    applyLogRules();
-}
-
-void Logger::disableTemporaryFolderLogDir()
-{
-    if (!_temporaryFolderLogDir) {
-        return;
-    }
-
+    const auto temporaryDir = temporaryFolderLogDirPath();
     {
-        QMutexLocker lock(&_mutex);
-        closeNoLock();
-        _logDirectory.clear();
-        _temporaryFolderLogDir = false;
+        const auto lock = QMutexLocker(&_mutex);
+        _logDirectory = logFile.isEmpty() ? logDir : QString{};
+        _logExpire = logExpire;
+        _temporaryFolderLogDir = temporaryFolder && logFile.isEmpty() && QDir().mkpath(temporaryDir);
+
+        if (_temporaryFolderLogDir) {
+            // Restrict access to logs in the temporary folder to the owner.
+            QFile(temporaryDir).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            _logDirectory = temporaryDir;
+            _logExpire = TemporaryLogRetentionHours;
+        }
+
+        if (_logDirectory.isEmpty()) {
+            setLogFileNoLock(logFile);
+            setPermanentDeleteLogFileNoLock({});
+        } else {
+            enterNextLogFileNoLock(u"nextcloud.log"_s, LogType::Log);
+            enterNextLogFileNoLock(u"permanent_delete.log"_s, LogType::DeleteLog);
+        }
     }
     applyLogRules();
 }

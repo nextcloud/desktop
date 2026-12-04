@@ -21,6 +21,7 @@
 #include <QAction>
 #include <QDesktopServices>
 
+#include "application.h"
 #include "configfile.h"
 #include "logger.h"
 
@@ -104,16 +105,8 @@ void LogBrowser::closeEvent(QCloseEvent *)
 
 void LogBrowser::togglePermanentLogging(bool enabled)
 {
-    ConfigFile().setAutomaticLogDir(enabled);
-
-    auto logger = Logger::instance();
-    if (enabled) {
-        if (!logger->isLoggingToFile()) {
-            logger->setupTemporaryFolderLogDir();
-            logger->enterNextLogFile(QStringLiteral("nextcloud.log"), OCC::Logger::LogType::Log);
-        }
-    } else {
-        logger->disableTemporaryFolderLogDir();
+    if (const auto app = qobject_cast<Application *>(qApp)) {
+        app->setTemporaryFolderLoggingEnabled(enabled);
     }
 }
 

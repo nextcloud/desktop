@@ -75,6 +75,7 @@ public:
 
     void showMainDialog();
     bool handleUriSchemeRequest(const QUrl &url);
+    void setTemporaryFolderLoggingEnabled(bool enabled);
 
     [[nodiscard]] ownCloudGui *gui() const;
 
@@ -120,6 +121,7 @@ protected Q_SLOTS:
 
 private:
     void setHelp();
+    void setupLogOutput();
 
     void handleUriFromOptions();
 
