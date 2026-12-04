@@ -55,7 +55,7 @@ nextcloud_add_test(XmlParse)
 nextcloud_add_test(ChecksumValidator)
 nextcloud_add_test(LoggerDebug)
 # Qt's environment rules override the logging rules exercised by these tests.
-set_tests_properties(LoggerDebugTest PROPERTIES ENVIRONMENT "QT_LOGGING_RULES=;QT_LOGGING_CONF=")
+set_tests_properties(LoggerDebugTest PROPERTIES ENVIRONMENT "QT_LOGGING_RULES=;QT_LOGGING_CONF=;QT_QPA_PLATFORM=offscreen")
 
 nextcloud_add_test(ClientSideEncryption)
 nextcloud_add_test(ClientSideEncryptionV2)

@@ -75,7 +75,8 @@ public:
 
     void showMainDialog();
     bool handleUriSchemeRequest(const QUrl &url);
-    bool setTemporaryFolderLoggingEnabled(bool enabled);
+    [[nodiscard]] bool hasLogOutputOverride() const;
+    void setTemporaryFolderLoggingEnabled(bool enabled);
 
     [[nodiscard]] ownCloudGui *gui() const;
 
@@ -108,6 +109,7 @@ Q_SIGNALS:
     void folderStateChanged(OCC::Folder *);
     void isShowingSettingsDialog();
     void systemPaletteChanged();
+    void logOutputChanged();
 
 protected Q_SLOTS:
     void slotParseMessage(const QByteArray &msg);

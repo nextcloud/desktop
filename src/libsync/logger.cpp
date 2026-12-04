@@ -240,19 +240,19 @@ bool Logger::isLoggingToTemporaryFolder() const
     return _temporaryFolderLogDir;
 }
 
-QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder)
+QString Logger::explicitLogDir() const
+{
+    const auto lock = QMutexLocker(&_mutex);
+    return _explicitLogDir;
+}
+
+QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder, const QString &logDirOverride)
 {
     QString explicitLogFile;
     {
         const auto lock = QMutexLocker(&_mutex);
-        const auto sameExplicitFile = _explicitLogFile == logFile && _logstream;
-        if (!logFile.isEmpty() && (sameExplicitFile || setLogFileNoLock(logFile, LogType::Log))) {
-            _explicitLogFile = logFile;
-            _logDirectory.clear();
-            _logExpire = logExpire;
-            _temporaryFolderLogDir = false;
-            setLogFileNoLock({}, LogType::DeleteLog);
-        } else if (logFile.isEmpty() || !_logstream) {
+        const auto overrideRequested = !logFile.isEmpty() || !logDirOverride.isEmpty();
+        if (!configureLogOverrideNoLock(logFile, logDirOverride, logExpire) && (!overrideRequested || !_logstream)) {
             auto temporaryConfigured = false;
             if (temporaryFolder) {
                 const auto temporaryDir = temporaryFolderLogDirPath();
@@ -272,6 +272,26 @@ QString Logger::configureLogOutput(const QString &logFile, const QString &logDir
     return explicitLogFile;
 }
 
+bool Logger::configureLogOverrideNoLock(const QString &logFile, const QString &logDir, int expiry)
+{
+    const auto sameExplicitFile = _explicitLogFile == logFile && _logstream;
+    if (!logFile.isEmpty() && (sameExplicitFile || setLogFileNoLock(logFile, LogType::Log))) {
+        _explicitLogFile = logFile;
+        _explicitLogDir.clear();
+        _logDirectory.clear();
+        _logExpire = expiry;
+        _temporaryFolderLogDir = false;
+        setLogFileNoLock({}, LogType::DeleteLog);
+        return true;
+    }
+
+    if (!logDir.isEmpty() && configureLogDirectoryNoLock(logDir, expiry, false)) {
+        _explicitLogDir = logDir;
+        return true;
+    }
+    return false;
+}
+
 bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry, bool temporary)
 {
     if (directory.isEmpty()) {
@@ -285,6 +305,7 @@ bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry, b
     _logExpire = expiry;
     _temporaryFolderLogDir = temporary;
     _explicitLogFile.clear();
+    _explicitLogDir.clear();
     if (temporary) {
         _lastTemporaryLogDir = directory;
     }

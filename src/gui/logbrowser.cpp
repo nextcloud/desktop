@@ -56,20 +56,22 @@ LogBrowser::LogBrowser(QWidget *parent)
     // button to permanently save logs
     auto enableLoggingButton = new QCheckBox;
     enableLoggingButton->setText(tr("Enable logging to temporary folder"));
-    enableLoggingButton->setChecked(ConfigFile().automaticLogDir());
-    const auto applyLoggingPreference = [enableLoggingButton](bool enabled) {
-        if (const auto app = qobject_cast<Application *>(qApp)) {
-            const auto checked = app->setTemporaryFolderLoggingEnabled(enabled);
-            const auto blocker = QSignalBlocker(enableLoggingButton);
-            enableLoggingButton->setChecked(checked);
-        }
+    const auto app = qobject_cast<Application *>(qApp);
+    const auto refreshLoggingControl = [enableLoggingButton, app] {
+        const auto blocker = QSignalBlocker(enableLoggingButton);
+        enableLoggingButton->setChecked(Logger::instance()->isLoggingToTemporaryFolder());
+        enableLoggingButton->setEnabled(!app || !app->hasLogOutputOverride());
     };
-    connect(enableLoggingButton, &QCheckBox::toggled, this, applyLoggingPreference);
+    refreshLoggingControl();
+    if (app) {
+        connect(app, &Application::logOutputChanged, this, refreshLoggingControl);
+        connect(enableLoggingButton, &QCheckBox::toggled, app, &Application::setTemporaryFolderLoggingEnabled);
+    }
     mainLayout->addWidget(enableLoggingButton);
 
-    label = new QLabel(
-        tr("This setting persists across client restarts.\n"
-           "Note that using any logging command line options will override this setting."));
+    label =
+        new QLabel(tr("This setting persists across client restarts.\n"
+                      "A log file or directory specified on the command line overrides this setting."));
     label->setWordWrap(true);
     label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::MinimumExpanding);
     mainLayout->addWidget(label);

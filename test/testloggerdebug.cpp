@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "configfile.h"
+#include "logbrowser.h"
 #include "logger.h"
 
 #include <QDir>
@@ -224,6 +226,55 @@ private Q_SLOTS:
         QVERIFY(nextcloudDebugEnabled());
     }
 
+    void testRejectedExplicitDirectoryFallsBackToTemporaryLogging()
+    {
+        auto logger = Logger::instance();
+        QFile blockedDirectory(_tempDir.filePath(u"blocked-override"_s));
+        QVERIFY(blockedDirectory.open(QIODevice::WriteOnly));
+        blockedDirectory.close();
+
+        logger->configureLogOutput({}, {}, LogRetentionHours, true, blockedDirectory.fileName());
+
+        QVERIFY(logger->isLoggingToFile());
+        QCOMPARE(logger->logDir(), logger->temporaryFolderLogDirPath());
+        QVERIFY(logger->explicitLogDir().isEmpty());
+        QVERIFY(nextcloudDebugEnabled());
+    }
+
+    void testRejectedExplicitDirectoryKeepsCurrentOutput_data()
+    {
+        QTest::addColumn<bool>("hasExplicitDirectory");
+        QTest::newRow("configured directory") << false;
+        QTest::newRow("accepted directory override") << true;
+    }
+
+    void testRejectedExplicitDirectoryKeepsCurrentOutput()
+    {
+        QFETCH(bool, hasExplicitDirectory);
+        auto logger = Logger::instance();
+        const auto regularLogDir = _tempDir.filePath(u"regular-after-override"_s);
+        const auto explicitLogDir = hasExplicitDirectory ? _tempDir.filePath(u"accepted-override"_s) : QString{};
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, hasExplicitDirectory, explicitLogDir);
+        const auto activeLogFile = logger->logFile();
+        QCOMPARE(logger->explicitLogDir(), explicitLogDir);
+        QCOMPARE(logger->logDir(), hasExplicitDirectory ? explicitLogDir : regularLogDir);
+        QVERIFY(!logger->isLoggingToTemporaryFolder());
+
+        QFile blockedDirectory(_tempDir.filePath(u"rejected-override"_s));
+        QVERIFY(blockedDirectory.open(QIODevice::WriteOnly));
+        blockedDirectory.close();
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true, blockedDirectory.fileName());
+
+        QCOMPARE(logger->logFile(), activeLogFile);
+        QCOMPARE(logger->explicitLogDir(), explicitLogDir);
+        const auto message = u"Written after rejecting a directory override"_s;
+        logger->setLogFlush(true);
+        logger->doLog(QtInfoMsg, QMessageLogContext(), message);
+        QFile activeLog(activeLogFile);
+        QVERIFY(activeLog.open(QIODevice::ReadOnly));
+        QVERIFY(activeLog.readAll().contains(message.toUtf8()));
+    }
+
     void testExplicitFileTakesPrecedenceOverTemporaryLogging()
     {
         auto logger = Logger::instance();
@@ -246,6 +297,27 @@ private Q_SLOTS:
         QFile explicitLog(logFile);
         QVERIFY(explicitLog.open(QIODevice::ReadOnly));
         QVERIFY(explicitLog.readAll().contains(message.toUtf8()));
+    }
+
+    void testLogBrowserShowsEffectiveTemporaryLogging()
+    {
+        QVERIFY(ConfigFile::setConfDir(_tempDir.filePath(u"profile"_s)));
+        ConfigFile().setAutomaticLogDir(true);
+        auto logger = Logger::instance();
+        const auto regularLogDir = _tempDir.filePath(u"regular-dialog-logs"_s);
+
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, false);
+        LogBrowser regularBrowser;
+        const auto regularCheckbox = regularBrowser.findChild<QCheckBox *>();
+        QVERIFY(regularCheckbox);
+        QVERIFY(!regularCheckbox->isChecked());
+        QVERIFY(ConfigFile().automaticLogDir());
+
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
+        LogBrowser temporaryBrowser;
+        const auto temporaryCheckbox = temporaryBrowser.findChild<QCheckBox *>();
+        QVERIFY(temporaryCheckbox);
+        QVERIFY(temporaryCheckbox->isChecked());
     }
 
     void testDisablingTemporaryFolderLogDirKeepsRequestedDebug()
@@ -271,5 +343,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(TestLoggerDebug)
+QTEST_MAIN(TestLoggerDebug)
 #include "testloggerdebug.moc"
