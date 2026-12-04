@@ -48,7 +48,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "0f5c6ba56bd3416d8d2c1667f13d753f8f0a3153b689b61d196549c52fad2509", "Schema:\n\(schema)")
+            #expect(digest == "fcc17d71e87a19fec2618ee2af02dde59a20dab172662ebcdc6d7023fb64258f", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -127,6 +127,16 @@ extension DatabaseTestSuites {
             })
 
             #expect(sql.contains("AFTER UPDATE OF " + ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ") + " ON"), "SQL: \(sql)")
+        }
+
+        @Test func theScannedRemoteStateColumnIsNullableTextOutsideTheRecord() throws {
+            let column = try manager.writer.read { db in
+                try db.columns(in: ItemMetadataRecord.databaseTableName).first { $0.name == "scannedRemoteState" }
+            }
+
+            #expect(try #require(column).type == "TEXT")
+            #expect(try #require(column).isNotNull == false)
+            #expect(!ItemMetadataRecord.Columns.allCases.map(\.rawValue).contains("scannedRemoteState"), "The record's upsert must not reset the scan's state.")
         }
 
         @Test func markingUsesThePrimaryKey() throws {

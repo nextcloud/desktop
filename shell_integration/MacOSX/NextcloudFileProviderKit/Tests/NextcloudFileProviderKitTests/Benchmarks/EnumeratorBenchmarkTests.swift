@@ -37,7 +37,6 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         let dbManager: FilesDatabaseManager
         let recorder: EnumeratePathRecorder
         let changedLeafFile: MockRemoteItem
-        let unvisitedDirectoryFiles: [MockRemoteItem]
         let itemCount: Int
     }
 
@@ -140,7 +139,7 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         let recorder = EnumeratePathRecorder()
         recorder.record(on: remoteInterface)
 
-        return Fixture(remoteInterface: remoteInterface, dbManager: dbManager, recorder: recorder, changedLeafFile: changedLeafFile!, unvisitedDirectoryFiles: unvisitedDirectoryFiles, itemCount: itemCount)
+        return Fixture(remoteInterface: remoteInterface, dbManager: dbManager, recorder: recorder, changedLeafFile: changedLeafFile!, itemCount: itemCount)
     }
 
     /// One working-set change pass from `anchor`.
@@ -162,6 +161,8 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
 
     ///
     /// Three passes over the same fixture: the first after the database was filled, an idle pass, and a pass after one file in one leaf changed.
+    ///
+    /// The request counts are asserted, not only reported: an idle pass costs the root listing alone, and one changed leaf file costs the listings on its path from the root.
     ///
     /// Timed with `ContinuousClock` and reported through ``BenchmarkReport`` rather than `measure(metrics:)`, because the passes are asynchronous.
     ///
@@ -194,12 +195,8 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
             idleDurations.append(clock.now - start)
             idleRequests.append(fixture.recorder.count)
             idleUpdates.append(idle.changedItems.count)
-            // A single-item read reports an existing row as updated, so the downloaded files outside visited directories are delivered on every pass.
-            let unvisitedDirectoryFileIds = Set(fixture.unvisitedDirectoryFiles.map(\.identifier))
-            XCTAssertTrue(
-                idle.deletedItemIdentifiers.isEmpty && idle.changedItems.allSatisfy { unvisitedDirectoryFileIds.contains($0.itemIdentifier.rawValue) },
-                "An idle pass must deliver nothing but the downloaded files outside visited directories."
-            )
+            // A file is read only through its parent's listing, so an unchanged downloaded file is not delivered again, wherever it is.
+            XCTAssertTrue(idle.deletedItemIdentifiers.isEmpty && idle.changedItems.isEmpty, "An idle pass must deliver nothing.")
 
             fixture.changedLeafFile.changeVersion(to: "v2")
             fixture.recorder.reset()
@@ -220,6 +217,9 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
         for requests in [coldRequests, idleRequests, changedRequests] {
             XCTAssertEqual(Set(requests).count, 1, "Every iteration of a pass must send the same number of requests, sent \(requests).")
         }
+
+        XCTAssertEqual(Set(idleRequests), [1], "An idle domain costs one request, the root listing.")
+        XCTAssertEqual(Set(changedRequests), [4], "One changed leaf file costs the listings of the root and the three directories on its path.")
 
         BenchmarkReport.print("WorkingSetScanColdPass", items: itemCount, durations: coldDurations, requests: coldRequests, updates: coldUpdates)
         BenchmarkReport.print("WorkingSetScanIdlePass", items: itemCount, durations: idleDurations, requests: idleRequests, updates: idleUpdates)

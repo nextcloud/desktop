@@ -27,11 +27,13 @@ extension NKFile {
         // Don't ask me why, NextcloudKit renames and moves the root folder details
         // Also don't ask me why, but, NextcloudKit marks the NKFile for this as not a directory
         let rootServerUrl = urlBase + Account.webDavFilesUrlSuffix + userId
-        let rootRequiresFixup = serverUrl == rootServerUrl && fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
+        // Behind a webroot, NextcloudKit leaves the files root as a directory named after the user, at the path its parser returns, which the root's children carry.
+        let listedRootServerUrl = fileName == userId ? Account.davResponseForms(of: rootServerUrl, below: urlBase).first { $0 == "\(serverUrl)/\(fileName)" } : nil
+        let rootRequiresFixup = listedRootServerUrl != nil || serverUrl == rootServerUrl && fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
         let ocId = rootRequiresFixup ? NSFileProviderItemIdentifier.rootContainer.rawValue : ocId
         let directory = rootRequiresFixup ? true : directory
-        let serverUrl = rootRequiresFixup ? rootServerUrl : serverUrl
-        let fileName = rootRequiresFixup ? NextcloudKit.shared.nkCommonInstance.rootFileName : fileName
+        let itemServerUrl = rootRequiresFixup ? listedRootServerUrl ?? rootServerUrl : serverUrl
+        let itemFileName = rootRequiresFixup ? NextcloudKit.shared.nkCommonInstance.rootFileName : fileName
 
         return SendableItemMetadata(
             ocId: ocId,
@@ -49,8 +51,8 @@ extension NKFile {
             etag: etag,
             favorite: favorite,
             fileId: fileId,
-            fileName: fileName,
-            fileNameView: fileName,
+            fileName: itemFileName,
+            fileNameView: itemFileName,
             hasPreview: hasPreview,
             hidden: hidden,
             iconName: iconName,
@@ -74,7 +76,7 @@ extension NKFile {
             quotaAvailableBytes: quotaAvailableBytes,
             resourceType: resourceType,
             richWorkspace: richWorkspace,
-            serverUrl: serverUrl,
+            serverUrl: itemServerUrl,
             sharePermissionsCollaborationServices: sharePermissionsCollaborationServices,
             sharePermissionsCloudMesh: sharePermissionsCloudMesh,
             shareType: shareType,
