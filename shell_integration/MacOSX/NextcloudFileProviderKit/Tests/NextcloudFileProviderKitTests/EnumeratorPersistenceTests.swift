@@ -1164,6 +1164,134 @@ struct EnumeratorPersistenceTests {
         #expect(stored.status == Status.normal.rawValue)
     }
 
+    @Test(arguments: [false, true])
+    func retryOfAcceptedEditKeepsNewerUploadAttempt(includesRename: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let acceptedBytes = Data("Accepted edit".utf8)
+        let newerBytes = Data("Newer local edit".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        remote.omitUploadETag = true
+        remote.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        file.versionIdentifier = "file-v2"
+
+        let (_, firstError) = try await uploadEdit(metadata: original, contents: acceptedBytes, modifiedAt: modifiedAt)
+
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(file.data == acceptedBytes)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(pending.awaitsUploadVerification)
+
+        remote.omitUploadETag = false
+        remote.downloadError = nil
+        let (uploadStarted, reportUploadStarted) = AsyncStream<Void>.makeStream()
+        let (resumeUpload, allowUpload) = AsyncStream<Void>.makeStream()
+        defer {
+            allowUpload.finish()
+            remote.uploadHandler = nil
+        }
+        remote.uploadHandler = { [remote, remotePath = file.remotePath, accountKey = account.ncKitAccount] in
+            guard remote.uploadOperationCount == 2 else { return }
+            reportUploadStarted.yield(())
+            for await _ in resumeUpload {
+                break
+            }
+            remote.item(remotePath: remotePath, account: accountKey)?.versionIdentifier = "file-v3"
+        }
+        let pendingItem = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let newerContents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try newerBytes.write(to: newerContents)
+        defer { try? FileManager.default.removeItem(at: newerContents) }
+        let newerUpload = Task { [manager] in
+            await pendingItem.modify(
+                itemTarget: pendingItem,
+                baseVersion: pendingItem.itemVersion,
+                changedFields: [.contents],
+                contents: newerContents,
+                dbManager: manager
+            )
+        }
+        defer { newerUpload.cancel() }
+        _ = try await nextTestValue(from: uploadStarted)
+
+        let active = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(active.status == Status.uploading.rawValue)
+        #expect(active.session != pending.session)
+        #expect(file.data == acceptedBytes)
+
+        var retryMetadata = active
+        if includesRename {
+            retryMetadata.apply(fileName: "renamed.txt")
+        }
+        let retryTarget = Item(
+            metadata: retryMetadata,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let acceptedContents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try acceptedBytes.write(to: acceptedContents)
+        defer { try? FileManager.default.removeItem(at: acceptedContents) }
+        let (retried, retryError) = await pendingItem.modify(
+            itemTarget: retryTarget,
+            baseVersion: pendingItem.itemVersion,
+            changedFields: includesRename ? [.contents, .filename] : [.contents],
+            contents: acceptedContents,
+            dbManager: manager
+        )
+
+        #expect(retried == nil)
+        #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(manager.itemMetadata(ocId: original.ocId)?.session == active.session)
+        #expect(remote.downloadOperationCount == 2)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        allowUpload.yield(())
+        let (reported, error) = try await testTaskValue(of: newerUpload)
+        #expect(error == nil)
+        #expect(reported?.metadata.etag == "file-v3")
+        #expect(manager.itemMetadata(ocId: original.ocId)?.etag == "file-v3")
+        #expect(file.data == newerBytes)
+    }
+
+    @Test func interruptedSupersedingUploadCanVerifyTheAcceptedEditAfterReopening() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Accepted edit".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        remote.omitUploadETag = true
+        remote.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        file.versionIdentifier = "file-v2"
+
+        let (_, firstError) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: modifiedAt)
+
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        let interrupted = try #require(manager.setStatusForItemMetadata(pending, status: .uploading, replacingVerifiedUpload: true))
+        #expect(interrupted.status == Status.uploading.rawValue)
+
+        let databaseURL = try #require(manager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseURL.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults
+        )
+        remote.downloadError = nil
+
+        let (reported, error) = try await uploadEdit(metadata: interrupted, contents: contents, modifiedAt: modifiedAt, database: reopened)
+
+        #expect(error == nil)
+        #expect(reported?.metadata.etag == "file-v2")
+        #expect(reopened.itemMetadata(ocId: original.ocId)?.status == Status.normal.rawValue)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
     @Test func failedCompletionUpdateReturnsAnErrorWithoutPublishingPartOfTheUpload() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("On the server despite a failed database write".utf8)

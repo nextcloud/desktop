@@ -78,6 +78,7 @@ public final class FilesDatabaseManager: Sendable {
     let account: Account
     /// Share ownership and the starting ETag and path across managers accessing the same database.
     static let downloadOperations = OSAllocatedUnfairLock(initialState: [String: [String: ActiveDownload]]())
+    private static let itemModifications = OSAllocatedUnfairLock(initialState: [String: Set<String>]())
 
     /// The open database: a pool on the domain's file, or an in-memory queue when no directory is available.
     let writer: any DatabaseWriter
@@ -893,6 +894,20 @@ public final class FilesDatabaseManager: Sendable {
             return ChangeSet(
                 created: metadatasToCreate, updated: metadatasToUpdate, deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 }
             )
+        }
+    }
+
+    /// Keep ownership across the MOVE and PUT in a combined edit, before any network side effects.
+    func beginItemModification(ocId: String) -> Bool {
+        Self.itemModifications.withLock { $0[storeIdentity, default: []].insert(ocId).inserted }
+    }
+
+    func endItemModification(ocId: String) {
+        Self.itemModifications.withLock { modifications in
+            modifications[storeIdentity]?.remove(ocId)
+            if modifications[storeIdentity]?.isEmpty == true {
+                modifications.removeValue(forKey: storeIdentity)
+            }
         }
     }
 
