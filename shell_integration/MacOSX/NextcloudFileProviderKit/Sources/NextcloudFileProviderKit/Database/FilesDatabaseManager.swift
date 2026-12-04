@@ -90,6 +90,12 @@ public final class FilesDatabaseManager: Sendable {
     /// Downloads of this domain which the system has not yet reported as materialized, kept here because one process can host several domains and each has its own manager.
     let pendingMaterializations = PendingMaterializationRegistry()
 
+    /// Set by a working-set pass which stopped at its budget, consumed when its last batch is acknowledged. Kept here, with the domain, because the framework may deliver that batch through another enumerator.
+    let workingSetResumeRequest = ResumeRequest()
+
+    /// See ``WorkingSetScanProgress``.
+    let workingSetScanProgress = WorkingSetScanProgress()
+
     ///
     /// Open the domain's database, creating, importing or migrating it as needed.
     ///
@@ -672,10 +678,11 @@ public final class FilesDatabaseManager: Sendable {
 
             // Stamped so the working-set derivation finds the deletion by date should the batch carrying it be lost.
             let deletionTime = Date()
-            let metadatasToDelete = processItemMetadatasToDelete(
+            let rowsNoLongerListed = processItemMetadatasToDelete(
                 existingMetadatas: existingMetadatas,
                 updatedMetadatas: updatedChildMetadatas
-            ).map {
+            )
+            let metadatasToDelete = rowsNoLongerListed.map {
                 var metadata = $0.metadata
                 metadata.deleted = true
                 metadata.syncTime = deletionTime
@@ -800,7 +807,10 @@ public final class FilesDatabaseManager: Sendable {
             let storedDeletions = try itemMetadatas(ocIds: metadatasToDelete.map(\.ocId), in: db)
 
             return ChangeSet(
-                created: metadatasToCreate, updated: metadatasToUpdate, deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 }
+                created: metadatasToCreate,
+                updated: metadatasToUpdate,
+                deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
+                alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
             )
         }
     }

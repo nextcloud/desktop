@@ -321,14 +321,22 @@ extension FilesDatabaseManager {
 
     /// Whether a live directory other than the deleted directory took its location, so what is below that location belongs to that directory. A file cannot hold anything, so one at the location leaves what is below to the deleted directory.
     func isRecreated(_ deletedDirectory: any ItemMetadata, in db: Database) throws -> Bool {
-        try ItemMetadataRecord
-            .filter(
-                ItemMetadataRecord.hasLocation(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName)
-                    && ItemMetadataRecord.Columns.directory == true
-                    && ItemMetadataRecord.Columns.deleted == false
-                    && ItemMetadataRecord.Columns.ocId != deletedDirectory.ocId
-            )
-            .fetchCount(db) > 0
+        try liveItemOccupies(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName, otherThan: deletedDirectory.ocId, directoriesOnly: true, in: db)
+    }
+
+    /// Whether a live item with another identifier occupies the logical address, only a directory counting when `directoriesOnly`.
+    func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String, directoriesOnly: Bool, in db: Database) throws -> Bool {
+        var occupants = ItemMetadataRecord.filter(
+            ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
+                && ItemMetadataRecord.Columns.deleted == false
+                && ItemMetadataRecord.Columns.ocId != ocId
+        )
+
+        if directoriesOnly {
+            occupants = occupants.filter(ItemMetadataRecord.Columns.directory == true)
+        }
+
+        return try occupants.limit(1).fetchCount(db) > 0
     }
 
     ///

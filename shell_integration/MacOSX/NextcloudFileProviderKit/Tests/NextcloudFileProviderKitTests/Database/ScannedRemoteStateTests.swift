@@ -154,6 +154,27 @@ extension DatabaseTestSuites {
             #expect(manager.hasMaterialisedItem(of: account) == true)
         }
 
+        @Test func aRevivedTombstoneOfAReportedRowStaysReported() {
+            var reported = DatabaseTestSuites.makeFile(ocId: "reported", fileName: "reported.txt")
+            reported.downloaded = true
+            manager.addItemMetadata(reported)
+            manager.markReported([reported])
+            var changed = DatabaseTestSuites.makeFile(ocId: "changed", fileName: "changed.txt")
+            changed.downloaded = true
+            manager.addItemMetadata(changed)
+            manager.markReported([changed])
+            changed.etag = "changed"
+            manager.addItemMetadata(changed)
+            manager.deleteItemMetadata(ocId: "reported")
+            manager.deleteItemMetadata(ocId: "changed")
+
+            manager.reviveTombstones(ocIds: ["reported", "changed"])
+
+            #expect(manager.itemMetadata(ocId: "reported")?.deleted == false)
+            #expect(manager.isReportedForTesting(ocId: "reported"), "The system still has the state the tombstone hid.")
+            #expect(!manager.isReportedForTesting(ocId: "changed"), "A change before the tombstone is still pending.")
+        }
+
         @Test func externalStoragesBelowADirectoryAreFound() throws {
             let root = DatabaseTestSuites.account.davFilesUrl
             try manager.insertForTesting(makeDirectory(ocId: "a", fileName: "a"))

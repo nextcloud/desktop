@@ -27,14 +27,21 @@ public struct ChangeSet: Sendable {
     ///
     public var deleted: [SendableItemMetadata]
 
+    ///
+    /// The identifiers of the ``deleted`` items whose rows were tombstones before the listing: their deletion was concluded earlier and is reported again until a delivered batch acknowledges it.
+    ///
+    public var alreadyDeletedOcIds: Set<String>
+
     public init(
         created: [SendableItemMetadata] = [],
         updated: [SendableItemMetadata] = [],
-        deleted: [SendableItemMetadata] = []
+        deleted: [SendableItemMetadata] = [],
+        alreadyDeletedOcIds: Set<String> = []
     ) {
         self.created = created
         self.updated = updated
         self.deleted = deleted
+        self.alreadyDeletedOcIds = alreadyDeletedOcIds
     }
 
     ///

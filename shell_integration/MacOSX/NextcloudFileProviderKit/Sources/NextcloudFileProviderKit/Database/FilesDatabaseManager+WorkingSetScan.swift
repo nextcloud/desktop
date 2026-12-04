@@ -109,6 +109,33 @@ extension FilesDatabaseManager {
         } ?? false
     }
 
+    ///
+    /// Undo the tombstones a pass wrote for the given items, so a pass which stopped early does not report as deleted what may have moved into a part it did not reach.
+    ///
+    /// A row the system had right before its tombstone keeps its mark across the revive, so the derivation does not report it again.
+    ///
+    /// - Returns: Whether the write succeeded.
+    ///
+    func reviveTombstones(ocIds: [String]) -> Bool {
+        guard !ocIds.isEmpty else {
+            return true
+        }
+
+        return write("Could not revive the tombstones of a pass which stopped early.", durability: .relaxed) { db in
+            for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
+                try ItemMetadataRecord
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.Columns.deleted == true)
+                    .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: false))
+
+                // The tombstone and the revive are the only revisions since the row was reported.
+                try ItemMetadataRecord
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn - 2)
+                    .updateAll(db, ItemMetadataRecord.reportedRevisionColumn.set(to: ItemMetadataRecord.revisionColumn))
+            }
+            return true
+        } ?? false
+    }
+
     /// Whether a live materialized item is stored anywhere below the directory at `remotePath`, or `nil` when the read fails.
     func hasMaterialisedItem(below remotePath: String) -> Bool? {
         read("Could not look for materialized items below a directory.", [.url: remotePath]) { db in
@@ -155,16 +182,13 @@ extension FilesDatabaseManager {
 
     /// Whether a live directory with another identifier occupies the logical address, as after a delete and re-create under the same name, or `nil` when the read fails.
     func liveDirectoryOccupies(serverUrl: String, fileName: String, otherThan ocId: String) -> Bool? {
+        liveItemOccupies(serverUrl: serverUrl, fileName: fileName, otherThan: ocId, directoriesOnly: true)
+    }
+
+    /// Whether a live item with another identifier occupies the logical address, a file as well as a directory unless `directoriesOnly`, or `nil` when the read fails.
+    func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String, directoriesOnly: Bool = false) -> Bool? {
         read("Could not look up the occupant of a logical address.", [.url: serverUrl, .name: fileName]) { db in
-            try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
-                        && ItemMetadataRecord.Columns.directory == true
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.ocId != ocId
-                )
-                .limit(1)
-                .fetchCount(db) > 0
+            try liveItemOccupies(serverUrl: serverUrl, fileName: fileName, otherThan: ocId, directoriesOnly: directoriesOnly, in: db)
         }
     }
 }

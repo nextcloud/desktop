@@ -203,6 +203,21 @@ public extension ItemMetadata {
         remotePath().contains(FilesDatabaseManager.holdingNameSeparator)
     }
 
+    /// The name a parked directory had before it was parked, or the name of any other row.
+    var fileNameBeforeParking: String {
+        let separator = FilesDatabaseManager.holdingNameSeparator
+        guard fileName.hasSuffix(separator + ocId) else {
+            return fileName
+        }
+
+        // A directory parked while deleted carries the separator twice.
+        var name = fileName.dropLast((separator + ocId).count)
+        if name.hasSuffix(separator) {
+            name = name.dropLast(separator.count)
+        }
+        return String(name)
+    }
+
     func remotePath() -> String {
         if ocId == NSFileProviderItemIdentifier.rootContainer.rawValue {
             // For the root container the fileName is defined by NextcloudKit.shared.nkCommonInstance.rootFileName.

@@ -91,11 +91,33 @@ struct WorkingSetScanTests {
         }
     }
 
+    /// Counts the working-set signals a pass asks for.
+    private final class SignalCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+
+        func increment() {
+            lock.withLock { count += 1 }
+        }
+
+        func add(_ amount: Int) {
+            lock.withLock { count += amount }
+        }
+
+        var value: Int {
+            lock.withLock { count }
+        }
+    }
+
     /// One working-set change pass, recording the directories it lists.
-    private func pass(from anchor: NSFileProviderSyncAnchor? = nil) async throws -> Pass {
+    private func pass(
+        from anchor: NSFileProviderSyncAnchor? = nil, limits: WorkingSetScanLimits = .default, signalling signals: SignalCount? = nil
+    ) async throws -> Pass {
         recorder.reset()
         let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: FileProviderLogMock()
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: limits, changeNotificationInterface: signals.map { signals in MockChangeNotificationInterface { signals.increment() } },
+            log: FileProviderLogMock()
         )
         let observer = MockChangeObserver(enumerator: enumerator)
         try await observer.enumerateChanges(from: anchor ?? self.anchor)
@@ -684,6 +706,427 @@ struct WorkingSetScanTests {
 
         #expect(idle.paths == [""], "The server rewrites a mount point's permissions in its parent's listing; the walk compares against that view.")
         #expect(manager.scannedRemoteStateForTesting(ocId: "mount") == "mount-v1-listed|SRGNV")
+    }
+
+    // MARK: - Listing budget
+
+    @Test func aPassStopsStartingSiblingsAtItsBudgetAndAsksForTheNextOne() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        makeFile("f", in: b)
+        let c = makeFolder("c", in: rootItem)
+        makeFile("g", in: c)
+        seedTree()
+        // Only on the server: h is found by a's listing, the one in flight at the deadline; i waits in c, which is not started.
+        makeFile("h", in: a)
+        makeFile("i", in: c)
+        // The listing of a outlasts the budget: the chain below it still completes, c is not started.
+        remoteInterface.enumerateLatencyBySuffix = ["/a": .seconds(2)]
+        let signals = SignalCount()
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero), signalling: signals)
+
+        #expect(cut.observer.error == nil)
+        #expect(cut.paths == ["", "/a", "/a/b"])
+        #expect(cut.reported.contains("h"), "What the listing in flight found is delivered.")
+        #expect(!cut.reported.contains("i"), "c was not started.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") != nil, "The chain below a was completed.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "c") == nil)
+        #expect(try #require(cut.anchor).rawValue != anchor.rawValue, "The anchor advances.")
+        try await waitUntil("The working set is signalled again for the rest.") { signals.value == 1 }
+
+        remoteInterface.enumerateLatencyBySuffix = [:]
+        let resumed = try await pass(from: cut.anchor)
+
+        #expect(resumed.paths == ["", "/c"], "The next pass resumes where this one stopped.")
+        #expect(resumed.reported.contains("i"))
+        let idle = try await pass(from: resumed.anchor)
+        #expect(idle.paths == [""])
+    }
+
+    @Test func aChainLongerThanTheBudgetStillCompletes() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        makeFile("f", in: b)
+        seedTree()
+        // Every pass: a's listing alone outlasts the budget.
+        remoteInterface.enumerateLatencyBySuffix = ["/a": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+
+        let first = try await pass(limits: limits)
+        #expect(first.paths == ["", "/a", "/a/b"], "The first descent below a listed directory is taken past the budget.")
+        let second = try await pass(from: first.anchor, limits: limits)
+        #expect(second.paths == [""], "The chain is reconciled; without the exemption every pass would stop at a.")
+    }
+
+    @Test func aPassWhichStoppedEarlyReportsNoDeletionsAndTheNextOneTellsAMoveFromOne() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let d = makeFolder("d", in: p)
+        makeFile("f", in: d)
+        let q = makeFolder("q", in: rootItem)
+        seedTree()
+        let warmAnchor = try await warmUp()
+        // d moves from p to q on the server; p's listing outlasts the budget, so q is never reached in this pass.
+        d.move(to: q)
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(from: warmAnchor, limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted.isEmpty, "A pass which did not reach q cannot tell the move from a deletion.")
+        #expect(manager.itemMetadata(ocId: "d")?.deleted == false, "The tombstone is revived.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "p") == nil, "p is forgotten, so the next pass lists it again.")
+
+        remoteInterface.enumerateLatencyBySuffix = [:]
+        let resumed = try await pass(from: cut.anchor)
+
+        #expect(resumed.paths.prefix(2) == ["", "/q"], "q, which the cut pass did not start, comes first.")
+        #expect(resumed.paths.contains("/p"))
+        #expect(resumed.deleted.isEmpty, "d was met alive under q.")
+        #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
+    }
+
+    @Test func aPassWhichStoppedEarlyReportsAFileReplacedUnderItsNameDeleted() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let old = makeFile("f", in: p)
+        old.identifier = "f-old"
+        let q = makeFolder("q", in: rootItem)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(old, downloaded: true)
+        seed(q, visited: true)
+        // f is replaced on the server by another file under its name; p's listing outlasts the budget, so q is not started.
+        p.removeChild(old)
+        let new = makeFile("f", in: p)
+        new.identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted == ["f-old"], "Revived, the old file would share its path with the new one.")
+        #expect(cut.reported.contains("f-new"))
+        #expect(manager.itemMetadata(ocId: "f-old")?.deleted != false, "The old row is a tombstone, or gone once the deletion is acknowledged.")
+        #expect(manager.itemMetadata(ocId: "f-new")?.deleted == false)
+        #expect(manager.liveItemOccupies(serverUrl: p.remotePath, fileName: "f", otherThan: "f-new") == false, "Only the new file is live at the path.")
+    }
+
+    @Test func aPassWhichStoppedEarlyReportsAFolderReplacedUnderItsNameDeleted() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let old = makeFolder("d", in: p)
+        let f = makeFile("f", in: old)
+        let q = makeFolder("q", in: rootItem)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(old, visited: true)
+        seed(f, downloaded: true)
+        seed(q, visited: true)
+        // d is replaced on the server by another folder under its name; p's listing outlasts the budget, so q is not started.
+        p.removeChild(old)
+        makeFolder("d", in: p).identifier = "d-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted == ["d"], "The listing parked the old folder to give its name to the new one; revived, it would stay live.")
+        #expect(manager.itemMetadata(ocId: "d")?.deleted == true)
+        #expect(manager.itemMetadata(ocId: "d-new")?.deleted == false)
+    }
+
+    @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhichStoppedEarly() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        var pinned = f.toItemMetadata(account: account)
+        pinned.downloaded = true
+        pinned.keepDownloaded = true
+        pinned.syncTime = oldSyncTime
+        manager.addItemMetadata(pinned)
+        // f moves from p to q on the server and another file takes its name; p's listing outlasts the budget, so q is not started.
+        f.move(to: q)
+        makeFile("f", in: p).identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+
+        let cut = try await pass(limits: limits)
+        // The batch is acknowledged on the main actor right after its finish.
+        await MainActor.run {}
+
+        #expect(cut.paths == ["", "/p"])
+        #expect(cut.deleted == ["f"], "Revived, f would share its path with the new file.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The acknowledged deletion leaves the row, as f may have moved into q.")
+
+        let resumed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(resumed.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == q.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.keepDownloaded == true, "f keeps the pin it had before the move.")
+    }
+
+    @Test func aPassWhichStoppedEarlyReportsAnEarlierTombstoneDeletedAndRevivesOnlyItsOwn() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let g = makeFile("g", in: p)
+        let s = makeFolder("s", in: p)
+        let f = makeFile("f", in: s)
+        makeFolder("q", in: rootItem)
+        seedTree()
+        seed(f, downloaded: true)
+        // The system deleted f before the pass, as `Item.delete` does: the server removes it and the row is a tombstone.
+        s.removeChild(f)
+        #expect(manager.deleteItemMetadata(ocId: "f"))
+        // g goes on the server only, so the pass's own listing of p tombstones it; p's listing outlasts the budget, so q is not started.
+        p.removeChild(g)
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/p", "/p/s"])
+        #expect(!cut.reported.contains("f"), "f was deleted before the pass; reviving it would hand it back as live.")
+        #expect(cut.deleted.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.deleted != false, "f is a tombstone, or gone once the deletion is acknowledged.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "s") != nil, "s tombstoned nothing live, so it keeps its state.")
+        #expect(!cut.deleted.contains("g"), "A pass which did not reach q cannot tell g's deletion from a move.")
+        #expect(manager.itemMetadata(ocId: "g")?.deleted == false, "The tombstone this pass wrote is revived.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "p") == nil, "p is forgotten, so the next pass decides about g.")
+    }
+
+    @Test func aListingWhichOutlastsTheBudgetEveryPassDoesNotKeepItsSiblingWaiting() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let d = makeFolder("d", in: p)
+        makeFile("f", in: d)
+        let q = makeFolder("q", in: rootItem)
+        seedTree()
+        let warmAnchor = try await warmUp()
+        // d moves from p to q on the server, and p's listing outlasts the budget on every pass.
+        d.move(to: q)
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero)
+
+        let cut = try await pass(from: warmAnchor, limits: limits)
+        #expect(cut.paths == ["", "/p"])
+
+        // Every pass runs on an enumerator of its own, as the framework may create one for each.
+        let resumed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(resumed.paths.prefix(2) == ["", "/q"], "q, which the first pass did not start, is listed first.")
+        #expect(resumed.deleted.isEmpty, "d was met alive under q.")
+        #expect(manager.itemMetadata(ocId: "d")?.serverUrl == q.remotePath)
+    }
+
+    @Test func twoListingsWhichOutlastTheBudgetEveryPassDoNotKeepAThirdSiblingWaiting() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        // a and b are listed on every pass; with a zero budget every listing outlasts it, so a pass lists one chain.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        makeFile("g", in: c)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var anchor = anchor
+        var listedTopLevel: [String] = []
+        var reported = false
+
+        for _ in 0 ..< 3 where !reported {
+            let cut = try await pass(from: anchor, limits: limits)
+            listedTopLevel.append(contentsOf: cut.paths.dropFirst().prefix(1))
+            reported = cut.reported.contains("g")
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(listedTopLevel == ["/a", "/b", "/c"], "Each sibling gets its turn within as many passes as there are siblings.")
+        #expect(reported, "The new file in c is found.")
+    }
+
+    @Test func aDeletionIsReportedWhenEveryPassStopsEarly() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let f = makeFile("f", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        rootItem.removeChild(f)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var anchor = anchor
+        var deletedInPass: Int?
+
+        for passNumber in 1 ... 4 where deletedInPass == nil {
+            let cut = try await pass(from: anchor, limits: limits)
+            #expect(cut.paths.count == 2, "Every pass stops early.")
+            if cut.deleted.contains("f") {
+                deletedInPass = passNumber
+            }
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(deletedInPass == 3, "Once a and b were both listed since f was first found missing, neither can hold it.")
+    }
+
+    @Test func aMoveIntoTheSiblingWhichPassesStoppingEarlyReachLastIsNotReportedAsADeletion() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        let f = makeFile("f", in: rootItem)
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        // The second pass finds f missing again before any pass has reached c.
+        f.move(to: c)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var anchor = anchor
+        var deleted = Set<String>()
+
+        for _ in 1 ... 3 {
+            let cut = try await pass(from: anchor, limits: limits)
+            deleted.formUnion(cut.deleted)
+            anchor = try #require(cut.anchor)
+        }
+
+        #expect(!deleted.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == c.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
+    }
+
+    @Test func aTombstoneWhichAPassStoppingEarlyCouldNotReviveIsNotReportedAsADeletion() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        let f = makeFile("f", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one top-level directory, and c comes third.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        f.move(to: c)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        try manager.setRevivalFailureForTesting(true)
+
+        let first = try await pass(limits: limits)
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The revive failed.")
+        #expect(!first.deleted.contains("f"), "The tombstone of the root's listing is not delivered.")
+
+        let second = try await pass(from: first.anchor, limits: limits)
+        #expect(second.paths == ["", "/b"])
+        #expect(!second.deleted.contains("f"), "The standing tombstone is not taken for a deletion concluded earlier.")
+
+        try manager.setRevivalFailureForTesting(false)
+        let third = try await pass(from: second.anchor, limits: limits)
+        #expect(third.paths == ["", "/c"])
+        #expect(!third.deleted.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.serverUrl == c.remotePath)
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
+    }
+
+    @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        makeFile("g", in: c)
+        seedTree()
+        // Two changes in a, the one chain a zero budget still lists; c is the sibling it refuses.
+        makeFile("h", in: a)
+        makeFile("i", in: a)
+        let signals = SignalCount()
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let first = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: limits, log: FileProviderLogMock()
+        )
+        let replacement = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: limits, changeNotificationInterface: MockChangeNotificationInterface { signals.increment() }, log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: first)
+        observer.suggestedBatchSize = 1
+        // The framework may invalidate an enumerator after an intermediate batch and ask a new one for the rest.
+        observer.beforeFinishEnumeratingChanges = { [unowned observer] in observer.enumerator = replacement }
+
+        try await observer.enumerateChanges(from: anchor)
+
+        #expect(observer.finishes.count >= 2, "Two changes at one per batch.")
+        try await waitUntil("The replacement delivers the last batch and asks for the next pass.") { signals.value == 1 }
+    }
+
+    @Test func thePassAsksForTheNextOneOnlyAfterItsLastBatch() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        makeFile("g", in: c)
+        seedTree()
+        // Two changes in a, the one chain a zero budget still lists; c is the sibling it refuses.
+        makeFile("h", in: a)
+        makeFile("i", in: a)
+        let signals = SignalCount()
+        recorder.reset()
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            scanLimits: WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero),
+            changeNotificationInterface: MockChangeNotificationInterface { signals.increment() }, log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: enumerator)
+        observer.suggestedBatchSize = 1
+        let signalsSeenAtFinishes = SignalCount()
+        observer.beforeFinishEnumeratingChanges = { signalsSeenAtFinishes.add(signals.value) }
+
+        try await observer.enumerateChanges(from: anchor)
+
+        #expect(observer.finishes.count >= 2, "Two changes at one per batch.")
+        #expect(signalsSeenAtFinishes.value == 0, "No signal while a batch of this pass is still being finished.")
+        try await waitUntil("Signalled once the last batch is acknowledged.") { signals.value == 1 }
+    }
+
+    @Test func aCutPassKeepsTheStateOfTheSubtreesItCompleted() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: a)
+        makeFile("f", in: b)
+        let c = makeFolder("c", in: rootItem)
+        makeFile("g", in: c)
+        seedTree()
+        // The listing of b, the last below a, outlasts the budget: a is complete, c is not started.
+        remoteInterface.enumerateLatencyBySuffix = ["/b": .seconds(2)]
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero))
+
+        #expect(cut.paths == ["", "/a", "/a/b"])
+        #expect(manager.scannedRemoteStateForTesting(ocId: "a") != nil, "Everything below a was listed.")
+        #expect(manager.scannedRemoteStateForTesting(ocId: "c") == nil)
+
+        remoteInterface.enumerateLatencyBySuffix = [:]
+        let resumed = try await pass(from: cut.anchor)
+
+        #expect(resumed.paths == ["", "/c"], "The completed subtree is skipped.")
+    }
+
+    @Test func aZeroBudgetStillCompletesOneChain() async throws {
+        let a = makeFolder("a", in: rootItem)
+        makeFile("f", in: a)
+        let c = makeFolder("c", in: rootItem)
+        makeFile("g", in: c)
+        seedTree()
+        let signals = SignalCount()
+
+        let cut = try await pass(limits: WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero), signalling: signals)
+
+        #expect(cut.paths == ["", "/a"])
+        #expect(cut.observer.error == nil)
+        try await waitUntil("The rest is asked for.") { signals.value == 1 }
+    }
+
+    @Test func aPassWithinItsBudgetAsksForNothing() async throws {
+        let a = makeFolder("a", in: rootItem)
+        makeFile("f", in: a)
+        seedTree()
+        let signals = SignalCount()
+
+        _ = try await pass(signalling: signals)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(signals.value == 0)
     }
 
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {

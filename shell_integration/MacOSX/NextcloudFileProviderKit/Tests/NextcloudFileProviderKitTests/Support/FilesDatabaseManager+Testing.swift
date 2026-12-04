@@ -135,6 +135,23 @@ extension FilesDatabaseManager {
         }
     }
 
+    /// Reject turning a tombstone back into a live row while keeping every other write available.
+    func setRevivalFailureForTesting(_ enabled: Bool) throws {
+        try writer.write { db in
+            if enabled {
+                try db.execute(sql: """
+                CREATE TRIGGER fail_revival BEFORE UPDATE OF deleted ON itemMetadata
+                WHEN OLD.deleted = 1 AND NEW.deleted = 0
+                BEGIN
+                    SELECT RAISE(ABORT, 'Injected revival failure');
+                END
+                """)
+            } else {
+                try db.execute(sql: "DROP TRIGGER IF EXISTS fail_revival")
+            }
+        }
+    }
+
     /// Reject storing a change delivery session while keeping its reads and every other write available.
     func setChangeDeliverySessionWriteFailureForTesting(_ enabled: Bool) throws {
         try writer.write { db in
