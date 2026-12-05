@@ -62,6 +62,9 @@ public:
     [[nodiscard]] bool userStatusSupportsEmoji() const;
     [[nodiscard]] bool userStatusSupportsBusy() const;
     [[nodiscard]] bool ncAssistantEnabled() const;
+
+    /// returns true if the Talk app is enabled for the user and announces @p feature in its capabilities
+    [[nodiscard]] bool talkFeatureAvailable(const QString &feature) const;
     [[nodiscard]] QColor serverColor() const;
     [[nodiscard]] QColor serverTextColor() const;
 

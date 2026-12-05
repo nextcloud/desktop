@@ -72,6 +72,21 @@ private Q_SLOTS:
         QVERIFY(weakDelegate == nil);
     }
 
+    void fileProviderDelegateQueuesSendToTalkRequest()
+    {
+        OCC::Mac::FileProviderService service;
+        const QSignalSpy received(&service, &OCC::Mac::FileProviderService::showSendToTalkDialog);
+        const auto delegate = (__bridge id<AppProtocol>)service.delegate();
+        [delegate presentSendToTalkForRemoteItemPath:@"/Documents/report.pdf"
+                                           localPath:@"/Volumes/cloud/Documents/report.pdf"
+                                 forDomainIdentifier:@"domain-id"];
+        QCOMPARE(received.count(), 0);
+        QTRY_COMPARE(received.count(), 1);
+        QCOMPARE(received.first().at(0).toString(), u"/Documents/report.pdf"_s);
+        QCOMPARE(received.first().at(1).toString(), u"/Volumes/cloud/Documents/report.pdf"_s);
+        QCOMPARE(received.first().at(2).toString(), u"domain-id"_s);
+    }
+
     void retainedFinderDelegateReportsUnavailableAfterOwnerDestruction()
     {
         __weak id weakDelegate = nil;

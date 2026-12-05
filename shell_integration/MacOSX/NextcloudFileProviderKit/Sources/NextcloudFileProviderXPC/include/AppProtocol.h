@@ -78,6 +78,19 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(copyInternalLink(forItem:remoteItemPath:forDomainIdentifier:));
 
 /**
+ * @brief The file provider extension asks the main app to let the user share an item into a Talk conversation.
+ *
+ * Mirrors the classic-sync "Send to Talk" entry exposed via `SocketApi::command_SEND_TO_TALK`.
+ *
+ * @param remoteItemPath The path of the item relative to the user's root folder on the server, as the share API expects it.
+ * @param localPath The local and absolute path of the item.
+ * @param domainIdentifier The file provider domain identifier for the account that owns the item.
+ */
+- (void)presentSendToTalkForRemoteItemPath:(NSString *)remoteItemPath
+                                 localPath:(NSString *)localPath
+                       forDomainIdentifier:(NSString *)domainIdentifier NS_SWIFT_NAME(presentSendToTalk(remoteItemPath:localPath:forDomainIdentifier:));
+
+/**
  * @brief The file provider extension can report its synchronization status as a string constant value to the main app through this method.
  * @param status The synchronization status string.
  * @param domainIdentifier The file provider domain identifier for which the status is reported.

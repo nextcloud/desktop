@@ -106,12 +106,14 @@ public:
      * @param shareWith The uid/gid/federated id to share with
      * @param permissions The permissions the share will have
      * @param password The password to protect the share with
+     * @param talkMetaData Talk chat message metadata for shares into a Talk conversation, omitted when empty
      */
     void createShare(const QString &path,
-        const Share::ShareType shareType,
-        const QString &shareWith = "",
-        const Share::Permissions permissions = SharePermissionRead,
-        const QString &password = "");
+                     const Share::ShareType shareType,
+                     const QString &shareWith = "",
+                     const Share::Permissions permissions = SharePermissionRead,
+                     const QString &password = "",
+                     const QJsonObject &talkMetaData = {});
 
     /**
      * Returns information on the items shared with the current user.

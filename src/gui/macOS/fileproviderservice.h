@@ -106,6 +106,17 @@ Q_SIGNALS:
     void copyInternalLinkRequested(const QString &fileId, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
 
     /**
+     * @brief Emitted when a file provider extension asks the main app to let the user share an item into a Talk conversation.
+     *
+     * Mirrors the classic-sync "Send to Talk" entry exposed by `SocketApi::command_SEND_TO_TALK`.
+     *
+     * @param remoteItemPath The path of the item relative to the user's root folder on the server.
+     * @param localPath The local and absolute path of the item.
+     * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
+     */
+    void showSendToTalkDialog(const QString &remoteItemPath, const QString &localPath, const QString &fileProviderDomainIdentifier);
+
+    /**
      * @brief Emitted when a file provider extension reports an item it refused to sync (for now: macOS bundles).
      *
      * Consumers (e.g. `OCC::User`) surface the item in the systray's activity view — the same

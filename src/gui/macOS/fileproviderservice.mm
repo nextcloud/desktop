@@ -129,6 +129,25 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, domainId));
 }
 
+- (void)presentSendToTalkForRemoteItemPath:(NSString *)remoteItemPath
+                                 localPath:(NSString *)localPath
+                       forDomainIdentifier:(NSString *)domainIdentifier
+{
+    qCDebug(OCC::lcMacFileProviderService) << "Should present send to Talk for remote item path:"
+                                           << remoteItemPath
+                                           << "and path:"
+                                           << localPath
+                                           << "domain identifier:"
+                                           << domainIdentifier;
+
+    // The XPC callback may arrive on a non-main thread; use a queued connection so observers
+    // running on the GUI thread (e.g. `Systray`) receive the signal there.
+    QMetaObject::invokeMethod(_service, "showSendToTalkDialog", Qt::QueuedConnection,
+                              Q_ARG(QString, QString::fromNSString(remoteItemPath)),
+                              Q_ARG(QString, QString::fromNSString(localPath)),
+                              Q_ARG(QString, QString::fromNSString(domainIdentifier)));
+}
+
 - (void)reportItemExcludedFromSync:(NSString *)relativePath
                           fileName:(NSString *)fileName
                             reason:(NSString *)reason

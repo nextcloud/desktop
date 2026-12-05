@@ -146,6 +146,7 @@ public Q_SLOTS:
     void destroyEditFileLocallyLoadingDialog();
     void createResolveConflictsDialog(const OCC::ActivityList &allConflicts);
     void createGovernanceLabelsDialog(AccountPtr account, const QString &fileName, const QString &fileId);
+    void createSendToTalkDialog(const OCC::AccountPtr &account, const QString &localPath, const QString &serverPath);
     void createEncryptionTokenDiscoveryDialog();
     void destroyEncryptionTokenDiscoveryDialog();
 
@@ -185,7 +186,15 @@ public Q_SLOTS:
      */
     void slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
 
-    #endif
+    /**
+     * @brief Opens the Talk conversation picker for a file provider item.
+     * @param remoteItemPath The path of the item relative to the user's root folder on the server.
+     * @param localPath The local and absolute path of the item.
+     * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
+     */
+    void slotShowFileProviderSendToTalkDialog(const QString &remoteItemPath, const QString &localPath, const QString &fileProviderDomainIdentifier);
+
+#endif
 
     void presentShareViewInTray(const QString &localPath);
     void presentFileActionsViewInSystray(const QString &localPath);
