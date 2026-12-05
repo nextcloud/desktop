@@ -22,6 +22,7 @@ struct EnumeratorPersistenceTests {
         case abandonedAfterServerMove
         case liveNameCollision
         case ambiguousServerResponse
+        case timeoutWithoutCommit
         case unconfirmedChunkAssembly
         case chunkStagingCancellation
     }
@@ -1609,7 +1610,9 @@ struct EnumeratorPersistenceTests {
         let occupant = Self.makeConflictCopyOccupant(metadata: copy, contents: occupantContents, account: account)
         if !cancelledBeforeWrite,
            outcome != .unconfirmedChunkAssembly,
-           outcome != .ambiguousServerResponse {
+           outcome != .ambiguousServerResponse,
+           outcome != .timeoutWithoutCommit
+        {
             occupant.parent = folder
             folder.children.append(occupant)
         }
@@ -1650,6 +1653,8 @@ struct EnumeratorPersistenceTests {
             remote.uploadError = outcome == .unconfirmedChunkAssembly
                 ? .errorChunkMoveFile
                 : NKError(statusCode: 500, fallbackDescription: "PUT response failed")
+        } else if outcome == .timeoutWithoutCommit {
+            remote.uploadError = NKError(error: URLError(.timedOut))
         } else if outcome == .chunkStagingCancellation {
             remote.chunkPreparationError = NKError(error: URLError(.cancelled))
         }
@@ -1662,6 +1667,9 @@ struct EnumeratorPersistenceTests {
         )
         #expect(reported == nil)
         #expect(firstError != nil)
+        if outcome == .timeoutWithoutCommit {
+            #expect((firstError as? NSFileProviderError)?.code == .cannotSynchronize)
+        }
         if outcome == .ambiguousServerResponse {
             #expect(remote.lastUploadIfNoneMatchHeader == "*")
             #expect(reopened.itemMetadata(ocId: copy.ocId)?.awaitsUploadVerification == true)
@@ -1718,15 +1726,35 @@ struct EnumeratorPersistenceTests {
             #expect(retry.awaitsUploadVerification)
             #expect(!retry.deleted)
             #expect(completed == nil)
-            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+            #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
             #expect(remote.uploadOperationCount == (outcome == .abandonedAfterServerMove ? 0 : 1))
-            #expect(folder.children.count == 2)
+            #expect(folder.children.count == (outcome == .timeoutWithoutCommit ? 1 : 2))
+        }
+        if outcome == .timeoutWithoutCommit {
+            let item = Item(
+                metadata: retry,
+                parentItemIdentifier: .init(folder.identifier),
+                account: account,
+                remoteInterface: remote,
+                dbManager: reopened
+            )
+            let uploadError = try #require(item.uploadingError as NSError?)
+            #expect(uploadError.localizedDescription.contains("copy this file to a local folder that isn't synced"))
+            #expect(uploadError.localizedRecoverySuggestion?.contains("already exists on the server") == true)
+            #expect((error as NSError?) == uploadError)
+            #expect(item.isDownloaded)
+            #expect(!item.isUploading)
+            #expect(item.userInfo?["displayEvict"] as? Bool == false)
+            let parent = try #require(reopened.itemMetadata(ocId: folder.identifier))
+            #expect(!reopened.evictableDescendantFileIdentifiers(directoryMetadata: parent).contains(item.itemIdentifier))
+            #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount) == nil)
         }
         if outcome == .ambiguousServerResponse {
             #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount) == nil)
         }
         let retainedOccupant = folder.children.first { $0.identifier == occupant.identifier }
-        #expect(retainedOccupant?.data == (cancelledBeforeWrite ? nil : occupantContents))
+        let createdNoRemoteItem = cancelledBeforeWrite || outcome == .timeoutWithoutCommit
+        #expect(retainedOccupant?.data == (createdNoRemoteItem ? nil : occupantContents))
     }
 
     @Test func conflictCopyCanRetryWhenTheProcessExitedDuringStaging() async throws {
@@ -1753,6 +1781,59 @@ struct EnumeratorPersistenceTests {
         #expect(remote.uploadOperationCount == 1)
         #expect(folder.children.first { $0.identifier == "accepted-copy" }?.data == bytes)
         #expect(reopened.itemMetadata(ocId: copy.ocId)?.deleted == true)
+    }
+
+    @Test func independentlyPublishedConflictCopyLeavesTheLocalEditPending() async throws {
+        let contents = Data("Pending local edit".utf8)
+        let copy = makePendingConflictCopy()
+        let copyPath = copy.remotePath()
+        let destination = folder.remotePath + "/moved-copy.txt"
+        let acceptedId = "accepted-before-receipt"
+        remote.uploadIdentifierOverride = acceptedId
+        remote.uploadCompletionHandler = { [weak remote, account, manager] in
+            guard let remote else { return }
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: copyPath,
+                remotePathDestination: destination,
+                account: account
+            )
+            #expect(moveError == .success)
+            let read = await Enumerator.readServerUrl(
+                destination,
+                account: account,
+                remoteInterface: remote,
+                dbManager: manager,
+                depth: .target,
+                log: FileProviderLogMock()
+            )
+            #expect(read.error == nil)
+        }
+        defer { remote.uploadCompletionHandler = nil }
+
+        let (reported, firstError) = try await uploadEdit(metadata: copy, contents: contents, modifiedAt: Date())
+        #expect(reported == nil)
+        #expect(firstError != nil)
+        let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
+        #expect(pending.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedId)
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        #expect(item.isDownloaded)
+        #expect(!item.isUploading)
+        #expect((item.uploadingError as? NSFileProviderError)?.code == .cannotSynchronize)
+
+        remote.uploadCompletionHandler = nil
+        let (completed, error) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
+        #expect(completed == nil)
+        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == pending)
+        #expect(manager.itemMetadata(ocId: acceptedId)?.remotePath() == destination)
+        #expect(remote.item(remotePath: destination, account: account.ncKitAccount)?.data == contents)
+        #expect(remote.uploadOperationCount == 1)
     }
 
     @Test(arguments: AmbiguousSupersedingCopyEdit.allCases)
@@ -2059,7 +2140,11 @@ struct EnumeratorPersistenceTests {
                 #expect(reopened.itemMetadata(ocId: acceptedID)?.uploaded == true)
             case .replacedIdentity, .changedServerContents, .missingIdentityWithETag, .movedParent, .movedCopyWithCachedIdentity:
                 #expect(retried == nil)
-                #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+                if outcome == .movedCopyWithCachedIdentity {
+                    #expect((retryError as? NSFileProviderError)?.code == .cannotSynchronize)
+                } else {
+                    #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+                }
                 #expect(reopened.itemMetadata(ocId: copy.ocId)?.awaitsUploadVerification == true)
                 #expect(reopened.itemMetadata(ocId: accepted.identifier)?.uploaded != true)
         }

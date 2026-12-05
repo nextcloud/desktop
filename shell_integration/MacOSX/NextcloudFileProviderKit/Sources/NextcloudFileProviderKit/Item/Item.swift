@@ -104,6 +104,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
         if metadata.isPendingConflictCopy {
             metadataVersionString += "|\(parentItemIdentifier.rawValue)|\(metadata.fileName)"
+            metadataVersionString += "|\(requiresExplicitConflictCopyRecovery)"
         }
 
         // Reacquiring an existing lock can restore the local token without changing the etag.
@@ -208,12 +209,34 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         metadata.uploaded
     }
 
+    private var requiresExplicitConflictCopyRecovery: Bool {
+        metadata.requiresExplicitConflictCopyRecovery || dbManager.conflictCopyWasPublishedAtAnotherPath(metadata)
+    }
+
     public var isUploading: Bool {
-        metadata.isUpload
+        metadata.isUpload && !requiresExplicitConflictCopyRecovery
+    }
+
+    static var unconfirmedConflictCopyUploadError: NSFileProviderError {
+        NSFileProviderError(
+            .cannotSynchronize,
+            userInfo: [
+                NSLocalizedDescriptionKey: String(
+                    localized: "The upload could not be confirmed. To keep your edits, copy this file to a local folder that isn't synced.",
+                    bundle: .module
+                ),
+                NSLocalizedRecoverySuggestionErrorKey: String(
+                    localized: "Before uploading the saved file, check whether a copy already exists on the server.",
+                    bundle: .module
+                )
+            ]
+        )
     }
 
     public var uploadingError: Error? {
-        if metadata.hasUploadError {
+        if requiresExplicitConflictCopyRecovery {
+            Self.unconfirmedConflictCopyUploadError
+        } else if metadata.hasUploadError {
             FileProviderItemTransferError.uploadError
         } else {
             nil
@@ -317,7 +340,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             userInfoDict["displayEvict"] = false
             userInfoDict["displayEvictDescendants"] = dbManager.hasEvictableDescendantFile(directoryMetadata: metadata) && notPinned
         } else {
-            userInfoDict["displayEvict"] = metadata.downloaded && notPinned
+            userInfoDict["displayEvict"] = metadata.downloaded && notPinned && !metadata.isPendingConflictCopy
             userInfoDict["displayEvictDescendants"] = false
         }
 

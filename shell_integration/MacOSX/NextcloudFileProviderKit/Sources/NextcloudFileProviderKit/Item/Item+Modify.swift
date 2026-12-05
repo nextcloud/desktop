@@ -550,6 +550,12 @@ public extension Item {
         let isConflictCopy = metadata.isPendingConflictCopy
         let existingCopyReceipt = isConflictCopy ? metadata.uploadRecovery?.conflictCopyReceipt : nil
         var acceptedCopyOcId = existingCopyReceipt?.ocId
+        if metadata.requiresExplicitConflictCopyRecovery || dbManager.conflictCopyWasPublishedAtAnotherPath(metadata) {
+            if !progress.isCancelled, !Task.isCancelled {
+                return (nil, Self.unconfirmedConflictCopyUploadError)
+            }
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
+        }
         if let existingCopyReceipt, existingCopyReceipt.ocId == nil || existingCopyReceipt.digest == nil {
             return (nil, Self.uploadVerificationRetryError(progress: progress))
         }
@@ -734,11 +740,12 @@ public extension Item {
             // A server or gateway can fail after the destination write commits.
             let uploadReceiptUnavailable = error == .errorChunkMoveFile
                 || (attempt.started && error.isAmbiguousCreateResponse)
+            let needsExplicitCopyRecovery = isConflictCopy && pendingRecovery == nil && uploadReceiptUnavailable
             let supersedingWriteRejected = error.isPreconditionFailedError
                 || (!attempt.started && !uploadReceiptUnavailable)
             let recovery: UploadRecovery? = if serverVersionConflict {
                 .conflict(needsRefresh: true)
-            } else if isConflictCopy, pendingRecovery == nil, uploadReceiptUnavailable {
+            } else if needsExplicitCopyRecovery {
                 .conflictCopyVerification(digest: nil, ocId: nil)
             } else if let receipt = pendingRecovery?.conflictCopyReceipt,
                       receipt.attemptedDigest != nil,
@@ -764,6 +771,15 @@ public extension Item {
 
             if awaitsListing {
                 return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain, progress: progress))
+            }
+            if recordedFailure,
+               needsExplicitCopyRecovery,
+               error.errorCode != NSURLErrorCancelled,
+               !progress.isCancelled,
+               !Task.isCancelled
+            {
+                signalUploadReconciliation(for: domain)
+                return (nil, Self.unconfirmedConflictCopyUploadError)
             }
 
             // Enumeration can now publish the conflicting server version.

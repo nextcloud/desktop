@@ -83,12 +83,13 @@ extension ItemMetadataRecord {
             || (Columns.directory == false && Columns.downloaded == true)
     }
 
-    /// Files whose download may be removed: downloaded, live and not pinned.
+    /// Downloaded, live files that are neither pinned nor local conflict copies.
     static var isEvictableFile: SQLExpression {
         Columns.directory == false
             && Columns.downloaded == true
             && Columns.deleted == false
             && Columns.keepDownloaded == false
+            && Columns.status != Status.uploadConflictCopy.rawValue
     }
 
     /// Rows whose raw file name ends with the suffix, compared byte-wise.
