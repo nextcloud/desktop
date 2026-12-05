@@ -1548,6 +1548,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                 XCTAssertEqual(dbManager.itemMetadata(ocId: itemId), activeUpload)
             }
 
+            let abandonedUpload = try XCTUnwrap(dbManager.itemMetadata(ocId: itemId))
             let childName = child.name
             remoteInterface.downloadHandler = { [weak remoteInterface] in
                 if isDirectory, remoteInterface?.downloadDestinationURL?.lastPathComponent != childName {
@@ -1563,7 +1564,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
 
             XCTAssertNotNil(url)
             XCTAssertNil(error)
-            XCTAssertEqual(dbManager.itemMetadata(ocId: itemId)?.downloaded, true)
+            XCTAssertEqual(dbManager.itemMetadata(ocId: itemId), abandonedUpload)
         }
     }
 

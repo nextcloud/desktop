@@ -62,6 +62,34 @@ struct WorkingSetScanState {
     /// Directories whose listing failed or did not show them, and their ancestors: forgotten so the next pass descends there again.
     var forgotten: Set<String> = []
 
+    /// Pending edits present when the pass began. Their related listings are merged together.
+    var pendingUploads: [SendableItemMetadata] = []
+    var pendingSearchKeys: Set<WorkingSetPendingUploadSearchKey> = []
+    var pendingSearchIds: Set<String> = []
+    var pendingSearchSourcePaths: Set<String> = []
+    var pendingCoverageBefore: [String: WorkingSetScanProgress.CoveredDirectory] = [:]
+    var pendingCoverage: [String: WorkingSetScanProgress.CoveredDirectory] = [:]
+    var pendingCoverageIncludesExternalStorage = false
+    var pendingHierarchyIncomplete = false
+    var pendingSearchScheduled = false
+    var searchOnlySubtree = false
+    var searchOnlyListingPaths: Set<String> = []
+    var filteredMountPaths: [String: Set<String>] = [:]
+    var pendingListings: [WorkingSetPendingListing] = []
+    var pendingListingChains: [String: [String]] = [:]
+    var pendingReconciledStates: [String: String] = [:]
+    var unavailablePendingPaths: Set<String> = []
+    var missingPendingPaths: Set<String> = []
+    var predecessors: [String: Set<String>] = [:]
+
+    private var pendingPathsReachedBefore: Set<String> = []
+    private var pendingPathsReached: Set<String> = []
+
+    /// Pending reconciliation can need both mounted addresses of the same identifier.
+    mutating func markPendingPathReached(_ path: String) -> Bool {
+        !pendingPathsReachedBefore.contains(path) && pendingPathsReached.insert(path).inserted
+    }
+
     var listedCount = 0
     var skippedCount = 0
     var failedCount = 0
@@ -88,6 +116,12 @@ struct WorkingSetScanState {
         subtree.deletionCandidates = deletionCandidates
         subtree.unrevivedCandidates = unrevivedCandidates
         subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
+        subtree.pendingUploads = pendingUploads
+        subtree.pendingSearchKeys = pendingSearchKeys
+        subtree.pendingSearchIds = pendingSearchIds
+        subtree.pendingSearchSourcePaths = pendingSearchSourcePaths
+        subtree.pendingCoverageBefore = pendingCoverageBefore
+        subtree.pendingPathsReachedBefore = pendingPathsReachedBefore.union(pendingPathsReached)
         return subtree
     }
 
@@ -108,6 +142,17 @@ struct WorkingSetScanState {
         tombstoningChains.formUnion(subtree.tombstoningChains)
         alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
         reachedDirectories.merge(subtree.reachedDirectories) { earlier, _ in earlier }
+        pendingPathsReached.formUnion(subtree.pendingPathsReached)
+        pendingListings.append(contentsOf: subtree.pendingListings)
+        pendingCoverage.merge(subtree.pendingCoverage) { earlier, _ in earlier }
+        pendingCoverageIncludesExternalStorage = pendingCoverageIncludesExternalStorage || subtree.pendingCoverageIncludesExternalStorage
+        pendingHierarchyIncomplete = pendingHierarchyIncomplete || subtree.pendingHierarchyIncomplete
+        searchOnlyListingPaths.formUnion(subtree.searchOnlyListingPaths)
+        filteredMountPaths.merge(subtree.filteredMountPaths) { $0.union($1) }
+        pendingListingChains.merge(subtree.pendingListingChains) { earlier, _ in earlier }
+        pendingReconciledStates.merge(subtree.pendingReconciledStates) { earlier, _ in earlier }
+        unavailablePendingPaths.formUnion(subtree.unavailablePendingPaths)
+        missingPendingPaths.formUnion(subtree.missingPendingPaths)
         createdAndUpdated.append(contentsOf: subtree.createdAndUpdated)
         survivingOcIds.formUnion(subtree.survivingOcIds)
         missing.append(contentsOf: subtree.missing)

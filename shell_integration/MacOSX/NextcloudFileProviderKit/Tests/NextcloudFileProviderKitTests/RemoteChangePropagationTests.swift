@@ -780,10 +780,15 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
             enumeratedPaths.contains { $0.hasSuffix("/zzzzzzzzzz") },
             "The scan must go on to the folders beside the one which failed. Got: \(enumeratedPaths)"
         )
-        XCTAssertFalse(
-            enumeratedPaths.contains { $0.hasSuffix("/a/itemA") || $0.hasSuffix("/zzzzzzzzzz/itemZ") },
-            "A file is never read on its own: its directory's listing carries it, and the failed directory is listed again on the next pass. Got: \(enumeratedPaths)"
+        XCTAssertTrue(
+            enumeratedPaths.contains(fileInFailing.remotePath),
+            "A downloaded file can be read on its own after its directory listing fails. Got: \(enumeratedPaths)"
         )
+        XCTAssertFalse(
+            enumeratedPaths.contains(fileInHealthy.remotePath),
+            "The healthy directory listing already supplies its file's metadata. Got: \(enumeratedPaths)"
+        )
+        XCTAssertTrue(reportedIds(observer).contains(fileInFailing.identifier))
         // The anchor advances although one folder could not be read: remote changes are found by comparing
         // the server with the stored rows, not by date, so nothing is lost by moving on.
         let finalAnchor = try XCTUnwrap(observer.finishes.last?.anchor)
