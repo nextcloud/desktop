@@ -30,8 +30,11 @@ extension ItemMetadata {
             case .useIncoming: metadata.lockToken
             case .clear: nil
         }
-        if merged.etag == etag {
+        if merged.etag.utf8.elementsEqual(etag.utf8) {
             merged.fileProviderContentVersion = fileProviderContentVersion
+        }
+        if ocId == metadata.ocId, let needsRefresh = uploadRecovery?.conflictNeedsRefresh {
+            merged.session = needsRefresh ? UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier() : session
         }
 
         return merged

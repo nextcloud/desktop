@@ -483,11 +483,9 @@ extension DatabaseTestSuites {
             oldDocs.visitedDirectory = true
             var oldFile = metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
             oldFile.downloaded = true
-            var uploading = metadata("uploading", "draft.txt", at: filesUrl + "/dst/Docs")
-            uploading.status = Status.uploading.rawValue
             var removed = metadata("removed", "removed.txt", at: filesUrl + "/dst/Docs")
             removed.deleted = true
-            store(metadata("dst", "dst", at: filesUrl, directory: true), oldDocs, oldFile, uploading, removed)
+            store(metadata("dst", "dst", at: filesUrl, directory: true), oldDocs, oldFile, removed)
             let anchor = Date()
 
             write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
@@ -495,11 +493,10 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "old-docs")?.fileName == "Docs\u{1}old-docs")
             let pending = try #require(manager.pendingWorkingSetChanges(since: anchor))
             #expect(pending.deleted.map(\.ocId).contains("old-docs"))
-            #expect(Set(pending.deleted.map(\.ocId)).isDisjoint(with: ["old-file", "uploading", "removed"]))
+            #expect(Set(pending.deleted.map(\.ocId)).isDisjoint(with: ["old-file", "removed"]))
         }
 
-        /// A file with a pending upload moves along with its parked folder and keeps its status.
-        @Test func aFileWithAPendingUploadMovesWithItsParkedFolder() {
+        @Test func aFolderWithAPendingChildKeepsItsAddressUntilReconciliation() {
             var pending = metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
             pending.status = Status.uploading.rawValue
             store(
@@ -510,12 +507,20 @@ extension DatabaseTestSuites {
                 metadata("new-docs", "Docs", at: filesUrl + "/src", directory: true)
             )
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            let changes = write(
+                [
+                    metadata("dst", "dst", at: filesUrl, directory: true),
+                    metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)
+                ],
+                through: .depthOne
+            )
 
-            #expect(manager.itemMetadata(ocId: "old-docs")?.fileName == "Docs\u{1}old-docs")
-            #expect(manager.itemMetadata(ocId: "old-file")?.serverUrl == filesUrl + "/dst/Docs\u{1}old-docs")
-            #expect(manager.itemMetadata(ocId: "old-file")?.status == Status.uploading.rawValue)
-            #expect(manager.itemMetadata(ocId: "new-docs")?.serverUrl == filesUrl + "/dst")
+            #expect(changes?.hasDeferredRemoteChanges == true)
+            #expect(changes?.deleted.isEmpty == true)
+            #expect(manager.itemMetadata(ocId: "old-docs")?.fileName == "Docs")
+            #expect(manager.itemMetadata(ocId: "old-file")?.serverUrl == pending.serverUrl)
+            #expect(manager.itemMetadata(ocId: "old-file")?.status == pending.status)
+            #expect(manager.itemMetadata(ocId: "new-docs")?.serverUrl == filesUrl + "/src")
         }
 
         /// The user deleted `/P/Final` and renamed `Draft` to `Final` before the deletion was acknowledged, so both folder rows share one path.

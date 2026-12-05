@@ -92,6 +92,16 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         return roots.lazy.flatMap { davResponseForms(of: $0) }.first(where: matches)
     }
 
+    /// Match a parsed DAV path against the configured request URL while checking the row's provenance.
+    func matchesDAVResponsePath(_ responsePath: String, to requestPath: String, sourceMetadata: any ItemMetadata) -> Bool {
+        guard sourceMetadata.account.utf8.elementsEqual(ncKitAccount.utf8),
+              sourceMetadata.urlBase.utf8.elementsEqual(serverUrl.utf8),
+              sourceMetadata.userId.utf8.elementsEqual(id.utf8),
+              ownsDAVReadURL(requestPath)
+        else { return false }
+        return davResponseForms(of: requestPath).contains { $0.utf8.elementsEqual(responsePath.utf8) }
+    }
+
     /// Returns ``davResponseForms(of:below:)`` for a URL below this account's server URL.
     func davResponseForms(of url: String) -> [String] {
         Self.davResponseForms(of: url, below: serverUrl)

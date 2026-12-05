@@ -32,6 +32,9 @@ public struct ChangeSet: Sendable {
     ///
     public var alreadyDeletedOcIds: Set<String>
 
+    /// Moves that must be reported before a related pending upload can take a vacated name.
+    var pendingMovePredecessors: [String: Set<String>] = [:]
+
     /// This listing could not apply all listed changes while an upload was pending.
     var hasDeferredRemoteChanges = false
 

@@ -18,12 +18,11 @@
 ///
 /// It must be invoked from **every** site where a file's `downloaded` flag
 /// flips, because they use different code paths:
-/// - ``Item/fetchContents(domain:progress:dbManager:)`` (a download) writes
-///   `downloaded = true` to the database *before* the system re-enumerates its
-///   materialized set, so the ``MaterializedEnumerationObserver`` reconciliation
-///   sees no discrepancy and would not otherwise fire here.
-/// - The observer covers eviction (a file going dataless) and out-of-band
-///   materialization it discovers itself.
+/// - An ordinary ``Item/fetchContents(domain:progress:dbManager:)`` records
+///   `downloaded = true` before the system re-enumerates its materialized set,
+///   so the ``MaterializedEnumerationObserver`` sees no discrepancy.
+/// - The observer covers eviction and newly materialized files, including a
+///   fetch that preserves pending upload recovery.
 ///
 /// Batched by ``AncestorRefreshCoalescer``, so callers only take a short lock.
 ///
