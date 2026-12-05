@@ -14,6 +14,7 @@
 
 #include <QBuffer>
 #include <QFile>
+#include <QFutureWatcher>
 
 #include <filesystem>
 
@@ -181,7 +182,9 @@ private:
                                                    |
       done?-> contentChecksumComputed()            |
                 |                                  |
-                +-> downloadFinished()             |
+                +-> flush the file data to disk    |
+                                                   |
+      done?-> downloadFinished()                   |
                        |                           |
     +------------------+                           |
     |                                              |
@@ -235,6 +238,8 @@ private Q_SLOTS:
     void localFileContentChecksumComputed(const QByteArray &checksumType, const QByteArray &checksum);
 
     void finalizeDownload();
+    /// Writes the downloaded data through to the storage device in a thread
+    void flushDownloadToDisk();
     void downloadFinished();
     /// Called when it's time to update the db metadata
     void updateMetadata(bool isConflict);
@@ -255,6 +260,7 @@ private:
     qint64 _downloadProgress = 0;
     QPointer<GETFileJob> _job;
     QFile _tmpFile;
+    QFutureWatcher<Result<void, QString>> _flushWatcher;
     bool _deleteExisting = false;
     bool _isEncrypted = false;
     FolderMetadata::EncryptedFile _encryptedInfo;
