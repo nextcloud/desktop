@@ -19,6 +19,9 @@ extension NKError {
     /// Local persistence failed. Maps to `cannotSynchronize`, not a server or quota error.
     static let metadataDatabaseWriteFailed = NKError(errorCode: NSFileProviderError.cannotSynchronize.rawValue, errorDescription: "The metadata database could not be updated.")
 
+    /// A newer local write made the remote snapshot unsafe to apply. Maps to `cannotSynchronize` so the caller can retry.
+    static let staleRemoteRead = NKError(errorCode: NSFileProviderError.cannotSynchronize.rawValue, errorDescription: "The item changed while its remote metadata was being read.")
+
     var isCancelledError: Bool {
         errorCode == NSURLErrorCancelled
     }
@@ -46,8 +49,24 @@ extension NKError {
         errorCode == 404
     }
 
+    var isInternalServerError: Bool {
+        errorCode == 500
+    }
+
     var isPreconditionFailedError: Bool {
         errorCode == 412
+    }
+
+    var isAmbiguousCreateResponse: Bool {
+        switch errorCode {
+            case NKError.errorChunkMoveFile.errorCode:
+                // NextcloudKit could not read back the file after the MOVE succeeded.
+                true
+            case NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCancelled, 408, 500, 502, 503, 504, 520, 524:
+                true
+            default:
+                false
+        }
     }
 
     var isLockedError: Bool {
@@ -108,20 +127,11 @@ extension NKError {
         if isCancelledError {
             return CocoaError(.userCancelled)
         }
-        guard fileProviderError?.code == .filenameCollision else {
-            return fileProviderError as Error?
-        }
-        guard let collidingItemMetadata = dbManager.itemMetadata(
-            account: dbManager.account.ncKitAccount, locatedAtRemoteUrl: problemRemotePath
-        ), let collidingItem = await Item.storedItem(
-            identifier: .init(collidingItemMetadata.ocId),
-            account: dbManager.account,
-            remoteInterface: remoteInterface,
+        return await fileProviderError?.handlingCollisionAgainstItemInRemotePath(
+            problemRemotePath,
             dbManager: dbManager,
+            remoteInterface: remoteInterface,
             log: log
-        ) else {
-            return NSFileProviderError(.filenameCollision)
-        }
-        return NSError.fileProviderErrorForCollision(with: collidingItem)
+        )
     }
 }

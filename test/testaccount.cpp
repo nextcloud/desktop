@@ -20,6 +20,42 @@
 using namespace OCC;
 using namespace Qt::StringLiterals;
 
+namespace
+{
+
+class ApprovingSslErrorHandler : public AbstractSslErrorHandler
+{
+public:
+    bool handleErrors(QList<QSslError> errors, const QSslConfiguration &, QList<QSslCertificate> *certs, AccountPtr) override
+    {
+        for (const auto &error : std::as_const(errors)) {
+            certs->append(error.certificate());
+        }
+        return true;
+    }
+};
+
+QSslCertificate loadTestCertificate()
+{
+    QFile certificateFile(QFINDTESTDATA("e2etestsfakecert.pem"));
+    if (!certificateFile.open(QFile::ReadOnly)) {
+        return QSslCertificate{};
+    }
+    return QSslCertificate{certificateFile.readAll(), QSsl::Pem};
+}
+
+void verifyCertificateTrustedOnlyBy(const QSslCertificate &certificate, const AccountPtr &trustingAccount)
+{
+    QVERIFY(trustingAccount->approvedCerts().contains(certificate));
+    QVERIFY(!QSslConfiguration::defaultConfiguration().caCertificates().contains(certificate));
+
+    const auto otherAccount = Account::create();
+    QVERIFY(!otherAccount->approvedCerts().contains(certificate));
+    QVERIFY(!otherAccount->getOrCreateSslConfig().caCertificates().contains(certificate));
+}
+
+}
+
 class TestAccount: public QObject
 {
     Q_OBJECT
@@ -138,6 +174,34 @@ private Q_SLOTS:
         // changing it to LegacyGlobalLimit (-2) should fall back to NoLimit
         setLimitSettings(LimitSetting::LegacyGlobalLimit);
         verifyLimitSettings(LimitSetting::NoLimit);
+    }
+
+    void testAccount_approveCertificateOnSslError_staysPerAccount()
+    {
+        const auto certificate = loadTestCertificate();
+        QVERIFY(!certificate.isNull());
+        QVERIFY(!QSslConfiguration::defaultConfiguration().caCertificates().contains(certificate));
+
+        const auto account = Account::create();
+        account->setUrl(QUrl{u"https://example.com"_s});
+        account->setSslErrorHandler(new ApprovingSslErrorHandler);
+
+        FakeHangingReply reply{QNetworkAccessManager::GetOperation, QNetworkRequest{account->url()}, nullptr};
+        account->slotHandleSslErrors(&reply, {QSslError{QSslError::SelfSignedCertificate, certificate}});
+
+        verifyCertificateTrustedOnlyBy(certificate, account);
+    }
+
+    void testAccount_setApprovedCerts_staysPerAccount()
+    {
+        const auto certificate = loadTestCertificate();
+        QVERIFY(!certificate.isNull());
+        QVERIFY(!QSslConfiguration::defaultConfiguration().caCertificates().contains(certificate));
+
+        const auto account = Account::create();
+        account->setApprovedCerts({certificate});
+
+        verifyCertificateTrustedOnlyBy(certificate, account);
     }
 
     void testAccount_listRemoteFolder_data()

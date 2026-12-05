@@ -186,14 +186,19 @@ void positionPopupFromRow(NSPanel *popup, NSView *row)
     [popup setFrameOrigin:popupOrigin];
 }
 
-NSColor *hoverColor()
+void applyHoverColor(CALayer *layer, NSAppearance *appearance, const BOOL increasedContrast)
 {
-    NSAppearanceName appearanceName = [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[
+    // Inside a visual effect view the appearance is vibrant, where label colours resolve to
+    // opaque values meant for vibrancy blending, so resolve against plain Aqua or Dark Aqua.
+    NSAppearanceName appearanceName = [appearance bestMatchFromAppearancesWithNames:@[
         NSAppearanceNameAqua,
         NSAppearanceNameDarkAqua,
     ]];
-    const BOOL isDarkMode = [appearanceName isEqualToString:NSAppearanceNameDarkAqua];
-    return [(isDarkMode ? NSColor.whiteColor : NSColor.blackColor) colorWithAlphaComponent:0.08];
+    NSAppearance *resolvingAppearance = [NSAppearance appearanceNamed:appearanceName ?: NSAppearanceNameAqua];
+    NSColor *color = increasedContrast ? NSColor.tertiaryLabelColor : NSColor.quaternaryLabelColor;
+    [resolvingAppearance performAsCurrentDrawingAppearance:^{
+        layer.backgroundColor = color.CGColor;
+    }];
 }
 
 }

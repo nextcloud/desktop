@@ -279,6 +279,11 @@ void SyncJournalDb::commitTransaction()
     if (_transaction == 1) {
         if (!_db.commit()) {
             qCWarning(lcDb) << "ERROR committing to the database:" << _db.error();
+            // SQLite counts rolled-back writes in the connection's change counter.
+            _totalChangesAfterStaleFlagsCleanup.reset();
+            if (const auto connection = _db.sqliteDb(); !connection || sqlite3_get_autocommit(connection)) {
+                _transaction = 0;
+            }
             return;
         }
         _transaction = 0;
@@ -327,6 +332,7 @@ bool SyncJournalDb::checkConnect()
         qCWarning(lcDb) << "Error opening the db:" << error;
         return false;
     }
+    _totalChangesAfterStaleFlagsCleanup.reset();
 
     if (!QFile::exists(_dbFile)) {
         qCWarning(lcDb) << "Database file" << _dbFile << "does not exist";
@@ -2230,10 +2236,16 @@ void SyncJournalDb::deleteStaleFlagsEntries()
         return;
     }
 
+    if (_totalChangesAfterStaleFlagsCleanup == sqlite3_total_changes(_db.sqliteDb())) {
+        return;
+    }
+
     SqlQuery delQuery("DELETE FROM flags WHERE path != '' AND path NOT IN (SELECT path from metadata);", _db);
     if (!delQuery.exec()) {
         sqlFail(QStringLiteral("deleteStaleFlagsEntries"), delQuery);
+        return;
     }
+    _totalChangesAfterStaleFlagsCleanup = sqlite3_total_changes(_db.sqliteDb());
 }
 
 int SyncJournalDb::errorBlackListEntryCount()
@@ -2659,30 +2671,34 @@ QByteArray SyncJournalDb::dataFingerprint()
 {
     QMutexLocker locker(&_mutex);
     if (!checkConnect()) {
-        return QByteArray();
+        return {};
+    }
+    return readDataFingerprint().value_or(QByteArray{});
+}
+
+std::optional<QByteArray> SyncJournalDb::readDataFingerprint()
+{
+    const auto query = _queryManager.get(PreparedSqlQueryManager::GetDataFingerprintQuery, "SELECT fingerprint FROM datafingerprint"_ba, _db);
+    if (!query || !query->exec()) {
+        return std::nullopt;
     }
 
-    const auto query = _queryManager.get(PreparedSqlQueryManager::GetDataFingerprintQuery, QByteArrayLiteral("SELECT fingerprint FROM datafingerprint"), _db);
-    if (!query) {
-        qCWarning(lcDb) << "database error:" << query->error();
-        return QByteArray();
+    const auto row = query->next();
+    if (!row.ok) {
+        return std::nullopt;
     }
-
-    if (!query->exec()) {
-        qCWarning(lcDb) << "database error:" << query->error();
-        return QByteArray();
-    }
-
-    if (!query->next().hasData) {
-        return QByteArray();
-    }
-    return query->baValue(0);
+    return row.hasData ? query->baValue(0) : QByteArray{};
 }
 
 void SyncJournalDb::setDataFingerprint(const QByteArray &dataFingerprint)
 {
     QMutexLocker locker(&_mutex);
     if (!checkConnect()) {
+        return;
+    }
+
+    const auto storedFingerprint = readDataFingerprint();
+    if (storedFingerprint && *storedFingerprint == dataFingerprint) {
         return;
     }
 

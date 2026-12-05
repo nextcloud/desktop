@@ -13,6 +13,7 @@ struct ChangeDeliveryItemRecord: Codable, Sendable, FetchableRecord, Persistable
     enum CodingKeys: String, CodingKey, ColumnExpression {
         case deleted
         case metadataData
+        case revision
         case sequence
         case sessionId
     }
@@ -21,4 +22,6 @@ struct ChangeDeliveryItemRecord: Codable, Sendable, FetchableRecord, Persistable
     var sequence: Int
     var metadataData: Data
     var deleted: Bool
+    /// For a deletion, the revision of the item's row when the session was stored; acknowledging the deletion removes the row only at that revision. `nil` for an update, or when there was no row.
+    var revision: Int64?
 }

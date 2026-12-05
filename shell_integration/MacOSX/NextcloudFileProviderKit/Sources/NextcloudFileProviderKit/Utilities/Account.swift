@@ -56,19 +56,29 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
     ///
     /// Paths outside the files root, such as trash paths, do not have a sync-relative path.
     public func filesRootRelativePath(for remotePath: String) -> String? {
-        let filesRootPrefix = davFilesUrl + "/"
-        guard remotePath.hasPrefix(filesRootPrefix) else { return nil }
-        return String(remotePath.dropFirst(filesRootPrefix.count))
+        filesRootRelativePath(for: remotePath, sourceMetadata: nil)
+    }
+
+    func filesRootRelativePath(for remotePath: String, sourceMetadata: SendableItemMetadata?) -> String? {
+        guard let root = matchingDAVReadRoot(for: remotePath, roots: [davFilesUrl], sourceMetadata: sourceMetadata) else {
+            return nil
+        }
+        let prefix = (root + "/").utf8
+        guard remotePath.utf8.starts(with: prefix) else { return nil }
+        return String(decoding: remotePath.utf8.dropFirst(prefix.count), as: UTF8.self)
     }
 
     func ownsDAVReadURL(_ url: String, sourceMetadata: SendableItemMetadata? = nil) -> Bool {
+        matchingDAVReadRoot(for: url, roots: [davFilesUrl, trashUrl], sourceMetadata: sourceMetadata) != nil
+    }
+
+    private func matchingDAVReadRoot(for url: String, roots: [String], sourceMetadata: SendableItemMetadata?) -> String? {
         func matches(_ root: String) -> Bool {
             url.utf8.elementsEqual(root.utf8) || url.utf8.starts(with: (root + "/").utf8)
         }
 
-        let roots = [davFilesUrl, trashUrl]
-        if roots.contains(where: matches) {
-            return true
+        if let root = roots.first(where: matches) {
+            return root
         }
 
         // A normalized URL can coincide with a previous base. Use the row's account provenance to distinguish them.
@@ -76,38 +86,35 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
               sourceMetadata.urlBase.utf8.elementsEqual(serverUrl.utf8),
               sourceMetadata.userId.utf8.elementsEqual(id.utf8)
         else {
-            return false
+            return nil
         }
 
+        return roots.lazy.flatMap { davResponseForms(of: $0) }.first(where: matches)
+    }
+
+    /// Returns ``davResponseForms(of:below:)`` for a URL below this account's server URL.
+    func davResponseForms(of url: String) -> [String] {
+        Self.davResponseForms(of: url, below: serverUrl)
+    }
+
+    /// Returns the forms in which the DAV response parser can return a URL below the server URL, the URL itself first.
+    ///
+    /// A URL outside the server URL has no other form.
+    static func davResponseForms(of url: String, below serverUrl: String) -> [String] {
         // NextcloudKit joins the scheme, host and port with the decoded DAV parent path.
-        guard let configuredURL = URL(string: serverUrl),
+        guard url.utf8.starts(with: (serverUrl + "/").utf8),
+              let configuredURL = URL(string: serverUrl),
               let scheme = configuredURL.scheme,
               let host = configuredURL.host
         else {
-            return false
+            return [url]
         }
 
         // Like NSString.deletingLastPathComponent in the DAV parser, collapse separators before decoding.
         let pathComponents = configuredURL.path(percentEncoded: true).split(separator: "/")
         let port = configuredURL.port.map { ":\($0)" } ?? ""
         let origin = "\(scheme)://\(host)\(port)"
-        let configuredPrefix = (serverUrl + "/").utf8
-
-        func matchesResponseRoot(webrootComponents: [Substring]) -> Bool {
-            guard let path = webrootComponents.joined(separator: "/").removingPercentEncoding else {
-                return false
-            }
-            let responseBase = path.isEmpty ? origin : origin + "/" + path
-            return roots.contains { root in
-                guard root.utf8.starts(with: configuredPrefix) else { return false }
-                let davPath = String(decoding: root.utf8.dropFirst(serverUrl.utf8.count), as: UTF8.self)
-                return matches(responseBase + davPath)
-            }
-        }
-
-        if matchesResponseRoot(webrootComponents: pathComponents) {
-            return true
-        }
+        let davPath = String(decoding: url.utf8.dropFirst(serverUrl.utf8.count), as: UTF8.self)
 
         // A reverse proxy can resolve dot segments in the webroot before forwarding the request.
         let canonicalComponents = pathComponents.reduce(into: [Substring]()) { components, component in
@@ -120,7 +127,13 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
                     components.append(component)
             }
         }
-        return canonicalComponents != pathComponents && matchesResponseRoot(webrootComponents: canonicalComponents)
+        let webroots = canonicalComponents == pathComponents ? [pathComponents] : [pathComponents, canonicalComponents]
+
+        return [url] + webroots.compactMap { components in
+            components.joined(separator: "/").removingPercentEncoding.map { path in
+                (path.isEmpty ? origin : origin + "/" + path) + davPath
+            }
+        }
     }
 
     public init?(dictionary: [String: String]) {

@@ -1503,6 +1503,181 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    func testFileAndDirectoryFetchWaitForActiveChildModification() async throws {
+        for isDirectory in [false, true] {
+            let (item, remoteInterface, remoteItem) = makeFetchItem(directory: isDirectory)
+            let child = try XCTUnwrap(isDirectory ? remoteItem.children.first : remoteItem)
+            let original = child.toNKFile().toItemMetadata()
+            let itemId = child.identifier
+            let dbManager = Self.dbManager
+            dbManager.addItemMetadata(original)
+            defer {
+                if isDirectory {
+                    removeDownloadedDirectory(remoteInterface: remoteInterface)
+                } else {
+                    removeDownloadedContents(remoteInterface: remoteInterface)
+                }
+            }
+
+            do {
+                XCTAssertTrue(dbManager.beginItemModification(ocId: itemId))
+                defer { dbManager.endItemModification(ocId: itemId) }
+                let activeUpload = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+
+                let (url, _, error) = await item.fetchContents(dbManager: dbManager)
+
+                XCTAssertNil(url)
+                XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+                XCTAssertEqual(dbManager.itemMetadata(ocId: itemId), activeUpload)
+            }
+
+            let childName = child.name
+            remoteInterface.downloadHandler = { [weak remoteInterface] in
+                if isDirectory, remoteInterface?.downloadDestinationURL?.lastPathComponent != childName {
+                    return
+                }
+                let started = dbManager.beginItemModification(ocId: itemId)
+                XCTAssertFalse(started)
+                if started {
+                    dbManager.endItemModification(ocId: itemId)
+                }
+            }
+            let (url, _, error) = await item.fetchContents(dbManager: dbManager)
+
+            XCTAssertNotNil(url)
+            XCTAssertNil(error)
+            XCTAssertEqual(dbManager.itemMetadata(ocId: itemId)?.downloaded, true)
+        }
+    }
+
+    func testEditCanRetryAfterParentFetchReleasesChild() async throws {
+        let (parent, downloadRemote, directory) = makeFetchItem(directory: true)
+        let child = try XCTUnwrap(directory.children.first)
+        let dbManager = Self.dbManager
+        let original = child.toNKFile().toItemMetadata()
+        dbManager.addItemMetadata(original)
+        defer { removeDownloadedDirectory(remoteInterface: downloadRemote) }
+
+        let editRemote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let item = Item(
+            metadata: original,
+            parentItemIdentifier: parent.itemIdentifier,
+            account: Self.account,
+            remoteInterface: editRemote,
+            dbManager: dbManager
+        )
+        let newName = "renamed.txt"
+        var renamed = original
+        renamed.apply(fileName: newName)
+        let target = Item(
+            metadata: renamed,
+            parentItemIdentifier: parent.itemIdentifier,
+            account: Self.account,
+            remoteInterface: editRemote,
+            dbManager: dbManager
+        )
+
+        let attempted = expectation(description: "Edit attempted during child download")
+        let childName = child.name
+        downloadRemote.downloadHandler = { [weak downloadRemote] in
+            guard downloadRemote?.downloadDestinationURL?.lastPathComponent == childName else { return }
+            let (modified, error) = await item.modify(
+                itemTarget: target,
+                changedFields: [.filename],
+                contents: nil,
+                dbManager: dbManager
+            )
+            XCTAssertNil(modified)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertNil(editRemote.lastMoveRemotePathSource)
+            attempted.fulfill()
+        }
+
+        let (url, _, fetchError) = await parent.fetchContents(dbManager: dbManager)
+        XCTAssertNotNil(url)
+        XCTAssertNil(fetchError)
+        await fulfillment(of: [attempted], timeout: TimeInterval(asyncTestTimeout.components.seconds))
+
+        let (modified, retryError) = await item.modify(
+            itemTarget: target,
+            changedFields: [.filename],
+            contents: nil,
+            dbManager: dbManager
+        )
+        XCTAssertNil(retryError)
+        XCTAssertEqual(modified?.filename, newName)
+        XCTAssertEqual(child.name, newName)
+    }
+
+    func testDirectoryFetchRetriesAListingOvertakenByAnUpload() async throws {
+        try await assertDirectoryFetchRetriesListingAfterUpload(directoryMoves: false)
+    }
+
+    func testDirectoryFetchDoesNotReportDeletionIfFolderMovesBeforeListingRetry() async throws {
+        try await assertDirectoryFetchRetriesListingAfterUpload(directoryMoves: true)
+    }
+
+    private func assertDirectoryFetchRetriesListingAfterUpload(directoryMoves: Bool) async throws {
+        let (item, remoteInterface, directory) = makeFetchItem(directory: true)
+        let child = try XCTUnwrap(directory.children.first)
+        let original = child.toNKFile().toItemMetadata()
+        let dbManager = Self.dbManager
+        dbManager.addItemMetadata(original)
+        let attempt = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+        let newBytes = Data("Newer contents".utf8)
+        let newETag = "newer-etag"
+        let originalDirectoryPath = directory.remotePath
+        let directoryIdentifier = directory.identifier
+        remoteInterface.enumerateHandler = { [weak remoteInterface] in
+            guard let remoteInterface else { return }
+            if remoteInterface.readOperationCount == 1 {
+                do {
+                    _ = try dbManager.recordSuccessfulUpload(
+                        attempt,
+                        remotePath: original.remotePath(),
+                        uploadedOcId: original.ocId,
+                        etag: newETag,
+                        modificationDate: Date(),
+                        size: Int64(newBytes.count)
+                    )
+                } catch {
+                    XCTFail("Could not finish the upload while the listing was in flight: \(error)")
+                }
+            } else if directoryMoves {
+                let (_, _, moveError) = await remoteInterface.move(
+                    remotePathSource: originalDirectoryPath,
+                    remotePathDestination: originalDirectoryPath + "-moved",
+                    account: Self.account
+                )
+                XCTAssertEqual(moveError, .success)
+            } else {
+                guard let listedDirectory = remoteInterface.rootItem?.children.first(where: { $0.identifier == directoryIdentifier }),
+                      let listedChild = listedDirectory.children.first(where: { $0.identifier == original.ocId })
+                else {
+                    XCTFail("Could not find the uploaded child in the refreshed listing")
+                    return
+                }
+                listedChild.versionIdentifier = newETag
+                listedChild.data = newBytes
+            }
+        }
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (url, _, error) = await item.fetchContents(dbManager: dbManager)
+
+        XCTAssertEqual(remoteInterface.readOperationCount, 2)
+        XCTAssertEqual(dbManager.itemMetadata(ocId: child.identifier)?.etag, newETag)
+        if directoryMoves {
+            XCTAssertNil(url)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadUnknown)
+            XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+        } else {
+            XCTAssertNil(error)
+            let contents = try XCTUnwrap(url).appendingPathComponent(child.name)
+            XCTAssertEqual(try Data(contentsOf: contents), newBytes)
+        }
+    }
+
     func testDirectoryFetchRefreshesAliasTypeWhenChildVersionChanges() async throws {
         let (item, remoteInterface, directory) = makeFetchItem(directory: true)
         let changed = directory.children[0]

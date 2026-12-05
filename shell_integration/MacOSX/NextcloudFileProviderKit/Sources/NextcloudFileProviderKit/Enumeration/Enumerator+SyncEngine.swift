@@ -5,10 +5,14 @@
 import NextcloudKit
 
 extension Enumerator {
+    /// - Parameter listingStart: When the listing's first page was requested. No child is stamped earlier, so a clock set back since cannot make the last page take a returned child for one no page returned.
     static func handlePagedReadResults(
         files: [NKFile],
         pageIndex: Int,
+        cachedSince: Date? = nil,
+        listingStart: Date? = nil,
         dbManager: FilesDatabaseManager,
+        readStartedAt: Date? = nil,
         log: any FileProviderLogging
     ) -> (metadatas: [SendableItemMetadata]?, error: NKError?) {
         let isFirstPage = pageIndex == 0
@@ -37,9 +41,20 @@ extension Enumerator {
             target = metadata
         }
 
-        let children = files.dropFirst(isFirstPage ? 1 : 0).map { $0.toItemMetadata() }
+        let children = files.dropFirst(isFirstPage ? 1 : 0).map { file in
+            var child = file.toItemMetadata()
+            if let listingStart {
+                child.syncTime = max(child.syncTime, listingStart)
+            }
+            return child
+        }
         let dbStart = clock.now
-        guard let metadatas = dbManager.persistPaginatedMetadata(target: target, children: children) else {
+        guard let metadatas = dbManager.persistPaginatedMetadata(
+            target: target,
+            children: children,
+            cachedSince: cachedSince,
+            readStartedAt: readStartedAt
+        ) else {
             return (nil, .metadataDatabaseWriteFailed)
         }
 
@@ -63,7 +78,13 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         files: [NKFile],
         pageIndex: Int?,
+        cachedSince: Date? = nil,
+        listingStart: Date? = nil,
         preserveDeletedTarget: Bool,
+        recordVisit: Bool = true,
+        listedWithoutStoredRow: Set<String> = [],
+        storedAtListingStart: (time: Date, paths: [String: String])?,
+        readStartedAt: Date,
         log: any FileProviderLogging
     ) async -> (
         metadatas: [SendableItemMetadata]?,
@@ -77,10 +98,23 @@ extension Enumerator {
         if let pageIndex {
             // Persist off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
             let (metadatas, error) = await dbManager.perform { dbManager in
-                handlePagedReadResults(files: files, pageIndex: pageIndex, dbManager: dbManager, log: log)
+                handlePagedReadResults(
+                    files: files,
+                    pageIndex: pageIndex,
+                    cachedSince: cachedSince,
+                    listingStart: listingStart,
+                    dbManager: dbManager,
+                    readStartedAt: readStartedAt,
+                    log: log
+                )
             }
             return (metadatas, nil, error)
         }
+
+        // The parser can return the folder at a normalized form of the path read, which its stored children carry.
+        let listedServerUrl = account.davResponseForms(of: serverUrl).first { form in
+            files.contains { files.isDirectoryToRead($0, directoryToRead: form) }
+        } ?? serverUrl
 
         // Non-paginated path (older servers / change enumeration): conversion is parallelized and the
         // persist is a single batched transaction. Signpost each so its cost is comparable, in a trace,
@@ -91,7 +125,7 @@ extension Enumerator {
             id: signposter.makeSignpostID(),
             "serverUrl=\(serverUrl, privacy: .public) files=\(files.count)"
         )
-        let convertedDirectory = await files.toSendableDirectoryMetadata(account: account, directoryToRead: serverUrl)
+        let convertedDirectory = await files.toSendableDirectoryMetadata(account: account, directoryToRead: listedServerUrl)
         signposter.endInterval("ConvertDirectoryMetadata", convDirState)
 
         guard var (directory, _, files) = convertedDirectory else {
@@ -110,14 +144,18 @@ extension Enumerator {
         if let existingMetadata = await dbManager.perform({ $0.itemMetadata(ocId: directoryOcId) }) {
             directory.downloaded = existingMetadata.downloaded
             directory.keepDownloaded = existingMetadata.keepDownloaded
+            directory.visitedDirectory = existingMetadata.visitedDirectory
         }
 
-        directory.visitedDirectory = true
+        // The system visited the directory when it asked for this listing; a scan of our own did not.
+        if recordVisit {
+            directory.visitedDirectory = true
+        }
 
         files.insert(directory, at: 0)
 
         guard !Task.isCancelled else { return (nil, nil, .cancelled) }
-        let (changes, batchElapsed) = await dbManager.perform { [files] dbManager in
+        let (result, batchElapsed) = await dbManager.perform { [files] dbManager in
             let batchClock = ContinuousClock()
             let batchStart = batchClock.now
             let batchWriteState = signposter.beginInterval(
@@ -125,16 +163,22 @@ extension Enumerator {
                 id: signposter.makeSignpostID(),
                 "serverUrl=\(serverUrl, privacy: .public) items=\(files.count)"
             )
-            let changes = dbManager.depth1ReadUpdateItemMetadatas(
-                account: account.ncKitAccount,
-                serverUrl: serverUrl,
-                updatedMetadatas: files,
-                keepExistingDownloadState: true,
-                preserveDeletedTarget: preserveDeletedTarget
-            )
+            let result = Result {
+                try dbManager.reconcileDepth1Read(
+                    account: account.ncKitAccount,
+                    serverUrl: listedServerUrl,
+                    updatedMetadatas: files,
+                    keepExistingDownloadState: true,
+                    preserveDeletedTarget: preserveDeletedTarget,
+                    recordVisit: recordVisit,
+                    listedWithoutStoredRow: listedWithoutStoredRow,
+                    storedAtListingStart: storedAtListingStart,
+                    readStartedAt: readStartedAt
+                )
+            }
             signposter.endInterval("Depth1BatchWrite", batchWriteState)
 
-            return (changes, batchClock.now - batchStart)
+            return (result, batchClock.now - batchStart)
         }
 
         // The non-paginated depth-1 write (change / working-set full-folder re-read) is the measured
@@ -147,22 +191,27 @@ extension Enumerator {
             [.url: serverUrl]
         )
 
-        guard let changes else {
-            logger.error("Could not persist directory metadata.", [.url: serverUrl])
-            return (nil, nil, .metadataDatabaseWriteFailed)
+        switch result {
+            case let .success(changes):
+                return (files, changes, nil)
+            case let .failure(error as NKError) where error == .staleRemoteRead:
+                return (nil, nil, error)
+            case let .failure(error):
+                logger.error("Could not persist directory metadata.", [.url: serverUrl, .error: error])
+                return (nil, nil, .metadataDatabaseWriteFailed)
         }
-
-        return (files, changes, nil)
     }
 
     ///
     /// A depth-1 listing with the local state stored after the write, in the server's order.
     ///
-    /// The fresh conversions carry the server defaults for the local-only fields, so the system would render pinned or downloaded children as neither. Each listed item keeps the listed state, its name, version and encryption included, and takes the local state from its stored row as the paged writer merges it, plus the stored transfer status with its upload flag: the write leaves a row with a pending or failed transfer as it was, and another write can change a row before it is read back. A lock token is kept only while the item stays where it is stored, as the depth-1 write does for the children it rewrites. A row at the listed location in the same stored remote state and encryption keeps its stamp when that is newer than the listing's. A child without a stored row in the listed folder, and an item whose row is a tombstone or waits at a holding path, is handed over as converted.
+    /// Keep the listed names and encryption state, with the local flags and transfer status from the store.
+    /// An uploaded file with a pending edit also keeps its stored content version and upload bookkeeping.
+    /// A tombstone, a parked item or an item stored outside the listed folder keeps the server conversion.
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:preserveDeletedTarget:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:readStartedAt:log:)`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -195,6 +244,14 @@ extension Enumerator {
             )
             handedOver.status = stored.status
             handedOver.uploaded = stored.uploaded
+            if !stored.directory, stored.hasPendingUpload {
+                handedOver.etag = stored.etag
+                handedOver.fileProviderContentVersion = stored.fileProviderContentVersion
+                handedOver.chunkUploadId = stored.chunkUploadId
+                handedOver.session = stored.session
+                handedOver.sessionError = stored.sessionError
+                handedOver.sessionTaskIdentifier = stored.sessionTaskIdentifier
+            }
             // A row a later write moved or changed in its remote state or its encryption keeps the listing's stamp, so that state is not dated as handed over.
             if stored.hasSameLocation(as: converted), stored.isInSameDatabaseStoreableRemoteState(converted), stored.e2eEncrypted == converted.e2eEncrypted {
                 handedOver.syncTime = max(converted.syncTime, stored.syncTime)
@@ -213,18 +270,26 @@ extension Enumerator {
     /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.
     /// Paginated reads is used by enumerateItems, non-paginated reads is used by enumerateChanges.
     /// Pass the source row for stored URLs so a parser-normalized base can be checked against the row's account.
+    /// Pass the listing's start as `cachedSince` for a follow-up page the server can cut from the result set it cached for the first one: a row stored since then is newer than the page and stays as it is.
     ///
     /// Paginated reads WILL NOT HANDLE REMOVAL OF REMOTELY DELETED ITEMS FROM THE LOCAL DATABASE.
     /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
     /// This means that if you decide to use this method to implement change enumeration, you will
     /// have to collect the full results of all the pages before proceeding with discovering what
-    /// has changed relative to the state of the local database -- manually!
+    /// has changed relative to the state of the local database -- manually! The item enumeration
+    /// does so by date once its last page is in; see `Enumerator.dropChildrenNotListed(since:)`.
     ///
     /// Non-paginated reads will update the database with all of the discovered files and folders
     /// that have been found to be created, updated, and deleted. No extra work required.
+    ///
+    /// A listing which finds folders stored at another path reads up to `storedParentChecks` of their stored
+    /// parents at once to tell a move from a second mount; the working-set scan, which bounds its own listings,
+    /// reads them one at a time.
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
+        cachedSince: Date? = nil,
+        listingStart: Date? = nil,
         account: Account,
         sourceMetadata: SendableItemMetadata? = nil,
         remoteInterface: RemoteInterface,
@@ -235,6 +300,8 @@ extension Enumerator {
         depth: EnumerateDepth = .targetAndDirectChildren,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
+        recordVisit: Bool = true,
+        storedParentChecks: Int = workingSetScanConcurrency,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -276,6 +343,7 @@ extension Enumerator {
         )
         let networkClock = ContinuousClock()
         let networkStart = networkClock.now
+        let readStartedAt = Date()
 
         let registeringTaskHandler: @Sendable (URLSessionTask) -> Void = { task in
             taskHandler(task)
@@ -288,6 +356,10 @@ extension Enumerator {
             }
         }
 
+        // What is stored at the path read when it is requested, so the write can tell a listing older than a move made meanwhile.
+        let storedAtListingStart = depth == .targetAndDirectChildren && pageSettings == nil
+            ? await dbManager.perform { manager in manager.remotePathsStored(atOrDirectlyBelow: serverUrl).map { (time: Date(), paths: $0) } }
+            : nil
         let (_, enumeratedFiles, data, error) = await remoteInterface.enumerate(
             remotePath: serverUrl,
             depth: depth,
@@ -319,59 +391,51 @@ extension Enumerator {
 
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
         if let expectedDirectoryOcId {
-            // A path may now refer to a different item from the one this download owns.
+            // A path may now refer to a different item from the one the caller expects there.
             let target = files.first { files.isDirectoryToRead($0, directoryToRead: serverUrl) }?.toItemMetadata()
             guard let target, target.directory, target.ocId == expectedDirectoryOcId, target.account == account.ncKitAccount else {
-                logger.error("Read directory no longer matches the download's item.", [.item: expectedDirectoryOcId, .url: serverUrl])
+                logger.error("Read directory is no longer the expected item.", [.item: expectedDirectoryOcId, .url: serverUrl])
                 return RemoteReadResult(error: .invalidData)
             }
         }
 
         // This will be nil if the page settings were also nil, as the server will not give us the
         // pagination-related headers.
-        let nextPage = EnumeratorPageResponse(nkResponseData: data, index: (pageSettings?.index ?? 0) + 1, log: log)
+        let nextPage = EnumeratorPageResponse(
+            nkResponseData: data,
+            index: (pageSettings?.index ?? 0) + 1,
+            fallbackToken: pageSettings == nil ? nil : options.paginateToken,
+            log: log
+        )
 
         guard let receivedFile = files.first else {
             logger.error("Received no items.", [.url: serverUrl])
             // This is technically possible when doing a paginated request with the index too high.
             // It's technically not an error reply.
-            return RemoteReadResult(metadatas: [], nextPage: nextPage)
+            return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
-            // Read and merge off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
-            let (metadata, changes) = await dbManager.perform {
-                dbManager -> (SendableItemMetadata, ChangeSet) in
-                if let existing = dbManager.itemMetadata(ocId: received.ocId) {
-                    let metadata = existing.mergingRemoteMetadata(
-                        received,
-                        preserveVisitedDirectory: true,
-                        preserveDownloadState: true,
-                        lock: .preserveLocal
-                    )
-                    return (metadata, ChangeSet(updated: [metadata]))
-                }
-
-                // Inherit the parent's pin so the overlay and content policy match its siblings.
-                var metadata = received
-                metadata.keepDownloaded = dbManager.inheritedKeepDownloaded(for: metadata)
-                return (metadata, ChangeSet(created: [metadata]))
-            }
-
             do {
-                try await dbManager.addItemMetadataFromRemoteRead(metadata, isCancelled: isCancelled)
+                let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
+                    received,
+                    readStartedAt: readStartedAt,
+                    isCancelled: isCancelled
+                )
+                return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
             } catch is CancellationError {
                 return RemoteReadResult(error: .cancelled)
+            } catch let error as NKError {
+                return RemoteReadResult(error: error)
             } catch {
-                // A single-item lookup can still return the server result if caching fails.
-                logger.error("Could not persist remote item metadata.", [.item: metadata.ocId, .error: error])
+                logger.error("Could not reconcile remote item metadata.", [.item: received.ocId, .error: error])
+                return RemoteReadResult(error: .metadataDatabaseWriteFailed)
             }
-            return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
         }
 
         // Generally speaking a PROPFIND will provide the target of the PROPFIND as the first result
         // That is NOT the case for paginated results with offsets
-        let isFollowUpPaginatedRequest = (pageSettings?.page != nil && pageSettings?.index ?? 0 > 0)
+        let isFollowUpPaginatedRequest = (pageSettings?.index ?? 0) > 0
         if !isFollowUpPaginatedRequest {
             guard receivedFile.directory ||
                 serverUrl == dbManager.account.davFilesUrl ||
@@ -385,13 +449,14 @@ extension Enumerator {
 
         // A listed folder stored at another path was either moved here or is a second mount of the same folder, which shares its identifier (#10106).
         let listsTarget = depth != .target && !isFollowUpPaginatedRequest
-        guard let secondMounts = await secondMountedDirectories(
+        guard let (secondMounts, listedWithoutStoredRow) = await secondMountedDirectories(
             among: listsTarget ? Array(files.dropFirst()) : files,
             account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             taskHandler: registeringTaskHandler,
             isCancelled: isCancelled,
+            width: storedParentChecks,
             logger: logger
         ) else {
             return RemoteReadResult(error: .cancelled)
@@ -411,7 +476,13 @@ extension Enumerator {
                 dbManager: dbManager,
                 files: files,
                 pageIndex: pageSettings?.index,
+                cachedSince: cachedSince,
+                listingStart: listingStart,
                 preserveDeletedTarget: expectedDirectoryOcId != nil,
+                recordVisit: recordVisit,
+                listedWithoutStoredRow: listedWithoutStoredRow,
+                storedAtListingStart: storedAtListingStart,
+                readStartedAt: readStartedAt,
                 log: logger.log
             )
 
@@ -419,11 +490,19 @@ extension Enumerator {
                 metadatas: depth1Read.metadatas,
                 changes: depth1Read.changes,
                 nextPage: nextPage,
-                error: depth1Read.readError
+                error: depth1Read.readError,
+                entriesListed: pageSettings == nil ? nil : enumeratedFiles.count,
+                listedRemoteState: listsTarget ? enumeratedFiles.first.map { FilesDatabaseManager.scanRemoteState(of: $0.toItemMetadata()) } : nil
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
-                files: files, pageIndex: pageIndex, dbManager: dbManager, log: log
+                files: files,
+                pageIndex: pageIndex,
+                cachedSince: cachedSince,
+                listingStart: listingStart,
+                dbManager: dbManager,
+                readStartedAt: readStartedAt,
+                log: log
             )
             return RemoteReadResult(metadatas: metadatas, nextPage: nextPage, error: error)
         } else {
@@ -438,9 +517,9 @@ extension Enumerator {
     ///
     /// Only a folder stored at the root or below another live parent can be a second mount. A single such folder below a parent
     /// is read at its stored path, several are checked with one listing of their stored parent, and a folder the server no
-    /// longer has there, or whose check fails, was moved. Up to ``workingSetScanConcurrency`` stored parents are checked at once.
+    /// longer has there, or whose check fails, was moved. Up to `width` stored parents are checked at once.
     ///
-    /// - Returns: `nil` when the read was cancelled.
+    /// - Returns: The folders to keep, and the listed folders which had no live stored row at the check; `nil` when the read was cancelled.
     ///
     private static func secondMountedDirectories(
         among files: [NKFile],
@@ -449,18 +528,20 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
         isCancelled: @Sendable () -> Bool,
+        width: Int,
         logger: FileProviderLogger
-    ) async -> [String: SendableItemMetadata]? {
+    ) async -> (kept: [String: SendableItemMetadata], listedWithoutStoredRow: Set<String>)? {
         let listedDirectories = files.filter(\.directory)
 
         guard !listedDirectories.isEmpty else {
-            return [:]
+            return ([:], [])
         }
 
-        let candidates = await dbManager.perform { manager in
+        let (candidates, listedWithoutStoredRow) = await dbManager.perform { manager in
             let storedByOcId = manager.itemMetadatas(ocIds: listedDirectories.map(\.ocId)) ?? [:]
+            let unstored = Set(listedDirectories.filter { storedByOcId[$0.ocId].map(\.deleted) ?? true }.map(\.ocId))
 
-            return listedDirectories.compactMap { listed -> SendableItemMetadata? in
+            return (listedDirectories.compactMap { listed -> SendableItemMetadata? in
                 guard let stored = storedByOcId[listed.ocId], stored.directory, !stored.deleted, !stored.isTrashed, !stored.isAtHoldingPath,
                       stored.serverUrl.precomposedStringWithCanonicalMapping != listed.serverUrl.precomposedStringWithCanonicalMapping,
                       stored.serverUrl == account.davFilesUrl || manager.parentDirectoryMetadataForItem(stored).map({ !$0.deleted }) == true
@@ -469,14 +550,14 @@ extension Enumerator {
                 }
 
                 return stored
-            }
+            }, unstored)
         }
 
         var secondMounts: [String: SendableItemMetadata] = [:]
 
         await withTaskGroup(of: [SendableItemMetadata].self) { group in
             for (index, (storedParentPath, storedDirectories)) in Dictionary(grouping: candidates, by: \.serverUrl).enumerated() {
-                if index >= workingSetScanConcurrency, let kept = await group.next() {
+                if index >= max(1, width), let kept = await group.next() {
                     kept.forEach { secondMounts[$0.ocId] = $0 }
                 }
 
@@ -495,7 +576,7 @@ extension Enumerator {
             }
         }
 
-        return isCancelled() ? nil : secondMounts
+        return isCancelled() ? nil : (secondMounts, listedWithoutStoredRow)
     }
 
     /// The folders among `storedDirectories`, all stored below `storedParentPath`, that the server still lists there.

@@ -7,7 +7,7 @@ import GRDB
 ///
 /// Tables and indexes of the metadata database, applied through a `DatabaseMigrator`.
 ///
-/// Every table mirrors one record type under `Database/Records`, with one exception: `itemMetadata.revision` and `itemMetadata.reportedRevision` stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
+/// Every table mirrors one record type under `Database/Records`, with exceptions on `itemMetadata`: `revision` and `reportedRevision`, and `scannedRemoteState`, written only by the working-set scan. They stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
 ///
 enum DatabaseSchema {
     /// File extension of the database next to the domain's logs.
@@ -21,7 +21,8 @@ enum DatabaseSchema {
         PendingChunkUploadCleanupRecord.databaseTableName,
         ChangeDeliverySessionRecord.databaseTableName,
         ChangeDeliveryItemRecord.databaseTableName,
-        StoreIdentityRecord.databaseTableName
+        StoreIdentityRecord.databaseTableName,
+        PendingCreateUploadRecord.databaseTableName
     ]
 
     static var migrator: DatabaseMigrator {
@@ -134,6 +135,9 @@ enum DatabaseSchema {
                 // Outside ``ItemMetadataRecord``: the revision of the row's current state, and the revision of the state last handed to the system; `NULL` means none.
                 table.column("revision", .integer).notNull().defaults(to: 1)
                 table.column("reportedRevision", .integer)
+
+                // Outside ``ItemMetadataRecord``: the remote state (etag and permissions) at which the working-set scan last reconciled everything materialized below a directory; `NULL` means never.
+                table.column("scannedRemoteState", .text)
             }
 
             // Every write of a record column is a new revision, whether it goes through the upsert or a partial update.
@@ -200,12 +204,30 @@ enum DatabaseSchema {
                 table.column("sequence", .integer).notNull()
                 table.column("metadataData", .blob).notNull()
                 table.column("deleted", .boolean).notNull().defaults(to: false)
+                table.column("revision", .integer)
                 table.primaryKey(["sessionId", "sequence"])
             }
 
             try db.create(table: StoreIdentityRecord.databaseTableName) { table in
                 table.primaryKey("id", .integer).check(sql: "id = 1")
                 table.column("identity", .text).notNull()
+            }
+        }
+
+        migrator.registerMigration("v2_pendingCreateUpload") { db in
+            // Builds that already journaled creates in v1 keep their records.
+            try db.create(table: PendingCreateUploadRecord.databaseTableName, options: [.ifNotExists]) { table in
+                table.column("account", .text).notNull()
+                table.column("itemIdentifier", .text).notNull()
+                table.column("remotePath", .text).notNull()
+                table.column("checksum", .text).notNull()
+                table.column("attemptIdentifier", .text).notNull().unique()
+                table.column("startedAt", .double).notNull().indexed()
+                table.primaryKey(["account", "itemIdentifier"])
+            }
+            try db.alter(table: PendingCreateUploadRecord.databaseTableName) { table in
+                table.add(column: "baseOcId", .text)
+                table.add(column: "baseEtag", .text)
             }
         }
 
