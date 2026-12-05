@@ -1281,7 +1281,8 @@ extension DatabaseTestSuites {
             expectDescendantsMoved(to: filesUrl + "/dst/Ontwerp")
         }
 
-        @Test func aFolderRenamedInTheListedFolderMovesWhenTheStoredNameIsNoLongerPresent() async {
+        /// A folder renamed inside the listed folder is not checked as a second mount, so the rename is written without another request.
+        @Test func aFolderRenamedInTheListedFolderIsNotCheckedAsASecondMount() async {
             seedFolderBelowSource()
             let root = MockRemoteItem.rootItem(account: account)
             let source = remoteItem("src", "src", at: filesUrl, directory: true)
@@ -1299,7 +1300,7 @@ extension DatabaseTestSuites {
             let result = await Enumerator.readServerUrl(filesUrl + "/src", account: account, remoteInterface: remoteInterface, dbManager: manager, log: log)
 
             #expect(result.error == nil)
-            #expect(recorder.paths == [filesUrl + "/src", filesUrl + "/src/Ontwerp"])
+            #expect(recorder.paths == [filesUrl + "/src"])
             #expect(manager.itemMetadata(ocId: "folder")?.fileName == "Ontwerp-2025")
             #expect(result.changes?.deleted.contains { $0.ocId == "folder" } == false)
             expectDescendantsMoved(to: filesUrl + "/src/Ontwerp-2025")
