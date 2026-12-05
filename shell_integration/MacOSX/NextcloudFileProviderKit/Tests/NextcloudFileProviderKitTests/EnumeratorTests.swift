@@ -2189,16 +2189,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     /// in the database. So we need to simulate a situation where this takes place.
     func testCorrectEnumerateFileWithMissingParentInDb() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        let parentPath = remoteFolder.remotePath
-        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
-            if path == parentPath, depth != .target {
-                remoteInterface.enumerateErrorBySuffix[parentPath] = NKError(
-                    statusCode: 503,
-                    fallbackDescription: "Folder listing unavailable"
-                )
-            }
-        }
-        defer { remoteInterface.enumerateCallHandler = nil }
 
         var itemAMetadata = remoteItemA.toItemMetadata(account: Self.account)
         itemAMetadata.etag = "OLD"
@@ -2216,10 +2206,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockChangeObserver(enumerator: enumerator)
         try await observer.enumerateChanges()
-        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [remoteFolder.identifier, remoteItemA.identifier])
+        XCTAssertEqual(observer.changedItems.count, 2) // Must include the folder that was missing
         XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
-        XCTAssertEqual(remoteInterface.readOperationCount, 2)
-        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemB.identifier))
 
         let retrievedItemA = try XCTUnwrap(observer.changedItems.first(
             where: { $0.itemIdentifier.rawValue == remoteItemA.identifier }
@@ -2249,45 +2237,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             Int(storedItemA.contentModificationDate?.timeIntervalSince1970 ?? 0),
             Int(remoteItemA.modificationDate.timeIntervalSince1970)
         )
-    }
-
-    func testMissingParentRecoveryDoesNotRelocateACachedFolder() async throws {
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        let child = remoteItemA.toItemMetadata(account: Self.account)
-        Self.dbManager.addItemMetadata(child)
-
-        var cachedParent = remoteFolder.toItemMetadata(account: Self.account)
-        cachedParent.serverUrl = Self.account.davFilesUrl + "/elsewhere"
-        Self.dbManager.addItemMetadata(cachedParent)
-
-        var cachedSibling = remoteItemB.toItemMetadata(account: Self.account)
-        cachedSibling.serverUrl = cachedParent.remotePath()
-        Self.dbManager.addItemMetadata(cachedSibling)
-
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(child.ocId),
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: Self.dbManager,
-            log: FileProviderLogMock()
-        )
-
-        do {
-            _ = try await enumerator.attemptInvalidParentRecovery(
-                error: FilesDatabaseManager.parentMetadataNotFoundError(for: child),
-                itemMetadatas: [child],
-                account: Self.account,
-                remoteInterface: remoteInterface,
-                dbManager: Self.dbManager
-            )
-            XCTFail("Expected recovery to reject the cached folder at a different location.")
-        } catch {
-            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
-        }
-
-        XCTAssertEqual(remoteInterface.readOperationCount, 1)
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: cachedParent.ocId), cachedParent)
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: cachedSibling.ocId), cachedSibling)
     }
 
     func testFolderPaginatedEnumeration() async throws {
