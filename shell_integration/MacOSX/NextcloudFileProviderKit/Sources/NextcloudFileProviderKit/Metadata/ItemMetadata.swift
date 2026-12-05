@@ -141,6 +141,19 @@ public extension ItemMetadata {
         !deleted && (isUpload || (!uploaded && status == Status.uploadError.rawValue))
     }
 
+    var awaitsUploadVerification: Bool {
+        acceptedUploadDigest != nil
+    }
+
+    var acceptedUploadDigest: String? {
+        guard status == Status.uploadError.rawValue || status == Status.uploading.rawValue else { return nil }
+        return uploadRecovery?.acceptedDigest
+    }
+
+    internal var uploadRecovery: UploadRecovery? {
+        UploadRecovery(session: session)
+    }
+
     var isTrashed: Bool {
         serverUrl.hasPrefix(urlBase + Account.webDavTrashUrlSuffix + userId + "/trash")
     }
