@@ -845,224 +845,261 @@ public final class FilesDatabaseManager: Sendable {
             if try updatedMetadatas.contains(where: { try pendingUploadOccupyingLocation(of: $0, in: db) != nil }) {
                 throw NKError.staleRemoteRead
             }
-            if let storedAtListingStart {
-                let listedByOcId = Dictionary(
-                    updatedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
-                    uniquingKeysWith: { first, _ in first }
-                )
-
-                for chunk in Array(listedByOcId.keys).chunked(into: Self.inClauseChunkSize) {
-                    let writtenSince = try ItemMetadataRecord
-                        .filter(keys: chunk)
-                        .filter(
-                            ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                                && ItemMetadataRecord.Columns.deleted == false
-                                && !ItemMetadataRecord.syncedBefore(storedAtListingStart.time)
-                        )
-                        .fetchRecords(db, logger: logger)
-
-                    let movedAway = writtenSince.first { stored in
-                        guard let listed = listedByOcId[stored.ocId], let pathAtListingStart = storedAtListingStart.paths[stored.ocId] else {
-                            return false
-                        }
-
-                        return !stored.hasSameRemotePath(as: pathAtListingStart) && !stored.hasSameLocation(as: listed)
-                    }
-
-                    if let movedAway {
-                        logger.info("Deferring a listing that would undo a newer move.", [.item: movedAway.ocId, .url: serverUrl])
-                        throw NKError.staleRemoteRead
-                    }
-                }
-            }
-
-            // Find the metadatas that we previously knew to be on the server for this account
-            // (we need to check if they were uploaded to prevent deleting ignored/lock files)
-            //
-            // - the ones that do exist remotely still are either the same or have been updated
-            // - the ones that don't have been deleted
-            var cleanServerUrl = serverUrl
-            if cleanServerUrl.last == "/" {
-                cleanServerUrl.removeLast()
-            }
-
-            var updatedChildMetadatas = updatedMetadatas
-
-            let readTargetMetadata: SendableItemMetadata? = if let targetMetadata = updatedMetadatas.first {
-                if targetMetadata.directory {
-                    updatedChildMetadatas.removeFirst()
-                } else {
-                    targetMetadata
-                }
-            } else {
-                nil
-            }
-
-            let placesReadTarget = try readTargetMetadata.map { target in
-                try target.directory && (!preserveDeletedTarget || itemMetadata(ocId: target.ocId, in: db)?.deleted != true)
-            } ?? false
-
-            // Another folder stored at the path read is parked before the stored children are collected, so its children are not taken for those of the folder read.
-            if placesReadTarget, let readTargetMetadata {
-                try parkDirectories(at: readTargetMetadata.serverUrl, fileName: readTargetMetadata.fileName, otherThan: readTargetMetadata.ocId, in: db)
-            }
-
-            let existingMetadatas = try ItemMetadataRecord
-                .filter(
-                    // Don't worry — root will be updated at the end of this method if is the target
-                    ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                        && ItemMetadataRecord.hasServerUrl(equalTo: cleanServerUrl, includingDescendants: false)
-                        && ItemMetadataRecord.Columns.account == account
-                        && ItemMetadataRecord.Columns.uploaded == true
-                )
-                .fetchRecords(db, logger: logger)
-
-            // Stamped so the working-set derivation finds the deletion by date should the batch carrying it be lost.
-            let deletionTime = Date()
-            let rowsNoLongerListed = processItemMetadatasToDelete(
-                existingMetadatas: existingMetadatas,
-                updatedMetadatas: updatedChildMetadatas
+            try checkListingSnapshot(
+                updatedMetadatas,
+                serverUrl: serverUrl,
+                storedAtListingStart: storedAtListingStart,
+                in: db
             )
-            if let readStartedAt,
-               rowsNoLongerListed.contains(where: { !$0.directory && !$0.deleted && $0.syncTime > readStartedAt })
-            {
-                throw NKError.staleRemoteRead
-            }
-            let metadatasToDelete = rowsNoLongerListed.map {
-                var metadata = $0.metadata
-                metadata.deleted = true
-                metadata.syncTime = deletionTime
-                return metadata
-            }
-
-            let metadatasToChange = try processItemMetadatasToUpdate(
-                existingMetadatas: existingMetadatas,
-                updatedMetadatas: updatedChildMetadatas,
+            return try mergeDepth1Read(
+                account: account,
+                serverUrl: serverUrl,
+                updatedMetadatas: updatedMetadatas,
                 keepExistingDownloadState: keepExistingDownloadState,
+                preserveDeletedTarget: preserveDeletedTarget,
+                recordVisit: recordVisit,
                 listedWithoutStoredRow: listedWithoutStoredRow,
                 readStartedAt: readStartedAt,
                 in: db
             )
-
-            var metadatasToUpdate = metadatasToChange.updatedMetadatas
-            var metadatasToCreate = metadatasToChange.newMetadatas
-            let directoriesNeedingRename = metadatasToChange.directoriesNeedingRename
-
-            var movedDescendants: [SendableItemMetadata] = []
-
-            // Its placement moves the stored row of the folder read, so whether that row moves is taken first to report the move.
-            let readTargetMoved = try placesReadTarget && readTargetMetadata.map { target in
-                try target.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue && directoryMetadata(ocId: target.ocId, in: db).map { !$0.hasSameLocation(as: target) } == true
-            } == true
-
-            // The folder read is placed first, so its own descendants are below it before its listed subfolders are placed.
-            if placesReadTarget, let readTargetMetadata {
-                movedDescendants += try placeDirectory(readTargetMetadata, in: db)
-            }
-
-            // A moved folder takes its own descendants along, and a folder moved or created here first parks any other folder stored at its path.
-            for metadata in directoriesNeedingRename + metadatasToCreate where metadata.directory {
-                movedDescendants += try placeDirectory(metadata, in: db)
-            }
-
-            // A moved descendant is reported as stored once every folder is placed, unless it is written as listed, deleted, or moved on by a later placement.
-            var reportedOcIds = Set((updatedChildMetadatas + metadatasToDelete).map(\.ocId))
-            let storedDescendants = try itemMetadatas(ocIds: movedDescendants.map(\.ocId), in: db)
-            metadatasToUpdate += movedDescendants.compactMap { moved in
-                storedDescendants[moved.ocId].flatMap { stored in
-                    !stored.deleted && stored.hasSameLocation(as: moved) && reportedOcIds.insert(moved.ocId).inserted ? stored.metadata : nil
-                }
-            }
-
-            var visitToRecord: String?
-
-            if var readTargetMetadata {
-                if readTargetMetadata.directory, recordVisit {
-                    readTargetMetadata.visitedDirectory = true
-                }
-
-                if let existing = try itemMetadata(ocId: readTargetMetadata.ocId, in: db) {
-                    // A folder fetch publishes a deleted directory only after its downloads succeed.
-                    let canUpdateTarget = !preserveDeletedTarget || !existing.deleted
-
-                    if readTargetMetadata.directory, !recordVisit {
-                        readTargetMetadata.visitedDirectory = existing.visitedDirectory
-                    }
-
-                    // `visitedDirectory` is local-only, so it takes no part in the remote-state
-                    // comparison and is recorded separately from `metadatasToUpdate`, which is also
-                    // the change set handed to the framework.
-                    if canUpdateTarget, readTargetMetadata.directory, recordVisit, !existing.visitedDirectory {
-                        visitToRecord = readTargetMetadata.ocId
-                    }
-
-                    readTargetMetadata.keepPermissionsListedByParent(from: existing)
-
-                    if canUpdateTarget,
-                       existing.status == Status.normal.rawValue,
-                       readTargetMoved || !existing.isInSameDatabaseStoreableRemoteState(readTargetMetadata)
-                    {
-                        logger.info("Depth 1 read target changed: \(readTargetMetadata.ocId)")
-                        readTargetMetadata = existing.mergingRemoteMetadata(
-                            readTargetMetadata,
-                            preserveVisitedDirectory: false,
-                            preserveDownloadState: keepExistingDownloadState,
-                            lock: .useIncoming
-                        )
-                        metadatasToUpdate.insert(readTargetMetadata, at: 0)
-                    }
-                } else {
-                    logger.info("Depth 1 read target is new: \(readTargetMetadata.ocId)")
-                    // Inherit from the parent so a directory appearing here via remote enumeration (e.g. created on the server while the user already pinned its parent) picks up the same pin as siblings (#10054).
-                    readTargetMetadata.keepDownloaded = try inheritedKeepDownloaded(for: readTargetMetadata, in: db)
-                    metadatasToCreate.insert(readTargetMetadata, at: 0)
-                }
-            }
-
-            // Evict any logical-address duplicates before persisting fresh
-            // payloads, so an ocId rotation (or rename whose target collides
-            // with a third row) does not leave two non-deleted siblings at
-            // the same `(account, serverUrl, fileName)`.
-            for metadata in metadatasToCreate {
-                try evictLogicalDuplicates(of: metadata, in: db)
-            }
-            for metadata in metadatasToUpdate {
-                try evictLogicalDuplicates(of: metadata, in: db)
-            }
-
-            // Mark deletions by key, so a row parked above keeps the location it was parked at.
-            for chunk in metadatasToDelete.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
-                try ItemMetadataRecord
-                    .filter(keys: chunk)
-                    .updateAll(
-                        db,
-                        ItemMetadataRecord.Columns.deleted.set(to: true),
-                        ItemMetadataRecord.Columns.syncTime.set(to: deletionTime.timeIntervalSinceReferenceDate)
-                    )
-            }
-
-            for metadata in metadatasToUpdate + metadatasToCreate {
-                try ItemMetadataRecord(metadata).upsertRow(db)
-            }
-
-            if let visitToRecord {
-                try ItemMetadataRecord
-                    .filter(key: visitToRecord)
-                    .updateAll(db, ItemMetadataRecord.Columns.visitedDirectory.set(to: true))
-            }
-
-            // Deletions are returned as stored, so a caller that writes them back keeps a parked folder at its holding name.
-            let storedDeletions = try itemMetadatas(ocIds: metadatasToDelete.map(\.ocId), in: db)
-
-            var changes = ChangeSet(
-                created: metadatasToCreate,
-                updated: metadatasToUpdate,
-                deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
-                alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
-            )
-            changes.hasDeferredRemoteChanges = metadatasToChange.hasDeferredRemoteChanges
-            return changes
         }
+    }
+
+    private func checkListingSnapshot(
+        _ updatedMetadatas: [SendableItemMetadata],
+        serverUrl: String,
+        storedAtListingStart: (time: Date, paths: [String: String])?,
+        in db: Database
+    ) throws {
+        if let storedAtListingStart {
+            let listedByOcId = Dictionary(
+                updatedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+
+            for chunk in Array(listedByOcId.keys).chunked(into: Self.inClauseChunkSize) {
+                let writtenSince = try ItemMetadataRecord
+                    .filter(keys: chunk)
+                    .filter(
+                        ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
+                            && ItemMetadataRecord.Columns.deleted == false
+                            && !ItemMetadataRecord.syncedBefore(storedAtListingStart.time)
+                    )
+                    .fetchRecords(db, logger: logger)
+
+                let movedAway = writtenSince.first { stored in
+                    guard let listed = listedByOcId[stored.ocId], let pathAtListingStart = storedAtListingStart.paths[stored.ocId] else {
+                        return false
+                    }
+
+                    return !stored.hasSameRemotePath(as: pathAtListingStart) && !stored.hasSameLocation(as: listed)
+                }
+
+                if let movedAway {
+                    logger.info("Deferring a listing that would undo a newer move.", [.item: movedAway.ocId, .url: serverUrl])
+                    throw NKError.staleRemoteRead
+                }
+            }
+        }
+    }
+
+    private func mergeDepth1Read(
+        account: String,
+        serverUrl: String,
+        updatedMetadatas: [SendableItemMetadata],
+        keepExistingDownloadState: Bool,
+        preserveDeletedTarget: Bool,
+        recordVisit: Bool,
+        listedWithoutStoredRow: Set<String>,
+        readStartedAt: Date?,
+        in db: Database
+    ) throws -> ChangeSet {
+        // Find the metadatas that we previously knew to be on the server for this account
+        // (we need to check if they were uploaded to prevent deleting ignored/lock files)
+        //
+        // - the ones that do exist remotely still are either the same or have been updated
+        // - the ones that don't have been deleted
+        var cleanServerUrl = serverUrl
+        if cleanServerUrl.last == "/" {
+            cleanServerUrl.removeLast()
+        }
+
+        var updatedChildMetadatas = updatedMetadatas
+
+        let readTargetMetadata: SendableItemMetadata? = if let targetMetadata = updatedMetadatas.first {
+            if targetMetadata.directory {
+                updatedChildMetadatas.removeFirst()
+            } else {
+                targetMetadata
+            }
+        } else {
+            nil
+        }
+
+        let placesReadTarget = try readTargetMetadata.map { target in
+            try target.directory && (!preserveDeletedTarget || itemMetadata(ocId: target.ocId, in: db)?.deleted != true)
+        } ?? false
+
+        // Another folder stored at the path read is parked before the stored children are collected, so its children are not taken for those of the folder read.
+        if placesReadTarget, let readTargetMetadata {
+            try parkDirectories(at: readTargetMetadata.serverUrl, fileName: readTargetMetadata.fileName, otherThan: readTargetMetadata.ocId, in: db)
+        }
+
+        let existingMetadatas = try ItemMetadataRecord
+            .filter(
+                // Don't worry — root will be updated at the end of this method if is the target
+                ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
+                    && ItemMetadataRecord.hasServerUrl(equalTo: cleanServerUrl, includingDescendants: false)
+                    && ItemMetadataRecord.Columns.account == account
+                    && ItemMetadataRecord.Columns.uploaded == true
+            )
+            .fetchRecords(db, logger: logger)
+
+        // Stamped so the working-set derivation finds the deletion by date should the batch carrying it be lost.
+        let deletionTime = Date()
+        let rowsNoLongerListed = processItemMetadatasToDelete(
+            existingMetadatas: existingMetadatas,
+            updatedMetadatas: updatedChildMetadatas
+        )
+        if let readStartedAt,
+           rowsNoLongerListed.contains(where: { !$0.directory && !$0.deleted && $0.syncTime > readStartedAt })
+        {
+            throw NKError.staleRemoteRead
+        }
+        let metadatasToDelete = rowsNoLongerListed.map {
+            var metadata = $0.metadata
+            metadata.deleted = true
+            metadata.syncTime = deletionTime
+            return metadata
+        }
+
+        let metadatasToChange = try processItemMetadatasToUpdate(
+            existingMetadatas: existingMetadatas,
+            updatedMetadatas: updatedChildMetadatas,
+            keepExistingDownloadState: keepExistingDownloadState,
+            listedWithoutStoredRow: listedWithoutStoredRow,
+            readStartedAt: readStartedAt,
+            in: db
+        )
+
+        var metadatasToUpdate = metadatasToChange.updatedMetadatas
+        var metadatasToCreate = metadatasToChange.newMetadatas
+        let directoriesNeedingRename = metadatasToChange.directoriesNeedingRename
+
+        var movedDescendants: [SendableItemMetadata] = []
+
+        // Its placement moves the stored row of the folder read, so whether that row moves is taken first to report the move.
+        let readTargetMoved = try placesReadTarget && readTargetMetadata.map { target in
+            try target.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue && directoryMetadata(ocId: target.ocId, in: db).map { !$0.hasSameLocation(as: target) } == true
+        } == true
+
+        // The folder read is placed first, so its own descendants are below it before its listed subfolders are placed.
+        if placesReadTarget, let readTargetMetadata {
+            movedDescendants += try placeDirectory(readTargetMetadata, in: db)
+        }
+
+        // A moved folder takes its own descendants along, and a folder moved or created here first parks any other folder stored at its path.
+        for metadata in directoriesNeedingRename + metadatasToCreate where metadata.directory {
+            movedDescendants += try placeDirectory(metadata, in: db)
+        }
+
+        // A moved descendant is reported as stored once every folder is placed, unless it is written as listed, deleted, or moved on by a later placement.
+        var reportedOcIds = Set((updatedChildMetadatas + metadatasToDelete).map(\.ocId))
+        let storedDescendants = try itemMetadatas(ocIds: movedDescendants.map(\.ocId), in: db)
+        metadatasToUpdate += movedDescendants.compactMap { moved in
+            storedDescendants[moved.ocId].flatMap { stored in
+                !stored.deleted && stored.hasSameLocation(as: moved) && reportedOcIds.insert(moved.ocId).inserted ? stored.metadata : nil
+            }
+        }
+
+        var visitToRecord: String?
+
+        if var readTargetMetadata {
+            if readTargetMetadata.directory, recordVisit {
+                readTargetMetadata.visitedDirectory = true
+            }
+
+            if let existing = try itemMetadata(ocId: readTargetMetadata.ocId, in: db) {
+                // A folder fetch publishes a deleted directory only after its downloads succeed.
+                let canUpdateTarget = !preserveDeletedTarget || !existing.deleted
+
+                if readTargetMetadata.directory, !recordVisit {
+                    readTargetMetadata.visitedDirectory = existing.visitedDirectory
+                }
+
+                // `visitedDirectory` is local-only, so it takes no part in the remote-state
+                // comparison and is recorded separately from `metadatasToUpdate`, which is also
+                // the change set handed to the framework.
+                if canUpdateTarget, readTargetMetadata.directory, recordVisit, !existing.visitedDirectory {
+                    visitToRecord = readTargetMetadata.ocId
+                }
+
+                readTargetMetadata.keepPermissionsListedByParent(from: existing)
+
+                if canUpdateTarget,
+                   existing.status == Status.normal.rawValue,
+                   readTargetMoved || !existing.isInSameDatabaseStoreableRemoteState(readTargetMetadata)
+                {
+                    logger.info("Depth 1 read target changed: \(readTargetMetadata.ocId)")
+                    readTargetMetadata = existing.mergingRemoteMetadata(
+                        readTargetMetadata,
+                        preserveVisitedDirectory: false,
+                        preserveDownloadState: keepExistingDownloadState,
+                        lock: .useIncoming
+                    )
+                    metadatasToUpdate.insert(readTargetMetadata, at: 0)
+                }
+            } else {
+                logger.info("Depth 1 read target is new: \(readTargetMetadata.ocId)")
+                // Inherit from the parent so a directory appearing here via remote enumeration (e.g. created on the server while the user already pinned its parent) picks up the same pin as siblings (#10054).
+                readTargetMetadata.keepDownloaded = try inheritedKeepDownloaded(for: readTargetMetadata, in: db)
+                metadatasToCreate.insert(readTargetMetadata, at: 0)
+            }
+        }
+
+        // Evict any logical-address duplicates before persisting fresh
+        // payloads, so an ocId rotation (or rename whose target collides
+        // with a third row) does not leave two non-deleted siblings at
+        // the same `(account, serverUrl, fileName)`.
+        for metadata in metadatasToCreate {
+            try evictLogicalDuplicates(of: metadata, in: db)
+        }
+        for metadata in metadatasToUpdate {
+            try evictLogicalDuplicates(of: metadata, in: db)
+        }
+
+        // Mark deletions by key, so a row parked above keeps the location it was parked at.
+        for chunk in metadatasToDelete.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
+            try ItemMetadataRecord
+                .filter(keys: chunk)
+                .updateAll(
+                    db,
+                    ItemMetadataRecord.Columns.deleted.set(to: true),
+                    ItemMetadataRecord.Columns.syncTime.set(to: deletionTime.timeIntervalSinceReferenceDate)
+                )
+        }
+
+        for metadata in metadatasToUpdate + metadatasToCreate {
+            try ItemMetadataRecord(metadata).upsertRow(db)
+        }
+
+        if let visitToRecord {
+            try ItemMetadataRecord
+                .filter(key: visitToRecord)
+                .updateAll(db, ItemMetadataRecord.Columns.visitedDirectory.set(to: true))
+        }
+
+        // Deletions are returned as stored, so a caller that writes them back keeps a parked folder at its holding name.
+        let storedDeletions = try itemMetadatas(ocIds: metadatasToDelete.map(\.ocId), in: db)
+
+        var changes = ChangeSet(
+            created: metadatasToCreate,
+            updated: metadatasToUpdate,
+            deleted: metadatasToDelete.map { storedDeletions[$0.ocId]?.metadata ?? $0 },
+            alreadyDeletedOcIds: Set(rowsNoLongerListed.filter(\.deleted).map(\.ocId))
+        )
+        changes.hasDeferredRemoteChanges = metadatasToChange.hasDeferredRemoteChanges
+        return changes
     }
 
     /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
