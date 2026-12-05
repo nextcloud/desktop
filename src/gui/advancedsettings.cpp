@@ -8,18 +8,19 @@
 
 #include "accountmanager.h"
 #include "application.h"
+#include "autodehydration.h"
 #include "capabilities.h"
+#include "common/syncjournaldb.h"
 #include "common/utility.h"
 #include "common/vfs.h"
 #include "configfile.h"
-#include "folderman.h"
 #include "folder.h"
+#include "folderman.h"
 #include "ignorelisteditor.h"
 #include "logger.h"
 #include "owncloudgui.h"
 #include "settingspanelstyle.h"
 #include "theme.h"
-#include "common/syncjournaldb.h"
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "macOS/fileproviderutils.h"
@@ -32,6 +33,7 @@
 #include <KZip>
 
 #include <QAbstractButton>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -44,6 +46,7 @@
 #include <QMessageBox>
 #include <QOperatingSystemVersion>
 #include <QScopedValueRollback>
+#include <QShowEvent>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStringList>
@@ -51,6 +54,7 @@
 #include <QVector>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 
 Q_LOGGING_CATEGORY(lcAdvancedSettings, "nextcloud.settings.advanced")
@@ -58,6 +62,8 @@ Q_LOGGING_CATEGORY(lcAdvancedSettings, "nextcloud.settings.advanced")
 using namespace Qt::StringLiterals;
 
 namespace {
+constexpr std::array freeUpSpaceDayOptions{7, 14, 30, 60};
+
 struct ZipEntry {
     QString localFilename;
     QString zipFilename;
@@ -228,6 +234,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->newExternalStorageLabel->setWordWrap(true);
     _ui->moveFilesToTrashLabel->setWordWrap(true);
     _ui->showInExplorerNavigationPaneLabel->setWordWrap(true);
+    _ui->freeUpSpaceLabel->setWordWrap(true);
 
     _ui->newFolderLimitRow->setStretch(0, 1);
     _ui->existingFolderLimitRow->setStretch(0, 1);
@@ -236,6 +243,7 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     _ui->newExternalStorageRow->setStretch(0, 1);
     _ui->moveFilesToTrashRow->setStretch(0, 1);
     _ui->showInExplorerNavigationPaneRow->setStretch(0, 1);
+    _ui->freeUpSpaceRow->setStretch(0, 1);
 
     //: Name of the Advanced settings feature.
     auto *advancedActionsLabel = new QLabel(tr("Advanced"), this);
@@ -250,6 +258,9 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
+    populateFreeUpSpaceComboBox();
+    connect(_ui->freeUpSpaceComboBox, &QComboBox::currentIndexChanged, this, &AdvancedSettings::saveMiscSettings);
+    connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateFreeUpSpaceVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
     connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
@@ -299,6 +310,13 @@ QSize AdvancedSettings::sizeHint() const
     };
 }
 
+void AdvancedSettings::showEvent(QShowEvent *event)
+{
+    // Virtual files are switched on and off on the account page, which emits no folder list change.
+    updateFreeUpSpaceVisibility();
+    QWidget::showEvent(event);
+}
+
 void AdvancedSettings::loadMiscSettings()
 {
     QScopedValueRollback<bool> scope(_currentlyLoading, true);
@@ -308,6 +326,8 @@ void AdvancedSettings::loadMiscSettings()
     _ui->moveFilesToTrashCheckBox->setChecked(cfgFile.moveToTrash());
     updateMoveFilesToTrashVfsWarningVisibility();
     _ui->showInExplorerNavigationPaneCheckBox->setChecked(cfgFile.showInExplorerNavigationPane());
+    selectFreeUpSpaceUnusedFor(cfgFile.freeUpSpaceUnusedFor());
+    updateFreeUpSpaceVisibility();
 
     auto newFolderLimit = cfgFile.newBigFolderSizeLimit();
     _ui->newFolderLimitCheckBox->setChecked(newFolderLimit.first);
@@ -391,6 +411,10 @@ void AdvancedSettings::saveMiscSettings()
     }
     if (cfgFile.stopSyncingExistingFoldersOverLimit() != stopSyncingExistingFoldersOverLimit) {
         cfgFile.setStopSyncingExistingFoldersOverLimit(stopSyncingExistingFoldersOverLimit);
+    }
+    const auto freeUpSpaceUnusedFor = std::chrono::days(_ui->freeUpSpaceComboBox->currentData().toInt());
+    if (cfgFile.freeUpSpaceUnusedFor() != freeUpSpaceUnusedFor) {
+        cfgFile.setFreeUpSpaceUnusedFor(freeUpSpaceUnusedFor);
     }
 
     _ui->existingFolderLimitCheckBox->setEnabled(newFolderLimitEnabled && !cfgFile.isEnforced(QLatin1String(ConfigFile::notifyExistingFoldersOverLimitC)));
@@ -477,6 +501,43 @@ void AdvancedSettings::updatePollIntervalVisibility()
 
     _ui->horizontalLayoutWidget_remotePollInterval->setVisible(!pushAvailable);
     _ui->remotePollIntervalSeparator->setVisible(!pushAvailable);
+}
+
+void AdvancedSettings::updateFreeUpSpaceVisibility()
+{
+    const auto freesUpSpace = [](const auto *folder) {
+        return folder->virtualFilesEnabled() && AutoDehydration::isSupported(folder->vfs().mode());
+    };
+    const auto visible = std::ranges::any_of(FolderMan::instance()->map(), freesUpSpace);
+    _ui->freeUpSpaceRowWidget->setVisible(visible);
+    _ui->freeUpSpaceSeparator->setVisible(visible);
+}
+
+void AdvancedSettings::populateFreeUpSpaceComboBox()
+{
+    //: Option of "Free up space for virtual files not opened in": files are never freed up automatically.
+    _ui->freeUpSpaceComboBox->addItem(tr("Never"), 0);
+    for (const auto days : freeUpSpaceDayOptions) {
+        addFreeUpSpaceOption(days);
+    }
+}
+
+void AdvancedSettings::addFreeUpSpaceOption(int days)
+{
+    //: Option of "Free up space for virtual files not opened in"; %n is a number of days, e.g. 7 or 30.
+    _ui->freeUpSpaceComboBox->addItem(tr("%n day(s)", nullptr, days), days);
+}
+
+void AdvancedSettings::selectFreeUpSpaceUnusedFor(std::chrono::days unusedFor)
+{
+    const auto days = static_cast<int>(unusedFor.count());
+    auto index = _ui->freeUpSpaceComboBox->findData(days);
+    if (index < 0) {
+        // A value set in the configuration file that is not one of the offered options.
+        addFreeUpSpaceOption(days);
+        index = _ui->freeUpSpaceComboBox->count() - 1;
+    }
+    _ui->freeUpSpaceComboBox->setCurrentIndex(index);
 }
 
 void AdvancedSettings::updateMoveFilesToTrashVfsWarningIcon()
