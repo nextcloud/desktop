@@ -35,6 +35,7 @@
 #ifndef OWNCLOUD_TEST
 #include "sharemanager.h"
 #endif
+#include "filelockdescription.h"
 #include "hydrationjob.h"
 
 #include <array>
@@ -1401,15 +1402,15 @@ void SocketApi::sendLockFileInfoMenuEntries(const QFileInfo &fileInfo,
                                             const SocketListener * const listener,
                                             const SyncJournalFileRecord &record) const
 {
-    static constexpr auto SECONDS_PER_MINUTE = 60;
     if (!FileSystem::isDir(fileInfo.absoluteFilePath()) && syncFolder->accountState()->account()->capabilities().filesLockAvailable() &&
             syncFolder->accountState()->account()->fileLockStatus(syncFolder->journalDb(), fileData.folderRelativePath) == SyncFileItem::LockStatus::LockedItem) {
+        const auto now = QDateTime::currentDateTime();
+        const auto currentUserId = syncFolder->accountState()->account()->davUser();
         listener->sendMessage(QLatin1String("MENU_ITEM:LOCKED_FILE_OWNER:d:")
-            + sanitizeSocketApiMenuText(tr("Locked by %1").arg(record._lockstate._lockOwnerDisplayName)));
-        const auto lockExpirationTime = record._lockstate._lockTime + record._lockstate._lockTimeout;
-        const auto remainingTime = QDateTime::currentDateTime().secsTo(QDateTime::fromSecsSinceEpoch(lockExpirationTime));
-        const auto remainingTimeInMinute = static_cast<int>(remainingTime > 0 ? remainingTime / SECONDS_PER_MINUTE : 0);
-        listener->sendMessage(QLatin1String("MENU_ITEM:LOCKED_FILE_DATE:d:") + tr("Expires in %1 minutes", "remaining time before lock expires", remainingTimeInMinute).arg(remainingTimeInMinute));
+                              + sanitizeSocketApiMenuText(FileLockDescription::ownerText(record._lockstate, currentUserId, now)));
+        if (const auto expiry = FileLockDescription::expiryText(record._lockstate, now); !expiry.isEmpty()) {
+            listener->sendMessage(QLatin1String("MENU_ITEM:LOCKED_FILE_DATE:d:") + expiry);
+        }
     }
 }
 
