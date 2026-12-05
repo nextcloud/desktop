@@ -2245,14 +2245,14 @@ public final class FilesDatabaseManager: Sendable {
             // happens anyway, to record a visit, must carry the reported mark past its
             // new stamp, or the row comes back as a working-set change.
             let remoteStateUnchanged = !existing.deleted
-                && existing.status == Status.normal.rawValue
+                && existing.status == toWrite.status
+                && existing.uploadRecovery?.conflictNeedsRefresh != true
                 && existing.hasSameLocation(as: toWrite)
                 && existing.isInSameDatabaseStoreableRemoteState(toWrite)
 
             if remoteStateUnchanged {
                 // An ocId lookup can find a moved or deleted row, so check location and deletion state.
                 // Compare visitedDirectory separately because it is local-only.
-                // Writing other non-normal rows resets their state.
                 if existing.visitedDirectory == toWrite.visitedDirectory {
                     logger.debug("Skipping item metadata write; database already holds this remote state.", [.item: toWrite.ocId, .name: toWrite.fileName])
 
