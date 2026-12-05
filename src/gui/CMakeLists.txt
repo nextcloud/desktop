@@ -523,19 +523,21 @@ if(NOT DEFINED APPLICATION_FOLDER_ICON_INDEX)
     set(APPLICATION_FOLDER_ICON_INDEX 0)
 endif()
 
+add_subdirectory("${CMAKE_SOURCE_DIR}/cmake/svgtopng" svgtopng)
+ecm_mark_nongui_executable(svgtopng)
+
 set(STATE_ICONS_COLORS colored black white)
+set(STATE_ICONS_NAMES state-error state-ok state-pause state-sync state-offline state-warning)
+set(STATE_ICONS_PNG)
 
+# The build renders the state icons into the build directory and embeds them under the names the client looks up.
 foreach(state_icons_color ${STATE_ICONS_COLORS})
-    set(STATE_ICONS_PATH "${theme_dir}/${state_icons_color}/")
-
-    message("Generating state icons from SVG in path: ${STATE_ICONS_PATH}")
-
-    file(GLOB_RECURSE STATE_ICONS_SVG "${STATE_ICONS_PATH}/state-*.svg")
-
-    foreach(state_icon_svg ${STATE_ICONS_SVG})
-        get_filename_component(status_icon_name_wle ${state_icon_svg} NAME_WLE)
+    foreach(state_icon_name ${STATE_ICONS_NAMES})
         foreach(size IN ITEMS 16;32;64;128;256)
-            generate_sized_png_from_svg(${state_icon_svg} ${size} OUTPUT_ICON_FULL_NAME_WLE "${status_icon_name_wle}-${size}")
+            set(state_icon_png "${state_icons_color}/${state_icon_name}-${size}.png")
+            add_png_from_svg("${theme_dir}/${state_icons_color}/${STATE_SUBDIR}${state_icon_name}.svg" ${size} "${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}")
+            set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}" PROPERTIES QT_RESOURCE_ALIAS "theme/${state_icon_png}")
+            list(APPEND STATE_ICONS_PNG "${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}")
         endforeach()
     endforeach()
 endforeach()
@@ -548,10 +550,16 @@ if ((APPLICATION_ICON_SET MATCHES "PNG")
   file(TOUCH "${theme_dir}/colored/${APPLICATION_ICON_NAME}-icon.svg")
 endif()
 
+set(APP_ICONS_DIR "${CMAKE_CURRENT_BINARY_DIR}/theme/colored")
+
 if(WIN32)
   set(STARTMENU_ICON_SVG "${theme_dir}/colored/${APPLICATION_ICON_NAME}-w10startmenu.svg")
-  generate_sized_png_from_svg(${STARTMENU_ICON_SVG} 70)
-  generate_sized_png_from_svg(${STARTMENU_ICON_SVG} 150)
+  set(STARTMENU_ICONS)
+  foreach(size IN ITEMS 70;150)
+    add_png_from_svg("${STARTMENU_ICON_SVG}" ${size} "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-w10startmenu.png")
+    list(APPEND STARTMENU_ICONS "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-w10startmenu.png")
+  endforeach()
+  add_custom_target(startmenu_icons ALL DEPENDS ${STARTMENU_ICONS})
 endif()
 
 set(APP_ICON_SVG "${theme_dir}/colored/${APPLICATION_ICON_NAME}-icon.svg")
@@ -560,18 +568,17 @@ set(APP_ICON_SVG "${theme_dir}/colored/${APPLICATION_ICON_NAME}-icon.svg")
 set(APP_SECONDARY_ICONS "${theme_dir}/colored/icons")
 set(APP_ICON_WIN_FOLDER_SVG "${APP_SECONDARY_ICONS}/${APPLICATION_ICON_NAME}-icon-win-folder.svg")
 
-# generate primary icon from SVG (due to Win .ico vs .rc dependency issues, primary icon must always be generated last)--------------------------------------
-if(WIN32)
-    foreach(size IN ITEMS 16;20;24;32;40;48;64;128;256;512;1024)
-        generate_sized_png_from_svg(${APP_ICON_SVG} ${size})
-    endforeach()
-else()
-    foreach(size IN ITEMS 16;24;32;48;64;128;256;512;1024)
-        generate_sized_png_from_svg(${APP_ICON_SVG} ${size})
-    endforeach()
-endif()
+# generate primary icon from SVG --------------------------------------
+set(APP_ICON_SIZES 16;24;32;48;64;128;256;512;1024)
 
-file(GLOB OWNCLOUD_ICONS "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon*")
+set(OWNCLOUD_ICONS)
+
+foreach(size IN LISTS APP_ICON_SIZES)
+    set(app_icon_png "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-icon.png")
+    add_png_from_svg("${APP_ICON_SVG}" ${size} "${app_icon_png}")
+    set_source_files_properties("${app_icon_png}" PROPERTIES QT_RESOURCE_ALIAS "theme/colored/${APPLICATION_ICON_NAME}-icon-${size}.png")
+    list(APPEND OWNCLOUD_ICONS "${app_icon_png}")
+endforeach()
 
 if(APPLE AND MACOS_USE_ICON_COMPOSER)
     include(CompileAppleIconComposer)
@@ -585,17 +592,20 @@ endif()
 
 if(WIN32 AND EXISTS ${APP_ICON_WIN_FOLDER_SVG})
     get_filename_component(output_icon_name_win ${APP_ICON_WIN_FOLDER_SVG} NAME_WLE)
+    set(OWNCLOUD_ICONS_WIN_FOLDER)
+
     # Product icon (for smallest size)
     foreach(size IN ITEMS 16;20)
-        generate_sized_png_from_svg(${APP_ICON_SVG} ${size} OUTPUT_ICON_NAME ${output_icon_name_win} OUTPUT_ICON_PATH "${APP_SECONDARY_ICONS}/")
+        add_png_from_svg("${APP_ICON_SVG}" ${size} "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png" "${APP_SECONDARY_ICONS}")
+        list(APPEND OWNCLOUD_ICONS_WIN_FOLDER "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png")
     endforeach()
 
     # Product icon with Windows folder (for sizes larger than 20)
     foreach(size IN ITEMS 24;32;40;48;64;128;256;512;1024)
-        generate_sized_png_from_svg(${APP_ICON_WIN_FOLDER_SVG} ${size} OUTPUT_ICON_NAME ${output_icon_name_win} OUTPUT_ICON_PATH "${APP_SECONDARY_ICONS}/")
+        add_png_from_svg("${APP_ICON_WIN_FOLDER_SVG}" ${size} "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png")
+        list(APPEND OWNCLOUD_ICONS_WIN_FOLDER "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png")
     endforeach()
 
-    file(GLOB OWNCLOUD_ICONS_WIN_FOLDER "${APP_SECONDARY_ICONS}/*-${APPLICATION_ICON_NAME}-icon*")
     set(APP_ICON_WIN_FOLDER_ICO_NAME "${APPLICATION_ICON_NAME}-win-folder")
     ecm_add_app_icon(APP_ICON ICONS ${OWNCLOUD_ICONS_WIN_FOLDER} OUTFILE_BASENAME "${APP_ICON_WIN_FOLDER_ICO_NAME}")
 
@@ -621,6 +631,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
 endif()
 
 add_library(nextcloudCore STATIC ${final_src})
+qt_add_resources(nextcloudCore "generatedicons" PREFIX "/client" FILES ${STATE_ICONS_PNG} ${OWNCLOUD_ICONS})
 add_qml_window_close_shortcut_check("${CMAKE_CURRENT_SOURCE_DIR}" nextcloudCore)
 
 target_link_libraries(nextcloudCore
@@ -677,16 +688,22 @@ target_include_directories(nextcloudCore
 
 if(NOT BUILD_OWNCLOUD_OSX_BUNDLE)
     if(NOT WIN32)
-        file(GLOB _icons "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon.png")
-        foreach(_file ${_icons})
-            string(REPLACE "${theme_dir}/colored/" "" _res ${_file})
-            string(REPLACE "-${APPLICATION_ICON_NAME}-icon.png" "" _res ${_res})
-            install(FILES ${_file} RENAME ${APPLICATION_ICON_NAME}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_res}x${_res}/apps)
+        foreach(size IN LISTS APP_ICON_SIZES)
+            install(FILES "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-icon.png" RENAME ${APPLICATION_ICON_NAME}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
+        endforeach()
+
+        # A brand may provide further sizes, such as 22 pixels.
+        file(GLOB provided_app_icons "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon.png")
+        foreach(provided_app_icon ${provided_app_icons})
+            get_filename_component(provided_app_icon_name "${provided_app_icon}" NAME)
+            string(REPLACE "-${APPLICATION_ICON_NAME}-icon.png" "" size "${provided_app_icon_name}")
+            if(NOT size IN_LIST APP_ICON_SIZES)
+                install(FILES "${provided_app_icon}" RENAME ${APPLICATION_ICON_NAME}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
+            endif()
         endforeach()
         install(FILES ${client_I18N} DESTINATION ${CMAKE_INSTALL_DATADIR}/${APPLICATION_EXECUTABLE}/i18n)
     else()
-        file(GLOB_RECURSE VISUAL_ELEMENTS "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-w10startmenu*")
-        install(FILES ${VISUAL_ELEMENTS} DESTINATION bin/visualelements)
+        install(FILES ${STARTMENU_ICONS} DESTINATION bin/visualelements)
         install(FILES "${theme_dir}/${APPLICATION_EXECUTABLE}.VisualElementsManifest.xml" DESTINATION bin)
         install(FILES ${client_I18N} DESTINATION i18n)
     endif()
