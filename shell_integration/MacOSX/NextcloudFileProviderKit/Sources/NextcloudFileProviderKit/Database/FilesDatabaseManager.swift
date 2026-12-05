@@ -996,7 +996,7 @@ public final class FilesDatabaseManager: Sendable {
     /// Everything, including the renames of moved directories, happens in one transaction. The rows are server-derived, so the write is relaxed.
     ///
     /// - Parameter storedAtListingStart: When the listing was requested, and the remote path of every row then stored at the path read or directly below it, keyed by identifier. A listing which would move such a row that another write moved away since then writes nothing and returns `nil`, because it may be older than that write.
-    public func depth1ReadUpdateItemMetadatas(
+    func depth1ReadUpdateItemMetadatas(
         account: String,
         serverUrl: String,
         updatedMetadatas: [SendableItemMetadata],

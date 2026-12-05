@@ -1039,9 +1039,12 @@ public extension Item {
         if metadata.isPendingConflictCopy {
             guard itemTarget.itemIdentifier == itemIdentifier,
                   !sourceIsExcluded,
-                  !metadata.isAtHoldingPath,
-                  changedFields.contains(.contents),
-                  let newContents
+                  !metadata.isAtHoldingPath
+            else { return (nil, CocoaError(.fileWriteUnknown)) }
+            if changedFields == .lastUsedDate {
+                return (self, nil)
+            }
+            guard changedFields.contains(.contents), let newContents
             else { return (nil, CocoaError(.fileWriteUnknown)) }
             return await modifyContents(
                 contents: newContents,
