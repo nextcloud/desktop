@@ -679,6 +679,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
     /// The remote path supplied to the most recent delete call.
     public private(set) var lastDeleteRemotePath: String?
+    public private(set) var lastDeleteIfMatchHeader: String?
 
     /// The source path of the most recent move request.
     public private(set) var lastMoveRemotePathSource: String?
@@ -1579,10 +1580,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public func delete(
         remotePath: String,
         account: Account,
-        options _: NKRequestOptions = .init(),
+        options: NKRequestOptions = .init(),
         taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, response: HTTPURLResponse?, error: NKError) {
         lastDeleteRemotePath = remotePath
+        lastDeleteIfMatchHeader = options.customHeader?["If-Match"]
         deleteCallHandler?()
         deleteCallHandler?()
 
@@ -1592,6 +1594,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         guard let item = item(remotePath: remotePath, account: account.ncKitAccount) else {
             return (account.ncKitAccount, nil, .urlError)
+        }
+        if let ifMatch = lastDeleteIfMatchHeader, !ifMatch.utf8.elementsEqual("\"\(item.versionIdentifier)\"".utf8) {
+            return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
         }
 
         let relativePath =
