@@ -144,6 +144,10 @@ public extension ItemMetadata {
         status == Status.uploadConflictCopy.rawValue
     }
 
+    internal var allowsRemoteActions: Bool {
+        !deleted && !isPendingConflictCopy
+    }
+
     internal var hasPendingUpload: Bool {
         !deleted && (isUpload || (!uploaded && hasUploadError))
     }

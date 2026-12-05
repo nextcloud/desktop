@@ -72,6 +72,17 @@ extension Enumerator {
             let readError = readResult.error
 
             guard readError == nil else {
+                if readError == .staleRemoteRead {
+                    if let directory = currentItem ?? enumeratedItemMetadata,
+                       directory.directory,
+                       !directory.visitedDirectory
+                    {
+                        await dbManager.perform {
+                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                        }
+                    }
+                    changeNotificationInterface?.notifyChange()
+                }
                 logger.error("Finished enumerating changes.", [.url: readPath, .error: readError])
 
                 let error = readError?.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: enumeratedItemIdentifier) ?? NSFileProviderError(.cannotSynchronize)
@@ -92,11 +103,13 @@ extension Enumerator {
                         return
                     }
 
-                    logger.info("404 error and a parent without the item mean the item no longer exists. Deleting metadata and reporting deletion without error.", [.url: readPath])
-
                     if itemMetadata.directory {
-                        if dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: itemMetadata.ocId) == nil {
-                            logger.error("Something went wrong when recursively deleting directory. It's metadata was not found. Cannot report it as deleted.")
+                        guard dbManager.deleteDirectoryAndSubdirectoriesMetadata(
+                            ocId: itemMetadata.ocId,
+                            preservingPendingUploadsFor: itemMetadata
+                        ) != nil else {
+                            observer.finishEnumeratingChanges(upTo: anchor, moreComing: false)
+                            return
                         }
                     } else {
                         dbManager.deleteItemMetadata(ocId: itemMetadata.ocId)
@@ -134,17 +147,20 @@ extension Enumerator {
                 return
             }
 
+            if changes.hasDeferredRemoteChanges {
+                changeNotificationInterface?.notifyChange()
+            }
+
             logger.info("Finished reading remote changes.", [.account: account.ncKitAccount, .url: readPath])
 
-            // Sort created+updated parents-before-children (see completeChangesBatch) and buffer the
-            // full set so it can be delivered one batch at a time across the framework's moreComing
-            // re-invocations without exceeding the per-batch limit.
+            // Keep parent and move dependencies in order across the framework's moreComing batches.
             let sortedUpdated = changes.createdAndUpdated
                 .sorted { $0.remotePath().count < $1.remotePath().count }
+            let orderedUpdates = orderUpdatesAfterMoves(sortedUpdated, after: changes.pendingMovePredecessors)
             changeBuffer.prime(
                 key: anchorKey,
                 finalAnchorRawValue: anchor.rawValue,
-                updated: sortedUpdated,
+                updated: orderedUpdates,
                 deleted: changes.deleted
             )
 

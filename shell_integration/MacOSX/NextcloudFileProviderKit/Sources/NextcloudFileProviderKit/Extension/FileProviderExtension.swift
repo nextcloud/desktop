@@ -509,14 +509,46 @@ import OSLog
 
             completeSyncAction(actionId, error: error)
 
+            let stillPendingFields = Self.pendingConflictCopyLocationFields(
+                changedFields: changedFields,
+                requestedItem: item,
+                previousItem: existingItem,
+                modifiedItem: modifiedItem,
+                error: error
+            )
             logger.debug("Calling item modification completion handler.", [.item: item.itemIdentifier, .name: item.filename, .error: error])
             await MainActor.run {
-                completionHandler(modifiedItem ?? item, [], false, error)
+                completionHandler(modifiedItem ?? item, stillPendingFields, false, error)
                 Self.markReported(modifiedItem, error: error, dbManager: dbManager)
+            }
+            if error == nil,
+               existingItem.metadata.isPendingConflictCopy,
+               let modifiedItem,
+               modifiedItem.itemIdentifier != identifier
+            {
+                existingItem.signalUploadReconciliation(for: domain)
             }
         }
 
         return progress
+    }
+
+    static func pendingConflictCopyLocationFields(
+        changedFields: NSFileProviderItemFields,
+        requestedItem: NSFileProviderItem,
+        previousItem: Item,
+        modifiedItem: Item?,
+        error: Error?
+    ) -> NSFileProviderItemFields {
+        guard error == nil, previousItem.metadata.isPendingConflictCopy, let modifiedItem else { return [] }
+        var pending: NSFileProviderItemFields = []
+        if changedFields.contains(.filename), requestedItem.filename != modifiedItem.filename {
+            pending.insert(.filename)
+        }
+        if changedFields.contains(.parentItemIdentifier), requestedItem.parentItemIdentifier != modifiedItem.parentItemIdentifier {
+            pending.insert(.parentItemIdentifier)
+        }
+        return pending
     }
 
     public func deleteItem(

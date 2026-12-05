@@ -278,9 +278,10 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
 
     public var userInfo: [AnyHashable: Any]? {
         var userInfoDict = [AnyHashable: Any]()
-        userInfoDict["displayFileActions"] = displayFileActions
+        userInfoDict["allowsRemoteActions"] = metadata.allowsRemoteActions
+        userInfoDict["displayFileActions"] = displayFileActions && metadata.allowsRemoteActions
 
-        if metadata.lock {
+        if metadata.lock, metadata.allowsRemoteActions {
             // Can be used to display lock/unlock context menu entries for FPUIActions
             // Note that only files, not folders, should be lockable/unlockable
             userInfoDict["locked"] = metadata.lock
@@ -330,19 +331,24 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // The numeric `fileId` check is defensive — a successfully uploaded
         // item should always carry one, and internal links require it.
         // See nextcloud/desktop#10025.
-        userInfoDict["displayOpenInBrowser"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+        userInfoDict["displayOpenInBrowser"] = metadata.allowsRemoteActions
+            && ![.rootContainer, .trashContainer].contains(itemIdentifier)
             && !metadata.isLockFileOfLocalOrigin
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
         // Copying and opening an internal link require the same server file ID.
-        userInfoDict["displayCopyInternalLink"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+        userInfoDict["displayCopyInternalLink"] = metadata.allowsRemoteActions
+            && ![.rootContainer, .trashContainer].contains(itemIdentifier)
             && !metadata.isLockFileOfLocalOrigin
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
         // https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html
-        if metadata.permissions.uppercased().contains("R") /* Shareable */, ![.rootContainer, .trashContainer].contains(itemIdentifier) {
+        if metadata.allowsRemoteActions,
+           metadata.permissions.uppercased().contains("R"),
+           ![.rootContainer, .trashContainer].contains(itemIdentifier)
+        {
             userInfoDict["displayShare"] = true
         }
 

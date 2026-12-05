@@ -20,6 +20,11 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                     return Progress()
                 }
 
+                guard dbManager.itemMetadataForRemoteAction(itemIdentifier) != nil else {
+                    completionHandler(NSFileProviderError(.cannotSynchronize))
+                    return Progress()
+                }
+
                 Task {
                     guard let userVisibleURL = try await manager?.getUserVisibleURL(for: itemIdentifier) else {
                         logger.error("Failed to get user-visible URL for item.", [.item: itemIdentifier])
@@ -27,7 +32,7 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                         return
                     }
 
-                    guard let metadata = dbManager.itemMetadata(itemIdentifier) else {
+                    guard let metadata = dbManager.itemMetadataForRemoteAction(itemIdentifier) else {
                         logger.error("Failed to get metadata for item.", [.item: itemIdentifier])
                         completionHandler(NSFileProviderError(.cannotSynchronize))
                         return
@@ -54,7 +59,7 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                     return Progress()
                 }
 
-                guard let metadata = dbManager.itemMetadata(itemIdentifier) else {
+                guard let metadata = dbManager.itemMetadataForRemoteAction(itemIdentifier) else {
                     logger.error("Failed to get metadata for open in browser action.", [.item: itemIdentifier])
                     completionHandler(NSFileProviderError(.noSuchItem))
                     return Progress()
@@ -86,7 +91,7 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                     return Progress()
                 }
 
-                guard let metadata = dbManager.itemMetadata(itemIdentifier) else {
+                guard let metadata = dbManager.itemMetadataForRemoteAction(itemIdentifier) else {
                     logger.error("Failed to get metadata for copy internal link action.", [.item: itemIdentifier])
                     completionHandler(NSFileProviderError(.noSuchItem))
                     return Progress()

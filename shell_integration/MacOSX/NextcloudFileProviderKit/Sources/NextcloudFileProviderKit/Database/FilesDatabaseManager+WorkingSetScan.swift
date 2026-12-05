@@ -104,17 +104,13 @@ extension FilesDatabaseManager {
             }
 
             // Earlier pages may have left these children at their pre-upload version.
-            let uploadStatuses = [
-                Status.inUpload.rawValue,
-                Status.uploading.rawValue,
-                Status.uploadError.rawValue
-            ]
             let uploadsReconciled = try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
                         && ItemMetadataRecord.Columns.account == directory.account
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && uploadStatuses.contains(ItemMetadataRecord.Columns.status)
+                        && (ItemMetadataRecord.hasPendingUpload
+                            || (ItemMetadataRecord.Columns.deleted == false
+                                && ItemMetadataRecord.Columns.status == Status.uploadError.rawValue))
                 )
                 .isEmpty(db)
             guard uploadsReconciled else {
