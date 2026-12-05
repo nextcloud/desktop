@@ -13,6 +13,7 @@
 #include "gui/tray/usermodel.h"
 #include "theme.h"
 
+#include <QClipboard>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -224,6 +225,50 @@ class TestSharingDialog : public QObject
         QCOMPARE(shareStackLayout->property("currentIndex").toInt(), 0);
         QVERIFY(dialogObject->setProperty("selectedShare", QVariant::fromValue<Share *>(nullptr)));
         QCoreApplication::processEvents();
+
+        dialog->close();
+    }
+
+    void confirmsCopiedLinksInsideTheDialog()
+    {
+        const auto account = AccountManager::createAccount();
+        account->setUrl(QUrl(QStringLiteral("https://cloud.example.com")));
+
+        QQmlComponent component(Systray::instance()->trayEngine(), QStringLiteral("com.nextcloud.desktopclient.sharing"), QStringLiteral("ShareDialog"));
+        QVERIFY2(!component.isError(), qPrintable(component.errorString()));
+        const auto dialogObject = std::unique_ptr<QObject>(component.createWithInitialProperties({
+            {QStringLiteral("account"), QVariant::fromValue(account)},
+            {QStringLiteral("localPath"), QString()},
+            {QStringLiteral("fileId"), QString()},
+            {QStringLiteral("remotePath"), QStringLiteral("report.pdf")},
+        }));
+        QVERIFY2(dialogObject, qPrintable(component.errorString()));
+        const auto dialog = qobject_cast<QQuickWindow *>(dialogObject.get());
+        QVERIFY(dialog);
+
+        const auto linkCopiedToolTip = dialogObject->findChild<QObject *>(QStringLiteral("linkCopiedToolTip"));
+        QVERIFY(linkCopiedToolTip);
+        QVERIFY(!linkCopiedToolTip->property("visible").toBool());
+        QCOMPARE(linkCopiedToolTip->property("text").toString(), QStringLiteral("Link copied to clipboard"));
+
+        const auto previousClipboardText = QStringLiteral("previous clipboard text");
+        QGuiApplication::clipboard()->setText(previousClipboardText);
+        QVERIFY(QMetaObject::invokeMethod(dialogObject.get(), "copyToClipboard", Q_ARG(QString, QString())));
+        QCOMPARE(QGuiApplication::clipboard()->text(), previousClipboardText);
+        QVERIFY(!linkCopiedToolTip->property("visible").toBool());
+
+        const auto publicLink = QStringLiteral("https://cloud.example.com/s/report");
+        QVERIFY(QMetaObject::invokeMethod(dialogObject.get(), "copyToClipboard", Q_ARG(QString, publicLink)));
+        QCOMPARE(QGuiApplication::clipboard()->text(), publicLink);
+        QTRY_VERIFY(linkCopiedToolTip->property("visible").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!linkCopiedToolTip->property("visible").toBool(), linkCopiedToolTip->property("timeout").toInt() * 2);
+
+        const auto shareDetailsFrame = dialogObject->findChild<QObject *>(QStringLiteral("shareDetailsFrame"));
+        QVERIFY(shareDetailsFrame);
+        const auto recipientLink = QStringLiteral("https://cloud.example.com/s/bob-secret");
+        QVERIFY(QMetaObject::invokeMethod(shareDetailsFrame, "copyRequested", Q_ARG(QString, recipientLink)));
+        QCOMPARE(QGuiApplication::clipboard()->text(), recipientLink);
+        QTRY_VERIFY(linkCopiedToolTip->property("visible").toBool());
 
         dialog->close();
     }

@@ -38,6 +38,10 @@ extension ItemMetadataRecord {
         Columns.syncTime > date.timeIntervalSinceReferenceDate
     }
 
+    static func syncedBefore(_ date: Date) -> SQLExpression {
+        Columns.syncTime < date.timeIntervalSinceReferenceDate
+    }
+
     /// The revision of the row's current state, raised by a trigger on every write of a record column. Not part of the record.
     static let revisionColumn = Column("revision")
 
@@ -46,6 +50,9 @@ extension ItemMetadataRecord {
 
     /// The mark of a row the system holds other state of than the database. Below every revision, as revisions start at 1.
     static let otherStateReportedRevision: Int64 = 0
+
+    /// The remote state at which the working-set scan last reconciled a directory's materialized subtree. Not part of the record, see `FilesDatabaseManager.recordScannedRemoteStates(_:forgetting:)`.
+    static let scannedRemoteStateColumn = Column("scannedRemoteState")
 
     /// Rows whose current state the system has not received yet.
     static var hasUnreportedState: SQLExpression {

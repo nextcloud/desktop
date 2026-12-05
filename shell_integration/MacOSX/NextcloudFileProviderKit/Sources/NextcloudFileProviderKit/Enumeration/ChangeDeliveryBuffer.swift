@@ -77,7 +77,7 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
         return try isPrimed(forKey: key)
     }
 
-    /// Whether the currently active derivation was incomplete and must retain its incoming sync anchor; throws like ``isPrimed(forKey:)``.
+    /// Whether the currently active derivation could not read its local inputs and must retain its incoming sync anchor; throws like ``isPrimed(forKey:)``.
     func isPrimedIncomplete() throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -89,14 +89,15 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
         return try dbManager.changeDeliverySession(sessionId: sessionId)?.incomplete ?? false
     }
 
-    /// Persist the complete ordered change set for a new drain sequence.
+    /// Persist the complete ordered change set for a new drain sequence, and return whether it was stored.
+    @discardableResult
     func prime(
         key: String,
         finalAnchorRawValue: Data,
         updated: [SendableItemMetadata],
         deleted: [SendableItemMetadata],
         incomplete: Bool = false
-    ) {
+    ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
 
@@ -115,11 +116,12 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
         ) else {
             sessionId = nil
             logger.error("Could not persist change delivery session.")
-            return
+            return false
         }
 
         sessionId = newSessionId
         logger.debug("Persisted change delivery session.")
+        return true
     }
 
     /// Prepare the next update/delete batch without advancing the committed cursor.

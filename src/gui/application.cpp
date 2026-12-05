@@ -44,9 +44,10 @@
 #include "macOS/fileprovider.h"
 #include "macOS/fileprovidersettingscontroller.h"
 #include "macOS/findersyncbrokerregistrar.h"
-#include "macOS/findersyncxpc.h"
 #include "macOS/findersyncservice.h"
+#include "macOS/findersyncxpc.h"
 #include "macOS/lowpowergpu_mac.h"
+#include "macOS/quitrequest_mac.h"
 #endif
 
 #include <QLocale>
@@ -200,6 +201,7 @@ bool Application::configVersionMigration()
 
         box.exec();
         if (box.clickedButton() != continueBtn) {
+            qCInfo(lcApplication) << "Quitting because the user declined to continue with incompatible settings";
             QTimer::singleShot(0, qApp, &QCoreApplication::quit);
             return false;
         }
@@ -757,6 +759,7 @@ void Application::parseOptionsRemoteCommand(const QStringList &options)
     }
     applyRequestedSyncPaused();
     if (_quitInstance) {
+        qCInfo(lcApplication) << "Quitting because another instance was started with --quit";
         qApp->quit();
     }
 
@@ -951,15 +954,34 @@ void Application::slotownCloudWizardDone(int res)
     }
 }
 
+bool Application::hasLogOutputOverride() const
+{
+    return !_logFile.isEmpty() || !_logDir.isEmpty();
+}
+
+void Application::setTemporaryFolderLoggingEnabled(bool enabled)
+{
+    if (hasLogOutputOverride()) {
+        return;
+    }
+    setupLogOutput(enabled);
+    ConfigFile().setAutomaticLogDir(Logger::instance()->isLoggingToTemporaryFolder());
+}
+
+void Application::setupLogOutput(bool temporaryFolder)
+{
+    const auto config = ConfigFile();
+    const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
+    auto logger = Logger::instance();
+    _logFile = logger->configureLogOutput(_logFile, config.logDir(), expiry, temporaryFolder, _logDir);
+    _logDir = logger->explicitLogDir();
+    Q_EMIT logOutputChanged();
+}
+
 void Application::setupLogging()
 {
     // might be called from second instance
     auto logger = Logger::instance();
-    logger->setLogFile(_logFile);
-    if (_logFile.isEmpty()) {
-        logger->setLogDir(_logDir.isEmpty() ? ConfigFile().logDir() : _logDir);
-    }
-    logger->setLogExpire(_logExpire > 0 ? _logExpire : ConfigFile().logExpire());
 #if defined NEXTCLOUD_DEV && NEXTCLOUD_DEV
     logger->setLogFlush(true);
     logger->setLogDebug(true);
@@ -967,17 +989,13 @@ void Application::setupLogging()
     logger->setLogFlush(_logFlush || ConfigFile().logFlush());
     logger->setLogDebug(_logDebug || ConfigFile().logDebug());
 #endif
-    if (!logger->isLoggingToFile() && ConfigFile().automaticLogDir()) {
-        logger->setupTemporaryFolderLogDir();
-    }
 
 #if defined QT_DEBUG
     logger->setLogFlush(true);
     logger->setLogDebug(true);
 #endif
 
-    logger->enterNextLogFile(QStringLiteral("nextcloud.log"), OCC::Logger::LogType::Log);
-    logger->enterNextLogFile(QStringLiteral("permanent_delete.log"), OCC::Logger::LogType::DeleteLog);
+    setupLogOutput(ConfigFile().automaticLogDir());
 
     qCInfo(lcApplication) << "##################" << _theme->appName()
                           << "locale:" << QLocale::system().name()
@@ -1457,6 +1475,12 @@ bool Application::event(QEvent *event)
     } else if (event->type() == QEvent::ApplicationPaletteChange) {
         qCInfo(lcApplication) << "application palette changed";
         Q_EMIT systemPaletteChanged();
+    } else if (event->type() == QEvent::Quit) {
+#ifdef Q_OS_MACOS
+        qCInfo(lcApplication) << "Quit requested:" << Mac::currentQuitRequestDescription();
+#else
+        qCInfo(lcApplication) << "Quit requested";
+#endif
     }
     return QGuiApplication::event(event);
 }

@@ -10,6 +10,7 @@ nextcloud_add_test(SystraySyncControlMacOS)
 nextcloud_add_test(MacSandboxUtility)
 
 nextcloud_add_test(CocoaInitializerMacOS)
+nextcloud_add_test(MacQuitRequest)
 nextcloud_add_test(FinderSyncServiceBranding)
 nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
@@ -48,6 +49,7 @@ endif()
 
 set_source_files_properties(
     testcocoainitializermacos.cpp
+    testmacquitrequest.cpp
     testfindersyncservicebranding.cpp
     testlocalnetworkpermissionmacos.cpp
     testsparkleupdatermacos.cpp
@@ -94,7 +96,7 @@ target_sources(MacUtilityTest PRIVATE macutilitymock.h macutilitymock.mm)
 foreach(native_test IN ITEMS MacSandboxSecurityScopedAccess MacSandboxPersistentAccess)
     target_sources(${native_test}Test PRIVATE securityscopedaccessmock.h securityscopedaccessmock.mm)
 endforeach()
-foreach(native_test IN ITEMS MacTrayPopupViewUtils MacTrayAccountRow MacTrayRows)
+foreach(native_test IN ITEMS MacTrayPopupViewUtils MacTrayHoverView MacTrayAccountRow MacTrayRows)
     target_sources(${native_test}Test PRIVATE traypopupviewtestutils.h traypopupviewtestutils.mm)
 endforeach()
 target_sources(MacTrayAccountRowTest PRIVATE ncaccountrowdelegatemock.h ncaccountrowdelegatemock.mm)

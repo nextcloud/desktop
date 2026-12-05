@@ -68,6 +68,9 @@ public extension Item {
         }
 
         func fetchError(_ error: NKError, readingRoot: Bool = false) -> Error {
+            if error == .staleRemoteRead {
+                return CocoaError(.fileReadUnknown)
+            }
             // A missing descendant does not mean the folder requested by File Provider is gone.
             if error.isNotFoundError, !readingRoot {
                 return NSFileProviderError(.cannotSynchronize)
@@ -82,23 +85,34 @@ public extension Item {
         var remoteDirectories = [(metadata: rootMetadata, operation: operation, packageContents: requestedFolderIsPackage)]
         var downloadedFileOcIds: [String] = []
         while !remoteDirectories.isEmpty {
-            try checkFetchCancellation()
             let directory = remoteDirectories.removeFirst()
-            try dbManager.validateDownload(directory.operation)
             let remoteDirectoryPath = directory.metadata.remotePath()
-            let readResult = await Enumerator.readServerUrl(
-                remoteDirectoryPath,
-                account: account,
-                sourceMetadata: directory.metadata,
-                remoteInterface: remoteInterface,
-                dbManager: dbManager,
-                domain: domain,
-                enumeratedItemIdentifier: itemIdentifier,
-                expectedDirectoryOcId: directory.operation.ocId,
-                taskHandler: { operation.cancellation.register(task: $0) },
-                log: logger.log
-            )
-            try checkFetchCancellation()
+            func readDirectory() async throws -> RemoteReadResult {
+                try checkFetchCancellation()
+                try dbManager.validateDownload(directory.operation)
+                let result = await Enumerator.readServerUrl(
+                    remoteDirectoryPath,
+                    account: account,
+                    sourceMetadata: directory.metadata,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    domain: domain,
+                    enumeratedItemIdentifier: itemIdentifier,
+                    expectedDirectoryOcId: directory.operation.ocId,
+                    taskHandler: { operation.cancellation.register(task: $0) },
+                    log: logger.log
+                )
+                try checkFetchCancellation()
+                return result
+            }
+            var readResult = try await readDirectory()
+            if readResult.error == .staleRemoteRead {
+                readResult = try await readDirectory()
+                // The first listing identified this directory before reconciliation rejected its snapshot.
+                if readResult.error?.isNotFoundError == true {
+                    throw CocoaError(.fileReadUnknown)
+                }
+            }
 
             if let readError = readResult.error, readError != .success {
                 logger.error("Could not enumerate directory contents.", [.name: metadata.fileName, .url: remoteDirectoryPath, .error: readError])
@@ -232,6 +246,9 @@ public extension Item {
         guard var updatedMetadata = dbManager.beginDownload(operation) else {
             logger.error("Could not acquire updated metadata, unable to update item status to downloading.", [.item: itemIdentifier])
 
+            if let current = dbManager.itemMetadata(ocId: ocId), !current.deleted {
+                return (nil, nil, NSFileProviderError(.cannotSynchronize))
+            }
             return (
                 nil,
                 nil,

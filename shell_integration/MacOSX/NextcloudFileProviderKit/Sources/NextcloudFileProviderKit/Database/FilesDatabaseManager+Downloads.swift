@@ -4,8 +4,34 @@
 @preconcurrency import FileProvider
 import Foundation
 import GRDB
+import os
 
 extension FilesDatabaseManager {
+    private static let itemModifications = OSAllocatedUnfairLock(initialState: [String: Set<String>]())
+
+    func beginItemModification(ocId: String) -> Bool {
+        // Check both kinds of transfer ownership while holding the download lock.
+        Self.downloadOperations.withLock { downloads in
+            guard downloads[storeIdentity]?[ocId] == nil else { return false }
+            return Self.itemModifications.withLock { modifications in
+                modifications[storeIdentity, default: []].insert(ocId).inserted
+            }
+        }
+    }
+
+    func endItemModification(ocId: String) {
+        Self.itemModifications.withLock { modifications in
+            modifications[storeIdentity]?.remove(ocId)
+            if modifications[storeIdentity]?.isEmpty == true {
+                modifications.removeValue(forKey: storeIdentity)
+            }
+        }
+    }
+
+    func hasActiveItemModification(ocId: String) -> Bool {
+        Self.itemModifications.withLock { $0[storeIdentity]?.contains(ocId) == true }
+    }
+
     private func canDownloadDeletedPackageMember(_ item: ItemMetadataRecord) -> Bool {
         item.status == Status.normal.rawValue || item.status == Status.downloadError.rawValue
     }
@@ -66,6 +92,7 @@ extension FilesDatabaseManager {
     ) -> SendableItemMetadata? {
         let ocId = operation.ocId
         let (metadata, supersededOperation): (SendableItemMetadata?, DownloadOperation?) = Self.downloadOperations.withLock { operations in
+            guard !hasActiveItemModification(ocId: ocId) else { return (nil, nil) }
             let metadata = write("Could not start download in database.", [.item: ocId]) { db -> SendableItemMetadata? in
                 guard var item = try itemMetadata(ocId: ocId, in: db) else { return nil }
                 if item.deleted {

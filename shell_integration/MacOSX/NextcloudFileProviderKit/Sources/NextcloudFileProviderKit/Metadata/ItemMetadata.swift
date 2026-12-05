@@ -137,6 +137,10 @@ public extension ItemMetadata {
         status == Status.inUpload.rawValue || status == Status.uploading.rawValue
     }
 
+    internal var hasPendingUpload: Bool {
+        !deleted && (isUpload || (!uploaded && status == Status.uploadError.rawValue))
+    }
+
     var isTrashed: Bool {
         serverUrl.hasPrefix(urlBase + Account.webDavTrashUrlSuffix + userId + "/trash")
     }
@@ -201,6 +205,21 @@ public extension ItemMetadata {
     /// Whether the row is a parked directory or below one, so its path exists only in the database.
     var isAtHoldingPath: Bool {
         remotePath().contains(FilesDatabaseManager.holdingNameSeparator)
+    }
+
+    /// The name a parked directory had before it was parked, or the name of any other row.
+    var fileNameBeforeParking: String {
+        let separator = FilesDatabaseManager.holdingNameSeparator
+        guard fileName.hasSuffix(separator + ocId) else {
+            return fileName
+        }
+
+        // A directory parked while deleted carries the separator twice.
+        var name = fileName.dropLast((separator + ocId).count)
+        if name.hasSuffix(separator) {
+            name = name.dropLast(separator.count)
+        }
+        return String(name)
     }
 
     func remotePath() -> String {

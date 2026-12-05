@@ -33,10 +33,7 @@ public:
     ~LogBrowser() override;
 
 protected:
-    void closeEvent(QCloseEvent *) override;
-
-protected Q_SLOTS:
-    void togglePermanentLogging(bool enabled);
+    void hideEvent(QHideEvent *event) override;
 };
 
 } // namespace

@@ -113,8 +113,8 @@ extension DatabaseTestSuites {
         }
 
         ///
-        /// A rename keeps the row's `syncTime`, and so can an upload which stores a value built before it. Both are
-        /// new revisions, so a mark set before them no longer covers the row.
+        /// A rename and an upload are new revisions, whatever stamp they store, so a mark set before them no longer
+        /// covers the row.
         ///
         @Test func aRenameOrAnUploadAfterTheReportIsPendingAgain() throws {
             let row = makeRow(syncTime: 1000)
@@ -123,7 +123,6 @@ extension DatabaseTestSuites {
 
             manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
 
-            #expect(manager.itemMetadata(ocId: "row")?.syncTime == row.syncTime)
             #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
 
             let renamed = try #require(manager.itemMetadata(ocId: "row"))
@@ -133,7 +132,6 @@ extension DatabaseTestSuites {
             uploaded.uploaded = true
             manager.addItemMetadata(uploaded)
 
-            #expect(manager.itemMetadata(ocId: "row")?.syncTime == row.syncTime)
             #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
         }
 

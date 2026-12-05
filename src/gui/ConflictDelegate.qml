@@ -25,6 +25,13 @@ Item {
     required property url conflictPreviewUrl
     required property var model
 
+    readonly property int minimumRowHeight: 100
+
+    implicitHeight: Math.max(
+        minimumRowHeight,
+        existingFileNameLabel.implicitHeight + versionDetails.implicitHeight + versionDetails.anchors.bottomMargin
+    )
+
     EnforcedPlainTextLabel {
         id: existingFileNameLabel
 
@@ -38,6 +45,8 @@ Item {
     }
 
     RowLayout {
+        id: versionDetails
+
         anchors.top: existingFileNameLabel.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
