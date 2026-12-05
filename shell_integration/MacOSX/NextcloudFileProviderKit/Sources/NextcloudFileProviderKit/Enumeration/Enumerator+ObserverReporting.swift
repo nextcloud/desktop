@@ -342,6 +342,7 @@ extension Enumerator {
             dbManager: dbManager,
             depth: .target,
             isCancelled: isCancelled,
+            recoveringParentDirectory: true,
             log: logger.log
         )
         guard readResult.error == nil || readResult.error == .success,
