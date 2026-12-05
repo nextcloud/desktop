@@ -1131,6 +1131,19 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    func discardPendingConflictCopyWhileModifying(ocId: String) throws {
+        try write(durability: .full) { db in
+            guard var item = try itemMetadata(ocId: ocId, in: db),
+                  item.isPendingConflictCopy
+            else { throw NSFileProviderError(.cannotSynchronize) }
+            try item.updateChanges(db) {
+                $0.deleted = true
+                $0.session = nil
+                $0.syncTime = Date()
+            }
+        }
+    }
+
     /// Persist `metadata`, evicting any other live row at its logical address first.
     ///
     /// - Parameter durability: ``WriteDurability/full`` unless the row only mirrors the server.

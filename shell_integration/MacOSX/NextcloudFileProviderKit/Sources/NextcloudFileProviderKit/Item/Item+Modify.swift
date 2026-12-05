@@ -9,8 +9,7 @@ import NextcloudKit
 public extension Item {
     private enum RemoteDeletionResult {
         case success
-        case retryableServerFailure
-        case retryableAuthenticationFailure
+        case retryableFailure(Error)
         case permanentFailure
     }
 
@@ -20,30 +19,43 @@ public extension Item {
     ) async -> RemoteDeletionResult {
         let remotePath = metadata.remotePath()
         let chunkUploadOwnerIdentifiersToDiscard = chunkUploadItemIdentifiersToDiscard(dbManager: dbManager)
+        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
+            if let domain {
+                NSFileProviderManager(for: domain)?.register(
+                    task,
+                    forItemWithIdentifier: self.itemIdentifier,
+                    completionHandler: { _ in }
+                )
+            }
+        }
+        var headers: [String: String]?
+        if metadata.requiresSourceVerificationForMutation {
+            guard let etag = await verifySourceETag(at: remotePath, taskHandler: registerTask) else {
+                signalUploadReconciliation(for: domain)
+                return .retryableFailure(CocoaError(Task.isCancelled ? .userCancelled : .fileWriteUnknown))
+            }
+            headers = ["If-Match": "\"\(etag)\""]
+        }
         let (_, _, error) = await remoteInterface.delete(
             remotePath: remotePath,
             account: account,
-            options: .init(),
-            taskHandler: { task in
-                if let domain {
-                    NSFileProviderManager(for: domain)?.register(
-                        task,
-                        forItemWithIdentifier: self.itemIdentifier,
-                        completionHandler: { _ in }
-                    )
-                }
-            }
+            options: .init(customHeader: headers),
+            taskHandler: registerTask
         )
 
+        if metadata.requiresSourceVerificationForMutation, error.isNotFoundError || error.isPreconditionFailedError {
+            signalUploadReconciliation(for: domain)
+            return .retryableFailure(CocoaError(.fileWriteUnknown))
+        }
         guard error == .success || error.isNotFoundError else {
             logger.error("Could not delete the remote item for an excluded destination.", [.item: itemIdentifier, .url: remotePath, .error: error])
 
             if error == .urlError || error.isCouldntConnectError {
-                return .retryableServerFailure
+                return .retryableFailure(NSFileProviderError(.serverUnreachable))
             }
 
             if error.isUnauthenticatedError || error.isUnauthorizedError {
-                return .retryableAuthenticationFailure
+                return .retryableFailure(NSFileProviderError(.notAuthenticated))
             }
 
             // Server-side permission and policy failures are not made recoverable by retrying.
@@ -172,6 +184,55 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
+    internal func verifySourceETag(
+        at path: String,
+        progress: Progress = Progress(),
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async -> String? {
+        await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+            let source = await readUploadFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
+            guard source.error == .success,
+                  let file = source.file,
+                  file.ocId == itemIdentifier.rawValue,
+                  !file.directory
+            else { return nil }
+            return etagForConditionalWrite(file.etag)
+        }
+    }
+
+    private func readUploadFile(
+        at path: String,
+        cancellation: NetworkOperationCancellation,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async -> (file: NKFile?, error: NKError) {
+        let (_, files, _, error) = await remoteInterface.enumerate(
+            remotePath: path,
+            depth: .target,
+            showHiddenFiles: true,
+            includeHiddenFiles: [],
+            requestBody: nil,
+            account: account,
+            options: .init(customHeader: ["Cache-Control": "no-cache"]),
+            taskHandler: { task in
+                cancellation.register(task: task)
+                taskHandler(task)
+            }
+        )
+        guard !cancellation.isCancelled else { return (nil, .cancelled) }
+        guard error == .success,
+              files.count == 1,
+              let file = files.first,
+              !file.ocId.isEmpty
+        else { return (nil, error) }
+        if !file.fullUrlMatches(path) {
+            let response = file.toItemMetadata()
+            guard account.matchesDAVResponsePath(response.remotePath(), to: path, sourceMetadata: response) else {
+                return (nil, error)
+            }
+        }
+        return (file, .success)
+    }
+
     private func recoverMove(
         from sourcePath: String,
         to destinationPath: String,
@@ -260,7 +321,7 @@ public extension Item {
         }
     }
 
-    private func signalUploadReconciliation(for domain: NSFileProviderDomain?) {
+    internal func signalUploadReconciliation(for domain: NSFileProviderDomain?) {
         if let domain, let manager = NSFileProviderManager(for: domain) {
             Task {
                 try? await manager.signalEnumerator(for: .workingSet)
@@ -736,18 +797,12 @@ public extension Item {
                         }
 
                         return (modifiedIgnored, NSFileProviderError(.excludedFromSync))
-                    case .retryableServerFailure:
+                    case let .retryableFailure(error):
                         if !dbManager.removeExcludedFromSyncMarker(ocId: modifiedItem.metadata.ocId) {
                             logger.error("Unable to roll back exclusion state after remote deletion failed.", [.item: modifiedItem.itemIdentifier, .name: itemTarget.filename])
                         }
 
-                        return (nil, NSFileProviderError(.serverUnreachable))
-                    case .retryableAuthenticationFailure:
-                        if !dbManager.removeExcludedFromSyncMarker(ocId: modifiedItem.metadata.ocId) {
-                            logger.error("Unable to roll back exclusion state after remote deletion failed.", [.item: modifiedItem.itemIdentifier, .name: itemTarget.filename])
-                        }
-
-                        return (nil, NSFileProviderError(.notAuthenticated))
+                        return (nil, error)
                     case .permanentFailure:
                         logger.error("Retaining exclusion state after a permanent remote deletion failure.", [.item: modifiedItem.itemIdentifier, .name: itemTarget.filename])
                         if let domain, let destinationRelativePath {
