@@ -734,7 +734,8 @@ public final class FilesDatabaseManager: Sendable {
         _ existing: ItemMetadataRecord,
         to incoming: SendableItemMetadata,
         readStartedAt: Date? = nil,
-        movingAcceptedConflictCopy: Bool = false
+        movingAcceptedConflictCopy: Bool = false,
+        allowsAbandonedUpload: Bool = false
     ) -> SendableItemMetadata? {
         if let readStartedAt, existing.syncTime > readStartedAt {
             return nil
@@ -756,8 +757,10 @@ public final class FilesDatabaseManager: Sendable {
             else { return nil }
             relocated.session = recovery.makeSessionIdentifier()
         } else {
-            guard existing.status == Status.uploadError.rawValue else { return nil }
+            let abandonedUpload = allowsAbandonedUpload && existing.isUpload && !existing.isPendingConflictCopy
+            guard existing.status == Status.uploadError.rawValue || abandonedUpload else { return nil }
             relocated.status = Status.uploadError.rawValue
+            relocated.uploaded = false
         }
         relocated.updateLocation(serverUrl: incoming.serverUrl, fileName: incoming.fileName)
         relocated.fileNameView = incoming.fileNameView
@@ -877,7 +880,12 @@ public final class FilesDatabaseManager: Sendable {
                         to: updatedMetadata,
                         keepExistingDownloadState: keepExistingDownloadState,
                         readStartedAt: readStartedAt
-                    ) ?? relocatedFailedUpload(stored, to: updatedMetadata, readStartedAt: readStartedAt)
+                    ) ?? relocatedFailedUpload(
+                        stored,
+                        to: updatedMetadata,
+                        readStartedAt: readStartedAt,
+                        allowsAbandonedUpload: hasPlannedMove
+                    )
                     if let refreshed {
                         returningUpdatedMetadatas.append(refreshed)
                         retained = refreshed
@@ -1541,12 +1549,24 @@ public final class FilesDatabaseManager: Sendable {
                     } else {
                         withheld.insert(ocId)
                     }
-                } else if reconcileRejectedUpload(existing, to: incoming, keepExistingDownloadState: true, readStartedAt: readStartedAt) != nil
-                    || relocatedFailedUpload(existing, to: incoming, readStartedAt: readStartedAt) != nil
-                {
-                    moves.insert(ocId)
                 } else {
-                    withheld.insert(ocId)
+                    let allowsAbandonedUpload = existing.isUpload
+                        && target != nil
+                        && readStartedAt != nil
+                        && !fetchingDirectoryContents
+                        && !hasActiveItemModification(ocId: ocId)
+                    let moved = reconcileRejectedUpload(existing, to: incoming, keepExistingDownloadState: true, readStartedAt: readStartedAt)
+                        ?? relocatedFailedUpload(
+                            existing,
+                            to: incoming,
+                            readStartedAt: readStartedAt,
+                            allowsAbandonedUpload: allowsAbandonedUpload
+                        )
+                    if moved != nil {
+                        moves.insert(ocId)
+                    } else {
+                        withheld.insert(ocId)
+                    }
                 }
             } else {
                 if failedBeforeListing {
