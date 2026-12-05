@@ -302,6 +302,7 @@ extension Enumerator {
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         recordVisit: Bool = true,
         storedParentChecks: Int = workingSetScanConcurrency,
+        refreshDownloadedFile: Bool = false,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -420,6 +421,7 @@ extension Enumerator {
                 let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
                     received,
                     readStartedAt: readStartedAt,
+                    refreshDownloadedFile: refreshDownloadedFile,
                     isCancelled: isCancelled
                 )
                 return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
@@ -431,6 +433,17 @@ extension Enumerator {
                 logger.error("Could not reconcile remote item metadata.", [.item: received.ocId, .error: error])
                 return RemoteReadResult(error: .metadataDatabaseWriteFailed)
             }
+        }
+
+        if refreshDownloadedFile {
+            let received = receivedFile.toItemMetadata()
+            guard depth == .target,
+                  let sourceMetadata,
+                  !received.directory,
+                  received.ocId == sourceMetadata.ocId,
+                  received.hasSameLocation(as: sourceMetadata)
+            else { return RemoteReadResult(error: .staleRemoteRead) }
+            return await finishTargetRead(received)
         }
 
         // Generally speaking a PROPFIND will provide the target of the PROPFIND as the first result

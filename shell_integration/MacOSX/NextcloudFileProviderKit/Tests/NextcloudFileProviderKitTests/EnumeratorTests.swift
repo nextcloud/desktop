@@ -661,6 +661,43 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)?.permissions, "RGCK")
     }
 
+    func testFailedFolderListingRefreshesOnlyKnownDownloadedFiles() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.enumerateErrorBySuffix[remoteFolder.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+
+        var folder = remoteFolder.toItemMetadata(account: Self.account)
+        folder.visitedDirectory = true
+        Self.dbManager.addItemMetadata(folder)
+        var downloaded = remoteItemA.toItemMetadata(account: Self.account)
+        downloaded.downloaded = true
+        Self.dbManager.addItemMetadata(downloaded)
+        let placeholder = remoteItemB.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(placeholder)
+
+        remoteItemA.versionIdentifier = "downloaded-after-change"
+        remoteItemB.versionIdentifier = "placeholder-after-change"
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let firstPass = await enumerator.scanMaterialisedItemsForRemoteChanges()
+        XCTAssertTrue(firstPass.deleted.isEmpty)
+        XCTAssertTrue(firstPass.updated.contains { $0.ocId == downloaded.ocId })
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: downloaded.ocId)?.etag, remoteItemA.versionIdentifier)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: placeholder.ocId)?.etag, placeholder.etag)
+
+        let refreshed = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: downloaded.ocId))
+        remoteItemA.identifier = "replacement-at-same-path"
+        let secondPass = await enumerator.scanMaterialisedItemsForRemoteChanges()
+        XCTAssertTrue(secondPass.deleted.isEmpty)
+        XCTAssertFalse(secondPass.updated.contains { $0.ocId == remoteItemA.identifier })
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: downloaded.ocId), refreshed)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+    }
+
     func testWorkingSetEnumerateChanges() async throws {
         // This test verifies that `enumerateChanges` for the working set correctly
         // queries the local database for changes since the provided sync anchor date.
