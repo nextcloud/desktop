@@ -75,6 +75,7 @@
 
 #ifdef Q_OS_MACOS
 #include "foregroundbackground_interface.h"
+#include "macOS/applicationmenu.h"
 #endif
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -127,6 +128,9 @@ ownCloudGui::ownCloudGui(Application *parent)
 #ifdef Q_OS_MACOS
     connect(_tray.data(), &Systray::openSettingsForSandboxReapproval,
         this, &ownCloudGui::slotShowSettingsForSandboxReapproval);
+
+    const auto applicationMenu = new Mac::ApplicationMenu(this);
+    connect(applicationMenu, &Mac::ApplicationMenu::settingsRequested, this, &ownCloudGui::slotShowSettings);
 #endif
 
     connect(_tray.data(), &Systray::shutdown, this, [] {

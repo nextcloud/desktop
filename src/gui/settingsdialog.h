@@ -28,6 +28,11 @@ class Application;
 class FolderMan;
 class ownCloudGui;
 
+namespace Mac
+{
+class SettingsToolbar;
+}
+
 /**
  * @brief The SettingsDialog class
  * @ingroup gui
@@ -85,6 +90,11 @@ private:
     void updateAccountAvatar(const Account *account);
     void addSettingsPage(const QString &iconPath, const QString &title, QWidget *settingsPage, bool updateChannelAware = false);
 
+#ifdef Q_OS_MACOS
+    /** @brief Resizes the window to the height of the current page, as macOS Settings windows do. */
+    void fitHeightToCurrentPage(bool animated);
+#endif
+
     QAction *createColorAwareAction(const QString &iconName, const QString &fileName);
     QAction *createActionWithIcon(const QIcon &icon, const QString &text, const QString &iconPath = QString());
 
@@ -100,6 +110,9 @@ private:
     QStackedWidget *_stack = nullptr;
     QAction *_addAccountAction = nullptr;
     QAction *_firstNonAccountAction = nullptr;
+#ifdef Q_OS_MACOS
+    Mac::SettingsToolbar *_macToolbar = nullptr;
+#endif
 
     ownCloudGui *_gui;
     bool _styleUpdatePending = false;
