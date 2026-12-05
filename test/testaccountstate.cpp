@@ -13,6 +13,8 @@
 #include <QStandardPaths>
 #include <QTest>
 
+#include <memory>
+
 using namespace OCC;
 using namespace Qt::StringLiterals;
 
@@ -22,7 +24,7 @@ namespace
 // Distinct from the default 12345 used by PushNotificationsTest, so both can run in parallel.
 constexpr quint16 webSocketPort = 12346;
 
-// Counts connectivity checks at the point where slotCheckConnection() decides to call them.
+// Counts the checks dispatched by AccountState.
 class ConnectivityCountingAccountState : public AccountState
 {
 public:
@@ -34,6 +36,12 @@ public:
     void checkConnectivity() override
     {
         ++checkConnectivityCount;
+    }
+
+    // Records a failed check, which starts the retry backoff.
+    void failConnectivityCheck()
+    {
+        slotConnectionValidatorResult(ConnectionValidator::Timeout, {});
     }
 
     int checkConnectivityCount = 0;
@@ -88,12 +96,90 @@ private Q_SLOTS:
         QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
         const auto checksAfterCreation = accountState.checkConnectivityCount;
 
-        // Queues slotCheckConnection(), the slot the periodic timer also drives.
         accountState.systemOnlineConfigurationChanged();
         QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
 
         QCOMPARE(accountState.state(), AccountState::Disconnected);
         QCOMPARE(accountState.checkConnectivityCount, checksAfterCreation + 1);
+    }
+
+    void networkChangeChecksConnectivityDuringRetryBackoff()
+    {
+        ConnectivityCountingAccountState accountState(Account::create());
+        QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
+        accountState.failConnectivityCheck();
+        QCOMPARE(accountState.state(), AccountState::NetworkError);
+        const auto checksAfterFailure = accountState.checkConnectivityCount;
+
+        // The periodic check waits for the backoff to expire.
+        QVERIFY(QMetaObject::invokeMethod(&accountState, "slotCheckConnection"));
+        QCOMPARE(accountState.checkConnectivityCount, checksAfterFailure);
+
+        accountState.systemOnlineConfigurationChanged();
+        QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
+        QCOMPARE(accountState.checkConnectivityCount, checksAfterFailure + 1);
+
+        QVERIFY(QMetaObject::invokeMethod(&accountState, "slotCheckConnection"));
+        QCOMPARE(accountState.checkConnectivityCount, checksAfterFailure + 1);
+    }
+
+    void networkChangeChecksConnectivityWhenBackoffStartsBeforeDispatch()
+    {
+        ConnectivityCountingAccountState accountState(Account::create());
+        QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
+        const auto initialChecks = accountState.checkConnectivityCount;
+
+        accountState.systemOnlineConfigurationChanged();
+        accountState.failConnectivityCheck();
+        QCOMPARE(accountState.state(), AccountState::NetworkError);
+
+        QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
+        QCOMPARE(accountState.checkConnectivityCount, initialChecks + 1);
+    }
+
+    void networkChangeChecksConnectivityAfterInFlightCheckFails()
+    {
+        const auto accountState = QExplicitlySharedDataPointer(new ConnectivityCountingAccountState(Account::create()));
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        const auto initialChecks = accountState->checkConnectivityCount;
+        auto validator = std::make_unique<ConnectionValidator>(AccountStatePtr(accountState.data()), QStringList{});
+        accountState->_connectionValidator = validator.get();
+
+        accountState->systemOnlineConfigurationChanged();
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        QCOMPARE(accountState->checkConnectivityCount, initialChecks);
+        accountState->systemOnlineConfigurationChanged();
+
+        accountState->failConnectivityCheck();
+        validator.reset();
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        QCOMPARE(accountState->checkConnectivityCount, initialChecks + 1);
+    }
+
+    void pendingNetworkRetryDoesNotSignInAfterSslError()
+    {
+        const auto accountState = QExplicitlySharedDataPointer(new ConnectivityCountingAccountState(Account::create()));
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        accountState->failConnectivityCheck();
+        QCOMPARE(accountState->state(), AccountState::NetworkError);
+        const auto initialChecks = accountState->checkConnectivityCount;
+        auto validator = std::make_unique<ConnectionValidator>(AccountStatePtr(accountState.data()), QStringList{});
+        accountState->_connectionValidator = validator.get();
+
+        accountState->systemOnlineConfigurationChanged();
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        QCOMPARE(accountState->checkConnectivityCount, initialChecks);
+
+        accountState->slotConnectionValidatorResult(ConnectionValidator::SslError, {});
+        QCOMPARE(accountState->state(), AccountState::SignedOut);
+        validator.reset();
+
+        QVERIFY(QMetaObject::invokeMethod(accountState.data(), "slotCheckConnection"));
+        QCOMPARE(accountState->state(), AccountState::SignedOut);
+
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        QCOMPARE(accountState->state(), AccountState::SignedOut);
+        QCOMPARE(accountState->checkConnectivityCount, initialChecks);
     }
 
     void connectedAccountWithReadyPushSkipsPeriodicCheck()
