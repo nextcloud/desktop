@@ -281,9 +281,24 @@ void AccountState::trySignIn()
 
 void AccountState::systemOnlineConfigurationChanged()
 {
-    // A network that just became reachable is checked right away instead of after the retry backoff.
-    _lastCheckConnectionTimer.invalidate();
-    QMetaObject::invokeMethod(this, "slotCheckConnection", Qt::QueuedConnection);
+    if (_networkRetryPending) {
+        return;
+    }
+
+    _networkRetryPending = true;
+    QMetaObject::invokeMethod(this, &AccountState::retryAfterNetworkChange, Qt::QueuedConnection);
+}
+
+void AccountState::retryAfterNetworkChange()
+{
+    if (_connectionValidator) {
+        // The current check can still fail after the network comes back.
+        connect(_connectionValidator, &QObject::destroyed, this, &AccountState::retryAfterNetworkChange, Qt::QueuedConnection);
+        return;
+    }
+
+    _networkRetryPending = false;
+    checkConnection(true);
 }
 
 void AccountState::checkConnectivity()
@@ -566,7 +581,12 @@ void AccountState::slotOcsError(int statusCode, const QString &message)
 
 void AccountState::slotCheckConnection()
 {
-    if (_lastCheckConnectionTimer.isValid()) {
+    checkConnection(false);
+}
+
+void AccountState::checkConnection(const bool skipRetryBackoff)
+{
+    if (!skipRetryBackoff && _lastCheckConnectionTimer.isValid()) {
         static constexpr auto DefaultCallingIntervalMaxMsec = static_cast<int>(ConnectionValidator::DefaultCallingIntervalMsec) * 8;
 
         const auto minDelay = std::max(retryCount() * ConnectionValidator::DefaultCallingIntervalMsec,
