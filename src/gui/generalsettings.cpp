@@ -57,8 +57,8 @@ GeneralSettings::GeneralSettings(QWidget *parent)
         _ui->autostartCheckBox->setDisabled(hasSystemAutoStart);
         _ui->autostartCheckBox->setToolTip(tr("You cannot disable autostart because system-wide autostart is enabled."));
     } else {
-        connect(_ui->autostartCheckBox, &QAbstractButton::toggled, this, &GeneralSettings::slotToggleLaunchOnStartup);
         _ui->autostartCheckBox->setChecked(Utility::hasLaunchOnStartup(Theme::instance()->appName()));
+        connect(_ui->autostartCheckBox, &QAbstractButton::clicked, this, &GeneralSettings::slotToggleLaunchOnStartup);
     }
 
     loadMiscSettings();
@@ -167,10 +167,8 @@ void GeneralSettings::slotToggleLaunchOnStartup(bool enable)
     Utility::setLaunchOnStartup(theme->appName(), theme->appNameGUI(), enable);
 
     const auto actualState = Utility::hasLaunchOnStartup(theme->appName());
-    ConfigFile().setLaunchOnSystemStartup(actualState);
 
     if (actualState != enable) {
-        const QSignalBlocker blocker(_ui->autostartCheckBox);
         _ui->autostartCheckBox->setChecked(actualState);
     }
 

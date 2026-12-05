@@ -954,8 +954,6 @@ void Application::slotownCloudWizardDone(int res)
         _checkConnectionTimer.start();
         slotCheckConnection();
 
-        Utility::setLaunchOnStartup(_theme->appName(), _theme->appNameGUI(), true);
-
         Systray::instance()->showTrayPopup();
     }
 }
