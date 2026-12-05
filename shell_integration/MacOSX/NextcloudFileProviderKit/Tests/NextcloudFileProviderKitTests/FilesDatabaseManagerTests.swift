@@ -2635,6 +2635,49 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(rediscovered.downloaded)
     }
 
+    func testConflictCopyChangesNameWhenTheMovedOriginalTakesItsDestination() throws {
+        let db = Self.dbManager
+        var pending = SendableItemMetadata(ocId: "pending", fileName: "report.txt", account: Self.account)
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.etag = "local-edit-base"
+        db.addItemMetadata(pending)
+
+        var replacement = SendableItemMetadata(ocId: "replacement", fileName: pending.fileName, account: Self.account)
+        replacement.uploaded = true
+        _ = try reconcileRoot(children: [replacement], readStartedAt: Date())
+        let copy = try XCTUnwrap(db.itemMetadata(ocId: pending.ocId))
+        XCTAssertTrue(copy.isPendingConflictCopy)
+        XCTAssertEqual(copy.fileName, "report (conflicted copy).txt")
+
+        var original = replacement
+        original.ocId = pending.ocId
+        original.fileName = copy.fileName
+
+        do {
+            XCTAssertTrue(db.beginItemModification(ocId: copy.ocId))
+            defer { db.endItemModification(ocId: copy.ocId) }
+            _ = try reconcileRoot(children: [replacement, original], readStartedAt: Date())
+            XCTAssertEqual(db.itemMetadata(ocId: copy.ocId), copy)
+        }
+
+        var unconfirmed = copy
+        unconfirmed.session = UploadRecovery.conflictCopyVerification(digest: nil, ocId: nil).makeSessionIdentifier()
+        db.addItemMetadata(unconfirmed)
+        _ = try reconcileRoot(children: [replacement, original], readStartedAt: Date())
+        XCTAssertEqual(db.itemMetadata(ocId: copy.ocId), unconfirmed)
+
+        db.addItemMetadata(copy)
+        let listing = try reconcileRoot(children: [replacement, original], readStartedAt: Date())
+        let renamedCopy = try XCTUnwrap(db.itemMetadata(ocId: pending.ocId))
+        XCTAssertTrue(renamedCopy.isPendingConflictCopy)
+        XCTAssertNotEqual(renamedCopy.fileName, original.fileName)
+        XCTAssertEqual(renamedCopy.etag, pending.etag)
+        XCTAssertEqual(listing.metadatas.filter { $0.ocId == copy.ocId }.map(\.fileName), [renamedCopy.fileName])
+        XCTAssertNil(listing.changes.pendingMovePredecessors[copy.ocId])
+    }
+
     func testListingStartedBeforeThePendingUploadCannotRenameIt() throws {
         let db = Self.dbManager
         let readStartedAt = Date(timeIntervalSinceReferenceDate: 1)

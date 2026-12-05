@@ -669,17 +669,25 @@ public final class FilesDatabaseManager: Sendable {
 
     /// Rows of the listed directory which the listing no longer contains. A row already marked deleted is returned again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row.
     /// A different server item cannot take a name still held by a pending local upload.
-    private func pendingUploadOccupyingLocation(
+    private func localTransferOccupyingLocation(
         of metadata: SendableItemMetadata,
+        includeDownloads: Bool = false,
         in db: Database
     ) throws -> ItemMetadataRecord? {
         let columns = ItemMetadataRecord.Columns.self
+        let downloadStatuses = [Status.inDownload, .downloading, .downloadError].map(\.rawValue)
+        let download = columns.deleted == false
+            && columns.isLockFileOfLocalOrigin == false
+            && downloadStatuses.contains(columns.status)
+        let upload = ItemMetadataRecord.hasPendingUpload
+            || (columns.deleted == false && columns.status == Status.uploadError.rawValue)
+        let occupiesLocation = includeDownloads ? upload || download : upload
         return try ItemMetadataRecord
             .filter(
                 ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
                     && columns.account == metadata.account
                     && columns.ocId != metadata.ocId
-                    && ItemMetadataRecord.hasPendingUpload
+                    && occupiesLocation
             )
             .fetchRecord(db, logger: logger)
     }
@@ -767,13 +775,13 @@ public final class FilesDatabaseManager: Sendable {
         readStartedAt: Date?
     ) -> SendableItemMetadata? {
         guard existing.status == Status.uploadAwaitingReconciliation.rawValue,
-            existing.hasPendingUpload,
-            let readStartedAt,
-            existing.syncTime <= readStartedAt,
-            existing.ocId == incoming.ocId,
-            existing.account == incoming.account,
-            !existing.directory,
-            !incoming.directory
+              existing.hasPendingUpload,
+              let readStartedAt,
+              existing.syncTime <= readStartedAt,
+              existing.ocId == incoming.ocId,
+              existing.account == incoming.account,
+              !existing.directory,
+              !incoming.directory
         else { return nil }
 
         var failed = existing
@@ -794,6 +802,10 @@ public final class FilesDatabaseManager: Sendable {
             refreshed.chunkUploadId = existing.chunkUploadId
         }
         return refreshed
+    }
+
+    private func canMoveFailedDownload(_ item: ItemMetadataRecord, readStartedAt: Date?) -> Bool {
+        item.status == Status.downloadError.rawValue && readStartedAt.map { item.syncTime <= $0 } == true
     }
 
     private func canRefreshFromListing(_ item: ItemMetadataRecord, readStartedAt: Date?) -> Bool {
@@ -899,7 +911,8 @@ public final class FilesDatabaseManager: Sendable {
                 let remoteStateChanged = !existingMetadata.isInSameDatabaseStoreableRemoteState(updatedMetadata)
                 let canRefresh = (!existingMetadata.isDownload || allowsDownloadRefresh || pathChanged)
                     && canRefreshFromListing(existingMetadata, readStartedAt: readStartedAt)
-                if returnsFromHoldingPath || (canRefresh && (needsConflictRefresh || pathChanged || remoteStateChanged)) {
+                let restoresFailedDownload = hasPlannedMove && canMoveFailedDownload(existingMetadata, readStartedAt: readStartedAt)
+                if returnsFromHoldingPath || restoresFailedDownload || (canRefresh && (needsConflictRefresh || pathChanged || remoteStateChanged)) {
                     if updatedMetadata.directory, pathChanged {
                         directoriesNeedingRename.append(updatedMetadata)
                     }
@@ -1230,7 +1243,8 @@ public final class FilesDatabaseManager: Sendable {
                     of: metadata,
                     in: db,
                     preservingOcIds: movingOcIds,
-                    rejectInFlightEvictions: true
+                    rejectInFlightEvictions: true,
+                    failedDownloadsReadStartedAt: fetchingDirectoryContents ? nil : readStartedAt
                 )
             }
 
@@ -1344,9 +1358,8 @@ public final class FilesDatabaseManager: Sendable {
         conflictCopies: [SendableItemMetadata]
     )
 
-    private func isWorkingSetPendingUpload(_ item: ItemMetadataRecord) -> Bool {
-        item.hasPendingUpload
-            && !item.isLockFileOfLocalOrigin
+    private func isWorkingSetUploadLocation(_ item: ItemMetadataRecord) -> Bool {
+        !item.isLockFileOfLocalOrigin
             && !isLockFileName(item.fileName)
             && account.filesRootRelativePath(for: item.remotePath(), sourceMetadata: item.metadata) != nil
     }
@@ -1357,7 +1370,7 @@ public final class FilesDatabaseManager: Sendable {
             return try ItemMetadataRecord
                 .filter(columns.account == account.ncKitAccount && ItemMetadataRecord.hasPendingUpload)
                 .fetchRecords(db, logger: logger)
-                .filter(isWorkingSetPendingUpload)
+                .filter(isWorkingSetUploadLocation)
                 .map(\.metadata)
         }
     }
@@ -1459,22 +1472,24 @@ public final class FilesDatabaseManager: Sendable {
         var reservedNames = Set<String>()
         var copies: [String: SendableItemMetadata] = [:]
         var predecessors: [String: Set<String>] = [:]
-        for (incoming, received) in zip(observations, listing) where !discardedOriginalIds.contains(received.ocId) {
+        for (incoming, received) in zip(observations, listing) {
             let path = incoming.remotePath().precomposedStringWithCanonicalMapping
-            guard let owner = ownersByPath[path],
-                  owner.ocId != incoming.ocId,
-                  owner.hasPendingUpload,
+            guard let owner = ownersByPath[path] else { continue }
+            // A hidden original still occupies the server name it shares with its local copy.
+            let originalOccupiesCopyName = owner.isPendingConflictCopy && received.ocId == owner.ocId
+            let differentItem = incoming.ocId != owner.ocId && !discardedOriginalIds.contains(received.ocId)
+            guard originalOccupiesCopyName || differentItem,
+                  owner.hasPendingUpload || owner.status == Status.uploadError.rawValue,
                   canCreateConflictCopy,
                   let readStartedAt,
                   incoming.serverUrl.precomposedStringWithCanonicalMapping == parentPath.precomposedStringWithCanonicalMapping,
                   !received.ocId.isEmpty,
-                  !withheld.contains(incoming.ocId),
                   !owner.directory,
                   !owner.isUpload,
                   !hasActiveItemModification(ocId: owner.ocId),
                   !isStaleConflictListing(for: owner, readStartedAt: readStartedAt),
                   owner.syncTime <= readStartedAt,
-                  isWorkingSetPendingUpload(owner)
+                  isWorkingSetUploadLocation(owner)
             else { continue }
 
             if reservedNames.isEmpty {
@@ -1490,9 +1505,12 @@ public final class FilesDatabaseManager: Sendable {
             copy.lockToken = nil
             copy.session = nil
             copy.status = Status.uploadConflictCopy.rawValue
+            copy.uploaded = false
             copy.syncTime = Date()
             copies[owner.ocId] = copy.metadata
-            predecessors[incoming.ocId, default: []].insert(owner.ocId)
+            if differentItem {
+                predecessors[incoming.ocId, default: []].insert(owner.ocId)
+            }
             if observedById.removeValue(forKey: owner.ocId) != nil {
                 discardedOriginalIds.insert(owner.ocId)
             }
@@ -1500,12 +1518,18 @@ public final class FilesDatabaseManager: Sendable {
 
         var moves = Set(copies.keys)
         for (ocId, incoming) in observedById where !withheld.contains(ocId) {
-            guard let existing = existingById[ocId],
-                  existing.account == account,
-                  !existing.deleted,
-                  !existing.hasSameLocation(as: incoming)
-            else { continue }
-            ownersByPath[existing.remotePath().precomposedStringWithCanonicalMapping] = existing
+            guard let existing = existingById[ocId], existing.account == account else { continue }
+            let failedBeforeListing = canMoveFailedDownload(existing, readStartedAt: readStartedAt)
+            if existing.deleted {
+                // A source listing may have tombstoned the failed download before this folder listed its new address.
+                if failedBeforeListing, !fetchingDirectoryContents {
+                    moves.insert(ocId)
+                }
+                continue
+            }
+            guard !existing.hasSameLocation(as: incoming) else { continue }
+            let previousPath = existing.remotePath().precomposedStringWithCanonicalMapping
+            ownersByPath[previousPath] = existing
             if isStaleConflictListing(for: existing, readStartedAt: readStartedAt) {
                 continue
             }
@@ -1525,17 +1549,18 @@ public final class FilesDatabaseManager: Sendable {
                     withheld.insert(ocId)
                 }
             } else {
-                let sameFolder = existing.serverUrl == incoming.serverUrl
-                if sameFolder,
-                   fetchingDirectoryContents || presentsDownloadRenames,
-                   existing.status == Status.downloadError.rawValue,
-                   readStartedAt.map({ existing.syncTime <= $0 }) == true
-                {
-                    continue
+                if failedBeforeListing {
+                    let sameFolder = existing.serverUrl == incoming.serverUrl
+                    let oldNameStillFree = observedPaths[previousPath] == nil
+                    if sameFolder, fetchingDirectoryContents || (presentsDownloadRenames && oldNameStillFree) {
+                        continue
+                    }
+                    guard !fetchingDirectoryContents else { throw NKError.staleRemoteRead }
+                } else {
+                    guard canRefreshFromListing(existing, readStartedAt: readStartedAt),
+                          readStartedAt.map({ existing.syncTime <= $0 }) != false
+                    else { throw NKError.staleRemoteRead }
                 }
-                guard canRefreshFromListing(existing, readStartedAt: readStartedAt),
-                      readStartedAt.map({ existing.syncTime <= $0 }) != false
-                else { throw NKError.staleRemoteRead }
                 moves.insert(ocId)
             }
         }
@@ -1549,11 +1574,17 @@ public final class FilesDatabaseManager: Sendable {
                 continue
             }
             let protectsDescendant = try owner.directory && containsPendingUpload(below: path, account: account, in: db)
-            if owner.hasPendingUpload || protectsDescendant {
-                if target?.ocId == ocId { throw NKError.staleRemoteRead }
+            if owner.hasPendingUpload || owner.status == Status.uploadError.rawValue || protectsDescendant {
+                if target?.ocId == ocId {
+                    throw NKError.staleRemoteRead
+                }
                 withheld.insert(ocId)
             } else if withheld.contains(owner.ocId) || !owner.directory || !incoming.directory {
-                if owner.status != Status.normal.rawValue { throw NKError.staleRemoteRead }
+                if owner.status != Status.normal.rawValue {
+                    guard !fetchingDirectoryContents, canMoveFailedDownload(owner, readStartedAt: readStartedAt) else {
+                        throw NKError.staleRemoteRead
+                    }
+                }
             }
         }
 
@@ -1565,7 +1596,9 @@ public final class FilesDatabaseManager: Sendable {
                 pending.append(dependent)
             }
         }
-        if let target, withheld.contains(target.ocId) { throw NKError.staleRemoteRead }
+        if let target, withheld.contains(target.ocId) {
+            throw NKError.staleRemoteRead
+        }
         let parentHasPendingUploads = try containsPendingUpload(below: parentPath, account: account, in: db)
         return (
             moves,
@@ -1903,7 +1936,7 @@ public final class FilesDatabaseManager: Sendable {
                 return try self.writeTransaction(in: db, durability: .full) { db in
                     guard !isCancelled() else { throw CancellationError() }
 
-                    if try self.pendingUploadOccupyingLocation(of: received, in: db) != nil {
+                    if try self.localTransferOccupyingLocation(of: received, in: db) != nil {
                         throw NKError.staleRemoteRead
                     }
                     let existing = try self.itemMetadata(ocId: received.ocId, in: db)
@@ -2091,7 +2124,7 @@ public final class FilesDatabaseManager: Sendable {
                 guard !ambiguous else { throw NKError.staleRemoteRead }
                 let claimedCopyIds = try claimedConflictCopyOcIds(account: account.ncKitAccount, in: db)
                 if let target {
-                    guard try pendingUploadOccupyingLocation(of: target, in: db) == nil else { throw NKError.staleRemoteRead }
+                    guard try localTransferOccupyingLocation(of: target, in: db) == nil else { throw NKError.staleRemoteRead }
                     currentItem = target
                     _ = try addItemMetadataPreservingLocalState(
                         target,
@@ -2103,7 +2136,7 @@ public final class FilesDatabaseManager: Sendable {
 
                 let savedChildren = try children.compactMap { child -> SendableItemMetadata? in
                     currentItem = child
-                    if let owner = try pendingUploadOccupyingLocation(of: child, in: db) {
+                    if let owner = try localTransferOccupyingLocation(of: child, includeDownloads: true, in: db) {
                         deferred = true
                         return owner.metadata
                     }
@@ -2152,6 +2185,17 @@ public final class FilesDatabaseManager: Sendable {
 
         if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
             if existing.isPendingConflictCopy, !existing.deleted {
+                noteDeferredChange()
+                return nil
+            }
+            // Keep the existing identity at its recorded address until a complete listing can reconcile the transfer.
+            let awaitsCompleteListing = existing.isDownload
+                || existing.status == Status.downloadError.rawValue
+                || (existing.status == Status.uploadError.rawValue && existing.uploaded)
+            if !existing.deleted,
+               awaitsCompleteListing,
+               !existing.hasSameLocation(as: metadata)
+            {
                 noteDeferredChange()
                 return nil
             }

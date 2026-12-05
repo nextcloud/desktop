@@ -21,8 +21,7 @@ extension FilesDatabaseManager {
     ///
     /// Call this inside the caller's transaction.
     ///
-    /// In-flight rows (whose ``ItemMetadata/status`` is not ``Status/normal``)
-    /// and lock files of local origin are skipped: soft-deleting an
+    /// Transfers and lock files of local origin are skipped: soft-deleting an
     /// in-flight row would yank the file out from under a pending
     /// `NSURLSession` task, and lock files of local origin must mirror the
     /// existing exclusion in the materialised-deletions code path.
@@ -39,6 +38,7 @@ extension FilesDatabaseManager {
     ///     surfaces through ``pendingWorkingSetChanges(since:)``.
     ///   - preservingOcIds: Live occupants moving elsewhere in the same transaction.
     ///   - rejectInFlightEvictions: Reject a listing if an in-flight occupant cannot be moved.
+    ///   - failedDownloadsReadStartedAt: A complete listing may replace a failed download older than its request.
     ///
     /// - Returns: The `ocId` values of rows that were soft-deleted.
     ///
@@ -48,7 +48,8 @@ extension FilesDatabaseManager {
         in db: Database,
         now: Date = Date(),
         preservingOcIds: Set<String> = [],
-        rejectInFlightEvictions: Bool = false
+        rejectInFlightEvictions: Bool = false,
+        failedDownloadsReadStartedAt: Date? = nil
     ) throws -> [String] {
         // A lock file created by the local OS should never trigger eviction:
         // it is not authoritative about the server-side state at its logical
@@ -81,7 +82,9 @@ extension FilesDatabaseManager {
         var evicted: [String] = []
 
         for candidate in candidates where !preservingOcIds.contains(candidate.ocId) {
-            if candidate.status != Status.normal.rawValue {
+            let failedBeforeListing = candidate.status == Status.downloadError.rawValue
+                && failedDownloadsReadStartedAt.map { candidate.syncTime <= $0 } == true
+            if candidate.status != Status.normal.rawValue, !failedBeforeListing {
                 if rejectInFlightEvictions {
                     throw NKError.staleRemoteRead
                 }

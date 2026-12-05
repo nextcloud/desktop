@@ -1033,6 +1033,74 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-v3")
     }
 
+    @Test(arguments: [false, true])
+    func aReconciledUploadRejectionDoesNotBlockAReplacement(paged: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect(reported == nil)
+        #expect(error != nil)
+        let waiting = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(waiting.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(waiting.hasPendingUpload)
+
+        let first = await readFolder()
+        #expect(first.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(rejected.status == Status.uploadError.rawValue)
+        #expect(rejected.uploaded)
+        #expect(!rejected.hasPendingUpload)
+
+        let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+        if paged {
+            file.move(to: folder, renamingTo: "moved.txt")
+        } else {
+            folder.removeChild(file)
+        }
+        replacement.parent = folder
+        folder.children.insert(replacement, at: 0)
+
+        let directRead = await Enumerator.readServerUrl(
+            original.remotePath(),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+        #expect(directRead.error == .staleRemoteRead)
+        #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+
+        if paged {
+            remote.pagination = true
+            for pageIndex in 0 ... 1 {
+                let page = await Enumerator.readServerUrl(
+                    folder.remotePath,
+                    pageSettings: (page: nil, index: pageIndex, size: 2),
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: manager,
+                    log: FileProviderLogMock()
+                )
+                #expect(page.error == nil)
+                #expect(page.changes?.hasDeferredRemoteChanges == true)
+                #expect(page.metadatas?.map(\.ocId) == (pageIndex == 0 ? [original.ocId] : []))
+            }
+            #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+        }
+
+        let second = await readFolder()
+        #expect(second.error == nil)
+        let copy = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(copy.isPendingConflictCopy)
+        #expect(copy.hasPendingUpload)
+        #expect(manager.itemMetadata(ocId: replacement.identifier)?.fileName == original.fileName)
+    }
+
     @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))

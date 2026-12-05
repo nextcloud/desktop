@@ -191,6 +191,7 @@ extension Enumerator {
             let deferredThisPage = readResult.changes?.hasDeferredRemoteChanges == true
             let hasDeferredRemoteChanges = cursor.hasDeferredRemoteChanges || deferredThisPage
             if deferredThisPage {
+                forgetReconciledAncestors(includingDirectory: true)
                 changeNotificationInterface?.notifyChange()
             }
             guard !isCancelled(), startsListing || storesDirectoryAtListedPath() else {
@@ -551,13 +552,14 @@ extension Enumerator {
     /// Forget the reconciled states of the ancestors of a directory visited for the first time, unless its own listing reconciled it.
     ///
     /// The visit brings the directory's subtree into the scope of the working-set scan, so an ancestor reconciled while the subtree was out of it no longer covers everything below. A listing which stops after its first page, as when the system does not ask for the next one, would otherwise leave the scan skipping the ancestors and never reading the rest.
+    /// Deferred pages also forget the directory itself so a complete listing can reconcile their conflicts.
     ///
-    private func forgetReconciledAncestors() {
+    private func forgetReconciledAncestors(includingDirectory: Bool = false) {
         guard !enumeratingSystemIdentifier, let directory = dbManager.itemMetadata(enumeratedItemIdentifier) else {
             return
         }
 
-        var ancestorOcIds = Set<String>()
+        var ancestorOcIds: Set<String> = includingDirectory ? [directory.ocId] : []
         var ancestor = storedParent(of: directory)
 
         while let current = ancestor, current.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue, ancestorOcIds.insert(current.ocId).inserted {
