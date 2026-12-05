@@ -47,6 +47,10 @@ struct RemoteReadResult {
     ///
     var listedRemoteState: String?
 
+    var pendingListing: WorkingSetPendingListing?
+    var canonicalDirectoriesForFilteredMounts: [SendableItemMetadata] = []
+    var readStartedAt: Date?
+
     init(
         metadatas: [SendableItemMetadata]? = nil,
         changes: ChangeSet? = nil,

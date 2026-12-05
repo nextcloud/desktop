@@ -4,6 +4,7 @@
 @preconcurrency import FileProvider
 import Foundation
 import GRDB
+import NextcloudKit
 
 public extension FilesDatabaseManager {
     private func fullServerPathUrl(for metadata: any ItemMetadata) -> String {
@@ -296,8 +297,18 @@ public extension FilesDatabaseManager {
     ///   - listingStart: When the listing's first page was requested.
     /// - Returns: The rows as they were before, or `nil` when the write fails.
     ///
-    func deleteChildrenNotListed(of directoryServerUrl: String, account: String, since listingStart: Date) -> [SendableItemMetadata]? {
+    func deleteChildrenNotListed(
+        of directoryServerUrl: String,
+        account: String,
+        since listingStart: Date,
+        expectedDirectoryOcId: String? = nil,
+        isCancelled: @Sendable @escaping () -> Bool = { false }
+    ) -> [SendableItemMetadata]? {
         write("Could not tombstone the children a paginated listing no longer returns.", [.url: directoryServerUrl], durability: .relaxed) { db in
+            guard !isCancelled() else { throw CancellationError() }
+            if let expectedDirectoryOcId {
+                try checkLiveListingDirectory(ocId: expectedDirectoryOcId, path: directoryServerUrl, in: db)
+            }
             let missing = try ItemMetadataRecord
                 .filter(ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue)
                 .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
@@ -319,6 +330,7 @@ public extension FilesDatabaseManager {
                 logger.debug("Tombstoned a child a paginated listing did not return.", [.item: row.ocId, .name: row.fileName])
             }
 
+            guard !isCancelled() else { throw CancellationError() }
             return deleted
         }
     }
@@ -335,6 +347,50 @@ public extension FilesDatabaseManager {
 extension FilesDatabaseManager {
     /// The character between a parked directory's name and its identifier in its holding name, doubled when the directory was already deleted.
     static let holdingNameSeparator = "\u{1}"
+
+    func checkLiveListingDirectory(
+        ocId: String,
+        path: String,
+        allowingTombstoneAtReadStart readStartedAt: Date? = nil,
+        in db: Database
+    ) throws {
+        guard ocId != NSFileProviderItemIdentifier.rootContainer.rawValue else { return }
+        guard let directory = try directoryMetadata(ocId: ocId, in: db),
+              !directory.deleted || readStartedAt.map({ directory.syncTime <= $0 }) == true,
+              directory.account == account.ncKitAccount,
+              directory.hasSameRemotePath(as: path)
+        else { throw NKError.staleRemoteRead }
+    }
+
+    func pendingConflictCopiesForEnumeration(
+        of ocId: String,
+        at path: String,
+        after lastCopyOcId: String,
+        listingStartedAt: Date,
+        limit: Int
+    ) throws -> [SendableItemMetadata] {
+        try writer.read { db in
+            try checkLiveListingDirectory(ocId: ocId, path: path, in: db)
+            let columns = ItemMetadataRecord.Columns.self
+            let paths = account.davResponseForms(of: path).map(\.precomposedStringWithCanonicalMapping)
+            let copies = ItemMetadataRecord.filter(
+                columns.account == account.ncKitAccount
+                    && paths.contains(columns.normalizedServerUrl)
+                    && columns.status == Status.uploadConflictCopy.rawValue
+                    && columns.deleted == false
+            )
+            // The same ID may already have reached Finder in a DAV page before it became a conflict copy.
+            guard try copies.filter(ItemMetadataRecord.syncedAfter(listingStartedAt)).isEmpty(db) else {
+                throw NKError.staleRemoteRead
+            }
+            return try copies
+                .filter(columns.ocId > lastCopyOcId)
+                .order(columns.ocId)
+                .limit(limit)
+                .fetchRecords(db, logger: logger)
+                .map(\.metadata)
+        }
+    }
 
     func directoryMetadata(ocId: String, in db: Database) throws -> ItemMetadataRecord? {
         try ItemMetadataRecord
