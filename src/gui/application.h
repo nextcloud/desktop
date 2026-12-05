@@ -126,7 +126,7 @@ protected Q_SLOTS:
     void slotCleanup();
     void slotAccountStateAdded(OCC::AccountState *accountState);
     void slotAccountStateRemoved(OCC::AccountState *accountState);
-    void slotSystemOnlineConfigurationChanged();
+    void slotSystemOnlineConfigurationChanged(QNetworkInformation::Reachability reachability);
     void slotGuiIsShowingSettings();
 
 private:
