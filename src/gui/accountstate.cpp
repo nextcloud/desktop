@@ -610,7 +610,7 @@ void AccountState::checkConnection(const bool skipRetryBackoff)
     if (currentState != AccountState::SignedOut && currentState != AccountState::ConfigurationError && currentState != AccountState::AskingCredentials
         && !pushKeepsAccountConnected) {
         checkConnectivity();
-    } else if (currentState == AccountState::SignedOut && lastConnectionStatus() == AccountState::ConnectionStatus::SslError) {
+    } else if (!skipRetryBackoff && currentState == AccountState::SignedOut && lastConnectionStatus() == AccountState::ConnectionStatus::SslError) {
         qCWarning(lcAccountState()) << "Account is signed out due to SSL Handshake error. Going to perform a sign-in attempt...";
         trySignIn();
     }

@@ -156,6 +156,32 @@ private Q_SLOTS:
         QCOMPARE(accountState->checkConnectivityCount, initialChecks + 1);
     }
 
+    void pendingNetworkRetryDoesNotSignInAfterSslError()
+    {
+        const auto accountState = QExplicitlySharedDataPointer(new ConnectivityCountingAccountState(Account::create()));
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        accountState->failConnectivityCheck();
+        QCOMPARE(accountState->state(), AccountState::NetworkError);
+        const auto initialChecks = accountState->checkConnectivityCount;
+        auto validator = std::make_unique<ConnectionValidator>(AccountStatePtr(accountState.data()), QStringList{});
+        accountState->_connectionValidator = validator.get();
+
+        accountState->systemOnlineConfigurationChanged();
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        QCOMPARE(accountState->checkConnectivityCount, initialChecks);
+
+        accountState->slotConnectionValidatorResult(ConnectionValidator::SslError, {});
+        QCOMPARE(accountState->state(), AccountState::SignedOut);
+        validator.reset();
+
+        QVERIFY(QMetaObject::invokeMethod(accountState.data(), "slotCheckConnection"));
+        QCOMPARE(accountState->state(), AccountState::SignedOut);
+
+        QCoreApplication::sendPostedEvents(accountState.data(), QEvent::MetaCall);
+        QCOMPARE(accountState->state(), AccountState::SignedOut);
+        QCOMPARE(accountState->checkConnectivityCount, initialChecks);
+    }
+
     void connectedAccountWithReadyPushSkipsPeriodicCheck()
     {
         FakeWebSocketServer fakeServer(webSocketPort);
