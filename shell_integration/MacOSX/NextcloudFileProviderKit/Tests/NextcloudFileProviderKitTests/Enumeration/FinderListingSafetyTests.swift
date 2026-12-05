@@ -321,14 +321,14 @@ struct FinderListingSafetyTests {
             #expect(observer.items.isEmpty)
         }
         defer { staleRead.cancel() }
-        let requested: Void? = try await nextTestValue(from: entered)
+        let requested: Void? = try await nextTestValue(from: entered, timeout: progressCancellationTimeout)
         _ = try #require(requested)
         let current = MockEnumerationObserver(enumerator: enumerator)
         try await current.enumerateItems()
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
         file.versionIdentifier = "stale-response"
         releaseContinuation.yield(())
-        try await testTaskValue(of: staleRead)
+        try await testTaskValue(of: staleRead, timeout: progressCancellationTimeout)
         #expect(manager.itemMetadata(ocId: file.identifier) == stored)
         #expect(current.items.map(\.itemIdentifier.rawValue) == [file.identifier])
     }
