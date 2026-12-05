@@ -93,6 +93,13 @@ void unregisterShellExtensions()
     }
 }
 
+// Only a cloud files placeholder carries a cloud reparse tag. The sparse attribute alone is also
+// found on regular files that hold their own data, like disk images and some downloads.
+bool hasCloudReparseTag(DWORD fileAttributes, DWORD reparseTag)
+{
+    const auto hasReparsePoint = (fileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    return hasReparsePoint && (reparseTag & ~IO_REPARSE_TAG_CLOUD_MASK) == (IO_REPARSE_TAG_CLOUD & ~IO_REPARSE_TAG_CLOUD_MASK);
+}
 }
 
 namespace OCC
@@ -278,8 +285,29 @@ bool VfsCfApi::needsMetadataUpdate(const SyncFileItem &item)
 
 bool VfsCfApi::isDehydratedPlaceholder(const QString &filePath)
 {
-    const auto path = QDir::toNativeSeparators(filePath);
-    return cfapi::isSparseFile(path);
+    const auto path = FileSystem::longWinPath(filePath).toStdWString();
+    // Opening the reparse point itself with attribute access only never triggers a hydration
+    const auto handle = CreateFileW(path.c_str(),
+                                    FILE_READ_ATTRIBUTES,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr,
+                                    OPEN_EXISTING,
+                                    FILE_FLAG_OPEN_REPARSE_POINT,
+                                    nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const auto file = cfapi::FileHandle{handle, [](HANDLE handleToClose) {
+                                            CloseHandle(handleToClose);
+                                        }};
+
+    auto tagInfo = FILE_ATTRIBUTE_TAG_INFO{};
+    if (!GetFileInformationByHandleEx(file.get(), FileAttributeTagInfo, &tagInfo, sizeof(tagInfo))) {
+        return false;
+    }
+
+    const auto isSparseFile = (tagInfo.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) != 0;
+    return isSparseFile && cfapi::hasCloudReparseTag(tagInfo.FileAttributes, tagInfo.ReparseTag);
 }
 
 bool VfsCfApi::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
@@ -290,8 +318,7 @@ bool VfsCfApi::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
     const auto isSparseFile = (ffd->dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) != 0;
     const auto isPinned = (ffd->dwFileAttributes & FILE_ATTRIBUTE_PINNED) != 0;
     const auto isUnpinned = (ffd->dwFileAttributes & FILE_ATTRIBUTE_UNPINNED) != 0;
-    const auto hasReparsePoint = (ffd->dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-    const auto hasCloudTag = hasReparsePoint && (ffd->dwReserved0 & ~IO_REPARSE_TAG_CLOUD_MASK) == (IO_REPARSE_TAG_CLOUD & ~IO_REPARSE_TAG_CLOUD_MASK);
+    const auto hasCloudTag = cfapi::hasCloudReparseTag(ffd->dwFileAttributes, ffd->dwReserved0);
 
     const auto isExcludeFile = !isDirectory && FileSystem::isExcludeFile(stat->path);
 
@@ -323,6 +350,9 @@ bool VfsCfApi::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
 
             return true;
         }
+        return false;
+    } else if (isSparseFile && !hasCloudTag) {
+        // A sparse regular file holds its own data, only a sparse placeholder is dehydrated
         return false;
     } else if (isSparseFile && isPinned) {
         stat->type = ItemTypeVirtualFileDownload;

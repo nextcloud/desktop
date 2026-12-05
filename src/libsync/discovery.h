@@ -179,8 +179,12 @@ private:
     void processFileConflict(const SyncFileItemPtr &item, PathTuple, const LocalInfo &, const RemoteInfo &, const SyncJournalFileRecord &);
 
     /// processFile helper for common final processing
-    void processFileFinalize(const SyncFileItemPtr &item, PathTuple, bool recurse, QueryMode recurseQueryLocal, QueryMode recurseQueryServer);
-
+    void processFileFinalize(const SyncFileItemPtr &item,
+                             PathTuple,
+                             bool recurse,
+                             QueryMode recurseQueryLocal,
+                             QueryMode recurseQueryServer,
+                             bool removeDirectoryIfEmpty = false);
 
     /** Checks the permission for this item, if needed, change the item to a restoration item.
      * @return false indicate that this is an error and if it is a directory, one should not recurse
@@ -300,6 +304,7 @@ private:
     PathTuple _currentFolder;
     bool _childModified = false; // the directory contains modified item what would prevent deletion
     bool _childIgnored = false; // The directory contains ignored item that would prevent deletion
+    bool _removeIfEmpty = false; // A local virtual directory without db record: wiped when nothing is in it
     PinState _pinState = PinState::Unspecified; // The directory's pin-state, see computePinState()
     bool _isInsideEncryptedTree = false; // this directory is encrypted or is within the tree of directories with root directory encrypted
 

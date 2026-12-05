@@ -18,6 +18,8 @@
 
 #include <QtTest>
 
+#include <winioctl.h>
+
 using namespace Qt::StringLiterals;
 
 namespace cfapi {
@@ -87,6 +89,24 @@ CF_PLACEHOLDER_STATE placeholderState(const QString &path)
     }
     FindClose(handle);
     return CfGetPlaceholderStateFromAttributeTag(findData.dwFileAttributes, findData.dwReserved0);
+}
+
+bool setSparse(const QString &path)
+{
+    const auto handle = CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(path).utf16()),
+                                    GENERIC_READ | GENERIC_WRITE,
+                                    0,
+                                    nullptr,
+                                    OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL,
+                                    nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    auto bytesReturned = DWORD{0};
+    const auto result = DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &bytesReturned, nullptr);
+    CloseHandle(handle);
+    return result != FALSE;
 }
 
 void triggerDownload(FakeFolder &folder, const QByteArray &path)
@@ -440,6 +460,35 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QVERIFY(fakeFolder.remoteModifier().find("new"));
         QCOMPARE(completeSpy.findItem("new")->_instruction, CSYNC_INSTRUCTION_NEW);
+    }
+
+    void testSparseRegularFileIsUploaded()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        auto vfs = setupVfs(fakeFolder);
+        ItemCompletedSpy completeSpy(fakeFolder);
+
+        fakeFolder.remoteModifier().insert("placeholder");
+        QVERIFY(fakeFolder.syncOnce());
+        CFVERIFY_VIRTUAL(fakeFolder, "placeholder");
+        QVERIFY(vfs->isDehydratedPlaceholder(fakeFolder.localPath() + "placeholder"));
+
+        // Disk images and some downloads are sparse files, but they hold their own data
+        constexpr auto fileSize = qint64{64};
+        fakeFolder.localModifier().insert("disk.img", fileSize);
+        QVERIFY(setSparse(fakeFolder.localPath() + "disk.img"));
+        QVERIFY(cfapi::isSparseFile(fakeFolder.localPath() + "disk.img"));
+        QVERIFY(!vfs->isDehydratedPlaceholder(fakeFolder.localPath() + "disk.img"));
+        completeSpy.clear();
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        const auto item = completeSpy.findItem("disk.img");
+        QCOMPARE(item->_instruction, CSYNC_INSTRUCTION_NEW);
+        QCOMPARE(item->_direction, SyncFileItem::Up);
+        QCOMPARE(QFileInfo(fakeFolder.localPath() + "disk.img").size(), fileSize);
+        QVERIFY(fakeFolder.remoteModifier().find("disk.img"));
+        QCOMPARE(fakeFolder.remoteModifier().find("disk.img")->size, fileSize);
     }
 
     void testOnlineOnlyVirtualDirectoryRename()

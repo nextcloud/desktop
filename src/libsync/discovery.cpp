@@ -155,6 +155,13 @@ void ProcessDirectoryJob::process()
     for (auto &e : _localNormalQueryEntries) {
         entries[e.name].localEntry = e;
     }
+    // Only a directory that was actually listed is known to be empty
+    if (_removeIfEmpty && _queryLocal == NormalQuery && entries.empty()) {
+        qCWarning(lcDisco) << "Wiping empty virtual directory without db entry for" << _currentFolder._local;
+        _dirItem->_instruction = CSYNC_INSTRUCTION_REMOVE;
+        _dirItem->_direction = SyncFileItem::Down;
+        _dirItem->_type = ItemTypeVirtualDirectory;
+    }
     if (isVfsWithSuffix()) {
         // For vfs-suffix the local data for suffixed files should usually be associated
         // with the non-suffixed name. Unless both names exist locally or there's
@@ -1311,6 +1318,9 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
 
     _childModified |= serverModified;
 
+    // Set for a local virtual directory without a db record: removed only if its listing is empty
+    auto removeDirectoryIfEmpty = false;
+
     auto finalize = [&] {
         bool recurse = item->isDirectory() || localEntry.isDirectory || serverEntry.isDirectory;
         // Even if we have a local directory: If the remote is a file that's propagated as a
@@ -1394,7 +1404,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         if (item->isDirectory() && serverEntry.isValid() && dbEntry.isValid() && serverEntry.etag == dbEntry._etag && serverEntry.remotePerm == dbEntry._remotePerm) {
             recurseQueryServer = ParentNotChanged;
         }
-        processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
+        processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer, removeDirectoryIfEmpty);
     };
 
     if (localEntry.type == ItemTypeSkipError) {
@@ -1758,19 +1768,13 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             Q_ASSERT(item->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::NotEncrypted);
         }
         if (isStaleVirtualDirectory && !isMove) {
-            // A virtual directory without a database record is a stale placeholder.
-            // A newly created local directory is not a virtual directory, so it can
-            // still follow the normal local-new path below.
-            qCWarning(lcDisco) << "Wiping virtual directory without db entry for" << path._local;
-            item->_instruction = CSYNC_INSTRUCTION_REMOVE;
-            item->_direction = SyncFileItem::Down;
-            item->_type = ItemTypeVirtualDirectory;
-#if defined NEXTCLOUD_DEV
-            qCDebug(lcDisco()) << "type:" << item->_type << "name:" << item->_file;
-#endif
-        } else {
-            postProcessLocalNew();
+            // A virtual directory without a database record can be a stale placeholder, but also
+            // a folder moved or copied in from another cloud provider, or a placeholder the user
+            // put files into. It is uploaded like a new folder unless its listing shows it is empty.
+            qCInfo(lcDisco) << "Virtual directory without db entry, removing it only if it is empty" << path._local;
+            removeDirectoryIfEmpty = true;
         }
+        postProcessLocalNew();
         finalize();
         return;
     }
@@ -2017,9 +2021,12 @@ void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, Proce
     item->_direction = SyncFileItem::None;
 }
 
-void ProcessDirectoryJob::processFileFinalize(
-    const SyncFileItemPtr &item, PathTuple path, bool recurse,
-    QueryMode recurseQueryLocal, QueryMode recurseQueryServer)
+void ProcessDirectoryJob::processFileFinalize(const SyncFileItemPtr &item,
+                                              PathTuple path,
+                                              bool recurse,
+                                              QueryMode recurseQueryLocal,
+                                              QueryMode recurseQueryServer,
+                                              bool removeDirectoryIfEmpty)
 {
     if (item->isEncrypted() && !_discoveryData->_account->capabilities().clientSideEncryptionAvailable()) {
         item->_instruction = CSyncEnums::CSYNC_INSTRUCTION_IGNORE;
@@ -2134,6 +2141,7 @@ void ProcessDirectoryJob::processFileFinalize(
     if (recurse) {
         auto job = new ProcessDirectoryJob(path, item, recurseQueryLocal, recurseQueryServer, this);
         job->setInsideEncryptedTree(isInsideEncryptedTree() || item->isEncrypted());
+        job->_removeIfEmpty = removeDirectoryIfEmpty;
         if (removed) {
             job->setParent(_discoveryData);
             _discoveryData->_deletedItem[path._original] = item;
