@@ -106,6 +106,8 @@ struct PendingWorkingSetScanTests {
     enum OriginalFolderLocation: CaseIterable {
         case missing
         case replacedWithDirectory
+        case replacedWithFile
+        case unavailable
     }
 
     @Test(arguments: OriginalFolderLocation.allCases)
@@ -129,8 +131,10 @@ struct PendingWorkingSetScanTests {
         )
         try #require(moveError == .success)
 
-        if location == .replacedWithDirectory {
-            _ = add("original", id: "replacement", to: root, directory: true)
+        if location == .replacedWithDirectory || location == .replacedWithFile {
+            _ = add("original", id: "replacement", to: root, directory: location == .replacedWithDirectory)
+        } else if location == .unavailable {
+            remote.enumerateErrorBySuffix[originalPath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
         }
 
         let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
@@ -141,7 +145,7 @@ struct PendingWorkingSetScanTests {
         #expect(stored.session == pending.session)
         #expect(stored.status == pending.status)
         #expect(observer.deletedItemIdentifiers.isEmpty)
-        if location == .missing {
+        if location == .unavailable {
             #expect(stored.remotePath() == originalFile.remotePath())
         } else {
             #expect(stored.remotePath() == file.remotePath)
@@ -189,6 +193,8 @@ struct PendingWorkingSetScanTests {
         let result = try manager.saveWorkingSetListings(
             listings,
             confirmedMissingUploadIds: [],
+            missingDirectoryPaths: [],
+            fileReplacements: [:],
             confirmedMounts: [:],
             isCancelled: { false }
         )
@@ -580,6 +586,124 @@ struct PendingWorkingSetScanTests {
         }
     }
 
+    enum MissingPendingFolder: CaseIterable {
+        case removed
+        case containsUnstartedConflictCopy
+        case containsAcceptedConflictCopy
+        case unavailableBranch
+        case replacedByDirectory
+        case replacedByFile
+    }
+
+    @Test(arguments: MissingPendingFolder.allCases, [false, true])
+    func missingPendingUploadFolderDoesNotBlockVerifiedDeletions(state: MissingPendingFolder, nested: Bool) async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let survivor = nested ? add("survivor", id: "survivor", to: root, directory: true) : root
+        let missingAncestor = add("missing", id: "missing", to: survivor, directory: true)
+        let source = nested ? add("source", id: "source", to: missingAncestor, directory: true) : missingAncestor
+        let pendingFile = add("pending.txt", id: "pending", to: source)
+        let tracked = add("tracked", id: "tracked", to: root, directory: true)
+        let removedFile = add("removed.txt", id: "removed", to: tracked)
+        recordVisit(root, in: manager)
+        recordVisit(survivor, in: manager)
+        recordVisit(missingAncestor, in: manager)
+        recordVisit(source, in: manager)
+        recordVisit(tracked, in: manager)
+        manager.addItemMetadata(removedFile.toItemMetadata(account: account))
+        var pending = rejectedUpload(pendingFile, in: manager)
+        let isReplacement = state == .replacedByDirectory || state == .replacedByFile
+        if state == .containsUnstartedConflictCopy || state == .containsAcceptedConflictCopy {
+            pending.fileName = "pending (conflicted copy).txt"
+            pending.fileNameView = pending.fileName
+            pending.name = pending.fileName
+            pending.status = Status.uploadConflictCopy.rawValue
+            if state == .containsAcceptedConflictCopy {
+                pending.session = UploadRecovery.conflictCopyVerification(digest: "edit-digest", ocId: "accepted-copy").makeSessionIdentifier()
+            }
+            manager.addItemMetadata(pending)
+        }
+        if isReplacement {
+            pending.status = Status.uploadError.rawValue
+            manager.addItemMetadata(pending)
+        }
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        survivor.children.removeAll { $0 === missingAncestor }
+        tracked.children.removeAll()
+        if isReplacement {
+            _ = add(missingAncestor.name, id: "replacement", to: survivor, directory: state == .replacedByDirectory)
+        }
+        if state == .unavailableBranch {
+            let unreadable = add("unavailable", id: "unavailable", to: root, directory: true)
+            remote.enumerateErrorBySuffix[unreadable.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        }
+
+        let observer = try changeObserver(manager: manager, remote: remote)
+        try await observer.enumerateChanges()
+        #expect(observer.deletedItemIdentifiers.contains(.init(removedFile.identifier)))
+        #expect(!observer.deletedItemIdentifiers.contains(.init(missingAncestor.identifier)))
+        let initial = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(!initial.deleted)
+        if state == .unavailableBranch || state == .containsAcceptedConflictCopy {
+            #expect(initial == pending)
+            return
+        }
+
+        let recoveryObserver: MockChangeObserver
+        if initial.serverUrl == pending.serverUrl {
+            #expect(manager.itemMetadata(ocId: "replacement") == nil)
+            recoveryObserver = try changeObserver(manager: manager, remote: remote)
+            try await recoveryObserver.enumerateChanges(from: observer.finishes.last?.anchor)
+        } else {
+            recoveryObserver = observer
+        }
+        #expect(!recoveryObserver.deletedItemIdentifiers.contains(.init(missingAncestor.identifier)))
+        #expect(manager.itemMetadata(ocId: "replacement") == nil)
+        let recovered = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(recovered.isPendingConflictCopy)
+        #expect(recovered.serverUrl == survivor.remotePath)
+        #expect(recovered.fileName == "pending (conflicted copy).txt")
+        let reported = recoveryObserver.changedItems.first { $0.itemIdentifier == .init(pending.ocId) }
+        let parent: NSFileProviderItemIdentifier = nested ? .init(survivor.identifier) : .rootContainer
+        #expect(reported?.parentItemIdentifier == parent)
+
+        let next = try changeObserver(manager: manager, remote: remote)
+        try await next.enumerateChanges(from: recoveryObserver.finishes.last?.anchor)
+        #expect(next.deletedItemIdentifiers.contains(.init(missingAncestor.identifier)))
+        #expect(manager.itemMetadata(ocId: pending.ocId) == recovered)
+        if isReplacement {
+            #expect(next.changedItems.contains { $0.itemIdentifier == .init("replacement") })
+        }
+    }
+
+    @Test func searchFindsPendingEditMovedOutOfAMissingFolder() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let source = add("source", id: "source", to: root, directory: true)
+        let pendingFile = add("pending.txt", id: "pending", to: source)
+        let destination = add("unvisited", id: "unvisited", to: root, directory: true)
+        recordVisit(root, in: manager)
+        recordVisit(source, in: manager)
+        let pending = rejectedUpload(pendingFile, in: manager)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let (_, _, error) = await remote.move(
+            remotePathSource: pending.remotePath(),
+            remotePathDestination: destination.remotePath + "/" + pendingFile.name,
+            account: account
+        )
+        try #require(error == .success)
+        root.children.removeAll { $0 === source }
+
+        let observer = try changeObserver(manager: manager, remote: remote)
+        try await observer.enumerateChanges()
+
+        let stored = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(stored.remotePath() == pendingFile.remotePath)
+        #expect(!stored.isPendingConflictCopy)
+        #expect(!stored.deleted)
+        #expect(observer.changedItems.contains { $0.itemIdentifier == .init(pending.ocId) })
+    }
+
     @Test(arguments: [true, false])
     func collisionProofCoversTheCanonicalFolderOfAFilteredMount(movesDuringSearch: Bool) async throws {
         let manager = DatabaseTestSuites.makeManager(account: account)
@@ -671,6 +795,62 @@ struct PendingWorkingSetScanTests {
 
     private func changeObserver(manager: FilesDatabaseManager, remote: MockRemoteInterface) throws -> MockChangeObserver {
         MockChangeObserver(enumerator: try workingSetEnumerator(manager: manager, remote: remote))
+    }
+
+    @Test func slowUnavailableUploadSourceDoesNotStarveASeparateMove() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let slowSource = add("a-slow", id: "slow-source", to: root, directory: true)
+        let fastSource = add("z-fast", id: "fast-source", to: root, directory: true)
+        let slowDestination = add("slow-destination", id: "slow-destination", to: root, directory: true)
+        let fastDestination = add("fast-destination", id: "fast-destination", to: root, directory: true)
+        let slowFile = add("slow.txt", id: "a-slow", to: slowSource)
+        let fastFile = add("fast.txt", id: "z-fast", to: fastSource)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        for folder in [root, slowSource, fastSource, slowDestination, fastDestination] {
+            recordVisit(folder, in: manager)
+        }
+        let oldSlowPath = slowFile.remotePath
+        let moves = [(slowFile, slowDestination), (fastFile, fastDestination)]
+        for (file, destination) in moves {
+            var metadata = file.toItemMetadata(account: account)
+            metadata.status = Status.uploadError.rawValue
+            metadata.uploaded = false
+            manager.addItemMetadata(metadata)
+            let (_, _, error) = await remote.move(
+                remotePathSource: file.remotePath,
+                remotePathDestination: destination.remotePath + "/" + file.name,
+                account: account
+            )
+            try #require(error == .success)
+        }
+        root.children.removeAll { $0 === slowSource || $0 === fastSource }
+        remote.enumerateErrorBySuffix[slowSource.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        remote.enumerateLatencyBySuffix[slowSource.remotePath] = .seconds(2)
+        let checkedPaths = OSAllocatedUnfairLock(initialState: [String]())
+        remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            guard depth == .target, path == slowSource.remotePath || path == fastSource.remotePath else { return }
+            checkedPaths.withLock { $0.append(path) }
+        }
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            scanLimits: WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1),
+            log: FileProviderLogMock()
+        )
+
+        let initial = await enumerator.scanMaterialisedItemsForRemoteChanges()
+        #expect(initial.stoppedAtDeadline)
+        #expect(checkedPaths.withLock { $0 } == [slowSource.remotePath])
+        #expect(initial.deleted.isEmpty)
+
+        let next = await enumerator.scanMaterialisedItemsForRemoteChanges()
+        #expect(next.deleted.isEmpty)
+        #expect(checkedPaths.withLock { $0 }.contains(fastSource.remotePath))
+        #expect(manager.itemMetadata(ocId: fastFile.identifier)?.remotePath() == fastFile.remotePath)
+        #expect(manager.itemMetadata(ocId: slowFile.identifier)?.remotePath() == oldSlowPath)
     }
 
     @Test func resumesIdentitySearchBeforeTheSlowSourceConsumesTheNextBudget() async throws {

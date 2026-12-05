@@ -66,6 +66,7 @@ struct WorkingSetScanState {
     var pendingUploads: [SendableItemMetadata] = []
     var pendingSearchKeys: Set<WorkingSetPendingUploadSearchKey> = []
     var pendingSearchIds: Set<String> = []
+    var pendingSourceParents: [String: String] = [:]
     var pendingSearchSourcePaths: Set<String> = []
     var pendingCoverageBefore: [String: WorkingSetScanProgress.CoveredDirectory] = [:]
     var pendingCoverage: [String: WorkingSetScanProgress.CoveredDirectory] = [:]
@@ -78,6 +79,8 @@ struct WorkingSetScanState {
     var pendingListings: [WorkingSetPendingListing] = []
     var pendingListingChains: [String: [String]] = [:]
     var pendingReconciledStates: [String: String] = [:]
+    var unavailablePendingPaths: Set<String> = []
+    var missingPendingPaths: Set<String> = []
     var predecessors: [String: Set<String>] = [:]
 
     private var pendingPathsReachedBefore: Set<String> = []
@@ -117,6 +120,7 @@ struct WorkingSetScanState {
         subtree.pendingUploads = pendingUploads
         subtree.pendingSearchKeys = pendingSearchKeys
         subtree.pendingSearchIds = pendingSearchIds
+        subtree.pendingSourceParents = pendingSourceParents
         subtree.pendingSearchSourcePaths = pendingSearchSourcePaths
         subtree.pendingCoverageBefore = pendingCoverageBefore
         subtree.pendingPathsReachedBefore = pendingPathsReachedBefore.union(pendingPathsReached)
@@ -149,6 +153,8 @@ struct WorkingSetScanState {
         filteredMountPaths.merge(subtree.filteredMountPaths) { $0.union($1) }
         pendingListingChains.merge(subtree.pendingListingChains) { earlier, _ in earlier }
         pendingReconciledStates.merge(subtree.pendingReconciledStates) { earlier, _ in earlier }
+        unavailablePendingPaths.formUnion(subtree.unavailablePendingPaths)
+        missingPendingPaths.formUnion(subtree.missingPendingPaths)
         createdAndUpdated.append(contentsOf: subtree.createdAndUpdated)
         survivingOcIds.formUnion(subtree.survivingOcIds)
         missing.append(contentsOf: subtree.missing)

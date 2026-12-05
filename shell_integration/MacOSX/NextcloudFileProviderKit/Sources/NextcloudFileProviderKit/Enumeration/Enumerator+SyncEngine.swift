@@ -482,7 +482,7 @@ extension Enumerator {
             return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
-        if depth == .target, recoveringParentDirectory {
+        if depth == .target, recoveringParentDirectory || isWorkingSetPendingScan {
             guard let received = exactTargetMetadata(in: files, at: serverUrl, account: account) else {
                 return RemoteReadResult(error: .staleRemoteRead)
             }

@@ -194,6 +194,14 @@ extension Enumerator {
         (state.pass, state.coveredBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
         state.pendingUploads = pendingUploads
         let frontier = dbManager.workingSetScanProgress.pendingUploadSearchFrontier
+        let sourceParents = Dictionary(uniqueKeysWithValues: pendingUploads.compactMap { upload -> (String, String)? in
+            guard let parent = dbManager.parentDirectoryMetadataForItem(upload),
+                  parent.directory,
+                  parent.account == upload.account
+            else { return nil }
+            return (upload.ocId, parent.ocId)
+        })
+        state.pendingSourceParents = sourceParents
         let searchingUploads = pendingUploads.filter { upload in
             guard !upload.directory, !upload.isAtHoldingPath else { return false }
             if upload.uploadRecovery?.conflictCopyReceipt?.ocId != nil {
@@ -201,9 +209,11 @@ extension Enumerator {
             }
             return !upload.isUpload
                 && (upload.status == Status.uploadAwaitingReconciliation.rawValue
-                    || frontier.contains(WorkingSetPendingUploadSearchKey(upload)))
+                    || frontier.contains(WorkingSetPendingUploadSearchKey(upload, sourceParentId: sourceParents[upload.ocId])))
         }
-        state.pendingSearchKeys = Set(searchingUploads.map(WorkingSetPendingUploadSearchKey.init))
+        state.pendingSearchKeys = Set(searchingUploads.map {
+            WorkingSetPendingUploadSearchKey($0, sourceParentId: sourceParents[$0.ocId])
+        })
         state.pendingSearchIds = Set(state.pendingSearchKeys.map(\.ocId))
         state.pendingSearchSourcePaths = Set(searchingUploads.map(\.serverUrl))
         state.pendingCoverageBefore = dbManager.workingSetScanProgress.coverageForPendingUploads(state.pendingSearchKeys)
@@ -223,7 +233,7 @@ extension Enumerator {
 
         var storeUnreadable = false
         if !state.pendingUploads.isEmpty {
-            storeUnreadable = await reconcilePendingWorkingSet(coveredTree: coveredTree, state: &state)
+            storeUnreadable = await reconcilePendingWorkingSet(coveredTree: coveredTree, readLimiter: readLimiter, state: &state)
         }
 
         var deletionCandidates: [String: Int] = [:]
@@ -420,6 +430,14 @@ extension Enumerator {
             }
         }
 
+        if let error = readResult.error {
+            if error.isNotFoundError {
+                state.missingPendingPaths.insert(remotePath)
+            } else {
+                state.unavailablePendingPaths.insert(remotePath)
+            }
+        }
+
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
             logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
@@ -479,6 +497,7 @@ extension Enumerator {
 
         let unresolvedMountOcIds = readResult.pendingListing?.unresolvedMountOcIds ?? []
         state.survivingOcIds.formUnion(unresolvedMountOcIds)
+        state.survivingOcIds.formUnion(readResult.pendingListing?.confirmedSiblingMountOcIds ?? [])
         state.stoppedAtDeadline = state.stoppedAtDeadline || readResult.pendingListing?.stoppedAtMountProbeDeadline == true
         let needsPendingCoverage = !state.pendingSearchKeys.isEmpty
         let needsUntrackedListings = !state.pendingSearchIds.isSubset(of: state.survivingOcIds)
@@ -584,6 +603,7 @@ extension Enumerator {
            !state.pendingCoverageIncludesExternalStorage,
            state.filteredMountPaths.isEmpty,
            state.survivingOcIds.isDisjoint(with: state.pendingSearchIds),
+           state.survivingOcIds.isDisjoint(with: state.pendingSearchKeys.compactMap(\.sourceParentId)),
            !state.pendingSearchSourcePaths.contains(where: { $0 == remotePath || $0.hasPrefix(remotePath + "/") }),
            let metadata,
            !metadata.etag.isEmpty,

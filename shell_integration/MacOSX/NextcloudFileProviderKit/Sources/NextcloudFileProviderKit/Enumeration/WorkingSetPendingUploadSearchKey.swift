@@ -9,11 +9,13 @@ struct WorkingSetPendingUploadSearchKey: Hashable, Sendable {
     let path: String
     let session: String?
     let syncTime: Date
+    let sourceParentId: String?
 
-    init(_ upload: SendableItemMetadata) {
+    init(_ upload: SendableItemMetadata, sourceParentId: String? = nil) {
         ocId = upload.uploadRecovery?.conflictCopyReceipt?.ocId ?? upload.ocId
         path = upload.remotePath()
         session = upload.session
         syncTime = upload.syncTime
+        self.sourceParentId = sourceParentId
     }
 }
