@@ -154,8 +154,8 @@ void UpdateE2eeFolderUsersMetadataJob::slotUpdateMetadataFinished(int code, cons
     if (code != 200) {
         qCWarning(lcUpdateE2eeFolderUsersMetadataJob) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error"
                                                     << code << message;
-        
-        if (_operation == Operation::Add || _operation == Operation::Remove) {
+
+        if ((_operation == Operation::Add || _operation == Operation::Remove) && _encryptedFolderMetadataHandler->isFolderLocked()) {
             qCDebug(lcUpdateE2eeFolderUsersMetadataJob()) << "Unlocking the folder.";
             unlockFolder(EncryptedFolderMetadataHandler::UnlockFolderWithResult::Failure);
         } else {

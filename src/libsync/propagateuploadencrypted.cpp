@@ -49,7 +49,7 @@ void PropagateUploadEncrypted::start()
     if (!_propagator->_journal->getRootE2eFolderRecord(Utility::fullRemotePathToRemoteSyncRootRelative(_remoteParentAbsolutePath, _propagator->remotePath()),
                                                        &rec)
         || !rec.isValid()) {
-        Q_EMIT error();
+        Q_EMIT error(HttpErrorCodeNone);
         return;
     }
     _encryptedFolderMetadataHandler.reset(new EncryptedFolderMetadataHandler(_propagator->account(),
@@ -88,14 +88,14 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 {
     qCDebug(lcPropagateUploadEncrypted) << "Metadata Received, Preparing it for the new file." << message;
 
-    if (statusCode != 200) {
-        Q_EMIT error();
+    if (statusCode != HttpErrorCodeSuccess) {
+        Q_EMIT error(statusCode);
         return;
     }
 
     if (!_encryptedFolderMetadataHandler->folderMetadata() || !_encryptedFolderMetadataHandler->folderMetadata()->isValid()) {
         qCWarning(lcPropagateUploadEncrypted()) << "There was an error encrypting the file, aborting upload. Invalid metadata.";
-        Q_EMIT error();
+        Q_EMIT error(HttpErrorCodeNone);
         return;
     }
 
@@ -153,7 +153,7 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
         if (!encryptionResult) {
             qCWarning(lcPropagateUploadEncrypted()) << "There was an error encrypting the file, aborting upload.";
-            Q_EMIT error();
+            Q_EMIT error(HttpErrorCodeNone);
             return;
         }
 
@@ -165,7 +165,7 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
     if (!metadata->addEncryptedFile(encryptedFile)) {
         qCWarning(lcPropagateUploadEncrypted()) << "There was an error encrypting the file, aborting upload. Invalid metadata file name.";
-        Q_EMIT error();
+        Q_EMIT error(HttpErrorCodeNone);
         return;
     }
 
@@ -177,10 +177,23 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
 void PropagateUploadEncrypted::slotUploadMetadataFinished(int statusCode, const QString &message)
 {
-    if (statusCode != 200) {
-        qCWarning(lcPropagateUploadEncrypted) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << message;
-        qCDebug(lcPropagateUploadEncrypted()) << "Unlocking the folder.";
-        Q_EMIT error();
+    if (statusCode != HttpErrorCodeSuccess) {
+        qCWarning(lcPropagateUploadEncrypted) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << statusCode
+                                              << message;
+        if (_encryptedFolderMetadataHandler->isFolderLocked()) {
+            qCDebug(lcPropagateUploadEncrypted()) << "Unlocking the folder.";
+            connect(
+                _encryptedFolderMetadataHandler.data(),
+                &EncryptedFolderMetadataHandler::folderUnlocked,
+                this,
+                [this, statusCode] {
+                    Q_EMIT error(statusCode);
+                },
+                Qt::SingleShotConnection);
+            _encryptedFolderMetadataHandler->unlockFolder(EncryptedFolderMetadataHandler::UnlockFolderWithResult::Failure);
+            return;
+        }
+        Q_EMIT error(statusCode);
         return;
     }
 
