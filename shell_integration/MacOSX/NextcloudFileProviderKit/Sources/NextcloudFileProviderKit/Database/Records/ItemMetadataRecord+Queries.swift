@@ -64,6 +64,19 @@ extension ItemMetadataRecord {
         reportedRevisionColumn != nil && revisionColumn > reportedRevisionColumn
     }
 
+    static let uploadErrorStatuses = [
+        Status.uploadError.rawValue,
+        Status.uploadAwaitingReconciliation.rawValue,
+        Status.uploadConflictCopy.rawValue
+    ]
+
+    static var hasPendingUpload: SQLExpression {
+        Columns.deleted == false
+            && (Columns.status == Status.inUpload.rawValue
+                || Columns.status == Status.uploading.rawValue
+                || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
+    }
+
     /// Rows which the file provider has materialized: visited directories and downloaded files.
     static var isMaterialised: SQLExpression {
         (Columns.directory == true && Columns.visitedDirectory == true)
