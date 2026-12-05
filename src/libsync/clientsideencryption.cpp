@@ -882,6 +882,28 @@ bool ClientSideEncryption::isInitialized() const
     return useTokenBasedEncryption() || !getMnemonic().isEmpty();
 }
 
+Result<QByteArray, ClientSideEncryption::SavedLockTokenError> ClientSideEncryption::decryptSavedLockToken(const QByteArray &encryptedToken)
+{
+    if (!isInitialized() || !_encryptionCertificate.canDecrypt()) {
+        return {SavedLockTokenError::DecryptionUnavailable};
+    }
+
+    if (!QByteArray::fromBase64Encoding(encryptedToken, QByteArray::AbortOnBase64DecodingErrors)) {
+        return {SavedLockTokenError::UnusableToken};
+    }
+
+    // Keep the hardware configuration even if looking up the hardware key fails.
+    const auto usesHardwareKey = _usbTokenInformation.isSetup() || (_account && _account->enforceUseHardwareTokenEncryption()) || useTokenBasedEncryption();
+    const auto decrypted = EncryptionHelper::decryptStringAsymmetric(_encryptionCertificate, paddingMode(), *this, encryptedToken);
+    if (decrypted) {
+        return QByteArray::fromBase64(*decrypted);
+    }
+    if (usesHardwareKey || !_encryptionCertificate.getEvpPrivateKey()) {
+        return {SavedLockTokenError::DecryptionUnavailable};
+    }
+    return {SavedLockTokenError::UnusableToken};
+}
+
 QSslKey ClientSideEncryption::getPublicKey() const
 {
     return _encryptionCertificate.getSslPublicKey();
