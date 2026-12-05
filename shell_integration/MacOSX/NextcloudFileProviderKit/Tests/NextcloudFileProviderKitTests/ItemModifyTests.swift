@@ -1215,8 +1215,17 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedModifyWithoutConflictOptionLeavesRejectionPending() async throws {
+        try await assertChunkedModifyLeavesRejectionPending(preparationError: nil)
+    }
+
+    func testChunkFolderFailureLeavesTheEditAwaitingAListing() async throws {
+        try await assertChunkedModifyLeavesRejectionPending(preparationError: .errorChunkCreateFolder)
+    }
+
+    private func assertChunkedModifyLeavesRejectionPending(preparationError: NKError?) async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         remoteInterface.enforceUploadIfMatch = true
+        remoteInterface.chunkPreparationError = preparationError
 
         var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         itemMetadata.uploaded = true
@@ -1257,10 +1266,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let nsError = error as NSError?
         XCTAssertEqual(nsError?.domain, NSCocoaErrorDomain)
         XCTAssertEqual(nsError?.code, NSFileWriteUnknownError)
-        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"0\"")
-        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, preparationError == nil ? "\"0\"" : nil)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, preparationError == nil ? 1 : 0)
         XCTAssertEqual(remoteItem.data, serverContents)
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.hasPendingUpload, true)
+        let pending = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId))
+        XCTAssertTrue(pending.hasPendingUpload)
+        XCTAssertEqual(pending.status, Status.uploadAwaitingReconciliation.rawValue)
     }
 
     func testModifyWith423ClearsLockToken() async throws {

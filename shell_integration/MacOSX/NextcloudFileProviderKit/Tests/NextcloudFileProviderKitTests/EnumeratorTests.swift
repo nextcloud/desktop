@@ -2190,6 +2190,13 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     func testCorrectEnumerateFileWithMissingParentInDb() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
+        let folderPath = remoteFolder.remotePath
+        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            if path == folderPath {
+                XCTAssertEqual(depth, .target)
+            }
+        }
+
         var itemAMetadata = remoteItemA.toItemMetadata(account: Self.account)
         itemAMetadata.etag = "OLD"
 

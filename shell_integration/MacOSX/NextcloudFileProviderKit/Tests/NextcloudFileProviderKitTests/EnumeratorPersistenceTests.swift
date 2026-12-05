@@ -1522,6 +1522,59 @@ struct EnumeratorPersistenceTests {
         )
     }
 
+    @Test func aLastUsedDateUpdateLeavesAPendingConflictCopyAvailable() async {
+        let copy = makePendingConflictCopy()
+        let item = Item(
+            metadata: copy,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let (updated, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: .lastUsedDate,
+            contents: nil,
+            dbManager: manager
+        )
+
+        #expect(error == nil)
+        #expect(updated?.metadata == copy)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == copy)
+        #expect(remote.uploadOperationCount == 0)
+    }
+
+    @Test func aPendingConflictCopyRefusesRemoteMovesAndFetches() async {
+        var copy = makePendingConflictCopy()
+        copy.permissions = "GWNV"
+        manager.addItemMetadata(copy)
+        let item = Item(
+            metadata: copy,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        #expect(item.capabilities.isDisjoint(with: [.allowsRenaming, .allowsReparenting]))
+
+        let (renamed, renameError) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.filename, .parentItemIdentifier],
+            contents: nil,
+            dbManager: manager
+        )
+        #expect(renamed == nil)
+        #expect(renameError != nil)
+        let (url, fetched, fetchError) = await item.fetchContents(dbManager: manager)
+        #expect(url == nil)
+        #expect(fetched == nil)
+        #expect(fetchError != nil)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == copy)
+    }
+
     private func makePendingConflictCopy() -> SendableItemMetadata {
         var copy = SendableItemMetadata(ocId: "pending-copy", fileName: "file (conflicted copy).txt", account: account)
         copy.serverUrl = folder.remotePath

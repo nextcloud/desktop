@@ -2667,6 +2667,25 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(rediscovered.downloaded)
     }
 
+    func testConflictCopyNameFitsTheLimitInUTF8Bytes() throws {
+        let name = String(repeating: "é", count: 125) + ".txt"
+        var pending = SendableItemMetadata(ocId: "pending-long-name", fileName: name, account: Self.account)
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        Self.dbManager.addItemMetadata(pending)
+
+        var replacement = pending
+        replacement.ocId = "replacement-long-name"
+        replacement.status = Status.normal.rawValue
+        replacement.uploaded = true
+        _ = try reconcileRoot(children: [replacement], readStartedAt: Date())
+
+        let copy = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: pending.ocId))
+        XCTAssertTrue(copy.isPendingConflictCopy)
+        XCTAssertLessThanOrEqual(copy.fileName.utf8.count, 255)
+        XCTAssertTrue(copy.fileName.hasSuffix(" (conflicted copy).txt"))
+    }
+
     func testConflictCopyChangesNameWhenTheMovedOriginalTakesItsDestination() throws {
         let db = Self.dbManager
         var pending = SendableItemMetadata(ocId: "pending", fileName: "report.txt", account: Self.account)

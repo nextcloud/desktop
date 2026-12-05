@@ -1014,6 +1014,9 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         source.respond(status: 207, headers: ["Content-Type": "application/xml"], body: listing(etag: "before"))
         let quota = try await nextUploadRequest(from: requests, method: "PROPFIND", name: folderName)
         XCTAssertEqual(quota.request.value(forHTTPHeaderField: "Depth"), "0")
+        for header in ["If-Match", "If-None-Match", "If"] {
+            XCTAssertNil(quota.request.value(forHTTPHeaderField: header), header)
+        }
         quota.respond(status: 403)
         let put = try await nextUploadRequest(from: requests, method: "PUT", name: fileName)
         XCTAssertEqual(put.request.url?.path, destinationURL.path)

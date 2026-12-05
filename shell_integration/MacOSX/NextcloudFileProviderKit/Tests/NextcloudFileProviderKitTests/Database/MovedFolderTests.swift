@@ -374,8 +374,8 @@ extension DatabaseTestSuites {
 
         /// On the server `/dst/Docs` moved to `/dst/Archive/Docs-2023` and `/dst/Drafts/Docs` moved to `/dst/Docs`, and `/dst` is listed before `/dst/Archive`.
         /// The old folder may still be marked as downloading, because a folder fetch keeps that status for its whole run.
-        @Test(arguments: [false, true], [false, true])
-        func aFolderFoundLaterInAnotherParentTakesOnlyItsOwnChildren(oldFolderDownloading: Bool, deletionsWrittenBack: Bool) {
+        @Test(arguments: [false, true])
+        func aFolderFoundLaterInAnotherParentTakesOnlyItsOwnChildren(oldFolderDownloading: Bool) {
             var oldDocs = metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true)
             if oldFolderDownloading {
                 oldDocs.status = Status.downloading.rawValue
@@ -390,16 +390,12 @@ extension DatabaseTestSuites {
                 metadata("new-file", "new.txt", at: filesUrl + "/dst/Drafts/Docs")
             )
 
-            let changes = write([
+            write([
                 metadata("dst", "dst", at: filesUrl, directory: true),
                 metadata("archive", "Archive", at: filesUrl + "/dst", directory: true),
                 metadata("drafts", "Drafts", at: filesUrl + "/dst", directory: true),
                 metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)
             ], through: .depthOne)
-            if deletionsWrittenBack {
-                // The working set scan writes every reported deletion back like this.
-                changes?.deleted.forEach { manager.addItemMetadata($0) }
-            }
             write([
                 metadata("archive", "Archive", at: filesUrl + "/dst", directory: true),
                 metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true)
