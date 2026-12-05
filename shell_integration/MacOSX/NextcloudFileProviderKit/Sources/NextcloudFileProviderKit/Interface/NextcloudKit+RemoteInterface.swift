@@ -149,6 +149,7 @@ extension NextcloudKit: RemoteInterface {
             return ("", nil, nil, .other(.urlError))
         }
         let uploadOptions: NKRequestOptions
+        let assemblyEtag: String?
         if let destinationEtag {
             let invalidEtagCharacters = CharacterSet(charactersIn: "\"]").union(.controlCharacters).union(.whitespacesAndNewlines)
             guard !destinationEtag.isEmpty,
@@ -167,33 +168,34 @@ extension NextcloudKit: RemoteInterface {
                 return ("", nil, nil, .other(.urlError))
             }
 
-            // The tagged condition always checks the final destination, even on requests to the upload folder.
             var headers = options.customHeader ?? [:]
-            let conditionalHeaders = ["if", "if-match", "if-none-match"]
-            guard !headers.keys.contains(where: { conditionalHeaders.contains($0.lowercased()) }) else {
+            let matchHeaders = ["if-match", "if-none-match"]
+            guard !headers.keys.contains(where: { matchHeaders.contains($0.lowercased()) }) else {
                 return ("", nil, nil, .other(.urlError))
             }
-            headers["If"] = "<\(destination)> ([\"\(destinationEtag)\"])"
-            uploadOptions = NKRequestOptions(
-                endpoint: options.endpoint,
-                version: options.version,
-                customHeader: headers,
-                customUserAgent: options.customUserAgent,
-                contentType: options.contentType,
-                e2eToken: options.e2eToken,
-                timeout: options.timeout,
-                taskDescription: options.taskDescription,
-                createProperties: options.createProperties,
-                removeProperties: options.removeProperties,
-                checkInterceptor: options.checkInterceptor,
-                paginate: options.paginate,
-                paginateToken: options.paginateToken,
-                paginateOffset: options.paginateOffset,
-                paginateCount: options.paginateCount,
-                queue: options.queue
-            )
+            if let lockHeader = headers.keys.first(where: { $0.caseInsensitiveCompare("If") == .orderedSame }),
+               let lockCondition = headers.removeValue(forKey: lockHeader)
+            {
+                // The SDK accepts a single ETag or an existing DAV If header.
+                let taggedPrefix = "<\(destination)> ("
+                let match = "[\"\(destinationEtag)\"]"
+                let expectedPrefixes = [taggedPrefix, "<\(remotePath)> ("]
+                guard let prefix = expectedPrefixes.first(where: lockCondition.hasPrefix),
+                      lockCondition.hasSuffix(")")
+                else {
+                    return ("", nil, nil, .other(.urlError))
+                }
+                let lock = lockCondition.dropFirst(prefix.count).dropLast()
+                headers["If"] = "\(taggedPrefix)\(lock) \(match))"
+                uploadOptions = options.withUploadHeaders(headers)
+                assemblyEtag = nil
+            } else {
+                uploadOptions = options
+                assemblyEtag = destinationEtag
+            }
         } else {
             uploadOptions = options
+            assemblyEtag = nil
         }
         let localUrl = URL(fileURLWithPath: localPath)
 
@@ -254,6 +256,7 @@ extension NextcloudKit: RemoteInterface {
                 assemblyChecksum: assemblyChecksum,
                 account: account.ncKitAccount,
                 options: uploadOptions,
+                ifMatch: assemblyEtag,
                 overwrite: overwrite,
                 uploadStart: { processedChunks in
                     let chunks = RemoteFileChunk.fromNcKitChunks(processedChunks, remoteChunkStoreFolderName: remoteChunkStoreFolderName)
@@ -276,6 +279,22 @@ extension NextcloudKit: RemoteInterface {
         } catch is CancellationError {
             return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(NKError(error: URLError(.cancelled))))
         } catch let error as NKError {
+            if error == .errorChunkCreateFolder,
+               let condition = uploadOptions.customHeader?["If"],
+               !Task.isCancelled
+            {
+                // The SDK can mask a destination precondition failure during staging.
+                let probe = await readFileOrFolderAsync(
+                    serverUrlFileName: remotePath,
+                    depth: "0",
+                    account: account.ncKitAccount,
+                    options: options.withUploadHeaders(["If": condition]),
+                    taskHandler: taskHandler
+                )
+                if probe.error.isPreconditionFailedError || probe.error.isLockedError || probe.error.isNotFoundError || probe.error.isCancelledError {
+                    return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(probe.error))
+                }
+            }
             let failure: UploadFailure = (!overwrite || destinationEtag != nil) && assembling && error.isPreconditionFailedError
                 ? .destinationCollision(error)
                 : .other(error)
