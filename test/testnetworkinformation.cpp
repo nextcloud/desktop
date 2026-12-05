@@ -46,7 +46,7 @@ private Q_SLOTS:
 
         QTest::newRow("online") << QNetworkInformation::Reachability::Online << true;
         QTest::newRow("site") << QNetworkInformation::Reachability::Site << true;
-        QTest::newRow("local") << QNetworkInformation::Reachability::Local << false;
+        QTest::newRow("local") << QNetworkInformation::Reachability::Local << true;
         QTest::newRow("disconnected") << QNetworkInformation::Reachability::Disconnected << false;
         QTest::newRow("unknown") << QNetworkInformation::Reachability::Unknown << false;
     }

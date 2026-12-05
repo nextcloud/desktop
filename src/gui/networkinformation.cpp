@@ -31,7 +31,6 @@ QNetworkInformation *loadBackend()
 bool isReachable(QNetworkInformation::Reachability reachability)
 {
     using Reachability = QNetworkInformation::Reachability;
-    return reachability == Reachability::Site || reachability == Reachability::Online;
+    return reachability == Reachability::Local || reachability == Reachability::Site || reachability == Reachability::Online;
 }
-
 }
