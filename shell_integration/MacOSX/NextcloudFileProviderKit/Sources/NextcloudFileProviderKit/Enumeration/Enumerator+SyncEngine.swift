@@ -16,6 +16,7 @@ extension Enumerator {
         listingStart: Date? = nil,
         dbManager: FilesDatabaseManager,
         readStartedAt: Date? = nil,
+        confirmedMounts: [String: Set<String>] = [:],
         expectedDirectory: (ocId: String, path: String)? = nil,
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         noteDeferredChange: () -> Void = {},
@@ -60,6 +61,7 @@ extension Enumerator {
             children: children,
             cachedSince: cachedSince,
             readStartedAt: readStartedAt,
+            confirmedMounts: confirmedMounts,
             expectedDirectory: expectedDirectory,
             isCancelled: isCancelled,
             noteDeferredChange: noteDeferredChange
@@ -97,6 +99,8 @@ extension Enumerator {
         listedWithoutStoredRow: Set<String> = [],
         storedAtListingStart: (time: Date, paths: [String: String])?,
         readStartedAt: Date,
+        confirmedMounts: [String: Set<String>],
+        confirmedSiblingMountOcIds: Set<String>,
         expectedDirectoryOcId: String?,
         persistDeletions: Bool,
         isCancelled: @Sendable @escaping () -> Bool,
@@ -121,6 +125,7 @@ extension Enumerator {
                     listingStart: listingStart,
                     dbManager: dbManager,
                     readStartedAt: readStartedAt,
+                    confirmedMounts: confirmedMounts,
                     expectedDirectory: expectedDirectoryOcId.map { ($0, serverUrl) },
                     isCancelled: isCancelled,
                     noteDeferredChange: { changes.hasDeferredRemoteChanges = true },
@@ -193,6 +198,8 @@ extension Enumerator {
                     listedWithoutStoredRow: listedWithoutStoredRow,
                     storedAtListingStart: storedAtListingStart,
                     readStartedAt: readStartedAt,
+                    confirmedMounts: confirmedMounts,
+                    confirmedSiblingMountOcIds: confirmedSiblingMountOcIds,
                     persistDeletions: persistDeletions,
                     confirmedFinderDirectory: persistDeletions ? nil : expectedDirectoryOcId.map { ($0, serverUrl) },
                     isCancelled: isCancelled
@@ -318,6 +325,7 @@ extension Enumerator {
     ///
     /// - Parameter fetchingDirectoryContents: Pass `true` for a folder download so a soft-deleted target stays deleted until the download succeeds.
     /// - Parameter persistDeletions: Pass `false` for item enumeration to leave deletion of missing children to change enumeration.
+    /// - Parameter checkUnlistedSiblingMounts: Probe a stored name missing from this read. Working-set scans rely on their complete parent listing for renames.
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
@@ -337,6 +345,7 @@ extension Enumerator {
         recordVisit: Bool = true,
         storedParentChecks: Int = workingSetScanConcurrency,
         persistDeletions: Bool = true,
+        checkUnlistedSiblingMounts: Bool = true,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -506,19 +515,25 @@ extension Enumerator {
 
         // A listed folder stored at another path was either moved here or is a second mount of the same folder, which shares its identifier (#10106).
         let listsTarget = depth != .target && !isFollowUpPaginatedRequest
+        let listedDirectories = files.dropFirst(listsTarget ? 1 : 0).filter(\.directory).map { $0.toItemMetadata() }
         guard let mounts = await secondMountedDirectories(
-            among: listsTarget ? Array(files.dropFirst()) : files,
+            among: listedDirectories,
             account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             taskHandler: registeringTaskHandler,
             isCancelled: isCancelled,
             width: storedParentChecks,
+            checkUnlistedSiblingMounts: checkUnlistedSiblingMounts,
             logger: logger
         ) else {
             return RemoteReadResult(error: .cancelled)
         }
-        files.removeAll { mounts.kept[$0.ocId] != nil }
+        guard !mounts.hasUnverifiedSibling else { return RemoteReadResult(error: .staleRemoteRead) }
+        files.removeAll { file in
+            guard let stored = mounts.kept[file.ocId] else { return false }
+            return !file.toItemMetadata().hasSameLocation(as: stored)
+        }
 
         if depth == .target {
             if let storedMetadata = mounts.kept[receivedFile.ocId] {
@@ -527,6 +542,16 @@ extension Enumerator {
 
             return await finishTargetRead(receivedFile.toItemMetadata())
         } else if depth == .targetAndDirectChildren {
+            let confirmedMounts = await confirmDirectoryMounts(
+                among: listedDirectories.filter { mounts.kept[$0.ocId] == nil },
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                taskHandler: registeringTaskHandler,
+                isCancelled: isCancelled,
+                width: storedParentChecks
+            )
+            guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
             let depth1Read = await handleDepth1ReadFileOrFolder(
                 serverUrl: serverUrl,
                 account: account,
@@ -540,6 +565,8 @@ extension Enumerator {
                 listedWithoutStoredRow: mounts.listedWithoutStoredRow,
                 storedAtListingStart: storedAtListingStart,
                 readStartedAt: readStartedAt,
+                confirmedMounts: confirmedMounts,
+                confirmedSiblingMountOcIds: mounts.confirmedSiblingMountOcIds,
                 expectedDirectoryOcId: expectedDirectoryOcId,
                 persistDeletions: persistDeletions,
                 isCancelled: isCancelled,
@@ -573,80 +600,192 @@ extension Enumerator {
         }
     }
 
-    ///
+    private enum StoredMountCheck {
+        case kept([SendableItemMetadata])
+        case confirmedSiblingMount(SendableItemMetadata)
+        case unverifiedSibling
+    }
+
     /// The listed folders to keep at their stored path, keyed by identifier, because the server still lists them there.
     ///
-    /// Only a folder stored at the root or below another live parent can be a second mount. A single such folder below a parent
-    /// is read at its stored path, several are checked with one listing of their stored parent, and a folder the server no
-    /// longer has there, or whose check fails, was moved. Up to `width` stored parents are checked at once.
-    ///
-    /// - Returns: The folders to keep, and the listed folders which had no live stored row at the check; `nil` when the read was cancelled.
+    /// Only a folder stored at the root or below another live parent can be a second mount. Sibling names need an exact-path
+    /// check. For other parents, a single candidate is read at its stored path and several can share a parent listing.
+    /// Up to `width` checks run at once.
     ///
     private static func secondMountedDirectories(
-        among files: [NKFile],
+        among listedDirectories: [SendableItemMetadata],
         account: Account,
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
-        isCancelled: @Sendable () -> Bool,
+        isCancelled: @Sendable @escaping () -> Bool,
         width: Int,
+        checkUnlistedSiblingMounts: Bool,
         logger: FileProviderLogger
-    ) async -> (kept: [String: SendableItemMetadata], listedWithoutStoredRow: Set<String>)? {
-        let listedDirectories = files.filter(\.directory)
-
-        guard !listedDirectories.isEmpty else {
-            return ([:], [])
-        }
+    ) async -> (
+        kept: [String: SendableItemMetadata],
+        listedWithoutStoredRow: Set<String>,
+        hasUnverifiedSibling: Bool,
+        confirmedSiblingMountOcIds: Set<String>
+    )? {
+        guard !listedDirectories.isEmpty else { return ([:], [], false, []) }
 
         let (candidates, listedWithoutStoredRow) = await dbManager.perform { manager in
             let storedByOcId = manager.itemMetadatas(ocIds: listedDirectories.map(\.ocId)) ?? [:]
             let unstored = Set(listedDirectories.filter { storedByOcId[$0.ocId].map(\.deleted) ?? true }.map(\.ocId))
-
-            let candidates = listedDirectories.compactMap { listed -> SendableItemMetadata? in
+            let listedPaths = Set(listedDirectories.map { $0.remotePath() })
+            var candidates = [SendableItemMetadata]()
+            var siblings = [String: SendableItemMetadata]()
+            for listed in listedDirectories {
                 guard let stored = storedByOcId[listed.ocId],
                       stored.directory,
                       !stored.deleted,
                       !stored.isTrashed,
                       !stored.isAtHoldingPath,
-                      stored.serverUrl.precomposedStringWithCanonicalMapping != listed.serverUrl.precomposedStringWithCanonicalMapping,
+                      !stored.hasSameLocation(as: listed),
                       stored.serverUrl == account.davFilesUrl || manager.parentDirectoryMetadataForItem(stored).map({ !$0.deleted }) == true
-                else { return nil }
-                return stored
+                else { continue }
+                if stored.serverUrl == listed.serverUrl {
+                    // A parent-level identifier check cannot distinguish a rename from a second name.
+                    // When both paths were listed together, let the two-path confirmation check both.
+                    if checkUnlistedSiblingMounts, !listedPaths.contains(stored.remotePath()) {
+                        siblings[stored.ocId] = stored
+                    }
+                } else {
+                    candidates.append(stored)
+                }
             }
-            return (candidates, unstored)
+            let otherParents = Dictionary(grouping: candidates, by: \.serverUrl).map { (path: $0.key, folders: $0.value, exact: false) }
+            let exactPaths = siblings.values.map { (path: $0.remotePath(), folders: [$0], exact: true) }
+            return (otherParents + exactPaths, unstored)
         }
 
         var secondMounts: [String: SendableItemMetadata] = [:]
-
-        await withTaskGroup(of: [SendableItemMetadata].self) { group in
-            for (index, (storedParentPath, storedDirectories)) in Dictionary(grouping: candidates, by: \.serverUrl).enumerated() {
-                if index >= max(1, width), let kept = await group.next() {
-                    kept.forEach { secondMounts[$0.ocId] = $0 }
+        var hasUnverifiedSibling = false
+        var confirmedSiblingMountOcIds = Set<String>()
+        await withTaskGroup(of: StoredMountCheck.self) { group in
+            func collect(_ result: StoredMountCheck) {
+                switch result {
+                    case let .kept(folders):
+                        folders.forEach { secondMounts[$0.ocId] = $0 }
+                    case let .confirmedSiblingMount(folder):
+                        secondMounts[folder.ocId] = folder
+                        confirmedSiblingMountOcIds.insert(folder.ocId)
+                    case .unverifiedSibling:
+                        hasUnverifiedSibling = true
                 }
+            }
 
+            for (index, candidate) in candidates.enumerated() {
+                if index >= max(1, width), let result = await group.next() {
+                    collect(result)
+                }
                 guard !isCancelled() else {
                     group.cancelAll()
                     break
                 }
-
                 group.addTask {
-                    await foldersStillListed(
-                        among: storedDirectories,
-                        storedAt: storedParentPath,
+                    if candidate.exact {
+                        guard let stored = candidate.folders.first else { return .kept([]) }
+                        guard !isCancelled() else { return .unverifiedSibling }
+                        let (target, error) = await readExactTarget(
+                            at: candidate.path,
+                            sourceMetadata: stored,
+                            account: account,
+                            remoteInterface: remoteInterface,
+                            taskHandler: taskHandler
+                        )
+                        if let target {
+                            if target.ocId != stored.ocId {
+                                return .kept([])
+                            }
+                            return target.directory ? .confirmedSiblingMount(stored) : .unverifiedSibling
+                        }
+                        return error.isNotFoundError ? .kept([]) : .unverifiedSibling
+                    }
+                    let kept = await foldersStillListed(
+                        among: candidate.folders,
+                        storedAt: candidate.path,
                         account: account,
                         remoteInterface: remoteInterface,
                         taskHandler: taskHandler,
                         logger: logger
                     )
+                    return .kept(kept)
                 }
             }
-
-            for await kept in group {
-                kept.forEach { secondMounts[$0.ocId] = $0 }
+            for await result in group {
+                collect(result)
             }
         }
+        guard !isCancelled() else { return nil }
+        return (
+            secondMounts,
+            listedWithoutStoredRow,
+            hasUnverifiedSibling,
+            confirmedSiblingMountOcIds
+        )
+    }
 
-        return isCancelled() ? nil : (secondMounts, listedWithoutStoredRow)
+    /// Verify every sibling path for a repeated identifier before choosing a single mount.
+    private static func confirmDirectoryMounts(
+        among directories: [SendableItemMetadata],
+        account: Account,
+        remoteInterface: RemoteInterface,
+        dbManager: FilesDatabaseManager,
+        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
+        width: Int
+    ) async -> [String: Set<String>] {
+        let locationsById = Dictionary(grouping: directories, by: \.ocId)
+            .filter { $0.value.count > 1 }
+            .mapValues { Dictionary($0.map { ($0.remotePath(), $0) }, uniquingKeysWith: { first, _ in first }) }
+            .filter { $0.value.count > 1 }
+        guard !locationsById.isEmpty else { return [:] }
+        let candidateIds = Array(locationsById.keys)
+        guard let stored = await dbManager.perform({ $0.itemMetadatas(ocIds: candidateIds) }) else { return [:] }
+        let candidates = locationsById.filter { id, paths in
+            guard let canonical = stored[id] else { return true }
+            return paths[canonical.remotePath()] != nil
+                && paths.values.allSatisfy { $0.serverUrl == canonical.serverUrl }
+        }
+        let confirmations = await withTaskGroup(of: (id: String, path: String, isPresent: Bool).self) { group in
+            var confirmed = [String: Set<String>]()
+            func collect(_ result: (id: String, path: String, isPresent: Bool)) {
+                if result.isPresent {
+                    confirmed[result.id, default: []].insert(result.path)
+                }
+            }
+            for (index, folder) in candidates.values.flatMap(\.values).enumerated() {
+                if index >= max(1, width), let result = await group.next() {
+                    collect(result)
+                }
+                guard !isCancelled() else {
+                    group.cancelAll()
+                    break
+                }
+                group.addTask {
+                    let path = folder.remotePath()
+                    guard !isCancelled() else {
+                        return (folder.ocId, path, false)
+                    }
+                    let (target, _) = await readExactTarget(
+                        at: path,
+                        sourceMetadata: folder,
+                        account: account,
+                        remoteInterface: remoteInterface,
+                        taskHandler: taskHandler
+                    )
+                    let isPresent = target?.directory == true && target?.ocId == folder.ocId
+                    return (folder.ocId, path, isPresent)
+                }
+            }
+            for await result in group {
+                collect(result)
+            }
+            return confirmed
+        }
+        return isCancelled() ? [:] : confirmations.filter { id, paths in paths.count == candidates[id]?.count }
     }
 
     /// The folders among `storedDirectories`, all stored below `storedParentPath`, that the server still lists there.
