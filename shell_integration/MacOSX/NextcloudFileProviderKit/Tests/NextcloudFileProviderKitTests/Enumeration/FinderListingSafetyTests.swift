@@ -12,7 +12,35 @@ import TestInterface
 
 @Suite("Finder listing safety")
 struct FinderListingSafetyTests {
-    private let account = Account(user: UUID().uuidString, id: "user", serverUrl: "https://mock.nc.com", password: "password")
+    private let account: Account
+    private let root: MockRemoteItem
+    private let manager: FilesDatabaseManager
+    private let remote: MockRemoteInterface
+
+    init() {
+        let account = Account(user: UUID().uuidString, id: "user", serverUrl: "https://mock.nc.com", password: "password")
+        let root = MockRemoteItem.rootItem(account: account)
+        self.account = account
+        self.root = root
+        manager = DatabaseTestSuites.makeManager(account: account)
+        remote = MockRemoteInterface(account: account, rootItem: root)
+    }
+
+    private func makeEnumerator(
+        for identifier: NSFileProviderItemIdentifier,
+        pageSize: Int = 2,
+        changeNotificationInterface: ChangeNotificationInterface? = nil
+    ) throws -> Enumerator {
+        try Enumerator(
+            enumeratedItemIdentifier: identifier,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            pageSize: pageSize,
+            changeNotificationInterface: changeNotificationInterface,
+            log: FileProviderLogMock()
+        )
+    }
 
     private func add(_ id: String, _ name: String, to parent: MockRemoteItem, directory: Bool = false) -> MockRemoteItem {
         let item = MockRemoteItem(
@@ -37,11 +65,9 @@ struct FinderListingSafetyTests {
 
     @Test(arguments: [false, true])
     func aListingIncludesEveryLocalConflictCopyExactlyOnce(paged: Bool) async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("file", "document.txt", to: folder)
         let unrelated = add("unrelated", "other.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
         let copies = (0 ..< 5).map { index in
             var copy = file.toItemMetadata(account: account)
@@ -59,18 +85,13 @@ struct FinderListingSafetyTests {
         } else {
             nil as MockRemoteItem?
         }
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         if paged {
             enableCachedPages(remote)
         }
         let pageSize = 2
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: pageSize,
-            log: FileProviderLogMock()
+        let enumerator = try makeEnumerator(
+            for: .init(folder.identifier),
+            pageSize: pageSize
         )
 
         var identifierPages: [[String]] = []
@@ -94,10 +115,8 @@ struct FinderListingSafetyTests {
     }
 
     @Test func aLocalConflictCopyPageExpiresAfterItsFolderMoves() async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("file", "document.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
         var copy = file.toItemMetadata(account: account)
         copy.ocId = "pending-copy"
@@ -106,19 +125,8 @@ struct FinderListingSafetyTests {
         copy.uploaded = false
         copy.status = Status.uploadConflictCopy.rawValue
         manager.addItemMetadata(copy)
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         enableCachedPages(remote)
-        func makeEnumerator() throws -> Enumerator {
-            try Enumerator(
-                enumeratedItemIdentifier: .init(folder.identifier),
-                account: account,
-                remoteInterface: remote,
-                dbManager: manager,
-                pageSize: 2,
-                log: FileProviderLogMock()
-            )
-        }
-        let enumerator = try makeEnumerator()
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         let localPage = try #require(first.page)
@@ -136,7 +144,7 @@ struct FinderListingSafetyTests {
             newFileName: newName,
             isCancelled: { false }
         )
-        for continuationEnumerator in try [enumerator, makeEnumerator()] {
+        for continuationEnumerator in try [enumerator, makeEnumerator(for: .init(folder.identifier))] {
             let observer = MockEnumerationObserver(enumerator: continuationEnumerator)
             await #expect(throws: NSFileProviderError(.pageExpired)) {
                 try await observer.enumerateItemsPage(page: localPage)
@@ -146,22 +154,12 @@ struct FinderListingSafetyTests {
     }
 
     @Test func aConflictCopyCreatedBetweenDAVPagesRequiresAFreshListing() async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("file", "first.txt", to: folder)
         _ = add("later", "second.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         enableCachedPages(remote)
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: 2,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         #expect(first.items.map(\.itemIdentifier.rawValue) == [file.identifier])
@@ -186,12 +184,10 @@ struct FinderListingSafetyTests {
     }
 
     @Test func aDeferredFirstPageKeepsTheCachedContinuationFence() async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let replacement = add("replacement", "first.txt", to: folder)
         let laterChild = add("later", "second.txt", to: folder)
         laterChild.versionIdentifier = "old-server-version"
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
         var pending = replacement.toItemMetadata(account: account)
         pending.ocId = "pending"
@@ -205,17 +201,11 @@ struct FinderListingSafetyTests {
         omitted.syncTime = Date(timeIntervalSinceNow: -60)
         manager.addItemMetadata(omitted)
 
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         enableCachedPages(remote)
         let signals = OSAllocatedUnfairLock(initialState: 0)
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: 2,
-            changeNotificationInterface: MockChangeNotificationInterface { signals.withLock { $0 += 1 } },
-            log: FileProviderLogMock()
+        let enumerator = try makeEnumerator(
+            for: .init(folder.identifier),
+            changeNotificationInterface: MockChangeNotificationInterface { signals.withLock { $0 += 1 } }
         )
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
@@ -235,25 +225,15 @@ struct FinderListingSafetyTests {
 
     @Test(arguments: [false, true], [false, true])
     func aFreshListingRevivesItsVerifiedFolder(paged: Bool, deletedDuringRead: Bool) async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let child = add("child", "document.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         if paged {
             enableCachedPages(remote)
         }
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: 2,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         if deletedDuringRead {
-            remote.enumerateHandler = { [identifier = folder.identifier] in
+            remote.enumerateHandler = { [manager, identifier = folder.identifier] in
                 _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: identifier, stampingSyncTime: Date())
             }
         } else {
@@ -274,23 +254,13 @@ struct FinderListingSafetyTests {
 
     @Test(arguments: [false, true])
     func continuationExpiresWhenItsParentMoves(reusesOldPath: Bool) async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         for index in 0 ..< 3 {
             _ = add("child-\(index)", "child-\(index).txt", to: folder)
         }
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         enableCachedPages(remote)
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: 2,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         let continuation = try #require(first.page)
@@ -323,15 +293,12 @@ struct FinderListingSafetyTests {
     }
 
     @Test func aNewFirstPageCancelsAListingThatIsReadingTheServer() async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("file", "note.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
         let (released, releaseContinuation) = AsyncStream<Void>.makeStream()
-        remote.enumerateHandler = {
+        remote.enumerateHandler = { [remote] in
             guard remote.readOperationCount == 1 else { return }
             enteredContinuation.yield(())
             for await _ in released {
@@ -342,13 +309,7 @@ struct FinderListingSafetyTests {
             releaseContinuation.finish()
             remote.enumerateHandler = nil
         }
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let staleRead = Task {
             let observer = MockEnumerationObserver(enumerator: enumerator)
             await #expect(throws: NSFileProviderError(.pageExpired)) { try await observer.enumerateItems() }
@@ -369,10 +330,8 @@ struct FinderListingSafetyTests {
 
     @Test(arguments: [false, true])
     func completeContainerChangesResolveAReusedName(transportFailed: Bool) async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("pending", "note.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
         let storedFolder = folder.toItemMetadata(account: account)
         manager.addItemMetadata(storedFolder)
@@ -382,17 +341,10 @@ struct FinderListingSafetyTests {
         manager.addItemMetadata(pending)
         #expect(manager.itemMetadata(ocId: pending.ocId)?.hasPendingUpload == true)
         file.identifier = "replacement"
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         if transportFailed {
             remote.enumerateErrorBySuffix[folder.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
         }
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let observer = MockChangeObserver(enumerator: enumerator)
         if transportFailed {
             await #expect(throws: NSFileProviderError(.serverUnreachable)) {
@@ -416,10 +368,8 @@ struct FinderListingSafetyTests {
 
     @Test(arguments: [false, true])
     func folderItemReadRequestsReconciliationForAnOmittedDownload(moved: Bool) async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("file", "note.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
         var storedFolder = folder.toItemMetadata(account: account)
         storedFolder.visitedDirectory = true
@@ -443,15 +393,10 @@ struct FinderListingSafetyTests {
             destination = nil
         }
 
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         let signals = OSAllocatedUnfairLock(initialState: 0)
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            changeNotificationInterface: MockChangeNotificationInterface { signals.withLock { $0 += 1 } },
-            log: FileProviderLogMock()
+        let enumerator = try makeEnumerator(
+            for: .init(folder.identifier),
+            changeNotificationInterface: MockChangeNotificationInterface { signals.withLock { $0 += 1 } }
         )
         let listing = MockEnumerationObserver(enumerator: enumerator)
         try await listing.enumerateItems()
@@ -459,13 +404,7 @@ struct FinderListingSafetyTests {
         #expect(listing.items.isEmpty)
         #expect(manager.itemMetadata(ocId: cached.ocId) == cached)
 
-        let workingSet = try Enumerator(
-            enumeratedItemIdentifier: .workingSet,
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
+        let workingSet = try makeEnumerator(for: .workingSet)
         let observer = MockChangeObserver(enumerator: workingSet)
         try await observer.enumerateChanges(from: anchor)
         if let destination {
@@ -481,24 +420,14 @@ struct FinderListingSafetyTests {
     }
 
     @Test func aCachedContinuationCannotWriteChildrenAfterItsParentMoves() async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         _ = add("first", "first.txt", to: folder)
         let second = add("second", "second.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         enableCachedPages(remote)
         remote.omitsTokenOnFollowUpPages = true
         remote.servesFollowUpPagesFromTheFirstListing = true
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: 2,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         let continuation = try #require(first.page)
@@ -547,23 +476,13 @@ struct FinderListingSafetyTests {
 
     @Test(arguments: [false, true])
     func aFreshContinuationVerifiesTheFolderIdentity(reusesOldPath: Bool) async throws {
-        let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
         _ = add("first", "first.txt", to: folder)
         let second = add("second", "second.txt", to: folder)
-        let manager = DatabaseTestSuites.makeManager(account: account)
         manager.addItemMetadata(folder.toItemMetadata(account: account))
-        let remote = MockRemoteInterface(account: account, rootItem: root)
         remote.capabilities = remote.capabilities.replacingOccurrences(of: "\"major\": 28", with: "\"major\": 31")
         remote.pagination = true
-        let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            pageSize: 2,
-            log: FileProviderLogMock()
-        )
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         let continuation = try #require(first.page)
