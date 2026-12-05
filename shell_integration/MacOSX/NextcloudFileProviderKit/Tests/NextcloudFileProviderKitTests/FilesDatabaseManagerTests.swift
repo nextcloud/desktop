@@ -3,8 +3,10 @@
 
 @preconcurrency import FileProvider
 import Foundation
+import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+import os
 import RealmSwift
 import TestInterface
 import XCTest
@@ -2588,6 +2590,36 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let createdIds = try XCTUnwrap(readRoot(listing: replacement)?.created.map(\.ocId))
         XCTAssertTrue(createdIds.contains(replacement.ocId))
         XCTAssertEqual(db.itemMetadata(ocId: replacement.ocId)?.deleted, false)
+    }
+
+    func testKnownFilesDoNotRequireAConflictCopyReceiptLookup() throws {
+        let manager = Self.dbManager
+        let folderSize = 500
+        let children = (0 ..< folderSize).map { index in
+            var child = SendableItemMetadata(ocId: "known-\(index)", fileName: "known-\(index).txt", account: Self.account)
+            child.uploaded = true
+            return child
+        }
+        _ = try reconcileRoot(children: children, readStartedAt: Date())
+
+        let receiptReads = OSAllocatedUnfairLock(initialState: 0)
+        manager.writer.writeWithoutTransaction { db in
+            db.trace { event in
+                if String(describing: event).contains("\"session\" IS NOT NULL") {
+                    receiptReads.withLock { $0 += 1 }
+                }
+            }
+        }
+        defer { manager.writer.writeWithoutTransaction { $0.trace(options: []) } }
+
+        let full = try reconcileRoot(children: children, readStartedAt: Date())
+        XCTAssertTrue(full.changes.created.isEmpty)
+        XCTAssertEqual(receiptReads.withLock { $0 }, 0)
+
+        let pageSize = 100
+        let page = manager.persistPaginatedMetadata(target: nil, children: Array(children.prefix(pageSize)), readStartedAt: Date())
+        XCTAssertEqual(page?.count, pageSize)
+        XCTAssertEqual(receiptReads.withLock { $0 }, 0)
     }
 
     func testCompleteListingCreatesConflictCopyEvenWhenItContainsTheMovedOriginal() throws {
