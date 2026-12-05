@@ -125,8 +125,13 @@ struct FinderListingSafetyTests {
         copy.uploaded = false
         copy.status = Status.uploadConflictCopy.rawValue
         manager.addItemMetadata(copy)
+        var secondCopy = copy
+        secondCopy.ocId = "second-pending-copy"
+        secondCopy.fileName = "document (conflicted copy 2).txt"
+        secondCopy.fileNameView = secondCopy.fileName
+        manager.addItemMetadata(secondCopy)
         enableCachedPages(remote)
-        let enumerator = try makeEnumerator(for: .init(folder.identifier))
+        let enumerator = try makeEnumerator(for: .init(folder.identifier), pageSize: 1)
         let first = MockEnumerationObserver(enumerator: enumerator)
         try await first.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         let localPage = try #require(first.page)

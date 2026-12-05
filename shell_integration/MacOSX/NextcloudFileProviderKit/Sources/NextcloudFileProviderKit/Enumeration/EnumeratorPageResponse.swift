@@ -15,11 +15,11 @@ struct EnumeratorPageResponse: Codable {
     var generation: UUID?
     var hasDeferredRemoteChanges: Bool?
     var conflictCopyListingStartedAt: Date?
-    /// Set only for local pages that follow the last DAV page.
+    /// The last ID delivered in the local pages preceding the first DAV page.
     var conflictCopiesAfter: String?
     var conflictCopyScope: Data?
 
-    init(conflictCopiesAfter: String, scope: Data, listingStartedAt: Date, generation: UUID) {
+    init(conflictCopiesAfter: String?, scope: Data, listingStartedAt: Date, generation: UUID) {
         token = nil
         index = 0
         self.conflictCopiesAfter = conflictCopiesAfter
