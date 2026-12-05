@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import CryptoKit
 @preconcurrency import FileProvider
 import NextcloudKit
 import UniformTypeIdentifiers
@@ -45,12 +46,14 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             capabilities.insert(.allowsReading)
         }
 
-        if lockStateAllowsModifications {
-            if permissions.contains("D") { // Deletable
-                capabilities.insert(.allowsDeleting)
-            }
+        let allowsModifications = lockStateAllowsModifications
+        // Deleting a pending conflict copy only discards the synthetic local item.
+        if metadata.isPendingConflictCopy || (allowsModifications && permissions.contains("D")) {
+            capabilities.insert(.allowsDeleting)
+        }
 
-            if remoteSupportsTrash, !isLockFileName(filename) {
+        if allowsModifications {
+            if remoteSupportsTrash, !metadata.isPendingConflictCopy, !isLockFileName(filename) {
                 capabilities.insert(.allowsTrashing)
             }
 
@@ -58,7 +61,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
                 capabilities.insert(.allowsWriting)
             }
 
-            if permissions.contains("NV") { // Renameable, moveable
+            if permissions.contains("NV"), !metadata.isPendingConflictCopy { // Renameable, moveable
                 capabilities.formUnion([.allowsRenaming, .allowsReparenting])
             }
 
@@ -99,6 +102,9 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // See nextcloud/desktop#10065.
         let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
+        if metadata.isPendingConflictCopy {
+            metadataVersionString += "|\(parentItemIdentifier.rawValue)|\(metadata.fileName)"
+        }
 
         // Reacquiring an existing lock can restore the local token without changing the etag.
         // Include the resulting capability state so File Provider re-reads the item as writable.
@@ -123,7 +129,13 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         }
 
         let contentVersion = metadata.fileProviderContentVersion ?? metadata.etag
-        return NSFileProviderItemVersion(contentVersion: Data(contentVersion.utf8), metadataVersion: Data(metadataVersionString.utf8))
+        let attributes = Data(metadataVersionString.utf8)
+        // Hash the conflict copy's location to keep it within File Provider's size limit.
+        let metadataVersion = metadata.isPendingConflictCopy ? Data(SHA256.hash(data: attributes)) : attributes
+        return NSFileProviderItemVersion(
+            contentVersion: Data(contentVersion.utf8),
+            metadataVersion: metadataVersion
+        )
     }
 
     public var filename: String {
@@ -201,7 +213,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
     }
 
     public var uploadingError: Error? {
-        if metadata.status == Status.uploadError.rawValue {
+        if metadata.hasUploadError {
             FileProviderItemTransferError.uploadError
         } else {
             nil
