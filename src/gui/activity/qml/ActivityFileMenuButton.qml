@@ -20,6 +20,8 @@ Button {
 
     signal fileDetailsRequested(string filePath)
     signal fileActionsRequested(string filePath)
+    signal openLocalFileRequested(string filePath)
+    signal showInFileManagerRequested(string filePath)
 
     width: buttonWidth
     height: buttonHeight
@@ -47,5 +49,7 @@ Button {
 
         onFileDetailsRequested: path => root.fileDetailsRequested(path)
         onFileActionsRequested: path => root.fileActionsRequested(path)
+        onOpenLocalFileRequested: path => root.openLocalFileRequested(path)
+        onShowInFileManagerRequested: path => root.showInFileManagerRequested(path)
     }
 }
