@@ -1125,6 +1125,7 @@ public final class FilesDatabaseManager: Sendable {
     func reconcileItemMetadataFromRemoteRead(
         _ received: SendableItemMetadata,
         readStartedAt: Date,
+        refreshDownloadedFile: Bool = false,
         isCancelled: @Sendable @escaping () -> Bool
     ) async throws -> (metadata: SendableItemMetadata, changes: ChangeSet) {
         // GRDB's async writer handles Swift task cancellation while waiting for the writer.
@@ -1134,9 +1135,23 @@ public final class FilesDatabaseManager: Sendable {
                 return try self.writeTransaction(in: db, durability: .full) { db in
                     guard !isCancelled() else { throw CancellationError() }
 
+                    let existing = try self.itemMetadata(ocId: received.ocId, in: db)
+                    if refreshDownloadedFile {
+                        guard let existing,
+                              !existing.deleted,
+                              !existing.directory,
+                              existing.downloaded,
+                              existing.status == Status.normal.rawValue,
+                              existing.hasSameLocation(as: received)
+                        else { throw NKError.staleRemoteRead }
+                        if existing.isInSameDatabaseStoreableRemoteState(received) {
+                            return (existing.metadata, ChangeSet())
+                        }
+                    }
+
                     let metadata: SendableItemMetadata
                     let changes: ChangeSet
-                    if let existing = try self.itemMetadata(ocId: received.ocId, in: db) {
+                    if let existing {
                         let relocated = self.relocatedFailedUpload(existing, to: received)
                         if existing.hasPendingUpload, relocated == nil {
                             return (existing.metadata, ChangeSet())
@@ -1160,11 +1175,15 @@ public final class FilesDatabaseManager: Sendable {
                     }
 
                     // File Provider can retry a failed upload at the reported address once it is persisted.
-                    if !metadata.hasPendingUpload {
-                        prepared = (metadata, changes)
+                    if refreshDownloadedFile {
+                        try ItemMetadataRecord(metadata).upsertRow(db)
+                    } else {
+                        if !metadata.hasPendingUpload {
+                            prepared = (metadata, changes)
+                        }
+                        _ = try self.placeDirectory(metadata, in: db)
+                        try self.insertItemMetadata(metadata, in: db)
                     }
-                    _ = try self.placeDirectory(metadata, in: db)
-                    try self.insertItemMetadata(metadata, in: db)
                     // Progress can be cancelled before its handler cancels the Swift task.
                     guard !isCancelled() else { throw CancellationError() }
                     return (metadata, changes)

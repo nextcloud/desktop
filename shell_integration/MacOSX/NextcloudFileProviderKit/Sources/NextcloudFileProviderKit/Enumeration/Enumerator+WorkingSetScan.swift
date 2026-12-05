@@ -375,6 +375,14 @@ extension Enumerator {
             )
             state.failedCount += 1
             state.forget(ocId, ancestors: ancestorOcIds)
+            switch readError.errorCode {
+                case 500, 502, 503, 504, NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost:
+                    if let metadata {
+                        await refreshDownloadedChildren(of: metadata, readLimiter: readLimiter, state: &state)
+                    }
+                default:
+                    break
+            }
             return false
         }
 
@@ -464,6 +472,44 @@ extension Enumerator {
         }
 
         return subtreeReconciled
+    }
+
+    /// A failed folder listing can leave its downloaded files individually readable.
+    private func refreshDownloadedChildren(
+        of directory: SendableItemMetadata,
+        readLimiter: ScanReadLimiter,
+        state: inout WorkingSetScanState
+    ) async {
+        let children = dbManager.immediateChildItems(directoryMetadata: directory)
+        for file in children where !file.directory
+            && !file.deleted
+            && file.downloaded
+            && file.status == Status.normal.rawValue
+            && !isLockFileName(file.fileName)
+        {
+            guard !Task.isCancelled, ContinuousClock.now < state.deadline else { return }
+            await readLimiter.acquire()
+            guard !Task.isCancelled, ContinuousClock.now < state.deadline else {
+                await readLimiter.release()
+                return
+            }
+            let read = await Self.readServerUrl(
+                file.remotePath(),
+                account: account,
+                sourceMetadata: file,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                depth: .target,
+                recordVisit: false,
+                refreshDownloadedFile: true,
+                log: logger.log
+            )
+            await readLimiter.release()
+            if read.error == nil, read.metadatas?.first?.ocId == file.ocId {
+                state.survivingOcIds.insert(file.ocId)
+                state.createdAndUpdated.append(contentsOf: read.changes?.updated ?? [])
+            }
+        }
     }
 
     ///
