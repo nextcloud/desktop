@@ -19,6 +19,8 @@
 #include "theme.h"
 #include "common/utility.h"
 
+#include "tray/traystartuppolicy.h"
+
 #if defined(BUILD_UPDATER)
 #include "updater/updater.h"
 #endif
@@ -51,6 +53,30 @@ void warnSystray()
             .arg(Theme::instance()->appNameGUI()),
         QMessageBox::Ok
     );
+}
+
+static void retryTrayInBackground(Application &app)
+{
+    auto retryTimer = new QTimer(&app);
+    retryTimer->setInterval(TrayStartupPolicy::backgroundRetryInterval);
+    QObject::connect(retryTimer, &QTimer::timeout, &app, [&app, retryTimer, retry = 0]() mutable {
+        ++retry;
+        switch (TrayStartupPolicy::backgroundRetryAction(QSystemTrayIcon::isSystemTrayAvailable(), retry)) {
+        case TrayStartupPolicy::RetryAction::RetryLater:
+            return;
+        case TrayStartupPolicy::RetryAction::ShowTray:
+            qCInfo(lcApplication) << "System tray became available after" << retry << "retries";
+            app.tryTrayAgain();
+            break;
+        case TrayStartupPolicy::RetryAction::ShowMainDialog:
+            qCWarning(lcApplication) << "System tray still not available after" << retry << "retries, showing window";
+            app.showMainDialog();
+            break;
+        }
+        retryTimer->stop();
+        retryTimer->deleteLater();
+    });
+    retryTimer->start();
 }
 
 static int runApplication(int argc, char **argv)
@@ -177,11 +203,11 @@ static int runApplication(int argc, char **argv)
             qCInfo(lcApplication) << "System tray is not available, waiting...";
             Utility::sleep(1);
 
-            auto desktopSession = qgetenv("XDG_CURRENT_DESKTOP").toLower();
+            auto desktopSession = QString::fromLocal8Bit(qgetenv("XDG_CURRENT_DESKTOP"));
             if (desktopSession.isEmpty()) {
-                desktopSession = qgetenv("DESKTOP_SESSION").toLower();
+                desktopSession = QString::fromLocal8Bit(qgetenv("DESKTOP_SESSION"));
             }
-            if (desktopSession == "xfce") {
+            if (TrayStartupPolicy::isDesktopSession(desktopSession, u"xfce")) {
                 int attempts = 0;
                 while (!QSystemTrayIcon::isSystemTrayAvailable()) {
                     attempts++;
@@ -194,16 +220,22 @@ static int runApplication(int argc, char **argv)
                 }
             }
 
-            if (QSystemTrayIcon::isSystemTrayAvailable()) {
+            const auto hasAccounts = !AccountManager::instance()->accounts().isEmpty();
+            switch (TrayStartupPolicy::startupAction(QSystemTrayIcon::isSystemTrayAvailable(), app.backgroundMode(), hasAccounts, desktopSession)) {
+            case TrayStartupPolicy::StartupAction::ShowTray:
                 app.tryTrayAgain();
-            } else if (!app.backgroundMode() && !AccountManager::instance()->accounts().isEmpty()) {
-                if (desktopSession != "ubuntu") {
-                    qCInfo(lcApplication) << "System tray still not available, showing window and trying again later";
-                    app.showMainDialog();
-                    QTimer::singleShot(10000, &app, &Application::tryTrayAgain);
-                } else {
-                    qCInfo(lcApplication) << "System tray still not available, but assuming it's fine on 'ubuntu' desktop";
-                }
+                break;
+            case TrayStartupPolicy::StartupAction::ShowMainDialogAndRetryOnce:
+                qCInfo(lcApplication) << "System tray still not available, showing window and trying again later";
+                app.showMainDialog();
+                QTimer::singleShot(TrayStartupPolicy::interactiveRetryDelay, &app, &Application::tryTrayAgain);
+                break;
+            case TrayStartupPolicy::StartupAction::RetryInBackground:
+                qCInfo(lcApplication) << "System tray still not available, trying again in the background";
+                retryTrayInBackground(app);
+                break;
+            case TrayStartupPolicy::StartupAction::None:
+                break;
             }
         }
     }

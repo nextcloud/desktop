@@ -247,6 +247,7 @@ set(client_SRCS
     tray/trayimageprovider.cpp
     tray/trayaccountmenupolicy.h
     tray/trayactivationpolicy.h
+    tray/traystartuppolicy.h
     tray/trayaccountappsmodel.h
     tray/trayaccountappsmodel.cpp
     tray/usermodel.h
