@@ -276,9 +276,9 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testCancelledUploadRemainsUnuploadedAfterPaginatedListing() async throws {
+    func testCancelledUploadRemainsUnuploadedAfterCompleteListing() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()
         let log = FileProviderLogMock()
         let dbManager = Self.dbManager
@@ -300,17 +300,18 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let item = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager)
         let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager)
 
-        @Sendable func assertPageReportsPendingUpload() async {
-            let page = await Enumerator.readServerUrl(
+        @Sendable func assertListingReportsPendingUpload() async {
+            let listing = await Enumerator.readServerUrl(
                 Self.account.davFilesUrl,
-                pageSettings: (nil, 0, 100),
                 account: Self.account,
                 remoteInterface: listingInterface,
                 dbManager: dbManager,
+                depth: .targetAndDirectChildren,
+                persistDeletions: false,
                 log: log
             )
-            XCTAssertNil(page.error)
-            let listed = page.metadatas?.first { $0.ocId == ocId }
+            XCTAssertNil(listing.error)
+            let listed = listing.metadatas?.first { $0.ocId == ocId }
             XCTAssertEqual(listed?.uploaded, false)
             XCTAssertEqual(listed?.etag, localETag)
             XCTAssertEqual(listed?.size, localSize)
@@ -321,7 +322,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             let remoteCopy = listingInterface.rootItem?.children.first { $0.identifier == ocId }
             remoteCopy?.versionIdentifier = remoteETag
             remoteCopy?.data = remoteContents
-            await assertPageReportsPendingUpload()
+            await assertListingReportsPendingUpload()
             progress.cancel()
             let cancelled = await waitForCancellation()
             XCTAssertTrue(cancelled, "Cancellation must reach the upload")
@@ -338,7 +339,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
-        await assertPageReportsPendingUpload()
+        await assertListingReportsPendingUpload()
         let stored = try XCTUnwrap(dbManager.itemMetadata(ocId: ocId))
         XCTAssertFalse(stored.uploaded)
         XCTAssertEqual(stored.status, Status.uploadError.rawValue)
@@ -493,10 +494,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         metadata.downloaded = true
         Self.dbManager.addItemMetadata(metadata)
         let originalETag = metadata.etag
-        let uploadedItemIdentifier = metadata.ocId
-        remoteInterface.uploadHandler = {
-            remoteInterface.rootItem?.children.first { $0.identifier == uploadedItemIdentifier }?.versionIdentifier = "assembled-etag"
-        }
+        remoteInterface.uploadCommittedETag = "assembled-etag"
         let contents = Data("Updated content".utf8)
         let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try contents.write(to: contentsURL)
@@ -605,8 +603,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         dbManager.recordUploadFailure(
             pending,
             errorDescription: "Not Found",
-            staleLockToken: nil,
-            serverVersionConflict: false
+            staleLockToken: nil
         )
         let targetBeforeRename = Item(
             metadata: original,
@@ -1137,22 +1134,20 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotEqual(modifiedItem?.itemVersion.contentVersion, Data("etag-before-lock".utf8))
     }
 
-    /// macOS 26+: a 412 from the server while `If-Match` was sent means the
-    /// server copy changed under us. With `.failOnConflict` the extension must
-    /// return `.localVersionConflictingWithServer` so the system creates a conflict
-    /// copy — and must not commit the rejected upload.
-    func testModifyNativeConflictReturnsLocalVersionConflict() async throws {
+    func testModifyReportsNativeConflictAfterFolderListing() async throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Native fail-on-conflict requires macOS 26+")
         }
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        remoteInterface.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        remoteInterface.enforceUploadIfMatch = true
 
         var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         itemMetadata.uploaded = true
         itemMetadata.downloaded = true
         Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.versionIdentifier = "server-after-conflict"
+        let serverContents = remoteItem.data
 
         let newContentsUrl = FileManager.default.temporaryDirectory
             .appendingPathComponent("modify-native-conflict")
@@ -1175,6 +1170,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let (modifiedItem, error) = await item.modify(
             itemTarget: targetItem,
+            baseVersion: item.itemVersion,
             changedFields: [.contents, .contentModificationDate],
             contents: newContentsUrl,
             options: .failOnConflict,
@@ -1182,50 +1178,57 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
 
         XCTAssertNil(modifiedItem)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
         XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"0\"")
 
         let updated = Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)
-        XCTAssertNotEqual(
-            updated?.status, Status.normal.rawValue,
-            "A rejected upload must not be committed as a normal, synced item."
-        )
+        XCTAssertEqual(updated?.status, Status.uploadAwaitingReconciliation.rawValue)
+        XCTAssertEqual(updated?.hasPendingUpload, true)
+        XCTAssertEqual(updated?.etag, itemMetadata.etag)
 
-        remoteItem.versionIdentifier = "server-after-conflict"
         let read = await Enumerator.readServerUrl(
-            remoteItem.remotePath,
+            Self.account.davFilesUrl,
             account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager,
-            depth: .target,
+            depth: .targetAndDirectChildren,
             log: FileProviderLogMock()
         )
 
         XCTAssertNil(read.error)
-        XCTAssertEqual(read.changes?.updated.first?.etag, remoteItem.versionIdentifier)
+        XCTAssertEqual(read.changes?.updated.first { $0.ocId == itemMetadata.ocId }?.etag, remoteItem.versionIdentifier)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.etag, remoteItem.versionIdentifier)
+
+        let (retriedItem, retryError) = await item.modify(
+            itemTarget: targetItem,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: newContentsUrl,
+            options: .failOnConflict,
+            dbManager: Self.dbManager
+        )
+
+        XCTAssertNil(retriedItem)
+        XCTAssertEqual((retryError as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteItem.data, serverContents)
     }
 
-    /// macOS < 26: no conflict-copy contract exists, so a detected conflict
-    /// (412 while `If-Match` was sent) must fail transiently — an NSCocoaError
-    /// outside the resolvable NSFileProviderError set — so the system re-drives the
-    /// edit after re-enumeration instead of silently overwriting the server copy.
-    func testModifyHeuristicConflictReturnsTransientError() async throws {
-        guard #unavailable(macOS 26.0) else {
-            throw XCTSkip("Below-26 heuristic path; macOS 26+ uses the native mechanism.")
-        }
-
+    func testChunkedModifyWithoutConflictOptionLeavesRejectionPending() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        remoteInterface.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        remoteInterface.enforceUploadIfMatch = true
 
         var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         itemMetadata.uploaded = true
         itemMetadata.downloaded = true
         Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.versionIdentifier = "server-after-conflict"
+        let serverContents = remoteItem.data
 
         let newContentsUrl = FileManager.default.temporaryDirectory
-            .appendingPathComponent("modify-heuristic-conflict")
+            .appendingPathComponent(UUID().uuidString)
         try "Updated content".write(to: newContentsUrl, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: newContentsUrl) }
 
         let item = Item(
             metadata: itemMetadata,
@@ -1246,6 +1249,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             itemTarget: targetItem,
             changedFields: [.contents, .contentModificationDate],
             contents: newContentsUrl,
+            forcedChunkSize: 3,
             dbManager: Self.dbManager
         )
 
@@ -1254,6 +1258,9 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(nsError?.domain, NSCocoaErrorDomain)
         XCTAssertEqual(nsError?.code, NSFileWriteUnknownError)
         XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"0\"")
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteItem.data, serverContents)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.hasPendingUpload, true)
     }
 
     func testModifyWith423ClearsLockToken() async throws {

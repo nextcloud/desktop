@@ -72,6 +72,17 @@ extension Enumerator {
             let readError = readResult.error
 
             guard readError == nil else {
+                if readError == .staleRemoteRead {
+                    if let directory = currentItem ?? enumeratedItemMetadata,
+                       directory.directory,
+                       !directory.visitedDirectory
+                    {
+                        await dbManager.perform {
+                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                        }
+                    }
+                    changeNotificationInterface?.notifyChange()
+                }
                 logger.error("Finished enumerating changes.", [.url: readPath, .error: readError])
 
                 let error = readError?.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: enumeratedItemIdentifier) ?? NSFileProviderError(.cannotSynchronize)
@@ -134,17 +145,20 @@ extension Enumerator {
                 return
             }
 
+            if changes.hasDeferredRemoteChanges {
+                changeNotificationInterface?.notifyChange()
+            }
+
             logger.info("Finished reading remote changes.", [.account: account.ncKitAccount, .url: readPath])
 
-            // Sort created+updated parents-before-children (see completeChangesBatch) and buffer the
-            // full set so it can be delivered one batch at a time across the framework's moreComing
-            // re-invocations without exceeding the per-batch limit.
+            // Keep parent and move dependencies in order across the framework's moreComing batches.
             let sortedUpdated = changes.createdAndUpdated
                 .sorted { $0.remotePath().count < $1.remotePath().count }
+            let orderedUpdates = orderUpdatesAfterMoves(sortedUpdated, after: changes.pendingMovePredecessors)
             changeBuffer.prime(
                 key: anchorKey,
                 finalAnchorRawValue: anchor.rawValue,
-                updated: sortedUpdated,
+                updated: orderedUpdates,
                 deleted: changes.deleted
             )
 

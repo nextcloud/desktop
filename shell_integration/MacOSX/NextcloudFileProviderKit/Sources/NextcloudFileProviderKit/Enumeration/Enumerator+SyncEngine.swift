@@ -97,7 +97,6 @@ extension Enumerator {
         confirmedSiblingMountOcIds: Set<String> = [],
         expectedDirectoryOcId: String?,
         persistDeletions: Bool,
-        isWorkingSetPendingScan: Bool,
         isCancelled: @Sendable @escaping () -> Bool,
         log: any FileProviderLogging
     ) async -> (
@@ -156,10 +155,6 @@ extension Enumerator {
         guard directory.directory else {
             logger.error("Expected directory metadata but received file metadata!", [.url: serverUrl])
             return (nil, nil, .invalidData)
-        }
-
-        if isWorkingSetPendingScan {
-            return ([directory] + files, nil, nil)
         }
 
         // Both database calls run off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
@@ -341,9 +336,7 @@ extension Enumerator {
         storedParentChecks: Int = workingSetScanConcurrency,
         persistDeletions: Bool = true,
         checkUnlistedSiblingMounts: Bool = true,
-        mountProbeScan: (deadline: ContinuousClock.Instant, pass: Int)? = nil,
         recoveringParentDirectory: Bool = false,
-        isWorkingSetPendingScan: Bool = false,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -482,14 +475,9 @@ extension Enumerator {
             return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
-        if depth == .target, recoveringParentDirectory || isWorkingSetPendingScan {
+        if depth == .target, recoveringParentDirectory {
             guard let received = exactTargetMetadata(in: files, at: serverUrl, account: account) else {
                 return RemoteReadResult(error: .staleRemoteRead)
-            }
-            if isWorkingSetPendingScan {
-                var result = RemoteReadResult(metadatas: [received])
-                result.readStartedAt = readStartedAt
-                return result
             }
             guard received.directory, received.ocId != sourceMetadata?.ocId else {
                 return RemoteReadResult(error: .staleRemoteRead)
@@ -530,9 +518,6 @@ extension Enumerator {
                 receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.") ||
                 (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
             else {
-                if isWorkingSetPendingScan {
-                    return RemoteReadResult(error: .staleRemoteRead)
-                }
                 logger.debug("Read item is a file, converting.", [.url: serverUrl])
                 return await finishTargetRead(receivedFile.toItemMetadata())
             }
@@ -549,18 +534,12 @@ extension Enumerator {
             isCancelled: isCancelled,
             width: storedParentChecks,
             checkUnlistedSiblingMounts: checkUnlistedSiblingMounts,
-            scan: mountProbeScan,
             logger: logger
         ) else {
             return RemoteReadResult(error: .cancelled)
         }
-        let canDeferMounts = isWorkingSetPendingScan && listsTarget
-        guard canDeferMounts || mounts.unverifiedSiblingOcIds.isEmpty else { return RemoteReadResult(error: .staleRemoteRead) }
-        let unresolvedMountOcIds = mounts.unprobedOcIds.union(mounts.unverifiedSiblingOcIds)
+        guard mounts.unverifiedSiblingOcIds.isEmpty else { return RemoteReadResult(error: .staleRemoteRead) }
         files.removeAll { file in
-            if unresolvedMountOcIds.contains(file.ocId) {
-                return true
-            }
             guard let stored = mounts.kept[file.ocId] else { return false }
             return !file.toItemMetadata().hasSameLocation(as: stored)
         }
@@ -572,17 +551,15 @@ extension Enumerator {
 
             return await finishTargetRead(receivedFile.toItemMetadata())
         } else if depth == .targetAndDirectChildren {
-            var confirmedMounts: [String: Set<String>] = [:]
-            if !isWorkingSetPendingScan {
-                confirmedMounts = await confirmDirectoryMounts(
-                    among: (listsTarget ? Array(files.dropFirst()) : files).filter(\.directory).map { $0.toItemMetadata() },
-                    account: account,
-                    remoteInterface: remoteInterface,
-                    dbManager: dbManager,
-                    taskHandler: registeringTaskHandler,
-                    isCancelled: isCancelled
-                )
-            }
+            let confirmedMounts = await confirmDirectoryMounts(
+                among: (listsTarget ? Array(files.dropFirst()) : files).filter(\.directory).map { $0.toItemMetadata() },
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                taskHandler: registeringTaskHandler,
+                isCancelled: isCancelled,
+                width: storedParentChecks
+            )
             guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
             let depth1Read = await handleDepth1ReadFileOrFolder(
                 serverUrl: serverUrl,
@@ -601,12 +578,11 @@ extension Enumerator {
                 confirmedSiblingMountOcIds: mounts.confirmedSiblingMountOcIds,
                 expectedDirectoryOcId: expectedDirectoryOcId,
                 persistDeletions: persistDeletions,
-                isWorkingSetPendingScan: isWorkingSetPendingScan,
                 isCancelled: isCancelled,
                 log: logger.log
             )
 
-            var result = RemoteReadResult(
+            return RemoteReadResult(
                 metadatas: depth1Read.metadatas,
                 changes: depth1Read.changes,
                 nextPage: nextPage,
@@ -614,22 +590,6 @@ extension Enumerator {
                 entriesListed: pageSettings == nil ? nil : enumeratedFiles.count,
                 listedRemoteState: listsTarget ? enumeratedFiles.first.map { FilesDatabaseManager.scanRemoteState(of: $0.toItemMetadata()) } : nil
             )
-            if isWorkingSetPendingScan, let metadatas = depth1Read.metadatas {
-                result.pendingListing = WorkingSetPendingListing(
-                    serverUrl: serverUrl,
-                    metadatas: metadatas,
-                    readStartedAt: readStartedAt,
-                    listedWithoutStoredRow: mounts.listedWithoutStoredRow,
-                    storedAtListingStart: storedAtListingStart,
-                    unresolvedMountOcIds: unresolvedMountOcIds,
-                    stoppedAtMountProbeDeadline: !mounts.unprobedOcIds.isEmpty,
-                    verifiedSiblingRenameOcIds: mounts.verifiedSiblingRenameOcIds,
-                    confirmedSiblingMountOcIds: mounts.confirmedSiblingMountOcIds
-                )
-                result.canonicalDirectoriesForFilteredMounts = Array(mounts.kept.values)
-                result.readStartedAt = readStartedAt
-            }
-            return result
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
                 files: files,
@@ -652,9 +612,7 @@ extension Enumerator {
     private enum StoredMountCheck {
         case kept([SendableItemMetadata])
         case confirmedSiblingMount(SendableItemMetadata)
-        case verifiedSiblingRename(String)
         case unverifiedSibling(String)
-        case skipped([String])
     }
 
     /// The listed folders to keep at their stored path, keyed by identifier, because the server still lists them there.
@@ -662,8 +620,6 @@ extension Enumerator {
     /// Only a folder stored at the root or below another live parent can be a second mount. Sibling names need an exact-path
     /// check. For other parents, a single candidate is read at its stored path and several can share a parent listing.
     /// Up to `width` checks run at once.
-    ///
-    /// Checks that could not start before the deadline leave the stored location undecided.
     ///
     private static func secondMountedDirectories(
         among files: [NKFile],
@@ -674,18 +630,15 @@ extension Enumerator {
         isCancelled: @Sendable @escaping () -> Bool,
         width: Int,
         checkUnlistedSiblingMounts: Bool,
-        scan: (deadline: ContinuousClock.Instant, pass: Int)?,
         logger: FileProviderLogger
     ) async -> (
         kept: [String: SendableItemMetadata],
         listedWithoutStoredRow: Set<String>,
         unverifiedSiblingOcIds: Set<String>,
-        unprobedOcIds: Set<String>,
-        verifiedSiblingRenameOcIds: Set<String>,
         confirmedSiblingMountOcIds: Set<String>
     )? {
         let listedDirectories = files.filter(\.directory).map { $0.toItemMetadata() }
-        guard !listedDirectories.isEmpty else { return ([:], [], [], [], [], []) }
+        guard !listedDirectories.isEmpty else { return ([:], [], [], []) }
 
         let (candidates, listedWithoutStoredRow) = await dbManager.perform { manager in
             let storedByOcId = manager.itemMetadatas(ocIds: listedDirectories.map(\.ocId)) ?? [:]
@@ -717,23 +670,8 @@ extension Enumerator {
             return (otherParents + exactPaths, unstored)
         }
 
-        let orderedCandidates = if scan != nil {
-            candidates.sorted { $0.path < $1.path }
-        } else {
-            candidates
-        }
-        // A mount that still exists at its stored path needs checking again next pass.
-        // Start elsewhere so a slow mount does not keep later candidates waiting.
-        let firstIndex = if let scan, !orderedCandidates.isEmpty {
-            (scan.pass - 1) % orderedCandidates.count
-        } else {
-            0
-        }
-        let probes = orderedCandidates[firstIndex...] + orderedCandidates[..<firstIndex]
         var secondMounts: [String: SendableItemMetadata] = [:]
         var unverifiedSiblingOcIds = Set<String>()
-        var unprobedMountOcIds = Set<String>()
-        var verifiedSiblingRenameOcIds = Set<String>()
         var confirmedSiblingMountOcIds = Set<String>()
         await withTaskGroup(of: StoredMountCheck.self) { group in
             func collect(_ result: StoredMountCheck) {
@@ -743,16 +681,12 @@ extension Enumerator {
                     case let .confirmedSiblingMount(folder):
                         secondMounts[folder.ocId] = folder
                         confirmedSiblingMountOcIds.insert(folder.ocId)
-                    case let .verifiedSiblingRename(ocId):
-                        verifiedSiblingRenameOcIds.insert(ocId)
                     case let .unverifiedSibling(ocId):
                         unverifiedSiblingOcIds.insert(ocId)
-                    case let .skipped(ocIds):
-                        unprobedMountOcIds.formUnion(ocIds)
                 }
             }
 
-            for (index, candidate) in probes.enumerated() {
+            for (index, candidate) in candidates.enumerated() {
                 if index >= max(1, width), let result = await group.next() {
                     collect(result)
                 }
@@ -760,14 +694,7 @@ extension Enumerator {
                     group.cancelAll()
                     break
                 }
-                if let scan, ContinuousClock.now >= scan.deadline {
-                    unprobedMountOcIds.formUnion(probes.dropFirst(index).flatMap { $0.folders.map(\.ocId) })
-                    break
-                }
                 group.addTask {
-                    if let scan, ContinuousClock.now >= scan.deadline {
-                        return .skipped(candidate.folders.map(\.ocId))
-                    }
                     if candidate.exact {
                         guard let stored = candidate.folders.first else { return .kept([]) }
                         guard !isCancelled() else { return .unverifiedSibling(stored.ocId) }
@@ -780,11 +707,11 @@ extension Enumerator {
                         )
                         if let target {
                             if target.ocId != stored.ocId {
-                                return .verifiedSiblingRename(stored.ocId)
+                                return .kept([])
                             }
                             return target.directory ? .confirmedSiblingMount(stored) : .unverifiedSibling(stored.ocId)
                         }
-                        return error.isNotFoundError ? .verifiedSiblingRename(stored.ocId) : .unverifiedSibling(stored.ocId)
+                        return error.isNotFoundError ? .kept([]) : .unverifiedSibling(stored.ocId)
                     }
                     let kept = await foldersStillListed(
                         among: candidate.folders,
@@ -806,22 +733,19 @@ extension Enumerator {
             secondMounts,
             listedWithoutStoredRow,
             unverifiedSiblingOcIds,
-            unprobedMountOcIds,
-            verifiedSiblingRenameOcIds,
             confirmedSiblingMountOcIds
         )
     }
 
     /// Confirm two paths still lead to the same folder before choosing a canonical mount.
-    static func confirmDirectoryMounts(
+    private static func confirmDirectoryMounts(
         among directories: [SendableItemMetadata],
         account: Account,
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
-        width: Int = workingSetScanConcurrency,
-        canStartProbe: @Sendable @escaping () -> Bool = { true }
+        width: Int
     ) async -> [String: Set<String>] {
         let locationsById = Dictionary(grouping: directories, by: \.ocId)
             .mapValues { Dictionary($0.map { ($0.remotePath(), $0) }, uniquingKeysWith: { first, _ in first }) }
@@ -849,10 +773,9 @@ extension Enumerator {
                     group.cancelAll()
                     break
                 }
-                guard canStartProbe() else { break }
                 group.addTask {
                     let path = folder.remotePath()
-                    guard !isCancelled(), canStartProbe() else {
+                    guard !isCancelled() else {
                         return (folder.ocId, path, false)
                     }
                     let (target, _) = await readExactTarget(

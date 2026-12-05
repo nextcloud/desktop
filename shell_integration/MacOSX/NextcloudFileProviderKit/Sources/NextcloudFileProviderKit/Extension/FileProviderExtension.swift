@@ -514,6 +514,13 @@ import OSLog
                 completionHandler(modifiedItem ?? item, [], false, error)
                 Self.markReported(modifiedItem, error: error, dbManager: dbManager)
             }
+            if error == nil,
+               existingItem.metadata.isPendingConflictCopy,
+               let modifiedItem,
+               modifiedItem.itemIdentifier != identifier
+            {
+                existingItem.signalUploadReconciliation(for: domain)
+            }
         }
 
         return progress
