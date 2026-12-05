@@ -2056,43 +2056,6 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// A target read can add a missing parent, but cannot establish a directory move or replace a local occupant.
-    func persistRecoveredParentDirectory(
-        _ directory: SendableItemMetadata,
-        isCancelled: @Sendable @escaping () -> Bool
-    ) async throws -> SendableItemMetadata {
-        try await writer.writeWithoutTransaction { db in
-            try self.writeTransaction(in: db, durability: .full) { db in
-                guard !isCancelled() else { throw CancellationError() }
-
-                let columns = ItemMetadataRecord.Columns.self
-                let occupied = try !ItemMetadataRecord
-                    .filter(
-                        columns.account == directory.account
-                            && columns.deleted == false
-                            && columns.ocId != directory.ocId
-                            && ItemMetadataRecord.hasLocation(serverUrl: directory.serverUrl, fileName: directory.fileName)
-                    )
-                    .isEmpty(db)
-                guard !occupied else { throw NKError.staleRemoteRead }
-
-                if let existing = try self.itemMetadata(ocId: directory.ocId, in: db) {
-                    guard existing.directory,
-                          !existing.deleted,
-                          existing.hasSameLocation(as: directory)
-                    else { throw NKError.staleRemoteRead }
-                    return existing.metadata
-                }
-
-                var recovered = directory
-                recovered.keepDownloaded = try self.inheritedKeepDownloaded(for: recovered, in: db)
-                try ItemMetadataRecord(recovered).upsertRow(db)
-                guard !isCancelled() else { throw CancellationError() }
-                return recovered
-            }
-        }
-    }
-
     /// Set the given `downloaded` and `visitedDirectory` values of several rows in one write transaction, leaving every other column and every missing row untouched; a failure discards the whole batch.
     ///
     /// - Parameter durability: ``WriteDurability/full`` unless the flags only mirror the system's materialized set, which the next reconciliation pass rebuilds.
