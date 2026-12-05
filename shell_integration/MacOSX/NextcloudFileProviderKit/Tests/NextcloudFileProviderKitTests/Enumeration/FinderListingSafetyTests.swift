@@ -434,6 +434,131 @@ struct FinderListingSafetyTests {
         #expect(current.items.map(\.itemIdentifier.rawValue) == [file.identifier])
     }
 
+    @Test(arguments: [false, true])
+    func deferredContainerCollisionRequestsWorkingSetReconciliation(transportFailed: Bool) async throws {
+        let root = MockRemoteItem.rootItem(account: account)
+        let folder = add("folder", "folder", to: root, directory: true)
+        let file = add("pending", "note.txt", to: folder)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
+        let storedFolder = folder.toItemMetadata(account: account)
+        manager.addItemMetadata(storedFolder)
+        var pending = file.toItemMetadata(account: account)
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        manager.addItemMetadata(pending)
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.hasPendingUpload == true)
+        file.identifier = "replacement"
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        if transportFailed {
+            remote.enumerateErrorBySuffix[folder.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        }
+        let signals = OSAllocatedUnfairLock(initialState: 0)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            changeNotificationInterface: MockChangeNotificationInterface { signals.withLock { $0 += 1 } },
+            log: FileProviderLogMock()
+        )
+        for attempt in 1 ... 2 {
+            let observer = MockChangeObserver(enumerator: enumerator)
+            if transportFailed {
+                await #expect(throws: NSFileProviderError(.serverUnreachable)) {
+                    try await observer.enumerateChanges(from: anchor)
+                }
+                #expect(observer.finishes.isEmpty)
+            } else {
+                try await observer.enumerateChanges(from: anchor)
+                #expect(observer.finishes.count == 1)
+            }
+            #expect(observer.changedItems.isEmpty)
+            #expect(signals.withLock { $0 } == (transportFailed ? 0 : attempt))
+            #expect(manager.itemMetadata(ocId: file.identifier) == nil)
+            #expect(manager.itemMetadata(ocId: folder.identifier)?.visitedDirectory == !transportFailed)
+        }
+
+        guard !transportFailed else { return }
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: workingSet)
+        try await observer.enumerateChanges(from: anchor)
+        #expect(observer.changedItems.contains { $0.itemIdentifier.rawValue == file.identifier })
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.isPendingConflictCopy == true)
+    }
+
+    @Test(arguments: [false, true])
+    func folderItemReadRequestsReconciliationForAnOmittedDownload(moved: Bool) async throws {
+        let root = MockRemoteItem.rootItem(account: account)
+        let folder = add("folder", "folder", to: root, directory: true)
+        let file = add("file", "note.txt", to: folder)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
+        var storedFolder = folder.toItemMetadata(account: account)
+        storedFolder.visitedDirectory = true
+        manager.addItemMetadata(storedFolder)
+        var cached = file.toItemMetadata(account: account)
+        cached.downloaded = true
+        manager.addItemMetadata(cached)
+
+        folder.children.removeAll { $0 === file }
+        let destination: MockRemoteItem?
+        if moved {
+            let directory = add("destination", "destination", to: root, directory: true)
+            destination = directory
+            file.parent = directory
+            file.remotePath = directory.remotePath + "/" + file.name
+            directory.children.append(file)
+            var destinationMetadata = directory.toItemMetadata(account: account)
+            destinationMetadata.visitedDirectory = true
+            manager.addItemMetadata(destinationMetadata)
+        } else {
+            destination = nil
+        }
+
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let signals = OSAllocatedUnfairLock(initialState: 0)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            changeNotificationInterface: MockChangeNotificationInterface { signals.withLock { $0 += 1 } },
+            log: FileProviderLogMock()
+        )
+        let listing = MockEnumerationObserver(enumerator: enumerator)
+        try await listing.enumerateItems()
+        #expect(signals.withLock { $0 } == 1)
+        #expect(listing.items.isEmpty)
+        #expect(manager.itemMetadata(ocId: cached.ocId) == cached)
+
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: workingSet)
+        try await observer.enumerateChanges(from: anchor)
+        if let destination {
+            let relocated = try #require(manager.itemMetadata(ocId: cached.ocId))
+            #expect(relocated.serverUrl == destination.remotePath)
+            #expect(relocated.downloaded)
+            #expect(observer.changedItems.contains { $0.itemIdentifier.rawValue == cached.ocId })
+            #expect(observer.deletedItemIdentifiers.isEmpty)
+        } else {
+            #expect(observer.deletedItemIdentifiers == [.init(cached.ocId)])
+            #expect(manager.itemMetadata(ocId: cached.ocId)?.deleted != false)
+        }
+    }
+
     @Test func aCachedContinuationCannotWriteChildrenAfterItsParentMoves() async throws {
         let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)

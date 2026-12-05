@@ -5,7 +5,6 @@
 import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
-import NextcloudKit
 import RealmSwift
 import TestInterface
 import XCTest
@@ -2104,7 +2103,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(storedInFlight.deleted)
         XCTAssertEqual(storedInFlight.status, Status.uploading.rawValue)
         XCTAssertFalse(storedInFlight.uploaded)
-        XCTAssertNil(changes)
+        XCTAssertTrue(try XCTUnwrap(changes).hasDeferredRemoteChanges)
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: "freshOcId"))
     }
 
@@ -2356,40 +2355,6 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testCompleteListingDoesNotReuseAnotherFilesDAVLockToken() throws {
-        let account = Self.account
-        let db = Self.dbManager
-        var original = SendableItemMetadata(ocId: "previous", fileName: "report.txt", account: account)
-        original.uploaded = true
-        original.lock = true
-        original.lockOwnerType = NKLockType.token.rawValue
-        original.lockOwner = account.id
-        original.lockToken = "previous-resource-token"
-        original.etag = "previous-bytes"
-        db.addItemMetadata(original)
-
-        var replacement = SendableItemMetadata(ocId: "replacement", fileName: original.fileName, account: account)
-        replacement.uploaded = true
-        replacement.lock = true
-        replacement.lockOwnerType = NKLockType.token.rawValue
-        replacement.lockOwner = account.id
-        replacement.etag = "replacement-bytes"
-
-        let created = try XCTUnwrap(readRoot(listing: replacement)).created
-        let saved = try XCTUnwrap(created.first { $0.ocId == replacement.ocId })
-        XCTAssertNil(saved.lockToken)
-        XCTAssertNil(try XCTUnwrap(db.itemMetadata(ocId: replacement.ocId)).lockToken)
-        let remote = MockRemoteInterface(account: account, rootItem: .rootItem(account: account))
-        let item = Item(
-            metadata: saved,
-            parentItemIdentifier: .rootContainer,
-            account: account,
-            remoteInterface: remote,
-            dbManager: db
-        )
-        XCTAssertFalse(item.capabilities.contains(.allowsWriting))
-    }
-
     func testPaginatedMetadataFallsBackOnOcIdRotation() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
@@ -2456,7 +2421,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     expected.downloaded = true
                     expected.keepDownloaded = false
                     expected.visitedDirectory = !preserveVisitedDirectory
-                    expected.lockToken = rotatesIdentifier ? incoming.lockToken : original.lockToken
+                    expected.lockToken = original.lockToken
                     expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
                     XCTAssertEqual(page, preserveVisitedDirectory ? [expected] : [], "Unexpected page for \(suffix)")
                     XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")

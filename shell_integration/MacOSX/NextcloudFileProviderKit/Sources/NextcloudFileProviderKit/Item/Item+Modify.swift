@@ -577,6 +577,11 @@ public extension Item {
                 dbManager.endItemModification(ocId: publishedCopy.ocId)
             }
         }
+        let publishedCopyParent = publishedCopy.flatMap { dbManager.parentItemIdentifierFromMetadata($0) }
+        if publishedCopy != nil, publishedCopyParent == nil {
+            signalUploadReconciliation(for: domain)
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
+        }
         let verificationPath = publishedCopy?.remotePath() ?? remotePath
 
         var headers: [String: String] = if isConflictCopy {
@@ -608,7 +613,6 @@ public extension Item {
 
         let verificationError = NSFileProviderError(.cannotSynchronize)
         var verifiedVersion: (etag: String, size: Int64)?
-        var publishedCopyParent: NSFileProviderItemIdentifier?
         var localDigest: String?
         func verify(_ acceptedDigest: String) async -> UploadVerification {
             let result = await verifyUploadedContents(
@@ -631,34 +635,11 @@ public extension Item {
             guard let localDigest else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
             switch await verify(acceptedDigest) {
                 case let .version(etag, digest, size):
-                    if let publishedCopy {
+                    if publishedCopy != nil {
                         // The cached item already owns this path. Only hand off the same accepted bytes.
                         guard digest == localDigest,
                               digest == acceptedDigest || digest == existingCopyReceipt?.attemptedDigest
                         else {
-                            return (nil, Self.uploadVerificationRetryError(progress: progress))
-                        }
-                        if let cachedParent = dbManager.parentItemIdentifierFromMetadata(publishedCopy) {
-                            publishedCopyParent = cachedParent
-                        } else {
-                            let parentRead = await Enumerator.readServerUrl(
-                                publishedCopy.serverUrl,
-                                account: account,
-                                sourceMetadata: publishedCopy,
-                                remoteInterface: remoteInterface,
-                                dbManager: dbManager,
-                                depth: .target,
-                                taskHandler: registerTask,
-                                isCancelled: { Task.isCancelled || progress.isCancelled },
-                                recoveringParentDirectory: true,
-                                log: logger.log
-                            )
-                            if parentRead.error == nil, let parent = parentRead.metadatas?.first {
-                                publishedCopyParent = NSFileProviderItemIdentifier(parent.ocId)
-                            }
-                        }
-                        guard publishedCopyParent != nil else {
-                            signalUploadReconciliation(for: domain)
                             return (nil, Self.uploadVerificationRetryError(progress: progress))
                         }
                     }

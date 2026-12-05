@@ -65,6 +65,154 @@ struct EnumeratorPersistenceTests {
         manager.addItemMetadata(fileMetadata)
     }
 
+    enum AbandonedUploadMutation: CaseIterable {
+        case rename
+        case delete
+        case excludedDelete
+    }
+
+    @Test(arguments: [Status.uploading.rawValue, Status.inUpload.rawValue], AbandonedUploadMutation.allCases)
+    func abandonedOrdinaryUploadAllowsExplicitMutation(status: Int, mutation: AbandonedUploadMutation) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let originalPath = file.remotePath
+        let acceptedBytes = Data("The server accepted the interrupted edit".utf8)
+        file.data = acceptedBytes
+        file.versionIdentifier = "accepted-before-reopen"
+
+        var persisted = try #require(manager.itemMetadata(ocId: file.identifier))
+        persisted.status = status
+        persisted.uploaded = false
+        persisted.downloaded = true
+        persisted.session = status == Status.uploading.rawValue ? UUID().uuidString : nil
+        manager.addItemMetadata(persisted)
+        if mutation == .excludedDelete {
+            try #require(manager.markItemAsExcludedFromSync(ocId: persisted.ocId))
+        }
+
+        let databaseURL = try #require(manager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseURL.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults
+        )
+        let current = try #require(reopened.itemMetadata(ocId: persisted.ocId))
+        #expect(current.status == status)
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: reopened)
+
+        if mutation == .rename {
+            var targetMetadata = current
+            targetMetadata.fileName = "renamed.txt"
+            let target = Item(metadata: targetMetadata, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: reopened)
+            let (renamed, error) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: reopened)
+            #expect(error == nil)
+            #expect(renamed?.itemIdentifier == item.itemIdentifier)
+            #expect(file.remotePath == folder.remotePath + "/renamed.txt")
+            #expect(file.data == acceptedBytes)
+            #expect(remote.lastMoveIfMatchHeader == "\"accepted-before-reopen\"")
+        } else {
+            #expect(await item.delete(dbManager: reopened) == nil)
+            #expect(reopened.itemMetadata(ocId: persisted.ocId)?.deleted == true)
+            #expect(remote.lastDeleteRemotePath == (mutation == .excludedDelete ? nil : originalPath))
+            #expect(remote.lastDeleteIfMatchHeader == (mutation == .excludedDelete ? nil : "\"accepted-before-reopen\""))
+        }
+    }
+
+    @Test(arguments: [Status.uploading.rawValue, Status.uploadError.rawValue], [AbandonedUploadMutation.rename, .delete])
+    func abandonedUploadMutationLeavesReplacementUntouched(status: Int, mutation: AbandonedUploadMutation) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let path = file.remotePath
+        var current = try #require(manager.itemMetadata(ocId: file.identifier))
+        current.status = status
+        current.uploaded = false
+        manager.addItemMetadata(current)
+        file.identifier = "replacement"
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+
+        if mutation == .rename {
+            let (moved, error) = await item.move(
+                newFileName: "renamed.txt",
+                newParentItemIdentifier: parent,
+                newParentItemRemotePath: folder.remotePath,
+                progress: Progress(),
+                dbManager: manager
+            )
+            #expect(moved == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        } else {
+            let error = await item.delete(dbManager: manager)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        #expect(manager.itemMetadata(ocId: current.ocId) == current)
+        #expect(remote.item(remotePath: path, account: account.ncKitAccount)?.identifier == "replacement")
+    }
+
+    @Test func excludingAFailedEditDoesNotDeleteTheReplacement() async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let path = file.remotePath
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        manager.addItemMetadata(pending)
+        file.identifier = "replacement"
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: pending, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        var target = pending
+        target.apply(fileName: "renamed.ignore")
+        let targetItem = Item(metadata: target, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        let ignoredFiles = IgnoredFilesMatcher(ignoreList: ["*.ignore"], log: FileProviderLogMock())
+
+        let (modified, error) = await item.modify(
+            itemTarget: targetItem,
+            changedFields: [.filename],
+            contents: nil,
+            ignoredFiles: ignoredFiles,
+            dbManager: manager
+        )
+
+        #expect(modified == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(try !manager.excludedFromSyncMarkerExists(ocId: pending.ocId))
+        #expect(remote.item(remotePath: path, account: account.ncKitAccount)?.identifier == "replacement")
+    }
+
+    @Test(arguments: AbandonedUploadMutation.allCases)
+    func activeModificationBlocksACompetingMutation(mutation: AbandonedUploadMutation) async throws {
+        let current = try #require(manager.itemMetadata(ocId: file.identifier))
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        if mutation == .excludedDelete {
+            try #require(manager.markItemAsExcludedFromSync(ocId: current.ocId))
+        }
+
+        try #require(manager.beginItemModification(ocId: current.ocId))
+        defer { manager.endItemModification(ocId: current.ocId) }
+        if mutation == .rename {
+            let (moved, error) = await item.move(
+                newFileName: "renamed.txt",
+                newParentItemIdentifier: parent,
+                newParentItemRemotePath: folder.remotePath,
+                progress: Progress(),
+                dbManager: manager
+            )
+            #expect(moved == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        } else {
+            let error = await item.delete(dbManager: manager)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        #expect(manager.itemMetadata(ocId: current.ocId) == current)
+    }
+
     @Test func failedWriteReturnsAnErrorWithoutUnpersistedMetadata() async throws {
         file.versionIdentifier = "file-v2"
         try manager.setItemMetadataWriteFailureForTesting(true)
@@ -151,6 +299,47 @@ struct EnumeratorPersistenceTests {
         let changes = try #require(result.changes)
         #expect(changes.updated.contains { $0.ocId == file.identifier && $0.etag == "file-v2" })
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
+    }
+
+    @Test func conflictRefreshDoesNotReportARemoteMoveAsDeletion() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let waiting = try #require(manager.recordUploadFailure(
+            attempt,
+            errorDescription: "Conflict",
+            staleLockToken: nil,
+            serverVersionConflict: true,
+            recovery: .conflict(needsRefresh: true)
+        ))
+        #expect(waiting.uploadRecovery?.conflictNeedsRefresh == true)
+        let destination = account.davFilesUrl + "/" + file.name
+        let (_, _, moveError) = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: destination,
+            account: account
+        )
+        try #require(moveError == .success)
+        file.versionIdentifier = "file-v2"
+
+        let oldFolder = await readFolder()
+        #expect(oldFolder.error == nil)
+        #expect(oldFolder.changes?.deleted.isEmpty == true)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+
+        let newFolder = await Enumerator.readServerUrl(
+            account.davFilesUrl,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .targetAndDirectChildren,
+            log: FileProviderLogMock()
+        )
+        #expect(newFolder.error == nil)
+        let reported = try #require(newFolder.changes?.updated.first { $0.ocId == file.identifier })
+        #expect(reported.remotePath() == destination)
+        #expect(reported.etag == "file-v2")
+        #expect(reported.uploadRecovery?.conflictNeedsRefresh == false)
+        #expect(manager.itemMetadata(ocId: file.identifier) == reported)
     }
 
     @Test func serverErrorIsPreserved() async {
@@ -889,11 +1078,16 @@ struct EnumeratorPersistenceTests {
         )
         file.name = "renamed.txt"
         file.remotePath = folder.remotePath + "/" + file.name
-        file.versionIdentifier = "server-etag"
 
         let result = await read(discovery)
 
         #expect(result.error == nil)
+        if discovery == .folderPage {
+            #expect(manager.itemMetadata(ocId: original.ocId)?.remotePath() == original.remotePath())
+            let workingSet = try makeEnumerator(.workingSet)
+            let changes = await workingSet.scanMaterialisedItemsForRemoteChanges()
+            #expect(changes.updated.contains { $0.ocId == original.ocId && $0.remotePath() == file.remotePath })
+        }
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
         #expect(stored.remotePath() == file.remotePath)
         #expect(stored.status == Status.uploadError.rawValue)
@@ -901,9 +1095,7 @@ struct EnumeratorPersistenceTests {
         #expect(stored.chunkUploadId == pending.chunkUploadId)
         #expect(stored.etag == original.etag)
         #expect(!stored.uploaded)
-        if discovery == .folderPage {
-            #expect(result.metadatas?.first { $0.ocId == file.identifier } == stored)
-        } else {
+        if discovery != .folderPage {
             #expect(result.changes?.created.isEmpty == true)
             #expect(result.changes?.updated == [stored])
         }
@@ -986,7 +1178,7 @@ struct EnumeratorPersistenceTests {
         var pinned = original
         pinned.keepDownloaded = true
         manager.addItemMetadata(pinned)
-        file.versionIdentifier = "file-v2"
+        remote.uploadCommittedETag = "file-v2"
         let contents = Data("New uploaded content".utf8)
         let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
         try await manager.rejectMetadataWriteForTesting(.insert, size: Int64(contents.count))
@@ -1017,73 +1209,50 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?])
-    func acceptedUploadWithoutUsableETagKeepsThePreviousVersionUntilRefresh(responseETag: String?) async throws {
+    func acceptedEditWithoutUsableETagKeepsThePreviousVersion(responseETag: String?) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Uploaded without a usable response ETag".utf8)
         remote.omitUploadETag = responseETag == nil
-        file.versionIdentifier = responseETag ?? "file-v2"
+        remote.uploadResponseETag = responseETag
+        remote.uploadCommittedETag = "file-v2"
 
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: modifiedAt)
 
         #expect(error == nil)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(file.data == contents)
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
         #expect(reported?.metadata == stored)
         #expect(stored.etag == original.etag)
-        #expect(stored.fileProviderContentVersion == original.fileProviderContentVersion)
         #expect(stored.size == Int64(contents.count))
-        #expect(stored.uploaded)
-        #expect(!stored.hasPendingUpload)
-        #expect(file.data == contents)
-
-        file.versionIdentifier = "refreshed-etag"
-        let refreshed = await readFile()
-        #expect(refreshed.error == nil)
-        #expect(refreshed.metadatas?.first?.etag == "refreshed-etag")
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "refreshed-etag")
-        #expect(remote.uploadOperationCount == 1)
+        #expect(stored.date == modifiedAt)
+        #expect(stored.status == Status.normal.rawValue)
     }
 
-    @Test func failedCompletionWriteAcknowledgesTheAcceptedUploadAndAllowsRefresh() async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let contents = Data("On the server despite a failed database write".utf8)
-        file.versionIdentifier = "file-v2"
-        try await manager.rejectMetadataWriteForTesting(.update, size: Int64(contents.count))
+    @Test func retryOfPendingEditDoesNotWriteToReplacementWithTheSameETag() async throws {
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        manager.addItemMetadata(pending)
+        let replacementContents = file.data
+        file.identifier = "replacement"
 
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
-
-        #expect(error == nil)
-        #expect(reported?.metadata.etag == "file-v2")
-        #expect(reported?.metadata.size == Int64(contents.count))
-        #expect(file.data == contents)
-        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
-        #expect(stored.etag == original.etag)
-        #expect(stored.size == original.size)
-        #expect(stored.date == original.date)
-        #expect(!stored.hasPendingUpload)
-
-        try await manager.writer.write { db in
-            try db.execute(sql: "DROP TRIGGER audit_fail_uploaded_size")
-        }
-        let refreshed = await readFile()
-        #expect(refreshed.error == nil)
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
-        #expect(remote.uploadOperationCount == 1)
-    }
-
-    @Test func uploadRejectsReceiptForAnotherFileAtTheSamePath() async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let contents = Data("Uploaded to a replaced file".utf8)
-        file.identifier = "replacement-file"
-        file.versionIdentifier = "replacement-etag"
-
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
 
         #expect(reported == nil)
-        #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
-        let stored = try #require(manager.itemMetadata(ocId: original.ocId))
-        #expect(stored.etag == original.etag)
-        #expect(stored.status == Status.uploadError.rawValue)
-        #expect(stored.session?.isEmpty == true)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.uploadOperationCount == 0)
+        #expect(file.data == replacementContents)
+        let stored = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(stored.hasPendingUpload)
+        #expect(manager.itemMetadata(ocId: file.identifier) == nil)
     }
 
     @Test(arguments: [true, false])
@@ -1095,7 +1264,7 @@ struct EnumeratorPersistenceTests {
         let oldParentPath = folder.remotePath
         let renamedParentPath = account.davFilesUrl + "/renamed-folder"
         let contents = Data("Uploaded before parent rename".utf8)
-        file.versionIdentifier = "file-v2"
+        remote.uploadCommittedETag = "file-v2"
         if !matchesIdentity {
             file.identifier = "replacement-file"
         }
@@ -1137,7 +1306,8 @@ struct EnumeratorPersistenceTests {
             #expect(stored.status == Status.normal.rawValue)
             #expect(stored.uploaded)
         } else {
-            #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+            #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
             #expect(reported == nil)
             #expect(stored.etag == original.etag)
             #expect(stored.size == original.size)
@@ -1148,9 +1318,16 @@ struct EnumeratorPersistenceTests {
     private func uploadEdit(
         metadata: SendableItemMetadata,
         contents: Data,
-        modifiedAt: Date
+        modifiedAt: Date,
+        targetMetadata: SendableItemMetadata? = nil,
+        options: NSFileProviderModifyItemOptions = [],
+        database: FilesDatabaseManager? = nil,
+        baseVersion: NSFileProviderItemVersion? = nil,
+        forcedChunkSize: Int? = nil,
+        progress: Progress = .init()
     ) async throws -> (Item?, Error?) {
-        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let manager = database ?? manager
+        let parent = manager.parentItemIdentifierFromMetadata(metadata) ?? .init(folder.identifier)
         let item = Item(
             metadata: metadata,
             parentItemIdentifier: parent,
@@ -1158,7 +1335,7 @@ struct EnumeratorPersistenceTests {
             remoteInterface: remote,
             dbManager: manager
         )
-        var edited = metadata
+        var edited = targetMetadata ?? metadata
         edited.date = modifiedAt
         let target = Item(
             metadata: edited,
@@ -1172,9 +1349,12 @@ struct EnumeratorPersistenceTests {
         try contents.write(to: url)
         return await item.modify(
             itemTarget: target,
-            baseVersion: item.itemVersion,
+            baseVersion: baseVersion ?? item.itemVersion,
             changedFields: [.contents, .contentModificationDate],
             contents: url,
+            options: options,
+            forcedChunkSize: forcedChunkSize,
+            progress: progress,
             dbManager: manager
         )
     }
@@ -1197,12 +1377,12 @@ struct EnumeratorPersistenceTests {
         }
     }
 
-    private func readFile() async -> RemoteReadResult {
+    private func readFile(database: FilesDatabaseManager? = nil) async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             file.remotePath,
             account: account,
             remoteInterface: remote,
-            dbManager: manager,
+            dbManager: database ?? manager,
             depth: .target,
             log: FileProviderLogMock()
         )

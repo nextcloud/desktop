@@ -482,7 +482,7 @@ extension Enumerator {
             return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
-        if depth == .target, recoveringParentDirectory || isWorkingSetPendingScan {
+        if depth == .target, recoveringParentDirectory {
             guard let received = exactTargetMetadata(in: files, at: serverUrl, account: account) else {
                 return RemoteReadResult(error: .staleRemoteRead)
             }
@@ -623,7 +623,6 @@ extension Enumerator {
                     storedAtListingStart: storedAtListingStart,
                     unresolvedMountOcIds: unresolvedMountOcIds,
                     stoppedAtMountProbeDeadline: !mounts.unprobedOcIds.isEmpty,
-                    verifiedSiblingRenameOcIds: mounts.verifiedSiblingRenameOcIds,
                     confirmedSiblingMountOcIds: mounts.confirmedSiblingMountOcIds
                 )
                 result.canonicalDirectoriesForFilteredMounts = Array(mounts.kept.values)
@@ -652,7 +651,6 @@ extension Enumerator {
     private enum StoredMountCheck {
         case kept([SendableItemMetadata])
         case confirmedSiblingMount(SendableItemMetadata)
-        case verifiedSiblingRename(String)
         case unverifiedSibling(String)
         case skipped([String])
     }
@@ -681,11 +679,10 @@ extension Enumerator {
         listedWithoutStoredRow: Set<String>,
         unverifiedSiblingOcIds: Set<String>,
         unprobedOcIds: Set<String>,
-        verifiedSiblingRenameOcIds: Set<String>,
         confirmedSiblingMountOcIds: Set<String>
     )? {
         let listedDirectories = files.filter(\.directory).map { $0.toItemMetadata() }
-        guard !listedDirectories.isEmpty else { return ([:], [], [], [], [], []) }
+        guard !listedDirectories.isEmpty else { return ([:], [], [], [], []) }
 
         let (candidates, listedWithoutStoredRow) = await dbManager.perform { manager in
             let storedByOcId = manager.itemMetadatas(ocIds: listedDirectories.map(\.ocId)) ?? [:]
@@ -733,7 +730,6 @@ extension Enumerator {
         var secondMounts: [String: SendableItemMetadata] = [:]
         var unverifiedSiblingOcIds = Set<String>()
         var unprobedMountOcIds = Set<String>()
-        var verifiedSiblingRenameOcIds = Set<String>()
         var confirmedSiblingMountOcIds = Set<String>()
         await withTaskGroup(of: StoredMountCheck.self) { group in
             func collect(_ result: StoredMountCheck) {
@@ -743,8 +739,6 @@ extension Enumerator {
                     case let .confirmedSiblingMount(folder):
                         secondMounts[folder.ocId] = folder
                         confirmedSiblingMountOcIds.insert(folder.ocId)
-                    case let .verifiedSiblingRename(ocId):
-                        verifiedSiblingRenameOcIds.insert(ocId)
                     case let .unverifiedSibling(ocId):
                         unverifiedSiblingOcIds.insert(ocId)
                     case let .skipped(ocIds):
@@ -780,11 +774,11 @@ extension Enumerator {
                         )
                         if let target {
                             if target.ocId != stored.ocId {
-                                return .verifiedSiblingRename(stored.ocId)
+                                return .kept([])
                             }
                             return target.directory ? .confirmedSiblingMount(stored) : .unverifiedSibling(stored.ocId)
                         }
-                        return error.isNotFoundError ? .verifiedSiblingRename(stored.ocId) : .unverifiedSibling(stored.ocId)
+                        return error.isNotFoundError ? .kept([]) : .unverifiedSibling(stored.ocId)
                     }
                     let kept = await foldersStillListed(
                         among: candidate.folders,
@@ -807,7 +801,6 @@ extension Enumerator {
             listedWithoutStoredRow,
             unverifiedSiblingOcIds,
             unprobedMountOcIds,
-            verifiedSiblingRenameOcIds,
             confirmedSiblingMountOcIds
         )
     }

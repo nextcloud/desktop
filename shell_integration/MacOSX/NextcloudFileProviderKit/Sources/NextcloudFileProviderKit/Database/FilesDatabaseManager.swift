@@ -881,13 +881,6 @@ public final class FilesDatabaseManager: Sendable {
         // (each a DB query) to one per distinct parent.
         var inheritedKeepDownloadedByServerUrl: [String: Bool] = [:]
 
-        // A server-side identifier can rotate without changing the address. Reuse local state only
-        // when there is one previous occupant and it is not moving or holding a pending edit.
-        let priorByName = Dictionary(
-            grouping: existingMetadatas.filter { !$0.deleted && !$0.isLockFileOfLocalOrigin },
-            by: \.fileName
-        )
-
         // Rows of listed items stored outside the listed folder, fetched in one pass instead of once per item.
         let storedElsewhereByOcId = try itemMetadatas(ocIds: updatedMetadatas.map(\.ocId).filter { existingByOcId[$0] == nil }, in: db)
 
@@ -981,23 +974,6 @@ public final class FilesDatabaseManager: Sendable {
                     ])
                 }
             } else {
-                if stored == nil,
-                   let prior = localStateSourceForIdentifierRotation(
-                       priorByName[updatedMetadata.fileName] ?? [],
-                       incoming: updatedMetadata,
-                       movingOcIds: movingOcIds
-                   )
-                {
-                    updatedMetadata = prior.mergingRemoteMetadata(
-                        updatedMetadata,
-                        preserveVisitedDirectory: false,
-                        preserveDownloadState: keepExistingDownloadState,
-                        lock: .useIncoming
-                    )
-                    returningNewMetadatas.append(updatedMetadata)
-                    continue
-                }
-
                 // Inherit the parent's "Always keep downloaded" flag so a file surfacing here via remote enumeration acquires the same pin as its already-pinned siblings (#10054).
                 if let cached = inheritedKeepDownloadedByServerUrl[updatedMetadata.serverUrl] {
                     updatedMetadata.keepDownloaded = cached
@@ -1019,22 +995,6 @@ public final class FilesDatabaseManager: Sendable {
             directoriesNeedingRename,
             hasDeferredRemoteChanges
         )
-    }
-
-    private func localStateSourceForIdentifierRotation(
-        _ candidates: [ItemMetadataRecord],
-        incoming: SendableItemMetadata,
-        movingOcIds: Set<String>
-    ) -> ItemMetadataRecord? {
-        guard candidates.count == 1,
-              let prior = candidates.first,
-              !prior.hasPendingUpload,
-              !movingOcIds.contains(prior.ocId),
-              prior.directory == incoming.directory,
-              prior.hasSameLocation(as: incoming)
-        else { return nil }
-
-        return prior
     }
 
     /// ONLY HANDLES UPDATES FOR IMMEDIATE CHILDREN
@@ -1201,7 +1161,6 @@ public final class FilesDatabaseManager: Sendable {
         let updatedMetadatas = canonicalMetadatas.map { conflictCopyListingMetadata($0, owners: plan.conflictCopyOwners) }
         let observedOcIds = batch?.observedOcIds ?? confirmedSiblingMountOcIds
         let movingOcIds = plan.movingOcIds
-        let deferUnconfirmedDeletions = plan.unverifiedListingPaths.contains(serverUrl)
 
         let readTargetMetadata = updatedMetadatas.first
         let listedChildren = updatedMetadatas.dropFirst(readTargetMetadata?.directory == true ? 1 : 0)
@@ -1211,20 +1170,6 @@ public final class FilesDatabaseManager: Sendable {
         let childrenToMerge = withheldChildPaths.isEmpty
             ? listedChildren
             : listedChildren.filter { !plan.withheldIncomingOcIds.contains($0.ocId) }[...]
-        // Capture the previous target at this location before directory placement can park it.
-        let priorTarget = try readTargetMetadata.flatMap { target -> ItemMetadataRecord? in
-            guard try itemMetadata(ocId: target.ocId, in: db) == nil else { return nil }
-            let candidates = try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.hasLocation(serverUrl: target.serverUrl, fileName: target.fileName)
-                        && ItemMetadataRecord.Columns.account == target.account
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
-                )
-                .limit(2)
-                .fetchRecords(db, logger: logger)
-            return localStateSourceForIdentifierRotation(candidates, incoming: target, movingOcIds: movingOcIds)
-        }
         let placesReadTarget = try readTargetMetadata.map { target in
             try target.directory && (!preserveDeletedTarget || itemMetadata(ocId: target.ocId, in: db)?.deleted != true)
         } ?? false
@@ -1268,17 +1213,6 @@ public final class FilesDatabaseManager: Sendable {
                !replacementDirectoryPaths.contains(missing.remotePath()),
                try containsPendingUpload(below: missing.remotePath(), account: missing.account, in: db)
             {
-                retainedChildren.insert(missing.ocId)
-                return nil
-            }
-            if deferUnconfirmedDeletions,
-               !missing.deleted,
-               !missing.isLockFileOfLocalOrigin,
-               !(missing.directory && replacementDirectoryPaths.contains(missing.remotePath()))
-            {
-                if fetchingDirectoryContents {
-                    throw NKError.staleRemoteRead
-                }
                 retainedChildren.insert(missing.ocId)
                 return nil
             }
@@ -1378,16 +1312,7 @@ public final class FilesDatabaseManager: Sendable {
                 }
             } else {
                 logger.info("Depth 1 read target is new.", [.item: readTargetMetadata.ocId])
-                if let priorTarget {
-                    readTargetMetadata = priorTarget.mergingRemoteMetadata(
-                        readTargetMetadata,
-                        preserveVisitedDirectory: false,
-                        preserveDownloadState: keepExistingDownloadState,
-                        lock: .useIncoming
-                    )
-                } else {
-                    readTargetMetadata.keepDownloaded = try inheritedKeepDownloaded(for: readTargetMetadata, in: db)
-                }
+                readTargetMetadata.keepDownloaded = try inheritedKeepDownloaded(for: readTargetMetadata, in: db)
                 metadatasToCreate.insert(readTargetMetadata, at: 0)
             }
         }
@@ -1509,13 +1434,10 @@ public final class FilesDatabaseManager: Sendable {
         movingOcIds: Set<String>,
         predecessors: [String: Set<String>],
         hasPendingUploads: Bool,
-        unverifiedListingPaths: Set<String>,
         withheldIncomingOcIds: Set<String>,
         conflictCopyOwners: [String: String],
         conflictCopies: [String: [SendableItemMetadata]]
     )
-
-    typealias FileReplacement = (ocId: String, readStartedAt: Date)
 
     private func isWorkingSetPendingUpload(_ item: ItemMetadataRecord) -> Bool {
         item.hasPendingUpload
@@ -1538,9 +1460,6 @@ public final class FilesDatabaseManager: Sendable {
     func saveWorkingSetListings(
         _ listings: [WorkingSetPendingListing],
         confirmedMissingUploadIds: Set<String>,
-        missingDirectoryPaths: Set<String>,
-        fileReplacements: [String: FileReplacement],
-        unverifiedListingPaths: Set<String>,
         confirmedMounts: [String: Set<String>],
         unresolvedSearchMountOcIds: Set<String> = [],
         isCancelled: @Sendable @escaping () -> Bool
@@ -1549,10 +1468,9 @@ public final class FilesDatabaseManager: Sendable {
         return try write(durability: .relaxed) { db in
             guard !isCancelled() else { throw CancellationError() }
             let account = account.ncKitAccount
-            var unverifiedListingPaths = unverifiedListingPaths
-            var staleListingIndexes = Set<Int>()
+            var staleListingPaths = Set<String>()
             // Validate every listing before any directory placement rewrites its descendants.
-            for (index, listing) in listings.enumerated() {
+            for listing in listings {
                 do {
                     try checkListingSnapshot(
                         listing.metadatas,
@@ -1579,15 +1497,14 @@ public final class FilesDatabaseManager: Sendable {
                         throw NKError.staleRemoteRead
                     }
                 } catch let error as NKError where error == .staleRemoteRead {
-                    unverifiedListingPaths.insert(listing.serverUrl)
-                    staleListingIndexes.insert(index)
+                    staleListingPaths.insert(listing.serverUrl)
                 }
             }
             let snapshots: [Listing] = listings.map { ($0.serverUrl, $0.metadatas, $0.readStartedAt) }
+            let staleListings = Set(snapshots.indices.filter { staleListingPaths.contains(snapshots[$0].serverUrl) })
             let alternatePaths = try alternateMountPaths(
-                in: snapshots.enumerated().filter { !staleListingIndexes.contains($0.offset) }.map(\.element),
+                in: snapshots.filter { !staleListingPaths.contains($0.serverUrl) },
                 confirmedMounts: confirmedMounts,
-                unverifiedListingPaths: unverifiedListingPaths,
                 account: account,
                 in: db
             )
@@ -1605,12 +1522,8 @@ public final class FilesDatabaseManager: Sendable {
                 account: account,
                 requiresPendingSources: true,
                 confirmedMissingUploadIds: confirmedMissingUploadIds,
-                missingDirectoryPaths: missingDirectoryPaths,
-                fileReplacements: fileReplacements,
-                unverifiedListingPaths: unverifiedListingPaths,
-                blockedListings: staleListingIndexes,
+                staleListings: staleListings,
                 preservedMountOcIds: preservedMountOcIds,
-                verifiedSiblingRenames: listings.map(\.verifiedSiblingRenameOcIds),
                 in: db
             )
             let changes = try canonicalListings.enumerated().map { index, listing -> ChangeSet? in
@@ -1639,7 +1552,6 @@ public final class FilesDatabaseManager: Sendable {
     private func alternateMountPaths(
         in listings: [Listing],
         confirmedMounts: [String: Set<String>],
-        unverifiedListingPaths: Set<String> = [],
         account: String,
         in db: Database
     ) throws -> Set<String> {
@@ -1713,7 +1625,6 @@ public final class FilesDatabaseManager: Sendable {
                 let retained = Dictionary(
                     grouping: listings.lazy
                         .filter { !Self.isWithinMount(at: $0.serverUrl, among: discardedPaths) }
-                        .filter { !unverifiedListingPaths.contains($0.serverUrl) }
                         .flatMap { listing in
                             listing.metadatas.lazy
                                 .filter { discarded[$0.ocId] != nil }
@@ -1789,12 +1700,8 @@ public final class FilesDatabaseManager: Sendable {
         deferDownloadRetries: Bool = false,
         presentsDownloadRenames: Bool = false,
         confirmedMissingUploadIds: Set<String> = [],
-        missingDirectoryPaths: Set<String> = [],
-        fileReplacements: [String: FileReplacement] = [:],
-        unverifiedListingPaths: Set<String> = [],
-        blockedListings: Set<Int> = [],
+        staleListings: Set<Int> = [],
         preservedMountOcIds: Set<String> = [],
-        verifiedSiblingRenames: [Set<String>]? = nil,
         in db: Database
     ) throws -> ListingMergePlan {
         let columns = ItemMetadataRecord.Columns.self
@@ -1824,7 +1731,7 @@ public final class FilesDatabaseManager: Sendable {
         var observations: [String: (metadata: SendableItemMetadata, indexes: Set<Int>, isAcceptedCopy: Bool)] = [:]
         var observationsByPath: [String: String] = [:]
         var dependencies: [Int: Set<Int>] = [:]
-        var blocked = blockedListings
+        var blocked = staleListings
 
         for (index, listing) in listings.enumerated() {
             if listing.metadatas.first?.directory == true {
@@ -1871,16 +1778,8 @@ public final class FilesDatabaseManager: Sendable {
             }
         }
 
-        func movedParentListing(for existing: ItemMetadataRecord, previousSource: Int?) throws -> Int? {
-            let sourcePath = Self.trimListingUrl(existing.serverUrl)
-            let fileReplacement = fileReplacements[sourcePath]
-            let parentMayHaveMoved = if previousSource == nil {
-                missingDirectoryPaths.contains(sourcePath) || fileReplacement != nil
-            } else {
-                existing.isUpload
-            }
-            guard existing.hasPendingUpload,
-                  parentMayHaveMoved,
+        func movedParentListing(for existing: ItemMetadataRecord, previousSource: Int) throws -> Int? {
+            guard existing.isUpload,
                   let parent = try parentDirectoryMetadataForItem(existing, in: db),
                   parent.directory,
                   !parent.deleted,
@@ -1891,74 +1790,22 @@ public final class FilesDatabaseManager: Sendable {
                   !parent.hasSameLocation(as: movedParent),
                   let source = listingsByPath[Self.trimListingUrl(movedParent.remotePath())],
                   listings[source].metadatas.first?.ocId == parent.ocId,
-                  !unverifiedListingPaths.contains(listings[source].serverUrl),
+                  !staleListings.contains(source),
                   let readStartedAt = listings[source].readStartedAt,
                   readStartedAt >= parent.syncTime
             else { return nil }
 
             // A different directory at the old location can establish that the original folder moved.
-            if let previousSource {
-                let listing = listings[previousSource]
-                guard !unverifiedListingPaths.contains(listing.serverUrl),
-                      let replacement = listing.metadatas.first,
-                      replacement.directory,
-                      replacement.ocId != parent.ocId,
-                      replacement.account == parent.account,
-                      let replacementReadStartedAt = listing.readStartedAt,
-                      replacementReadStartedAt >= parent.syncTime
-                else { return nil }
-            } else if let fileReplacement {
-                // Both the target read and its containing listing must identify the replacement.
-                guard fileReplacement.readStartedAt >= parent.syncTime,
-                      fileReplacement.ocId != parent.ocId,
-                      !withheldIncomingOcIds.contains(fileReplacement.ocId),
-                      let observation = observations[fileReplacement.ocId],
-                      !observation.metadata.directory,
-                      observation.metadata.account == parent.account,
-                      observation.metadata.hasSameRemotePath(as: sourcePath),
-                      observation.indexes.contains(where: {
-                          let listing = listings[$0]
-                          return !unverifiedListingPaths.contains(listing.serverUrl)
-                              && listing.readStartedAt.map { $0 >= parent.syncTime } == true
-                      })
-                else { return nil }
-            }
-            return source
-        }
-
-        func listingAboveMissingUploadFolder(for existing: ItemMetadataRecord) throws -> Int? {
-            let sourcePath = Self.trimListingUrl(existing.serverUrl)
-            guard existing.hasPendingUpload,
-                  missingDirectoryPaths.contains(sourcePath),
-                  observationsByPath[sourcePath] == nil,
-                  let parent = try parentDirectoryMetadataForItem(existing, in: db),
-                  parent.directory,
-                  parent.account == existing.account,
-                  !preservedMountOcIds.contains(parent.ocId),
-                  observations[parent.ocId] == nil,
-                  let index = listingsByPath[Self.trimListingUrl(parent.serverUrl)],
-                  !unverifiedListingPaths.contains(listings[index].serverUrl),
-                  let containingFolder = listings[index].metadatas.first,
-                  containingFolder.directory,
-                  containingFolder.account == parent.account,
-                  let readStartedAt = listings[index].readStartedAt,
-                  readStartedAt >= parent.syncTime,
-                  readStartedAt >= existing.syncTime
+            let listing = listings[previousSource]
+            guard !staleListings.contains(previousSource),
+                  let replacement = listing.metadatas.first,
+                  replacement.directory,
+                  replacement.ocId != parent.ocId,
+                  replacement.account == parent.account,
+                  let replacementReadStartedAt = listing.readStartedAt,
+                  replacementReadStartedAt >= parent.syncTime
             else { return nil }
-
-            // The folder above the missing path must still be the same directory.
-            if parent.serverUrl == self.account.davFilesUrl {
-                guard containingFolder.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue else { return nil }
-            } else {
-                guard let stored = try parentDirectoryMetadataForItem(parent, in: db),
-                      stored.directory,
-                      !stored.deleted,
-                      stored.ocId == containingFolder.ocId,
-                      stored.account == containingFolder.account,
-                      readStartedAt >= stored.syncTime
-                else { return nil }
-            }
-            return index
+            return source
         }
 
         let existingById = try itemMetadatas(ocIds: Array(observations.keys), in: db)
@@ -1979,20 +1826,16 @@ public final class FilesDatabaseManager: Sendable {
             if isStaleConflictListing(for: existing, readStartedAt: readStartedAt) {
                 continue
             }
-            let hasVerifiedLocation = observation.indexes.contains { !unverifiedListingPaths.contains(listings[$0].serverUrl) }
+            let hasVerifiedLocation = !observation.indexes.isSubset(of: staleListings)
             if !existing.hasPendingUpload, !hasVerifiedLocation {
-                let verifiedRename = incoming.directory && observation.indexes.contains { verifiedSiblingRenames?[$0].contains(ocId) == true }
-                // An incomplete upload search does not invalidate a rename checked at both paths.
-                if try !verifiedRename || containsPendingUpload(below: existing.remotePath(), account: account, in: db) {
-                    withheldIncomingOcIds.insert(ocId)
-                    blocked.formUnion(observation.indexes.filter { listings[$0].metadatas.first?.ocId == ocId })
-                    continue
-                }
+                withheldIncomingOcIds.insert(ocId)
+                blocked.formUnion(observation.indexes.filter { listings[$0].metadatas.first?.ocId == ocId })
+                continue
             }
             var participants = observation.indexes
             let previousSource = listingsByPath[Self.trimListingUrl(existing.serverUrl)]
-            let movedParentSource = try movedParentListing(for: existing, previousSource: previousSource)
-            let source = try previousSource ?? movedParentSource ?? listingAboveMissingUploadFolder(for: existing)
+            let movedParentSource = try previousSource.flatMap { try movedParentListing(for: existing, previousSource: $0) }
+            let source = previousSource
             if let source {
                 participants.insert(source)
             }
@@ -2030,7 +1873,7 @@ public final class FilesDatabaseManager: Sendable {
                 }
                 // Keep the pending row at its old address so an unsuccessful source read is retried.
                 guard let source,
-                      !unverifiedListingPaths.contains(listings[source].serverUrl),
+                      !staleListings.contains(source),
                       hasVerifiedLocation,
                       relocation != nil || inheritsParentMove
                 else {
@@ -2072,7 +1915,7 @@ public final class FilesDatabaseManager: Sendable {
                       !upload.isTrashed,
                       observations[upload.ocId] == nil,
                       let source = listingsByPath[parent],
-                      !unverifiedListingPaths.contains(listings[source].serverUrl),
+                      !staleListings.contains(source),
                       let readStartedAt = listings[source].readStartedAt,
                       upload.syncTime <= readStartedAt
                 else { continue }
@@ -2171,7 +2014,6 @@ public final class FilesDatabaseManager: Sendable {
             movingOcIds,
             predecessors,
             !pendingUploads.isEmpty,
-            unverifiedListingPaths,
             withheldIncomingOcIds,
             conflictCopyOwners,
             conflictCopies

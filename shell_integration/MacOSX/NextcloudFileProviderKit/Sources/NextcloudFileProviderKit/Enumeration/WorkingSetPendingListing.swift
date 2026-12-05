@@ -12,7 +12,6 @@ struct WorkingSetPendingListing: Sendable {
     let storedAtListingStart: (time: Date, paths: [String: String])?
     let unresolvedMountOcIds: Set<String>
     let stoppedAtMountProbeDeadline: Bool
-    let verifiedSiblingRenameOcIds: Set<String>
     let confirmedSiblingMountOcIds: Set<String>
 
     init(
@@ -23,7 +22,6 @@ struct WorkingSetPendingListing: Sendable {
         storedAtListingStart: (time: Date, paths: [String: String])? = nil,
         unresolvedMountOcIds: Set<String> = [],
         stoppedAtMountProbeDeadline: Bool = false,
-        verifiedSiblingRenameOcIds: Set<String> = [],
         confirmedSiblingMountOcIds: Set<String> = []
     ) {
         self.serverUrl = serverUrl
@@ -33,7 +31,6 @@ struct WorkingSetPendingListing: Sendable {
         self.storedAtListingStart = storedAtListingStart
         self.unresolvedMountOcIds = unresolvedMountOcIds
         self.stoppedAtMountProbeDeadline = stoppedAtMountProbeDeadline
-        self.verifiedSiblingRenameOcIds = verifiedSiblingRenameOcIds
         self.confirmedSiblingMountOcIds = confirmedSiblingMountOcIds
     }
 }

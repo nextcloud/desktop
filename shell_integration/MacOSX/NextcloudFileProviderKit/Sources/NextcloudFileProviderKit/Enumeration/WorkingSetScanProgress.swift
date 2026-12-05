@@ -20,6 +20,9 @@ final class WorkingSetScanProgress: @unchecked Sendable {
     private var coveredSince: [String: Int] = [:]
     private var deletionCandidates: [String: Int] = [:]
     private var unrevivedCandidates: Set<String> = []
+    private var uploadSearchKeys: Set<WorkingSetPendingUploadSearchKey> = []
+    typealias CoveredDirectory = (ocId: String, remoteState: String)
+    private var pendingUploadCoverage: [String: CoveredDirectory] = [:]
 
     /// The deletion candidates whose tombstones stand in the store.
     var unrevived: Set<String> {
@@ -31,6 +34,28 @@ final class WorkingSetScanProgress: @unchecked Sendable {
         lock.withLock {
             lastPass += 1
             return (lastPass, coveredSince, deletionCandidates, unrevivedCandidates)
+        }
+    }
+
+    var pendingUploadSearchFrontier: Set<WorkingSetPendingUploadSearchKey> {
+        lock.withLock { uploadSearchKeys }
+    }
+
+    func coverageForPendingUploads(
+        _ keys: Set<WorkingSetPendingUploadSearchKey>
+    ) -> [String: CoveredDirectory] {
+        lock.withLock { uploadSearchKeys == keys ? pendingUploadCoverage : [:] }
+    }
+
+    func recordPendingUploadCoverage(
+        _ coverage: [String: CoveredDirectory],
+        for keys: Set<WorkingSetPendingUploadSearchKey>,
+        pass: Int
+    ) {
+        lock.withLock {
+            guard lastPass == pass else { return }
+            uploadSearchKeys = keys
+            pendingUploadCoverage = coverage
         }
     }
 
