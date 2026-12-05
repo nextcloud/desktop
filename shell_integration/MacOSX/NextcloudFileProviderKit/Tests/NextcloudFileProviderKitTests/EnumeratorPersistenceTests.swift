@@ -102,6 +102,54 @@ struct EnumeratorPersistenceTests {
         manager.addItemMetadata(fileMetadata)
     }
 
+    @Test func permanentlyDeletingARejectedEditWithNoServerSourceDiscardsOnlyLocalState() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        folder.removeChild(file)
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+
+        let listing = await Enumerator.readServerUrl(
+            folder.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        try #require(listing.error == nil)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(pending.status == Status.uploadAwaitingReconciliation.rawValue)
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        remote.enumerateErrorBySuffix[pending.fileName] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        #expect(await item.delete(dbManager: manager) != nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        remote.enumerateErrorBySuffix = [:]
+
+        file.parent = folder
+        folder.children = [file]
+        #expect(await item.delete(dbManager: manager) != nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        folder.removeChild(file)
+
+        #expect(await item.delete(dbManager: manager) == nil)
+        let discarded = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(discarded.deleted)
+        #expect(!discarded.hasPendingUpload)
+        #expect(remote.lastDeleteRemotePath == nil)
+    }
+
     @Test(arguments: [Status.uploading.rawValue, Status.inUpload.rawValue], AbandonedUploadMutation.allCases)
     func abandonedOrdinaryUploadAllowsExplicitMutation(status: Int, mutation: AbandonedUploadMutation) async throws {
         remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)

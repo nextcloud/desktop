@@ -65,10 +65,32 @@ public extension Item {
         if current.deleted, !current.isAtHoldingPath {
             return nil
         }
-        if current.isPendingConflictCopy {
+        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
+            if let domain {
+                NSFileProviderManager(for: domain)?.register(
+                    task,
+                    forItemWithIdentifier: self.itemIdentifier,
+                    completionHandler: { _ in }
+                )
+            }
+        }
+        if current.isPendingConflictCopy || current.status == Status.uploadAwaitingReconciliation.rawValue {
             guard !trashing else { return CocoaError(.fileWriteUnknown) }
+            if !current.isPendingConflictCopy {
+                guard !current.directory,
+                      !current.isAtHoldingPath,
+                      current.hasSameLocation(as: metadata)
+                else { return CocoaError(.fileWriteUnknown) }
+
+                let source = await NetworkOperationCancellation(log: logger.log).run(progress: Progress()) { [self] cancellation in
+                    await readSourceFile(at: current.remotePath(), cancellation: cancellation, taskHandler: registerTask)
+                }
+                guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
+                guard source.error.isNotFoundError else { return CocoaError(.fileWriteUnknown) }
+            }
+
             do {
-                try dbManager.discardPendingConflictCopyWhileModifying(ocId: ocId)
+                try dbManager.discardPendingUploadWhileModifying(current)
                 deletionCompleted = true
                 signalUploadReconciliation(for: domain)
                 return nil
@@ -76,9 +98,7 @@ public extension Item {
                 return error
             }
         }
-        guard current.hasSameLocation(as: metadata),
-              current.status != Status.uploadAwaitingReconciliation.rawValue
-        else { return CocoaError(.fileWriteUnknown) }
+        guard current.hasSameLocation(as: metadata) else { return CocoaError(.fileWriteUnknown) }
 
         let relativePath = account.filesRootRelativePath(for: metadata.remotePath())
         let isExcluded = relativePath.map { ignoredFiles?.isExcluded($0) ?? false } ?? false
@@ -169,15 +189,6 @@ public extension Item {
             }
         }
 
-        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
-            if let domain {
-                NSFileProviderManager(for: domain)?.register(
-                    task,
-                    forItemWithIdentifier: self.itemIdentifier,
-                    completionHandler: { _ in }
-                )
-            }
-        }
         var headers: [String: String]?
         if current.requiresSourceVerificationForMutation {
             guard let etag = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask) else {
