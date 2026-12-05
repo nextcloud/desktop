@@ -1087,6 +1087,23 @@ struct EnumeratorPersistenceTests {
         #expect(rejected.uploaded)
         #expect(!rejected.hasPendingUpload)
 
+        remote.pagination = paged
+        file.versionIdentifier = "refreshed-server-version"
+        let interveningRead = await Enumerator.readServerUrl(
+            paged ? folder.remotePath : original.remotePath(),
+            pageSettings: paged ? (page: nil, index: 0, size: 2) : nil,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: paged ? .targetAndDirectChildren : .target,
+            log: FileProviderLogMock()
+        )
+        #expect(interveningRead.error == nil)
+        let interveningRow = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(interveningRow.etag == file.versionIdentifier)
+        #expect(interveningRow.status == Status.uploadError.rawValue)
+        #expect(interveningRow.sessionError == rejected.sessionError)
+
         let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
         if paged {
             file.move(to: folder, renamingTo: "moved.txt")
@@ -1108,7 +1125,6 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
 
         if paged {
-            remote.pagination = true
             for pageIndex in 0 ... 1 {
                 let page = await Enumerator.readServerUrl(
                     folder.remotePath,
