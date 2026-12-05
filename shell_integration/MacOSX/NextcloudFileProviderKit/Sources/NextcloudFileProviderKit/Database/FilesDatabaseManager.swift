@@ -1389,8 +1389,13 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     private func claimedConflictCopyOcIds(account: String, in db: Database) throws -> Set<String> {
+        let candidates = try conflictCopyReceiptCandidates(account: account, in: db)
+        return Set(candidates.compactMap { $0.uploadRecovery?.conflictCopyReceipt?.ocId })
+    }
+
+    private func conflictCopyReceiptCandidates(account: String, in db: Database) throws -> [ItemMetadataRecord] {
         let columns = ItemMetadataRecord.Columns.self
-        let candidates = try ItemMetadataRecord
+        return try ItemMetadataRecord
             .filter(
                 columns.account == account
                     && columns.status == Status.uploadConflictCopy.rawValue
@@ -1398,7 +1403,6 @@ public final class FilesDatabaseManager: Sendable {
                     && columns.session != nil
             )
             .fetchRecords(db, logger: logger)
-        return Set(candidates.compactMap { $0.uploadRecovery?.conflictCopyReceipt?.ocId })
     }
 
     /// Keep the synthetic item visible until the receipt's bytes are verified.
@@ -1430,9 +1434,14 @@ public final class FilesDatabaseManager: Sendable {
                     && columns.isLockFileOfLocalOrigin == false
             )
             .fetchRecords(db, logger: logger)
-        let claims = try conflictCopyOwners(account: account, in: db)
+        var existingById = try itemMetadatas(ocIds: listing.map(\.ocId), in: db)
+        let unownedFileIds = Set(listing.lazy.filter { !$0.directory && existingById[$0.ocId]?.deleted != false }.map(\.ocId))
+        let claimOwners = try conflictCopyOwners(account: account, for: unownedFileIds, in: db)
+        let claims = claimOwners.mapValues(\.ocId)
+        for owner in claimOwners.values {
+            existingById[owner.ocId] = owner
+        }
         let observations = listing.map { conflictCopyListingMetadata($0, owners: claims) }
-        let existingById = try itemMetadatas(ocIds: observations.map(\.ocId), in: db)
         var ownersByPath = Dictionary(
             siblings.map { ($0.remotePath().precomposedStringWithCanonicalMapping, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -1636,25 +1645,14 @@ public final class FilesDatabaseManager: Sendable {
         )
     }
 
-    private func conflictCopyOwners(account: String, in db: Database) throws -> [String: String] {
-        let columns = ItemMetadataRecord.Columns.self
-        let copies = try ItemMetadataRecord
-            .filter(
-                columns.account == account
-                    && columns.status == Status.uploadConflictCopy.rawValue
-                    && columns.deleted == false
-                    && columns.session != nil
-            )
-            .fetchRecords(db, logger: logger)
-        let claims = copies.compactMap { copy -> (acceptedOcId: String, pendingOcId: String)? in
-            guard let acceptedOcId = copy.uploadRecovery?.conflictCopyReceipt?.ocId else { return nil }
-            return (acceptedOcId, copy.ocId)
+    private func conflictCopyOwners(account: String, for unownedFileIds: Set<String>, in db: Database) throws -> [String: ItemMetadataRecord] {
+        guard !unownedFileIds.isEmpty else { return [:] }
+        let copies = try conflictCopyReceiptCandidates(account: account, in: db)
+        let claims = copies.compactMap { copy -> (acceptedOcId: String, owner: ItemMetadataRecord)? in
+            guard let acceptedOcId = copy.uploadRecovery?.conflictCopyReceipt?.ocId, unownedFileIds.contains(acceptedOcId) else { return nil }
+            return (acceptedOcId, copy)
         }
-        let stored = try itemMetadatas(ocIds: claims.map(\.acceptedOcId), in: db)
-        return Dictionary(grouping: claims, by: \.acceptedOcId).compactMapValues { copies in
-            guard copies.count == 1, let copy = copies.first, stored[copy.acceptedOcId]?.deleted != false else { return nil }
-            return copy.pendingOcId
-        }
+        return Dictionary(grouping: claims, by: \.acceptedOcId).compactMapValues { $0.count == 1 ? $0.first?.owner : nil }
     }
 
     private static func conflictNameKey(_ name: String) -> String {
@@ -2142,7 +2140,12 @@ public final class FilesDatabaseManager: Sendable {
                     Set(sightings.map { $0.remotePath() }).count > 1
                 }
                 guard !ambiguous else { throw NKError.staleRemoteRead }
-                let claimedCopyIds = try claimedConflictCopyOcIds(account: account.ncKitAccount, in: db)
+                var claimedCopyIds: Set<String>?
+                func isClaimedConflictCopy(_ ocId: String) throws -> Bool {
+                    let ids = try claimedCopyIds ?? claimedConflictCopyOcIds(account: account.ncKitAccount, in: db)
+                    claimedCopyIds = ids
+                    return ids.contains(ocId)
+                }
                 if let target {
                     guard try localTransferOccupyingLocation(of: target, in: db) == nil else { throw NKError.staleRemoteRead }
                     currentItem = target
@@ -2160,14 +2163,11 @@ public final class FilesDatabaseManager: Sendable {
                         deferred = true
                         return owner.metadata
                     }
-                    if claimedCopyIds.contains(child.ocId), try itemMetadata(ocId: child.ocId, in: db)?.deleted != false {
-                        deferred = true
-                        return nil
-                    }
                     return try addItemMetadataPreservingLocalState(
                         child,
                         cachedSince: cachedSince,
                         readStartedAt: readStartedAt,
+                        isClaimedConflictCopy: isClaimedConflictCopy,
                         noteDeferredChange: { deferred = true },
                         in: db
                     )
@@ -2197,13 +2197,19 @@ public final class FilesDatabaseManager: Sendable {
         isTargetDirectory: Bool = false,
         cachedSince: Date? = nil,
         readStartedAt: Date?,
+        isClaimedConflictCopy: (String) throws -> Bool = { _ in false },
         noteDeferredChange: () -> Void = {},
         in db: Database
     ) throws -> SendableItemMetadata? {
         var toWrite = metadata
         var unchangedSince: Int64?
 
-        if let existing = try itemMetadata(ocId: metadata.ocId, in: db) {
+        let existing = try itemMetadata(ocId: metadata.ocId, in: db)
+        if existing?.deleted != false, try isClaimedConflictCopy(metadata.ocId) {
+            noteDeferredChange()
+            return nil
+        }
+        if let existing {
             if existing.isPendingConflictCopy, !existing.deleted {
                 noteDeferredChange()
                 return nil
