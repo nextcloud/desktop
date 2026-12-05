@@ -175,6 +175,33 @@ private:
     /// processFile helper for reconciling local changes
     void processFileAnalyzeLocalInfo(const SyncFileItemPtr &item, PathTuple, const LocalInfo &, const RemoteInfo &, const SyncJournalFileRecord &, QueryMode recurseQueryServer);
 
+    /// processFileAnalyzeLocalInfo helper for a new local item that might be a local move of \a base
+    void processFileAnalyzeLocalMove(const SyncFileItemPtr &item,
+                                     PathTuple,
+                                     const LocalInfo &,
+                                     const RemoteInfo &,
+                                     const SyncJournalFileRecord &,
+                                     const SyncJournalFileRecord &base,
+                                     bool isMoveCandidate,
+                                     bool noServerEntry,
+                                     QueryMode recurseQueryServer);
+
+    /// processFileAnalyzeLocalInfo helper for its common final processing
+    void processFileAnalyzeLocalInfoFinalize(const SyncFileItemPtr &item,
+                                             const PathTuple &,
+                                             const LocalInfo &,
+                                             const RemoteInfo &,
+                                             const SyncJournalFileRecord &,
+                                             QueryMode recurseQueryServer);
+
+    /** Computes the checksum of the local file at \a path in a worker thread
+     *
+     * The checksum uses the type of \a header and is stored in item->_checksumHeader.
+     * \a done receives whether the checksum could be computed. It is not called
+     * once this job is destroyed, for example when the sync is aborted.
+     */
+    void computeLocalChecksum(const QByteArray &header, const QString &path, const SyncFileItemPtr &item, const std::function<void(bool)> &done);
+
     /// processFile helper for local/remote conflicts
     void processFileConflict(const SyncFileItemPtr &item, PathTuple, const LocalInfo &, const RemoteInfo &, const SyncJournalFileRecord &);
 
