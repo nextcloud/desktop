@@ -328,7 +328,6 @@ extension Enumerator {
         recordVisit: Bool = true,
         storedParentChecks: Int = workingSetScanConcurrency,
         persistDeletions: Bool = true,
-        recoveringParentDirectory: Bool = false,
         log: any FileProviderLogging
     ) async -> RemoteReadResult {
         guard !isCancelled() else { return RemoteReadResult(error: .cancelled) }
@@ -465,25 +464,6 @@ extension Enumerator {
             // This is technically possible when doing a paginated request with the index too high.
             // It's technically not an error reply.
             return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
-        }
-
-        if depth == .target, recoveringParentDirectory {
-            guard let received = exactTargetMetadata(in: files, at: serverUrl, account: account) else {
-                return RemoteReadResult(error: .staleRemoteRead)
-            }
-            guard received.directory, received.ocId != sourceMetadata?.ocId else {
-                return RemoteReadResult(error: .staleRemoteRead)
-            }
-            do {
-                let parent = try await dbManager.persistRecoveredParentDirectory(received, isCancelled: isCancelled)
-                return RemoteReadResult(metadatas: [parent])
-            } catch is CancellationError {
-                return RemoteReadResult(error: .cancelled)
-            } catch let error as NKError {
-                return RemoteReadResult(error: error)
-            } catch {
-                return RemoteReadResult(error: .metadataDatabaseWriteFailed)
-            }
         }
 
         func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
