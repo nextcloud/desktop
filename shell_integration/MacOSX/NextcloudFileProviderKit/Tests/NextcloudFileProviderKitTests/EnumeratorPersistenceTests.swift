@@ -193,6 +193,77 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    @Test(arguments: [Status.uploading.rawValue, Status.inUpload.rawValue], [AbandonedUploadMutation.rename, .delete])
+    func abandonedUploadFollowsTheOriginalAtItsNewServerName(status: Int, mutation: AbandonedUploadMutation) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = status
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.session = status == Status.uploading.rawValue ? UUID().uuidString : nil
+        manager.addItemMetadata(pending)
+        let remoteName = "renamed-on-server.txt"
+        let remotePath = folder.remotePath + "/" + remoteName
+        let (_, _, moveError) = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: remotePath,
+            account: account
+        )
+        try #require(moveError == .success)
+        file.versionIdentifier = "server-v2"
+        let reopened = try reopenDatabase()
+
+        func readFolder() async -> RemoteReadResult {
+            await Enumerator.readServerUrl(
+                folder.remotePath,
+                account: account,
+                remoteInterface: remote,
+                dbManager: reopened,
+                log: FileProviderLogMock()
+            )
+        }
+
+        do {
+            try #require(reopened.beginItemModification(ocId: pending.ocId))
+            defer { reopened.endItemModification(ocId: pending.ocId) }
+            let read = await readFolder()
+            #expect(read.error == nil)
+            #expect(reopened.itemMetadata(ocId: pending.ocId) == pending)
+        }
+
+        let read = await readFolder()
+        #expect(read.error == nil)
+        let relocated = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        #expect(relocated.remotePath() == remotePath)
+        #expect(relocated.status == Status.uploadError.rawValue)
+        #expect(relocated.hasPendingUpload)
+        #expect(relocated.downloaded)
+        #expect(relocated.session == pending.session)
+        #expect(relocated.etag == pending.etag)
+        #expect(read.changes?.updated.contains { $0.ocId == relocated.ocId } == true)
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: relocated, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: reopened)
+
+        if mutation == .rename {
+            let (moved, error) = await item.move(
+                newFileName: "renamed-locally.txt",
+                newParentItemIdentifier: parent,
+                newParentItemRemotePath: folder.remotePath,
+                progress: Progress(),
+                dbManager: reopened
+            )
+            #expect(error == nil)
+            #expect(moved?.filename == "renamed-locally.txt")
+            #expect(remote.lastMoveRemotePathSource == remotePath)
+            #expect(remote.lastMoveIfMatchHeader == "\"server-v2\"")
+        } else {
+            #expect(await item.delete(dbManager: reopened) == nil)
+            #expect(reopened.itemMetadata(ocId: relocated.ocId)?.deleted == true)
+            #expect(remote.lastDeleteRemotePath == remotePath)
+            #expect(remote.lastDeleteIfMatchHeader == "\"server-v2\"")
+        }
+    }
+
     @Test(arguments: [Status.uploading.rawValue, Status.uploadError.rawValue], [AbandonedUploadMutation.rename, .delete])
     func abandonedUploadMutationLeavesReplacementUntouched(status: Int, mutation: AbandonedUploadMutation) async throws {
         remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
