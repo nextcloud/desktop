@@ -937,15 +937,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testRejectedConditionalUploadCanRefreshAndFetchServerVersionAfterDirectoryListing() async throws {
-        try await assertRejectedConditionalUploadCanRefreshAndFetchServerVersion(listFolder: true)
-    }
-
-    func testRejectedConditionalUploadCanRefreshAndFetchServerVersionAfterSingleItemRead() async throws {
-        try await assertRejectedConditionalUploadCanRefreshAndFetchServerVersion(listFolder: false)
-    }
-
-    private func assertRejectedConditionalUploadCanRefreshAndFetchServerVersion(listFolder: Bool) async throws {
+    func testRejectedConditionalUploadWaitsForDirectoryListingBeforeRefreshingServerVersion() async throws {
         let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP()
         defer { cleanup() }
         let manager = DatabaseTestSuites.makeManager(account: account)
@@ -1007,50 +999,68 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         put.respond(status: 412)
         let (modified, uploadError) = try await testTaskValue(of: upload)
         XCTAssertNil(modified)
-        if #available(macOS 26.0, *) {
-            XCTAssertEqual((uploadError as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
-        } else {
-            XCTAssertEqual((uploadError as? CocoaError)?.code, .fileWriteUnknown)
-        }
-        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId)?.etag, "before")
-        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId)?.status, Status.uploadError.rawValue)
+        XCTAssertEqual((uploadError as? CocoaError)?.code, .fileWriteUnknown)
+        let rejected = try XCTUnwrap(manager.itemMetadata(ocId: file.ocId))
+        XCTAssertEqual(rejected.etag, "before")
+        XCTAssertEqual(rejected.status, Status.uploadAwaitingReconciliation.rawValue)
+        XCTAssertTrue(rejected.hasPendingUpload)
 
-        let readURL = listFolder ? parentURL : fileURL
-        let read = Task {
-            await Enumerator.readServerUrl(
-                readURL.absoluteString,
-                account: account,
-                remoteInterface: kit,
-                dbManager: manager,
-                depth: listFolder ? .targetAndDirectChildren : .target,
-                log: log
-            )
-        }
-        defer { read.cancel() }
-        let propfind = try await nextUploadRequest(from: requests, method: "PROPFIND", name: readURL.lastPathComponent)
-        XCTAssertEqual(propfind.request.value(forHTTPHeaderField: "Depth"), listFolder ? "1" : "0")
+        let fileResponse = """
+          <d:response><d:href>\(fileURL.path)</d:href><d:propstat>
+            <d:prop><oc:id>file-id</oc:id><d:getetag>"after"</d:getetag><d:getcontenttype>text/plain</d:getcontenttype></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat></d:response>
+        """
         let folderResponse = """
           <d:response><d:href>\(parentURL.path)/</d:href><d:propstat>
             <d:prop><oc:id>folder-id</oc:id><d:resourcetype><d:collection/></d:resourcetype></d:prop>
             <d:status>HTTP/1.1 200 OK</d:status>
           </d:propstat></d:response>
         """
-        let listing = """
-        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
-          \(listFolder ? folderResponse : "")
-          <d:response><d:href>\(fileURL.path)</d:href><d:propstat>
-            <d:prop><oc:id>file-id</oc:id><d:getetag>"after"</d:getetag><d:getcontenttype>text/plain</d:getcontenttype></d:prop>
-            <d:status>HTTP/1.1 200 OK</d:status>
-          </d:propstat></d:response>
-        </d:multistatus>
-        """
-        propfind.respond(status: 207, headers: ["Content-Type": "application/xml"], body: Data(listing.utf8))
-        let result = try await testTaskValue(of: read)
-        XCTAssertNil(result.error)
-        let refreshed = try XCTUnwrap(result.metadatas?.first { $0.ocId == file.ocId })
+
+        func readServerVersion(at url: URL, includingChildren: Bool, responses: String) async throws -> RemoteReadResult {
+            let expectedDepth = includingChildren ? "1" : "0"
+            let read = Task {
+                await Enumerator.readServerUrl(
+                    url.absoluteString,
+                    account: account,
+                    remoteInterface: kit,
+                    dbManager: manager,
+                    depth: includingChildren ? .targetAndDirectChildren : .target,
+                    log: log
+                )
+            }
+            defer { read.cancel() }
+            let propfind = try await nextUploadRequest(from: requests, method: "PROPFIND", name: url.lastPathComponent)
+            XCTAssertEqual(propfind.request.value(forHTTPHeaderField: "Depth"), expectedDepth)
+            let listing = """
+            <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+              \(responses)
+            </d:multistatus>
+            """
+            propfind.respond(status: 207, headers: ["Content-Type": "application/xml"], body: Data(listing.utf8))
+            return try await testTaskValue(of: read)
+        }
+
+        let singleItemRead = try await readServerVersion(at: fileURL, includingChildren: false, responses: fileResponse)
+        XCTAssertNil(singleItemRead.error)
+        XCTAssertEqual(singleItemRead.metadatas?.first?.etag, "before")
+        XCTAssertEqual(singleItemRead.changes?.isEmpty, true)
+        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId), rejected)
+
+        let folderListing = try await readServerVersion(
+            at: parentURL,
+            includingChildren: true,
+            responses: folderResponse + fileResponse
+        )
+        XCTAssertNil(folderListing.error)
+        XCTAssertEqual(folderListing.metadatas?.first { $0.ocId == file.ocId }?.etag, "after")
+        let refreshed = try XCTUnwrap(folderListing.changes?.updated.first { $0.ocId == file.ocId })
         XCTAssertEqual(refreshed.etag, "after")
-        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId)?.etag, "after")
-        guard refreshed.etag == "after" else { return }
+        XCTAssertTrue(refreshed.uploaded)
+        XCTAssertEqual(refreshed.status, Status.uploadError.rawValue)
+        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId)?.etag, refreshed.etag)
+        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId)?.hasPendingUpload, false)
 
         let serverBytes = Data("New server version".utf8)
         let fetch = Task { await item.fetchContents(dbManager: manager) }
@@ -1068,6 +1078,68 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(try Data(contentsOf: contentsURL), serverBytes)
         XCTAssertEqual(fetchedItem?.itemVersion.contentVersion, Data("after".utf8))
         XCTAssertEqual(try Data(contentsOf: editURL), edit)
+    }
+
+    func testPendingEditVerifiesSourceAtTheConfiguredDAVWebrootWhenTheParserCollapsesSeparators() async throws {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP(webroot: "/instance//nextcloud")
+        defer { cleanup() }
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let fileName = "Report.txt"
+        let destination = account.davFilesUrl + "/" + fileName
+        let destinationURL = try XCTUnwrap(URL(string: destination))
+        func listing(etag: String) -> Data {
+            let xml = """
+            <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+              <d:response><d:href>\(destinationURL.path)</d:href><d:propstat>
+                <d:prop><oc:id>file-id</oc:id><d:getetag>"\(etag)"</d:getetag><d:getcontenttype>text/plain</d:getcontenttype></d:prop>
+                <d:status>HTTP/1.1 200 OK</d:status>
+              </d:propstat></d:response>
+            </d:multistatus>
+            """
+            return Data(xml.utf8)
+        }
+        let read = Task { await kit.enumerate(remotePath: destination, depth: .target, account: account) }
+        defer { read.cancel() }
+        let first = try await nextUploadRequest(from: requests, method: "PROPFIND", name: fileName)
+        first.respond(status: 207, headers: ["Content-Type": "application/xml"], body: listing(etag: "before"))
+        let result = try await testTaskValue(of: read)
+        XCTAssertEqual(result.error, .success)
+        var file = try XCTUnwrap(result.files.first).toItemMetadata()
+        XCTAssertNotEqual(file.remotePath(), destination)
+        XCTAssertEqual(file.remotePath(), destination.replacingOccurrences(of: "/instance//", with: "/instance/"))
+        file.status = Status.uploadError.rawValue
+        file.uploaded = false
+        manager.addItemMetadata(file)
+        let item = Item(metadata: file, parentItemIdentifier: .rootContainer, account: account, remoteInterface: kit, dbManager: manager)
+        let edit = Data("Edited under a webroot".utf8)
+        let editURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try edit.write(to: editURL)
+        defer { try? FileManager.default.removeItem(at: editURL) }
+        let upload = Task {
+            await item.modify(
+                itemTarget: item,
+                baseVersion: item.itemVersion,
+                changedFields: [.contents],
+                contents: editURL,
+                forcedChunkSize: edit.count,
+                dbManager: manager
+            )
+        }
+        defer { upload.cancel() }
+        let source = try await nextUploadRequest(from: requests, method: "PROPFIND", name: fileName)
+        XCTAssertEqual(source.request.url?.path, destinationURL.path)
+        source.respond(status: 207, headers: ["Content-Type": "application/xml"], body: listing(etag: "before"))
+        let put = try await nextUploadRequest(from: requests, method: "PUT", name: fileName)
+        XCTAssertEqual(put.request.url?.path, destinationURL.path)
+        XCTAssertEqual(put.request.value(forHTTPHeaderField: "If-Match"), "\"before\"")
+        put.respond(status: 204, headers: ["OC-FileId": file.ocId, "OC-ETag": "\"after\""])
+        let capabilities = try await nextUploadRequest(from: requests, method: "GET", name: "capabilities")
+        let capabilityResponse = #"{"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK"},"data":{"version":{"string":"32.0.5","minor":0,"micro":5,"major":32},"capabilities":{}}}}"#
+        capabilities.respond(status: 200, headers: ["Content-Type": "application/json"], body: Data(capabilityResponse.utf8))
+        let (modified, error) = try await testTaskValue(of: upload)
+        XCTAssertNil(error)
+        XCTAssertEqual(modified?.itemVersion.contentVersion, Data("after".utf8))
+        XCTAssertEqual(manager.itemMetadata(ocId: file.ocId)?.remotePath(), file.remotePath())
     }
 
     func testStandardUpload() async throws {
@@ -1613,6 +1685,102 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
 
     func testChunkedCreateDiscardsStaleChunksWhenSizeAndMtimeMatch() async throws {
         try await assertChunkedUploadDiscardsStaleChunks(creatingNewFile: true)
+    }
+
+    func testExclusiveChunkedEditRestartsWhenBytesChangeAtTheSameSizeAndMtime() async throws {
+        try await assertConflictCopyChunksRestartWhenBytesChange(replacesExistingCopy: false)
+    }
+
+    func testSupersedingChunkedConflictCopyRestartsWhenBytesChangeAtTheSameSizeAndMtime() async throws {
+        try await assertConflictCopyChunksRestartWhenBytesChange(replacesExistingCopy: true)
+    }
+
+    private func assertConflictCopyChunksRestartWhenBytesChange(replacesExistingCopy: Bool) async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let oldBytes = Data("11112222".utf8)
+        let newBytes = Data("33334444".utf8)
+        try oldBytes.write(to: fileURL)
+
+        let root = MockRemoteItem.rootItem(account: Self.account)
+        let remote = MockRemoteInterface(account: Self.account, rootItem: root)
+        let itemId = UUID().uuidString
+        let filename = "report (conflicted copy).txt"
+        let remotePath = Self.account.davFilesUrl + "/" + filename
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let chunkSize = oldBytes.count / 2
+        let options: NKRequestOptions
+        let sourceMetadata: SendableItemMetadata?
+        let destinationETag: String?
+        if replacesExistingCopy {
+            let publishedCopy = MockRemoteItem(
+                identifier: "accepted-copy",
+                versionIdentifier: "accepted-etag",
+                name: filename,
+                remotePath: remotePath,
+                data: Data("Published copy".utf8),
+                account: Self.account.ncKitAccount,
+                username: Self.account.username,
+                userId: Self.account.id,
+                serverUrl: Self.account.serverUrl
+            )
+            root.addChild(publishedCopy)
+            remote.enforceUploadIfMatch = true
+            var syntheticCopy = publishedCopy.toItemMetadata(account: Self.account)
+            syntheticCopy.ocId = itemId
+            syntheticCopy.status = Status.uploadConflictCopy.rawValue
+            sourceMetadata = syntheticCopy
+            destinationETag = publishedCopy.versionIdentifier
+            options = .init()
+        } else {
+            sourceMetadata = nil
+            destinationETag = nil
+            options = .init(customHeader: ["If-None-Match": "*"])
+        }
+        remote.chunkUploadCompletedChunkCount = 1
+        remote.uploadError = NKError(statusCode: 503, fallbackDescription: "Upload interrupted")
+
+        let interrupted = await NextcloudFileProviderKit.upload(
+            fileLocatedAt: fileURL.path,
+            toRemotePath: remotePath,
+            sourceMetadata: sourceMetadata,
+            usingRemoteInterface: remote,
+            withAccount: Self.account,
+            inChunksSized: chunkSize,
+            forItemWithIdentifier: itemId,
+            dbManager: Self.dbManager,
+            modificationDate: date,
+            options: options,
+            destinationEtag: destinationETag,
+            log: FileProviderLogMock()
+        )
+        XCTAssertEqual(interrupted.failure?.underlyingError.errorCode, 503)
+        let prefix = chunkUploadIdentifierPrefix(forItemWithIdentifier: itemId)
+        let stagedUpload = try XCTUnwrap(Self.dbManager.remoteChunkStoreFolderNames()?.first { $0.hasPrefix(prefix) })
+        XCTAssertEqual(Self.dbManager.remoteFileChunks(uploadId: stagedUpload)?.map(\.fileName), ["2"])
+
+        try newBytes.write(to: fileURL)
+        remote.uploadError = nil
+        remote.chunkUploadCompletedChunkCount = nil
+        let uploadedChunks = UploadChunkRecorder()
+        let retried = await NextcloudFileProviderKit.upload(
+            fileLocatedAt: fileURL.path,
+            toRemotePath: remotePath,
+            sourceMetadata: sourceMetadata,
+            usingRemoteInterface: remote,
+            withAccount: Self.account,
+            inChunksSized: chunkSize,
+            forItemWithIdentifier: itemId,
+            dbManager: Self.dbManager,
+            modificationDate: date,
+            options: options,
+            destinationEtag: destinationETag,
+            log: FileProviderLogMock(),
+            chunkUploadCompleteHandler: { uploadedChunks.record($0) }
+        )
+        XCTAssertNil(retried.failure)
+        XCTAssertEqual(uploadedChunks.chunks.map(\.fileName), ["1", "2"])
+        XCTAssertEqual(root.children.first { $0.remotePath == remotePath }?.data, newBytes)
     }
 
     private func assertChunkedUploadDiscardsStaleChunks(creatingNewFile: Bool) async throws {
