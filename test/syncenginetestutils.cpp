@@ -417,6 +417,7 @@ FakePropfindReply::FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAcces
     xml.writeStartDocument();
     xml.writeStartElement(davUri, QStringLiteral("multistatus"));
     auto writeFileResponse = [&](const FileInfo &fileInfo) {
+        const auto responseStart = payload.size();
         xml.writeStartElement(davUri, QStringLiteral("response"));
 
         const auto url = OCC::Utility::trailingSlashPath(QString::fromUtf8(QUrl::toPercentEncoding(fileInfo.absolutePath(), "/")));
@@ -480,6 +481,13 @@ FakePropfindReply::FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAcces
         xml.writeTextElement(davUri, QStringLiteral("status"), QStringLiteral("HTTP/1.1 200 OK"));
         xml.writeEndElement(); // propstat
         xml.writeEndElement(); // response
+
+        auto response = payload.sliced(responseStart);
+        if (response.startsWith('>')) {
+            // closes the multistatus start tag
+            response.remove(0, 1);
+        }
+        responses.append(response);
     };
 
     writeFileResponse(*fileInfo);
@@ -497,10 +505,19 @@ FakePropfindReply::FakePropfindReply(const QByteArray &replyContents, QNetworkAc
     setRequest(request);
     setUrl(request.url());
     setOperation(op);
+    open(QIODevice::ReadOnly);
 
     payload = replyContents;
 
     QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+}
+
+QByteArray FakePropfindReply::multistatusPayload(const QList<QByteArray> &responses)
+{
+    return QByteArrayLiteral(
+               "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+               "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">")
+        + responses.join() + QByteArrayLiteral("</d:multistatus>");
 }
 
 void FakePropfindReply::respond()
@@ -1236,7 +1253,7 @@ QNetworkReply *FakeQNAM::createRequest(QNetworkAccessManager::Operation op, cons
         auto verb = newRequest.attribute(QNetworkRequest::CustomVerbAttribute).toString();
         if (verb == QLatin1String("PROPFIND")) {
             // Ignore outgoingData always returning something good enough, works for now.
-            reply = new FakePropfindReply { info, op, newRequest, this };
+            reply = createPropfindReply(info, op, newRequest);
         } else if (verb == QLatin1String("GET") || op == QNetworkAccessManager::GetOperation) {
             reply = new FakeGetReply { info, op, newRequest, this };
         } else if (verb == QLatin1String("PUT") || op == QNetworkAccessManager::PutOperation) {
@@ -1284,6 +1301,41 @@ QNetworkReply * FakeQNAM::overrideReplyWithError(QString fileName, QNetworkAcces
 void FakeQNAM::setServerVersion(const QString &version)
 {
     _serverVersion = version;
+}
+
+QNetworkReply *FakeQNAM::createPropfindReply(FileInfo &info, Operation op, const QNetworkRequest &request)
+{
+    // Mirrors apps/dav/lib/Paginate/PaginatePlugin.php of the server
+    constexpr auto serverDefaultPageSize = qsizetype{100};
+    const auto requestedPageSize = static_cast<qsizetype>(request.rawHeader("X-NC-Paginate-Count").toLongLong());
+    const auto pageSize = requestedPageSize > 0 ? requestedPageSize : serverDefaultPageSize;
+    const auto offset = static_cast<qsizetype>(request.rawHeader("X-NC-Paginate-Offset").toLongLong());
+
+    const auto listing = _propfindPaginatedListings.constFind(request.rawHeader("X-NC-Paginate-Token"));
+    const auto tokenIsKnown = _propfindPaginationEnabled && listing != _propfindPaginatedListings.cend() && listing->url == request.url();
+    if (tokenIsKnown && request.hasRawHeader("X-NC-Paginate-Offset")) {
+        const auto reply = new FakePropfindReply{FakePropfindReply::multistatusPayload(listing->responses.mid(offset, pageSize)), op, request, this};
+        reply->setRawHeader("X-NC-Paginate", "true");
+        return reply;
+    }
+
+    const auto reply = new FakePropfindReply{info, op, request, this};
+    if (!_propfindPaginationEnabled || !request.hasRawHeader("X-NC-Paginate") || tokenIsKnown) {
+        return reply;
+    }
+
+    const auto &responses = reply->responses;
+    if (responses.size() > offset + pageSize || offset > 0) {
+        const auto token = QByteArray::number(++_propfindPaginationTokenCount);
+        if (_propfindPaginationCacheAvailable) {
+            _propfindPaginatedListings.insert(token, {request.url(), responses});
+        }
+        reply->setRawHeader("X-NC-Paginate", "true");
+        reply->setRawHeader("X-NC-Paginate-Token", token);
+        reply->setRawHeader("X-NC-Paginate-Total", QByteArray::number(responses.size()));
+        reply->payload = FakePropfindReply::multistatusPayload(responses.mid(offset, pageSize));
+    }
+    return reply;
 }
 
 FakeFolder::FakeFolder(const FileInfo &fileTemplate, const OCC::Optional<FileInfo> &localFileInfo, const QString &remotePath, const bool performInitialSync)
