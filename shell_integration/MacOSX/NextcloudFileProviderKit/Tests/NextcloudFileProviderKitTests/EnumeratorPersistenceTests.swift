@@ -2151,11 +2151,80 @@ struct EnumeratorPersistenceTests {
         #expect(reopened.itemMetadata(ocId: copy.ocId)?.deleted == true)
     }
 
-    @Test func independentlyPublishedConflictCopyLeavesTheLocalEditPending() async throws {
+    @Test func conflictCopyCanHandOffToAnItemAtTheParsedDAVRoot() async throws {
+        let account = Account(user: "user", id: "user-id", serverUrl: "https://example.invalid/instance//nextcloud", password: "password")
+        let fixture = Self(account: account)
+        let root = try #require(fixture.folder.parent)
+        root.remotePath = account.davFilesUrl.replacingOccurrences(of: "/instance//", with: "/instance/")
+        let acceptedId = "copy-at-parsed-root"
+        let contents = Data("Accepted local edit".utf8)
+        let copy = fixture.makePendingConflictCopy()
+        let source = copy.remotePath()
+        let destination = root.remotePath + "/accepted-copy.txt"
+        let remote = fixture.remote
+        remote.uploadIdentifierOverride = acceptedId
+        remote.uploadCompletionHandler = { [weak remote, manager = fixture.manager] in
+            guard let remote else { return }
+            let (_, _, error) = await remote.move(remotePathSource: source, remotePathDestination: destination, account: account)
+            #expect(error == .success)
+            guard let moved = remote.item(remotePath: destination, account: account.ncKitAccount) else { return }
+            manager.addItemMetadata(moved.toItemMetadata(account: account))
+        }
+        defer { remote.uploadCompletionHandler = nil }
+        let (first, firstError) = try await fixture.uploadEdit(metadata: copy, contents: contents, modifiedAt: Date())
+        remote.uploadCompletionHandler = nil
+        #expect(first == nil)
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        let pending = try #require(fixture.manager.itemMetadata(ocId: copy.ocId))
+        let published = try #require(fixture.manager.itemMetadata(ocId: acceptedId))
+        try #require(fixture.manager.parentItemIdentifierFromMetadata(published) == .rootContainer)
+        try #require(published.serverUrl != account.davFilesUrl)
+
+        let (completed, error) = try await fixture.uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
+
+        #expect(error == nil)
+        #expect(completed?.itemIdentifier.rawValue == acceptedId)
+        #expect(completed?.parentItemIdentifier == .rootContainer)
+        #expect(completed?.metadata.remotePath() == destination)
+        #expect(fixture.manager.itemMetadata(ocId: copy.ocId)?.deleted == true)
+        #expect(fixture.manager.itemMetadata(ocId: acceptedId) == published)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    enum PublishedConflictCopyRetry: CaseIterable {
+        case acceptedContents
+        case uncachedParent
+        case newerLocalContents
+        case newerPublishedVersion
+        case ownedPublishedItem
+    }
+
+    @Test(arguments: PublishedConflictCopyRetry.allCases)
+    func conflictCopyCanFinishAfterDestinationWasPublishedBeforeItsReceipt(outcome: PublishedConflictCopyRetry) async throws {
         let contents = Data("Pending local edit".utf8)
         let copy = makePendingConflictCopy()
+
+        let destinationParent: MockRemoteItem
+        if outcome == .uncachedParent {
+            let root = try #require(folder.parent)
+            let parent = MockRemoteItem(
+                identifier: "uncached-parent",
+                name: "unvisited",
+                remotePath: root.remotePath + "/unvisited",
+                directory: true,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            parent.parent = root
+            root.children.append(parent)
+            destinationParent = parent
+        } else {
+            destinationParent = folder
+        }
         let copyPath = copy.remotePath()
-        let destination = folder.remotePath + "/moved-copy.txt"
+        let destination = destinationParent.remotePath + "/moved-copy.txt"
         let acceptedId = "accepted-before-receipt"
         remote.uploadIdentifierOverride = acceptedId
         remote.uploadCompletionHandler = { [weak remote, account, manager] in
@@ -2175,33 +2244,85 @@ struct EnumeratorPersistenceTests {
                 log: FileProviderLogMock()
             )
             #expect(read.error == nil)
+            #expect(manager.itemMetadata(ocId: acceptedId)?.remotePath() == destination)
         }
         defer { remote.uploadCompletionHandler = nil }
-
         let (reported, firstError) = try await uploadEdit(metadata: copy, contents: contents, modifiedAt: Date())
-        #expect(reported == nil)
-        #expect(firstError != nil)
+        remote.uploadCompletionHandler = nil
+        try #require(reported == nil)
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
         let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
         #expect(pending.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedId)
-        let item = Item(
-            metadata: pending,
-            parentItemIdentifier: .init(folder.identifier),
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager
-        )
-        #expect(item.isDownloaded)
-        #expect(!item.isUploading)
-        #expect((item.uploadingError as? NSFileProviderError)?.code == .cannotSynchronize)
+        if outcome == .uncachedParent {
+            try #require(manager.itemMetadata(ocId: destinationParent.identifier) == nil)
+            let downloadsBeforeRetry = remote.downloadOperationCount
+            let (waiting, waitError) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
+            #expect(waiting == nil)
+            #expect((waitError as? CocoaError)?.code == .fileWriteUnknown)
+            #expect(manager.itemMetadata(ocId: copy.ocId) == pending)
+            #expect(remote.downloadOperationCount == downloadsBeforeRetry)
+            #expect(remote.uploadOperationCount == 1)
+        }
+        if outcome == .uncachedParent {
+            let rootItems = try MockEnumerationObserver(enumerator: makeEnumerator(.rootContainer))
+            try await rootItems.enumerateItems()
+            #expect(rootItems.items.contains { $0.itemIdentifier.rawValue == destinationParent.identifier })
+        }
+        try #require(manager.itemMetadata(ocId: destinationParent.identifier)?.directory == true)
+        let retry = try #require(manager.itemMetadata(ocId: copy.ocId))
+        let published = try #require(manager.itemMetadata(ocId: acceptedId))
 
-        remote.uploadCompletionHandler = nil
-        let (completed, error) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
-        #expect(completed == nil)
-        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
-        #expect(manager.itemMetadata(ocId: copy.ocId) == pending)
-        #expect(manager.itemMetadata(ocId: acceptedId)?.remotePath() == destination)
-        #expect(remote.item(remotePath: destination, account: account.ncKitAccount)?.data == contents)
+        let newerServerContents = Data("Another client edited the published file".utf8)
+        if outcome == .newerPublishedVersion {
+            remote.downloadCompletionHandler = { [weak remote, account, manager] in
+                guard let remote, let accepted = remote.item(remotePath: destination, account: account.ncKitAccount) else { return }
+                accepted.data = newerServerContents
+                accepted.versionIdentifier = "newer-published-version"
+                let read = await Enumerator.readServerUrl(
+                    destination,
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: manager,
+                    depth: .target,
+                    log: FileProviderLogMock()
+                )
+                #expect(read.error == nil)
+                #expect(manager.itemMetadata(ocId: acceptedId)?.etag == "newer-published-version")
+            }
+        }
+        defer { remote.downloadCompletionHandler = nil }
+        if outcome == .ownedPublishedItem {
+            try #require(manager.beginItemModification(ocId: acceptedId))
+        }
+        defer {
+            if outcome == .ownedPublishedItem {
+                manager.endItemModification(ocId: acceptedId)
+            }
+        }
+
+        let retryContents = outcome == .newerLocalContents ? Data("Another local edit".utf8) : contents
+        let downloadsBeforeRetry = remote.downloadOperationCount
+        let (completed, error) = try await uploadEdit(metadata: retry, contents: retryContents, modifiedAt: Date())
+        if outcome == .acceptedContents || outcome == .uncachedParent {
+            #expect(error == nil)
+            #expect(completed?.itemIdentifier.rawValue == acceptedId)
+            #expect(completed?.metadata.remotePath() == destination)
+            #expect(completed?.parentItemIdentifier.rawValue == destinationParent.identifier)
+            #expect(manager.itemMetadata(ocId: destinationParent.identifier)?.directory == true)
+            #expect(manager.itemMetadata(ocId: copy.ocId)?.deleted == true)
+        } else {
+            #expect(completed == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+            #expect(manager.itemMetadata(ocId: copy.ocId) == retry)
+        }
+        if outcome == .newerPublishedVersion {
+            #expect(manager.itemMetadata(ocId: acceptedId)?.etag == "newer-published-version")
+        } else {
+            #expect(manager.itemMetadata(ocId: acceptedId) == published)
+        }
+        #expect(remote.downloadOperationCount == downloadsBeforeRetry + (outcome == .ownedPublishedItem ? 0 : 1))
         #expect(remote.uploadOperationCount == 1)
+        #expect(remote.item(remotePath: destination, account: account.ncKitAccount)?.data == (outcome == .newerPublishedVersion ? newerServerContents : contents))
     }
 
     enum AmbiguousSupersedingCopyEdit: CaseIterable {
@@ -2531,11 +2652,7 @@ struct EnumeratorPersistenceTests {
                 #expect(reopened.itemMetadata(ocId: acceptedID)?.uploaded == true)
             case .replacedIdentity, .changedServerContents, .missingIdentityWithETag, .movedParent, .movedCopyWithCachedIdentity:
                 #expect(retried == nil)
-                if outcome == .movedCopyWithCachedIdentity {
-                    #expect((retryError as? NSFileProviderError)?.code == .cannotSynchronize)
-                } else {
-                    #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
-                }
+                #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
                 #expect(reopened.itemMetadata(ocId: copy.ocId)?.awaitsUploadVerification == true)
                 #expect(reopened.itemMetadata(ocId: accepted.identifier)?.uploaded != true)
         }
