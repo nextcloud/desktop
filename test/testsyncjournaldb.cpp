@@ -402,6 +402,63 @@ private Q_SLOTS:
         QCOMPARE(getEtag("foodir/sub"), initialEtag);
     }
 
+    void testRemovingFromBlackListSchedulesTreeForRemoteDiscovery()
+    {
+        const auto invalidEtag = QByteArray("_invalid_");
+        const auto initialEtag = QByteArray("etag");
+        _db.clearEtagStorageFilter();
+        auto makeEntry = [&](const QByteArray &path, ItemType type) {
+            SyncJournalFileRecord record;
+            record._modtime = QDateTime::currentSecsSinceEpoch();
+            record._path = path;
+            record._type = type;
+            record._etag = initialEtag;
+            record._remotePerm = RemotePermissions::fromDbValue("RW");
+            QVERIFY(_db.setFileRecord(record));
+        };
+        auto getEtag = [&](const QByteArray &path) {
+            SyncJournalFileRecord record;
+            [[maybe_unused]] const auto result = _db.getFileRecord(path, &record);
+            return record._etag;
+        };
+
+        makeEntry("parent", ItemTypeDirectory);
+        makeEntry("parent/excluded", ItemTypeDirectory);
+        makeEntry("parent/excluded/file", ItemTypeFile);
+        makeEntry("parent/excluded/subdir", ItemTypeDirectory);
+        makeEntry("parent/excluded/subdir/subsubdir", ItemTypeDirectory);
+        makeEntry("parent/excludedsibling", ItemTypeDirectory); // prefix, but not below
+        makeEntry("parent/other", ItemTypeDirectory);
+        makeEntry("unrelated", ItemTypeDirectory);
+
+        // Adding folders to the black list does not touch any etag
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {"parent/excluded/", "unrelated/"});
+        QCOMPARE(getEtag("parent"), initialEtag);
+        QCOMPARE(getEtag("parent/excluded"), initialEtag);
+        QCOMPARE(getEtag("parent/excluded/subdir"), initialEtag);
+        QCOMPARE(getEtag("unrelated"), initialEtag);
+
+        // Removing a folder from another list does not touch any etag either
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {"parent/other/"});
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {});
+        QCOMPARE(getEtag("parent/other"), initialEtag);
+
+        // Removing a folder from the black list invalidates it, its parents and every folder below it
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {"unrelated/"});
+        QCOMPARE(getEtag("parent"), invalidEtag);
+        QCOMPARE(getEtag("parent/excluded"), invalidEtag);
+        QCOMPARE(getEtag("parent/excluded/subdir"), invalidEtag);
+        QCOMPARE(getEtag("parent/excluded/subdir/subsubdir"), invalidEtag);
+
+        QCOMPARE(getEtag("parent/excluded/file"), initialEtag);
+        QCOMPARE(getEtag("parent/excludedsibling"), initialEtag);
+        QCOMPARE(getEtag("parent/other"), initialEtag);
+        QCOMPARE(getEtag("unrelated"), initialEtag);
+
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
+        _db.clearEtagStorageFilter();
+    }
+
     void testRecursiveDelete()
     {
         auto makeEntry = [&](const QByteArray &path) {
