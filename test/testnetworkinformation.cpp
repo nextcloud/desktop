@@ -25,19 +25,25 @@ private Q_SLOTS:
         QCOMPARE(networkInformation, QNetworkInformation::instance());
         QVERIFY(!networkInformation->backendName().isEmpty());
 
+        const auto availableBackends = QNetworkInformation::availableBackends();
+        if (availableBackends.isEmpty()) {
+            QCOMPARE(networkInformation->backendName(), u"dummy"_s);
+            QVERIFY(!networkInformation->supports(QNetworkInformation::Feature::Reachability));
+        }
+
+#ifdef Q_OS_MACOS
+        const auto appleBackendName = u"applenetworkinformation"_s;
+        if (availableBackends.contains(appleBackendName)) {
+            QCOMPARE(networkInformation->backendName(), appleBackendName);
+            QVERIFY(networkInformation->supports(QNetworkInformation::Feature::Reachability));
+        }
+#endif
+
         // Other users asking for different features get the backend that is already loaded.
         QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Metered);
         QCOMPARE(QNetworkInformation::instance(), networkInformation);
         QCOMPARE(NetworkInformation::loadBackend(), networkInformation);
     }
-
-#ifdef Q_OS_MACOS
-    void nativeBackendReportsReachability()
-    {
-        QCOMPARE(NetworkInformation::loadBackend()->backendName(), u"applenetworkinformation"_s);
-        QVERIFY(NetworkInformation::loadBackend()->supports(QNetworkInformation::Feature::Reachability));
-    }
-#endif
 
     void isReachable_data()
     {
