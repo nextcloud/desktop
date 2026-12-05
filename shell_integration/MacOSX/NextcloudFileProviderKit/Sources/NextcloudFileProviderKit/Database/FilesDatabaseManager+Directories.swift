@@ -219,11 +219,14 @@ public extension FilesDatabaseManager {
     /// - Parameters:
     ///   - ocId: The directory.
     ///   - stampingSyncTime: When given, every row marked here gets this `syncTime`, so the working-set derivation finds the deletions by date. The default leaves the stamps alone.
+    ///   - expectedDirectory: For deletion inferred from a listing, the row before the network read. Require it to be unchanged and preserve pending descendants.
     ///
-    /// - Returns: The rows as they were before, or `nil` when the directory is unknown.
+    /// - Returns: The rows as they were before, or `nil` when the deletion could not be applied.
     ///
     func deleteDirectoryAndSubdirectoriesMetadata(
-        ocId: String, stampingSyncTime: Date? = nil
+        ocId: String,
+        stampingSyncTime: Date? = nil,
+        preservingPendingUploadsFor expectedDirectory: SendableItemMetadata? = nil
     ) -> [SendableItemMetadata]? {
         write("Failure to delete directory metadata in recursive delete.", [.item: ocId]) { db in
             guard var directoryMetadata = try directoryMetadata(ocId: ocId, in: db) else {
@@ -236,6 +239,12 @@ public extension FilesDatabaseManager {
             let directoryUrlPath = directoryMetadata.serverUrl + "/" + directoryMetadata.fileName
             let directoryAccount = directoryMetadata.account
             let directoryEtag = directoryMetadata.etag
+
+            if let expectedDirectory {
+                guard directoryMetadataCopy == expectedDirectory,
+                      try !containsPendingUpload(below: directoryUrlPath, account: directoryAccount, in: db)
+                else { return nil }
+            }
 
             logger.debug("Deleting root directory metadata in recursive delete.", [.eTag: directoryEtag, .item: directoryMetadata.ocId, .url: directoryUrlPath])
 
