@@ -694,7 +694,11 @@ extension Enumerator {
         _ updates: [SendableItemMetadata],
         after predecessors: [String: Set<String>]
     ) -> [SendableItemMetadata] {
-        guard !predecessors.isEmpty else { return updates }
+        // A complete read may have stored a conflict copy before the working set reports it.
+        // On replay there is no move plan, but the unreported copy still has to vacate its old name.
+        let pendingCopies = updates.filter { $0.isPendingConflictCopy && predecessors[$0.ocId] == nil }
+        guard !predecessors.isEmpty || !pendingCopies.isEmpty else { return updates }
+        let copiesByFolder = Dictionary(grouping: pendingCopies, by: \.serverUrl)
         let directoryIds = Dictionary(
             updates.filter(\.directory).map { ($0.remotePath(), $0.ocId) },
             uniquingKeysWith: { first, _ in first }
@@ -709,7 +713,9 @@ extension Enumerator {
                 let waitsForParent = directoryIds[item.serverUrl].map {
                     $0 != item.ocId && remainingIds.contains($0)
                 } ?? false
-                guard !waitsForMove, !waitsForParent else { return true }
+                let waitsForCopy = !item.isPendingConflictCopy
+                    && copiesByFolder[item.serverUrl]?.contains { remainingIds.contains($0.ocId) } == true
+                guard !waitsForMove, !waitsForParent, !waitsForCopy else { return true }
                 ordered.append(item)
                 remainingIds.remove(item.ocId)
                 return false

@@ -294,6 +294,105 @@ struct PendingWorkingSetScanTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func anUnreportedConflictCopyPrecedesItsReplacement(paged: Bool) async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let folder = add("folder", id: "folder", to: root, directory: true)
+        let original = add("edited.txt", id: "original", to: folder)
+        recordVisit(root, in: manager)
+        recordVisit(folder, in: manager)
+        var pending = original.toItemMetadata(account: account)
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        manager.addItemMetadata(pending)
+        try #require(manager.markReported([pending]))
+        let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
+        folder.removeChild(original)
+        let replacement = add(original.name, id: "replacement", to: folder)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let read = await Enumerator.readServerUrl(
+            folder.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        try #require(read.error == nil)
+        try #require(manager.itemMetadata(ocId: pending.ocId)?.isPendingConflictCopy == true)
+
+        var ids: [String] = []
+        if paged {
+            remote.capabilities = remote.capabilities.replacingOccurrences(of: "\"major\": 28", with: "\"major\": 33")
+            remote.pagination = true
+            let enumerator = try Enumerator(
+                enumeratedItemIdentifier: .init(folder.identifier),
+                account: account,
+                remoteInterface: remote,
+                dbManager: manager,
+                pageSize: 2,
+                log: FileProviderLogMock()
+            )
+            var cursor: NSFileProviderPage? = NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
+            while let page = cursor {
+                let observer = MockEnumerationObserver(enumerator: enumerator)
+                try await observer.enumerateItemsPage(page: page)
+                ids += observer.items.map(\.itemIdentifier.rawValue)
+                cursor = observer.page
+            }
+        } else {
+            let observer = try changeObserver(manager: manager, remote: remote)
+            observer.suggestedBatchSize = 1
+            try await observer.enumerateChanges(from: anchor)
+            ids = observer.changedItems.map(\.itemIdentifier.rawValue)
+        }
+        let collisionIDs = ids.filter { $0 == pending.ocId || $0 == replacement.identifier }
+        #expect(collisionIDs == [pending.ocId, replacement.identifier])
+    }
+
+    @Test func aReplayedReplacementWaitsWhenItsConflictCopyIsRenamedAgain() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let folder = add("folder", id: "folder", to: root, directory: true)
+        let original = add("edited.txt", id: "original", to: folder)
+        recordVisit(root, in: manager)
+        recordVisit(folder, in: manager)
+        var pending = original.toItemMetadata(account: account)
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        manager.addItemMetadata(pending)
+        try #require(manager.markReported([pending]))
+        let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
+        folder.removeChild(original)
+        let replacement = add(original.name, id: "replacement", to: folder)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let read = await Enumerator.readServerUrl(
+            folder.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        try #require(read.error == nil)
+        let firstCopy = try #require(manager.itemMetadata(ocId: pending.ocId))
+        try #require(firstCopy.isPendingConflictCopy)
+        let secondReplacement = add(firstCopy.fileName, id: "second-replacement", to: folder)
+
+        let observer = try changeObserver(manager: manager, remote: remote)
+        observer.suggestedBatchSize = 1
+        try await observer.enumerateChanges(from: anchor)
+        let secondCopy = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(secondCopy.isPendingConflictCopy)
+        #expect(secondCopy.fileName != firstCopy.fileName)
+        let collisionIDs = observer.changedItems.map(\.itemIdentifier.rawValue).filter {
+            $0 == pending.ocId || $0 == replacement.identifier || $0 == secondReplacement.identifier
+        }
+        #expect(collisionIDs.count == 3)
+        #expect(collisionIDs.first == pending.ocId)
+    }
+
     private func changeObserver(manager: FilesDatabaseManager, remote: MockRemoteInterface) throws -> MockChangeObserver {
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,

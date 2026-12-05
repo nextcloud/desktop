@@ -76,7 +76,13 @@ extension Enumerator {
         logger.debug("Enumerating page: \(String(data: page.rawValue, encoding: .utf8) ?? "")", [.account: account.ncKitAccount, .url: serverUrl])
 
         let cursor = paginationCursor(from: page)
-        let startsListing = cursor.index == 0 && cursor.conflictCopiesAfter == nil
+        guard cursor.conflictCopyScope == nil || cursor.conflictCopyScope == conflictCopyPageScope,
+              cursor.index == 0 || cursor.conflictCopyScope != nil
+        else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+            return
+        }
+        let startsListing = cursor.index == 0 && cursor.conflictCopyScope == nil
         let requestedGeneration = startsListing ? nil : cursor.generation
         let acceptedGeneration = itemEnumerationGeneration.withLock { current -> UUID? in
             if startsListing || current == nil {
@@ -98,17 +104,15 @@ extension Enumerator {
         let expectedParentIdentifier = enumeratedItemMetadata?.directory == false ? nil : enumeratedItemIdentifier
         let conflictCopyListingStartedAt = cursor.conflictCopyListingStartedAt ?? cursor.startedAt ?? Date()
         if let afterCopy = cursor.conflictCopiesAfter {
-            guard cursor.conflictCopyScope == conflictCopyPageScope else {
-                observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
-                return
+            Task {
+                _ = await enumerateLocalConflictCopies(
+                    for: observer,
+                    after: afterCopy,
+                    listingStartedAt: conflictCopyListingStartedAt,
+                    generation: generation,
+                    isCancelled: isCancelled
+                )
             }
-            enumerateLocalConflictCopies(
-                for: observer,
-                after: afterCopy,
-                listingStartedAt: conflictCopyListingStartedAt,
-                generation: generation,
-                isCancelled: isCancelled
-            )
             return
         }
         Task {
@@ -127,7 +131,7 @@ extension Enumerator {
             let pageWorkClock = ContinuousClock()
             let pageWorkStart = pageWorkClock.now
 
-            guard !isCancelled(), cursor.index == 0 || storesDirectoryAtListedPath() else {
+            guard !isCancelled(), startsListing || storesDirectoryAtListedPath() else {
                 observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
                 return
             }
@@ -152,7 +156,7 @@ extension Enumerator {
 
             // Enable pagination by passing page settings if the server supports it.
             var pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
-                page: reusesToken ? cursor.page : nil,
+                page: reusesToken && cursor.index > 0 ? cursor.page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil
@@ -189,7 +193,7 @@ extension Enumerator {
             if deferredThisPage {
                 changeNotificationInterface?.notifyChange()
             }
-            guard !isCancelled(), cursor.index == 0 || storesDirectoryAtListedPath() else {
+            guard !isCancelled(), startsListing || storesDirectoryAtListedPath() else {
                 observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
                 return
             }
@@ -210,7 +214,7 @@ extension Enumerator {
                 }
                 logger.error("Finishing enumeration for page with error.", [.account: self.account.ncKitAccount, .error: readError, .url: self.serverUrl])
 
-                let error: Error = if cursor.index > 0, readError?.isNotFoundError == true || readError == .invalidData {
+                let error: Error = if !startsListing, readError?.isNotFoundError == true || readError == .invalidData {
                     NSFileProviderError(.pageExpired)
                 } else {
                     readError?.fileProviderError(
@@ -281,6 +285,7 @@ extension Enumerator {
             nextPage?.generation = generation
             nextPage?.hasDeferredRemoteChanges = hasDeferredRemoteChanges ? true : nil
             nextPage?.conflictCopyListingStartedAt = conflictCopyListingStartedAt
+            nextPage?.conflictCopyScope = conflictCopyPageScope
 
             logger.info(
                 """
@@ -292,6 +297,28 @@ extension Enumerator {
                 """
             )
 
+            // A replacement may take the copy's old name, so deliver local copies before any DAV children.
+            if pageSettings != nil || cursor.conflictCopyScope != nil {
+                if startsListing {
+                    if await enumerateLocalConflictCopies(
+                        for: observer,
+                        after: nil,
+                        listingStartedAt: conflictCopyListingStartedAt,
+                        generation: generation,
+                        isCancelled: isCancelled
+                    ) {
+                        return
+                    }
+                } else {
+                    do {
+                        _ = try await localConflictCopies(after: "", listingStartedAt: conflictCopyListingStartedAt, limit: 0)
+                    } catch {
+                        observer.finishEnumeratingWithError(itemListingError(error, isCancelled: isCancelled()))
+                        return
+                    }
+                }
+            }
+
             // completeEnumerationObserver finishes on an already-encoded page, so serialise the server's
             // pagination cursor here (nil ends the enumeration). Each server page is already bounded by
             // pageItemCount, so it stays under the framework's per-page limit.
@@ -301,14 +328,6 @@ extension Enumerator {
                     let nextPageData = try JSONEncoder().encode(nextPage)
                     logger.info("Next page: \(String(data: nextPageData, encoding: .utf8) ?? "?").")
                     rawNextPage = NSFileProviderPage(nextPageData)
-                } else if pageSettings != nil,
-                          try await !localConflictCopies(after: "", listingStartedAt: conflictCopyListingStartedAt, limit: 1).isEmpty
-                {
-                    rawNextPage = try conflictCopyPage(
-                        after: "",
-                        listingStartedAt: conflictCopyListingStartedAt,
-                        generation: generation
-                    )
                 } else {
                     rawNextPage = nil
                 }
@@ -376,7 +395,7 @@ extension Enumerator {
             completeEnumerationObserver(
                 observer,
                 nextPage: rawNextPage,
-                itemMetadatas: children,
+                itemMetadatas: cursor.conflictCopyScope == nil ? children : children.filter { !$0.isPendingConflictCopy },
                 handleInvalidParent: expectedParentIdentifier == nil,
                 expectedParentIdentifier: expectedParentIdentifier,
                 isCancelled: isCancelled
@@ -385,11 +404,11 @@ extension Enumerator {
     }
 
     private var conflictCopyPageScope: Data {
-        let locator = "\(enumeratedItemIdentifier.rawValue)\0\(serverUrl)"
+        let locator = "conflict-copy-prefix\0\(enumeratedItemIdentifier.rawValue)\0\(serverUrl)"
         return Data(SHA256.hash(data: Data(locator.utf8)))
     }
 
-    private func conflictCopyPage(after ocId: String, listingStartedAt: Date, generation: UUID) throws -> NSFileProviderPage {
+    private func conflictCopyPage(after ocId: String?, listingStartedAt: Date, generation: UUID) throws -> NSFileProviderPage {
         let cursor = EnumeratorPageResponse(
             conflictCopiesAfter: ocId,
             scope: conflictCopyPageScope,
@@ -422,38 +441,35 @@ extension Enumerator {
 
     private func enumerateLocalConflictCopies(
         for observer: NSFileProviderEnumerationObserver,
-        after ocId: String,
+        after ocId: String?,
         listingStartedAt: Date,
         generation: UUID,
         isCancelled: @Sendable @escaping () -> Bool
-    ) {
+    ) async -> Bool {
         let listingEnded: @Sendable () -> Bool = { isCancelled() || !self.storesDirectoryAtListedPath() }
-        Task {
-            guard !listingEnded() else {
-                observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
-                return
-            }
-            do {
-                let pageSize = max(1, min(pageItemCount, effectiveBatchSize(suggested: observer.suggestedPageSize)))
-                let copies = try await localConflictCopies(after: ocId, listingStartedAt: listingStartedAt, limit: pageSize + 1)
-                let pageItems = Array(copies.prefix(pageSize))
-                let nextPage: NSFileProviderPage? = if copies.count > pageSize, let lastCopy = pageItems.last {
-                    try conflictCopyPage(after: lastCopy.ocId, listingStartedAt: listingStartedAt, generation: generation)
-                } else {
-                    nil
-                }
-                completeEnumerationObserver(
-                    observer,
-                    nextPage: nextPage,
-                    itemMetadatas: pageItems,
-                    handleInvalidParent: false,
-                    expectedParentIdentifier: enumeratedItemIdentifier,
-                    isCancelled: listingEnded
-                )
-            } catch {
-                observer.finishEnumeratingWithError(itemListingError(error, isCancelled: listingEnded()))
-            }
+        guard !listingEnded() else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+            return true
         }
+        do {
+            let pageSize = max(1, min(pageItemCount, effectiveBatchSize(suggested: observer.suggestedPageSize)))
+            let copies = try await localConflictCopies(after: ocId ?? "", listingStartedAt: listingStartedAt, limit: pageSize + 1)
+            guard !copies.isEmpty || ocId != nil else { return false }
+            let pageItems = Array(copies.prefix(pageSize))
+            let nextCopy = copies.count > pageSize ? pageItems.last?.ocId : nil
+            let nextPage = try conflictCopyPage(after: nextCopy, listingStartedAt: listingStartedAt, generation: generation)
+            completeEnumerationObserver(
+                observer,
+                nextPage: nextPage,
+                itemMetadatas: pageItems,
+                handleInvalidParent: false,
+                expectedParentIdentifier: enumeratedItemIdentifier,
+                isCancelled: listingEnded
+            )
+        } catch {
+            observer.finishEnumeratingWithError(itemListingError(error, isCancelled: listingEnded()))
+        }
+        return true
     }
 
     ///
