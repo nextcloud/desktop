@@ -924,20 +924,15 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
 
         XCTAssertNil(modifiedItem)
-        // The lock token is the upload precondition, so the pre-lock base etag is not
-        // also sent as If-Match. A 412 therefore keeps its stale-lock meaning.
+        // The lock token is the upload precondition, so the pre-lock ETag is not sent as If-Match.
         XCTAssertNil(remoteInterface.lastUploadIfMatchHeader)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
         let updatedMetadata = Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)
-        XCTAssertNil(updatedMetadata?.lockToken, "Stale lock token must be cleared on 412.")
+        XCTAssertNil(updatedMetadata?.lockToken)
+        XCTAssertEqual(updatedMetadata?.status, Status.uploadAwaitingReconciliation.rawValue)
     }
 
-    /// With conflict detection active, the content upload must carry an
-    /// `If-Match` precondition set to the (quoted) base etag so the server can
-    /// reject a write that would clobber a newer version. On macOS 26+ this is
-    /// requested by the system via `.failOnConflict`; on older systems the
-    /// heuristic sends it unconditionally.
-    func testModifyPassesIfMatchWhenConflictDetectionActive() async throws {
+    func testModifyPassesIfMatchWithoutConflictOption() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
         let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
@@ -962,17 +957,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager
         )
 
-        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) {
-            .failOnConflict
-        } else {
-            []
-        }
-
         let (modifiedItem, error) = await item.modify(
             itemTarget: targetItem,
             changedFields: [.contents, .contentModificationDate],
             contents: newContentsUrl,
-            options: options,
             dbManager: Self.dbManager
         )
 
@@ -982,6 +970,110 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             remoteInterface.lastUploadIfMatchHeader, "\"0\"",
             "Content upload must carry If-Match set to the quoted base etag."
         )
+    }
+
+    func testModifyBeforeFirstSyncUsesVerifiedServerVersion() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enforceUploadIfMatch = true
+
+        var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        itemMetadata.uploaded = true
+        itemMetadata.downloaded = true
+        Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.versionIdentifier = "first-sync-server-etag"
+        let initialRemoteContents = remoteItem.data
+
+        let contents = Data("Updated content".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        try contents.write(to: contentsURL)
+
+        let item = Item(
+            metadata: itemMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let baseVersion = NSFileProviderItemVersion(
+            contentVersion: NSFileProviderItemVersion.beforeFirstSyncComponent,
+            metadataVersion: item.itemVersion.metadataVersion
+        )
+
+        if #available(macOS 26.0, *) {
+            let (modifiedItem, error) = await item.modify(
+                itemTarget: item,
+                baseVersion: baseVersion,
+                changedFields: [.contents],
+                contents: contentsURL,
+                options: .failOnConflict,
+                dbManager: Self.dbManager
+            )
+            XCTAssertNil(modifiedItem)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+            XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+            XCTAssertEqual(remoteItem.data, initialRemoteContents)
+        }
+
+        itemMetadata.status = Status.uploadError.rawValue
+        Self.dbManager.addItemMetadata(itemMetadata)
+        let (modifiedItem, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: baseVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            dbManager: Self.dbManager
+        )
+        XCTAssertNil(error)
+        XCTAssertNotNil(modifiedItem)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"first-sync-server-etag\"")
+        XCTAssertEqual(remoteItem.data, contents)
+    }
+
+    func testModifyBeforeFirstSyncDoesNotRenameAReusedServerPath() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.identifier = "reused-path-item"
+        let originalPath = remoteItem.remotePath
+
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        try Data("Updated content".utf8).write(to: contentsURL)
+
+        let item = Item(
+            metadata: itemMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        var targetMetadata = itemMetadata
+        targetMetadata.fileName = "renamed.txt"
+        let target = Item(
+            metadata: targetMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let baseVersion = NSFileProviderItemVersion(
+            contentVersion: NSFileProviderItemVersion.beforeFirstSyncComponent,
+            metadataVersion: item.itemVersion.metadataVersion
+        )
+
+        let (modifiedItem, error) = await item.modify(
+            itemTarget: target,
+            baseVersion: baseVersion,
+            changedFields: [.contents, .filename],
+            contents: contentsURL,
+            dbManager: Self.dbManager
+        )
+        XCTAssertNil(modifiedItem)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+        XCTAssertEqual(remoteItem.remotePath, originalPath)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
     }
 
     /// The server changes the etag while acquiring an exclusive token lock, but
@@ -2982,6 +3074,45 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteItem.data, newContents)
         XCTAssertEqual(remoteInterface.lastChunkedUploadOverwrite, true)
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.chunkUploadId)
+    }
+
+    func testGuardedChunkedModifyKeepsTheDestinationETagAndLock() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let lockToken = "existing-lock"
+        var metadata = remoteItem.toItemMetadata(account: account)
+        metadata.lockToken = lockToken
+        metadata.session = UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier()
+        dbManager.addItemMetadata(metadata)
+        let item = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+
+        let contents = Data("Edit after conflict refresh".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        let (reported, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            forcedChunkSize: 8,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        XCTAssertEqual(reported?.itemIdentifier, item.itemIdentifier)
+        XCTAssertEqual(remote.chunkUploadOperationCount, 1)
+        XCTAssertEqual(remote.lastChunkedUploadDestinationEtag, metadata.etag)
+        XCTAssertEqual(remote.lastUploadIfMatchHeader, "\"\(metadata.etag)\"")
+        XCTAssertEqual(remote.lastUploadIfHeader, "<\(metadata.remotePath())> (<opaquelocktoken:\(lockToken)>)")
+        XCTAssertEqual(remoteItem.data, contents)
     }
 
     func testSuccessfulChunkedModifyPreservesChunkUploadIdentifierWhenCleanupFails() async throws {
