@@ -20,6 +20,7 @@
 #include "settings/migration.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestMigration: public QObject
 {
@@ -336,6 +337,48 @@ private Q_SLOTS:
         _configFile.setClientPreviousVersionString(QStringLiteral("1.0.0"));
 
         QCOMPARE(Migration::shouldTryToMigrate(), true);
+    }
+
+    void testPromptDeleteFiles_onByDefault()
+    {
+        QVERIFY(_configFile.promptDeleteFiles());
+
+        _configFile.setPromptDeleteFiles(false);
+        QVERIFY(!_configFile.promptDeleteFiles());
+    }
+
+    void testMigratePromptDeleteFiles_data()
+    {
+        QTest::addColumn<QString>("configVersion");
+        QTest::addColumn<QVariant>("storedValue");
+        QTest::addColumn<bool>("expectedValue");
+
+        QTest::newRow("fresh install") << QString() << QVariant() << true;
+        QTest::newRow("value reset by an older release") << u"35.0.4"_s << QVariant(false) << true;
+        QTest::newRow("value enabled under an older release") << u"33.0.0"_s << QVariant(true) << true;
+        QTest::newRow("last development version before the change") << u"35.0.99"_s << QVariant(false) << true;
+        QTest::newRow("user disabled it in the first version that keeps it") << u"35.1.0"_s << QVariant(false) << false;
+        QTest::newRow("user disabled it in a later version") << u"36.0.0"_s << QVariant(false) << false;
+        QTest::newRow("user enabled it in a later version") << u"36.0.0"_s << QVariant(true) << true;
+        QTest::newRow("nothing stored in a later version") << u"36.0.0"_s << QVariant() << true;
+    }
+
+    void testMigratePromptDeleteFiles()
+    {
+        QFETCH(QString, configVersion);
+        QFETCH(QVariant, storedValue);
+        QFETCH(bool, expectedValue);
+
+        if (!configVersion.isEmpty()) {
+            _configFile.setClientVersionString(configVersion);
+        }
+        if (storedValue.isValid()) {
+            _configFile.setPromptDeleteFiles(storedValue.toBool());
+        }
+
+        _configFile.migratePromptDeleteFiles();
+
+        QCOMPARE(_configFile.promptDeleteFiles(), expectedValue);
     }
 
     void testLegacyData_discoversAndParsesConfig()

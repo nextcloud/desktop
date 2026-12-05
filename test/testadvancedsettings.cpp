@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QMessageBox>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -78,6 +79,35 @@ private Q_SLOTS:
         QVERIFY(qputenv("TMPDIR", QFile::encodeName(_temporaryLogRoot.path())));
         QVERIFY(qputenv("TMP", QFile::encodeName(_temporaryLogRoot.path())));
         QCOMPARE(QDir::temp().canonicalPath(), QDir(_temporaryLogRoot.path()).canonicalPath());
+    }
+
+    void promptDeleteFilesSwitchFollowsTheSetting()
+    {
+        ConfigFile config;
+        config.clearConfig(QLatin1String(ConfigFile::promptDeleteC));
+        const auto promptDeleteFilesSwitch = [](const AdvancedSettings &settings) {
+            return settings.findChild<QAbstractButton *>(u"promptDeleteFilesCheckBox"_s);
+        };
+
+        {
+            AdvancedSettings settings;
+            const auto toggle = promptDeleteFilesSwitch(settings);
+            QVERIFY(toggle);
+            QVERIFY(toggle->isChecked());
+            // Showing the default must not store it as a choice of the user.
+            QVERIFY(!QSettings(config.configFile(), QSettings::IniFormat).contains(QLatin1String(ConfigFile::promptDeleteC)));
+
+            toggle->click();
+            QVERIFY(!config.promptDeleteFiles());
+        }
+
+        AdvancedSettings reopened;
+        const auto toggle = promptDeleteFilesSwitch(reopened);
+        QVERIFY(toggle);
+        QVERIFY(!toggle->isChecked());
+
+        toggle->click();
+        QVERIFY(config.promptDeleteFiles());
     }
 
     void chosenLocationReceivesTheArchive()

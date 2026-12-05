@@ -334,6 +334,8 @@ public:
 
     [[nodiscard]] QStringList backupConfigFiles();
     void applyMigrationDefaults();
+    // Drops the promptDeleteAllFiles value written by releases that reset it on every version change.
+    void migratePromptDeleteFiles();
 
     /// App-level macOS File Provider mode: when enabled, every account gets a file
     /// provider domain and classic sync folders are unavailable (the File Provider
