@@ -903,7 +903,7 @@ public extension Item {
                 size: completedSize
             )
             needsMetadataRefresh = completedETag == nil
-        } catch FilesDatabaseManager.UploadCompletionError.metadataNotStored(let accepted) {
+        } catch let FilesDatabaseManager.UploadCompletionError.metadataNotStored(accepted) {
             newMetadata = accepted
             needsMetadataRefresh = true
         } catch let error as FilesDatabaseManager.UploadReconciliationError {
