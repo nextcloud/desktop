@@ -241,6 +241,10 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                                 throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
                             }
 
+                            guard !item.metadata.isPendingConflictCopy else {
+                                throw NSFileProviderError(.unsyncedEdits)
+                            }
+
                             if item.metadata.directory {
                                 // "Remove downloaded items" on a folder or the root: evict each
                                 // evictable (downloaded, non-pinned) descendant file individually.

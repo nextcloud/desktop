@@ -1857,6 +1857,16 @@ public final class FilesDatabaseManager: Sendable {
         item.syncTime = date
     }
 
+    func conflictCopyWasPublishedAtAnotherPath(_ pending: SendableItemMetadata) -> Bool {
+        guard pending.isPendingConflictCopy,
+              let acceptedId = pending.uploadRecovery?.conflictCopyReceipt?.ocId,
+              let existing = itemMetadata(ocId: acceptedId),
+              !existing.deleted,
+              existing.account == pending.account
+        else { return false }
+        return !existing.hasSameLocation(as: pending)
+    }
+
     func discardPendingUploadWhileModifying(_ expected: SendableItemMetadata) throws {
         try write(durability: .full) { db in
             guard var item = try itemMetadata(ocId: expected.ocId, in: db),
