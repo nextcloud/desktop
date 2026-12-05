@@ -99,6 +99,7 @@ public extension Item {
                     domain: domain,
                     enumeratedItemIdentifier: itemIdentifier,
                     expectedDirectoryOcId: directory.operation.ocId,
+                    fetchingDirectoryContents: true,
                     taskHandler: { operation.cancellation.register(task: $0) },
                     log: logger.log
                 )
