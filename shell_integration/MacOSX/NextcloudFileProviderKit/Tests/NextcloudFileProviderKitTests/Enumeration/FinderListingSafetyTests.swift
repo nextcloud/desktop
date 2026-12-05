@@ -185,6 +185,73 @@ struct FinderListingSafetyTests {
         #expect(retried.items.contains { $0.itemIdentifier.rawValue == file.identifier })
     }
 
+    @Test(arguments: [false, true])
+    func siblingMountsKeepOneIdentityAndReportTheOtherChildren(paged: Bool) async throws {
+        let root = MockRemoteItem.rootItem(account: account)
+        let first = add("shared", "Mount A", to: root, directory: true)
+        let second = add("shared", "Mount B", to: root, directory: true)
+        let unrelated = add("unrelated", "note.txt", to: root)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        if paged {
+            enableCachedPages(remote)
+        }
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            pageSize: 2,
+            log: FileProviderLogMock()
+        )
+
+        for _ in 0 ..< 2 {
+            let observer = MockEnumerationObserver(enumerator: enumerator)
+            try await observer.enumerateItems()
+            let aliases = observer.items.filter { $0.itemIdentifier.rawValue == first.identifier }
+            #expect(aliases.count == 1)
+            #expect(aliases.first?.filename == first.name)
+            #expect(observer.items.contains { $0.itemIdentifier.rawValue == unrelated.identifier })
+            #expect(!observer.items.contains { $0.filename == second.name })
+            #expect(manager.itemMetadata(ocId: first.identifier)?.remotePath() == first.remotePath)
+        }
+        if paged {
+            #expect(remote.readOperationCount >= 4)
+        }
+    }
+
+    @Test func aFailedAliasProbeDoesNotFinishAnIncompleteNativePage() async throws {
+        let root = MockRemoteItem.rootItem(account: account)
+        let canonical = add("shared", "Mount A", to: root, directory: true)
+        let alternate = add("shared", "Mount B", to: root, directory: true)
+        let unrelated = add("unrelated", "note.txt", to: root)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        manager.addItemMetadata(canonical.toItemMetadata(account: account))
+        let original = try #require(manager.itemMetadata(ocId: canonical.identifier))
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        enableCachedPages(remote)
+        remote.enumerateErrorBySuffix[alternate.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            pageSize: 5,
+            log: FileProviderLogMock()
+        )
+
+        let failed = MockEnumerationObserver(enumerator: enumerator)
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await failed.enumerateItems() }
+        #expect(failed.items.isEmpty)
+        #expect(manager.itemMetadata(ocId: canonical.identifier) == original)
+        #expect(manager.itemMetadata(ocId: unrelated.identifier) == nil)
+
+        remote.enumerateErrorBySuffix = [:]
+        let retried = MockEnumerationObserver(enumerator: enumerator)
+        try await retried.enumerateItems()
+        #expect(retried.items.map(\.itemIdentifier.rawValue) == [canonical.identifier, unrelated.identifier])
+    }
+
     @Test func aDeferredFirstPageKeepsTheCachedContinuationFence() async throws {
         let root = MockRemoteItem.rootItem(account: account)
         let folder = add("folder", "folder", to: root, directory: true)
