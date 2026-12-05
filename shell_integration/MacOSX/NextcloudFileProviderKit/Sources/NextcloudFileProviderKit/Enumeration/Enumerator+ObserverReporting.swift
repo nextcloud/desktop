@@ -30,9 +30,15 @@ extension Enumerator {
         nextPage: NSFileProviderPage?,
         itemMetadatas: [SendableItemMetadata],
         handleInvalidParent: Bool = true,
-        recoveredParentOcId: String? = nil
+        recoveredParentOcId: String? = nil,
+        expectedParentIdentifier: NSFileProviderItemIdentifier? = nil,
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
     ) {
         Task {
+            guard !isCancelled() else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                return
+            }
             let signposter = EnumerationSignposter.signposter
             let toItemsState = signposter.beginInterval(
                 "ToFileProviderItems",
@@ -46,6 +52,13 @@ extension Enumerator {
                 signposter.endInterval("ToFileProviderItems", toItemsState)
 
                 await MainActor.run {
+                    let hasDifferentParent = expectedParentIdentifier.map { parent in
+                        items.contains { $0.parentItemIdentifier != parent }
+                    } ?? false
+                    guard !isCancelled(), !hasDifferentParent else {
+                        observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                        return
+                    }
                     // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
                     if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
                         logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
@@ -62,8 +75,15 @@ extension Enumerator {
                     observer.finishEnumerating(upTo: nextPage)
                     signposter.endInterval("ObserverReport", reportState)
                 }
-            } catch let error as NSError { // This error can only mean a missing parent item identifier
+            } catch let error as NSError {
                 signposter.endInterval("ToFileProviderItems", toItemsState)
+                let missingExpectedParent = expectedParentIdentifier != nil
+                    && error.domain == FilesDatabaseManager.errorDomain
+                    && error.code == FilesDatabaseManager.ErrorCode.parentMetadataNotFound.rawValue
+                guard !isCancelled(), !missingExpectedParent else {
+                    observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                    return
+                }
                 guard handleInvalidParent else {
                     logger.info("Not handling invalid parent in enumeration.")
                     observer.finishEnumeratingWithError(error)
@@ -76,7 +96,8 @@ extension Enumerator {
                         itemMetadatas: itemMetadatas,
                         account: account,
                         remoteInterface: remoteInterface,
-                        dbManager: dbManager
+                        dbManager: dbManager,
+                        isCancelled: isCancelled
                     )
 
                     completeEnumerationObserver(
@@ -84,10 +105,12 @@ extension Enumerator {
                         nextPage: nextPage,
                         itemMetadatas: [metadata] + itemMetadatas,
                         handleInvalidParent: false,
-                        recoveredParentOcId: metadata.ocId
+                        recoveredParentOcId: metadata.ocId,
+                        expectedParentIdentifier: expectedParentIdentifier,
+                        isCancelled: isCancelled
                     )
                 } catch {
-                    observer.finishEnumeratingWithError(error)
+                    observer.finishEnumeratingWithError(isCancelled() ? NSFileProviderError(.pageExpired) : error)
                 }
             }
         }
@@ -294,7 +317,8 @@ extension Enumerator {
         itemMetadatas: [SendableItemMetadata],
         account: Account,
         remoteInterface: RemoteInterface,
-        dbManager: FilesDatabaseManager
+        dbManager: FilesDatabaseManager,
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
     ) async throws -> SendableItemMetadata {
         logger.info("Attempting recovery from invalid parent identifier.")
         let parentURLKey = FilesDatabaseManager.ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue
@@ -317,6 +341,8 @@ extension Enumerator {
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             depth: .target,
+            isCancelled: isCancelled,
+            recoveringParentDirectory: true,
             log: logger.log
         )
         guard readResult.error == nil || readResult.error == .success,
