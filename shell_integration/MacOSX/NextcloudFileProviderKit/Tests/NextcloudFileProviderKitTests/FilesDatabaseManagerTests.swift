@@ -2627,7 +2627,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(db.itemMetadata(ocId: pending.ocId), copy)
         XCTAssertFalse(repeated.metadatas.contains { $0.fileName == original.fileName })
 
-        try db.discardPendingConflictCopyWhileModifying(ocId: copy.ocId)
+        try db.discardPendingUploadWhileModifying(copy)
         _ = try reconcileRoot(children: listing, readStartedAt: Date())
         let rediscovered = try XCTUnwrap(db.itemMetadata(ocId: original.ocId))
         XCTAssertEqual(rediscovered.fileName, original.fileName)

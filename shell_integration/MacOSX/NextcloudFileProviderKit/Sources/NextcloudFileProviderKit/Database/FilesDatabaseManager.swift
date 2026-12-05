@@ -604,7 +604,7 @@ public final class FilesDatabaseManager: Sendable {
                     recovered.chunkUploadId = nil
                     finishUpload(&recovered)
                     try current.updateChanges(db) {
-                        Self.retireConflictCopy(&$0, at: recovered.syncTime)
+                        Self.retirePendingUpload(&$0, at: recovered.syncTime)
                     }
                     try insertItemMetadata(recovered.metadata, in: db)
                     return recovered.metadata
@@ -1845,7 +1845,7 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
-    private static func retireConflictCopy(_ item: inout ItemMetadataRecord, at date: Date) {
+    private static func retirePendingUpload(_ item: inout ItemMetadataRecord, at date: Date) {
         // If the original was moved, its next listing can restore its own metadata and content state.
         item.deleted = true
         item.status = Status.normal.rawValue
@@ -1857,13 +1857,14 @@ public final class FilesDatabaseManager: Sendable {
         item.syncTime = date
     }
 
-    func discardPendingConflictCopyWhileModifying(ocId: String) throws {
+    func discardPendingUploadWhileModifying(_ expected: SendableItemMetadata) throws {
         try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: ocId, in: db),
-                  item.isPendingConflictCopy
+            guard var item = try itemMetadata(ocId: expected.ocId, in: db),
+                  item.hasPendingUpload,
+                  item.metadata == expected
             else { throw NSFileProviderError(.cannotSynchronize) }
             try item.updateChanges(db) {
-                Self.retireConflictCopy(&$0, at: Date())
+                Self.retirePendingUpload(&$0, at: Date())
             }
         }
     }
