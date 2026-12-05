@@ -9,6 +9,46 @@ import NextcloudKit
 
 let defaultFileChunkSize = 104_857_600 // 100 MiB
 
+func etagForConditionalWrite(_ header: String?) -> String? {
+    guard let header else { return nil }
+    let headerScalars = header.unicodeScalars
+    let value = headerScalars.first == "\"" && headerScalars.last == "\""
+        ? String(headerScalars.dropFirst().dropLast())
+        : header
+    // SabreDAV can unescape a backslash before the closing quote and match a different ETag.
+    guard !value.isEmpty,
+          !value.utf8.starts(with: "W/".utf8),
+          value.unicodeScalars.last != "\\",
+          value.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.whitespacesAndNewlines)) == nil,
+          !value.unicodeScalars.contains(where: { $0 == "\"" || $0 == "," })
+    else { return nil }
+    return value
+}
+
+func contentUploadOptions(
+    to remotePath: String,
+    lockToken: String?,
+    baseVersion: Data,
+    fallbackVersion: String
+) -> NKRequestOptions? {
+    let headers: [String: String]
+    if let token = lockToken,
+       !token.isEmpty,
+       !token.contains(where: { "<>()".contains($0) }),
+       token.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.whitespacesAndNewlines)) == nil,
+       let destination = remotePath.urlEncoded
+    {
+        // Acquiring a lock can change the ETag of the version being edited.
+        let lockToken = token.hasPrefix("opaquelocktoken:") ? token : "opaquelocktoken:\(token)"
+        headers = ["If": "<\(destination)> (<\(lockToken)>)"]
+    } else {
+        let version = baseVersion.isEmpty ? fallbackVersion : String(data: baseVersion, encoding: .utf8)
+        guard let etag = etagForConditionalWrite(version) else { return nil }
+        headers = ["If-Match": "\"\(etag)\""]
+    }
+    return NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
+}
+
 /// The per-item prefix shared by every chunked-upload identifier for a given item, so stale chunk
 /// bookkeeping from earlier versions of the same item can be swept without matching another item.
 func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -> String {
@@ -21,7 +61,7 @@ func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -
 /// Derives the identifier for a chunked upload's server folder and local `RemoteFileChunk` records.
 ///
 /// The item, size and modification date identify the version whose chunks can be resumed.
-/// Creates also bind the identifier to the destination and, when available, the content checksum.
+/// Creates and conflict copies also bind the identifier to the destination and content checksum.
 /// The encoded item prefix lets cleanup find older uploads for the same item.
 ///
 /// When no modification date is available the content can't be bound to an id, so a per-attempt unique
@@ -85,10 +125,12 @@ func upload(
     modificationDate: Date? = nil,
     options: NKRequestOptions = .init(queue: .global(qos: .utility)),
     creatingNewFile: Bool = false,
+    destinationEtag: String? = nil,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void = { _ in },
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
     progressHandler: @Sendable @escaping (Progress) -> Void = { _ in },
+    destinationWriteStartHandler: @Sendable @escaping () throws -> Void = {},
     chunkUploadCompleteHandler: @Sendable @escaping (_ fileChunk: RemoteFileChunk) -> Void = { _ in }
 ) async -> UploadResult {
     await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
@@ -106,6 +148,7 @@ func upload(
             modificationDate: modificationDate,
             options: options,
             creatingNewFile: creatingNewFile,
+            destinationEtag: destinationEtag,
             log: log,
             requestHandler: { request in
                 cancellation.register(request: request)
@@ -116,6 +159,7 @@ func upload(
                 taskHandler(task)
             },
             progressHandler: progressHandler,
+            destinationWriteStartHandler: destinationWriteStartHandler,
             chunkUploadCompleteHandler: chunkUploadCompleteHandler
         )
     }
@@ -135,10 +179,12 @@ private func performUpload(
     modificationDate: Date?,
     options: NKRequestOptions,
     creatingNewFile: Bool,
+    destinationEtag: String?,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void,
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
     progressHandler: @Sendable @escaping (Progress) -> Void,
+    destinationWriteStartHandler: @Sendable @escaping () throws -> Void,
     chunkUploadCompleteHandler: @Sendable @escaping (RemoteFileChunk) -> Void
 ) async -> UploadResult {
     let uploadLogger = FileProviderLogger(category: "upload", log: log)
@@ -273,7 +319,18 @@ private func performUpload(
         let parentRemotePath = String(remotePath[..<lastSlash])
 
         if !parentRemotePath.isEmpty {
-            let (_, files, _, propfindError) = await remoteInterface.enumerate(remotePath: parentRemotePath, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: options, taskHandler: taskHandler)
+            let writeConditions = ["If-Match", "If-None-Match", "If"]
+            let headers = (options.customHeader ?? [:]).filter { !writeConditions.contains($0.key) }
+            let (_, files, _, propfindError) = await remoteInterface.enumerate(
+                remotePath: parentRemotePath,
+                depth: .target,
+                showHiddenFiles: true,
+                includeHiddenFiles: [],
+                requestBody: nil,
+                account: account,
+                options: options.withUploadHeaders(headers),
+                taskHandler: taskHandler
+            )
 
             guard !cancellation.isCancelled, !Task.isCancelled else {
                 return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))), nil)
@@ -373,6 +430,10 @@ private func performUpload(
                 headers["OC-Checksum"] = createAttempt.checksum
             }
             uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
+        } else if let destinationEtag {
+            var headers = options.customHeader ?? [:]
+            headers["If-Match"] = "\"\(destinationEtag)\""
+            uploadOptions = options.withUploadHeaders(headers)
         } else {
             uploadOptions = options
         }
@@ -381,6 +442,15 @@ private func performUpload(
                 restorePriorAttempt(replacing: createAttempt)
             }
             return (nil, nil, nil, nil, .other(.cancelled), nil)
+        }
+        do {
+            try destinationWriteStartHandler()
+        } catch {
+            if let createAttempt {
+                restorePriorAttempt(replacing: createAttempt)
+            }
+            let failure = (error as? NKError) ?? NKError(error: error)
+            return (nil, nil, nil, nil, .other(failure), nil)
         }
         let (_, ocId, etag, date, size, _, remoteError) = await remoteInterface.upload(
             remotePath: remotePath,
@@ -413,12 +483,24 @@ private func performUpload(
     guard !cancellation.isCancelled, !Task.isCancelled else {
         return (nil, nil, nil, nil, .other(.cancelled), nil)
     }
+    let requiresEmptyDestination = !creatingNewFile && options.customHeader?["If-None-Match"] == "*"
+    let bindsChunkContent = !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
+    let chunkChecksum: String?
+    do {
+        chunkChecksum = bindsChunkContent
+            ? try CreateUploadChecksum.header(forFileAt: localFilePath, cancellation: cancellation)
+            : createChecksum
+    } catch where cancellation.isCancelled || Task.isCancelled {
+        return (nil, nil, nil, nil, .other(.cancelled), nil)
+    } catch {
+        return (nil, nil, nil, nil, .other(NKError(error: error)), nil)
+    }
     let chunkUploadId = chunkUploadIdentifier(
         forItemWithIdentifier: itemIdentifier,
         fileSize: fileSize,
         modificationDate: modificationDate,
-        createDestination: creatingNewFile ? remotePath : nil,
-        createChecksum: createChecksum
+        createDestination: creatingNewFile || bindsChunkContent ? remotePath : nil,
+        createChecksum: chunkChecksum
     )
 
     uploadLogger.info(
@@ -480,6 +562,15 @@ private func performUpload(
     } else {
         remotePath
     }
+    let chunkOptions: NKRequestOptions
+    if requiresEmptyDestination {
+        // Use the assembly MOVE's Overwrite condition, so the chunk requests do not inherit If-None-Match.
+        var headers = options.customHeader ?? [:]
+        headers.removeValue(forKey: "If-None-Match")
+        chunkOptions = options.withUploadHeaders(headers)
+    } else {
+        chunkOptions = options
+    }
     let (_, file, chunksDirectory, failure) = await remoteInterface.chunkedUpload(
         localPath: localFilePath,
         remotePath: chunkDestination,
@@ -488,10 +579,10 @@ private func performUpload(
         remainingChunks: remainingChunks,
         creationDate: creationDate,
         modificationDate: modificationDate,
-        overwrite: !creatingNewFile || replacement != nil,
-        destinationEtag: replacement?.etag,
+        overwrite: !requiresEmptyDestination && (!creatingNewFile || replacement != nil),
+        destinationEtag: creatingNewFile ? replacement?.etag : destinationEtag,
         account: account,
-        options: options,
+        options: chunkOptions,
         currentNumChunksUpdateHandler: { _ in },
         chunkCounter: { currentChunk in
             uploadLogger.info(
@@ -515,7 +606,10 @@ private func performUpload(
         taskHandler: taskHandler,
         progressHandler: progressHandler,
         assemblyChecksum: {
+            try cancellation.checkCancellation()
+            try Task.checkCancellation()
             createAttempt = try recordCreateAttempt()
+            try destinationWriteStartHandler()
             return createAttempt?.checksum
         },
         chunkUploadCompleteHandler: { chunk in

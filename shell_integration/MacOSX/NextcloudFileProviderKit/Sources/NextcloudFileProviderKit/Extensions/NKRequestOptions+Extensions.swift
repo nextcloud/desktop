@@ -24,4 +24,25 @@ extension NKRequestOptions {
             paginateCount: count
         )
     }
+
+    func withUploadHeaders(_ headers: [String: String]) -> NKRequestOptions {
+        NKRequestOptions(
+            endpoint: endpoint,
+            version: version,
+            customHeader: headers,
+            customUserAgent: customUserAgent,
+            contentType: contentType,
+            e2eToken: e2eToken,
+            timeout: timeout,
+            taskDescription: taskDescription,
+            createProperties: createProperties,
+            removeProperties: removeProperties,
+            checkInterceptor: checkInterceptor,
+            paginate: paginate,
+            paginateToken: paginateToken,
+            paginateOffset: paginateOffset,
+            paginateCount: paginateCount,
+            queue: queue
+        )
+    }
 }

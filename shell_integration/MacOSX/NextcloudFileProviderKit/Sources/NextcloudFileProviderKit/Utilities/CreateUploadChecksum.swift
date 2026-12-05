@@ -9,22 +9,31 @@ enum CreateUploadChecksum {
     private static let readBufferSize = 1024 * 1024
 
     static func header(forFileAt path: String, cancellation: NetworkOperationCancellation) throws -> String {
-        let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+        let (digest, _) = try digest(forFileAt: URL(fileURLWithPath: path)) {
+            try cancellation.checkCancellation()
+            try Task.checkCancellation()
+        }
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "SHA256:\(hex)"
+    }
+
+    static func digest(forFileAt url: URL, checkCancellation: () throws -> Void) throws -> (digest: Data, size: Int64) {
+        let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
 
         var hash = SHA256()
+        var size: Int64 = 0
         while true {
-            let readBuffer = try autoreleasepool {
-                try cancellation.checkCancellation()
-                try Task.checkCancellation()
-                guard let bytes = try file.read(upToCount: readBufferSize), !bytes.isEmpty else { return false }
+            let byteCount = try autoreleasepool {
+                try checkCancellation()
+                guard let bytes = try file.read(upToCount: readBufferSize), !bytes.isEmpty else { return 0 }
                 hash.update(data: bytes)
-                return true
+                return bytes.count
             }
-            guard readBuffer else { break }
+            guard byteCount > 0 else { break }
+            size += Int64(byteCount)
         }
-        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        return "SHA256:\(digest)"
+        return (Data(hash.finalize()), size)
     }
 
     static func listed(

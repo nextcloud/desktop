@@ -6,6 +6,7 @@ import Alamofire
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
+import os
 import TestInterface
 import XCTest
 
@@ -21,7 +22,9 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     private func makeChunkUploadHTTP(
         observeStoppingChunk: String? = nil,
         observeUploadFolderLookup: Bool = false,
-        destinationLookupStatus: Int? = nil
+        destinationLookupStatus: Int? = nil,
+        failChunkFolderProbe: Bool = false,
+        webroot: String = ""
     ) throws -> (
         account: Account,
         kit: NextcloudKit,
@@ -30,7 +33,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         cleanup: @Sendable () -> Void
     ) {
         let host = "\(UUID().uuidString.lowercased()).example.invalid"
-        let account = Account(user: "user", id: "id", serverUrl: "https://\(host)", password: "password")
+        let account = Account(user: "user", id: "id", serverUrl: "https://\(host)\(webroot)", password: "password")
         let parentPath = try XCTUnwrap(URL(string: account.davFilesUrl)).path
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockHTTPURLProtocol.self]
@@ -64,6 +67,10 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
 
                 let respondsToUploadFolder = !observeUploadFolderLookup && path.hasPrefix("/remote.php/dav/uploads/")
                 if path == parentPath || respondsToUploadFolder {
+                    if respondsToUploadFolder, failChunkFolderProbe {
+                        http.respond(status: 412)
+                        return
+                    }
                     let listing = """
                     <d:multistatus xmlns:d="DAV:">
                       <d:response><d:href>\(path)/</d:href><d:propstat>
@@ -101,9 +108,12 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         account: Account,
         itemIdentifier: String,
         modificationDate: Date,
+        options: NKRequestOptions = .init(),
         creatingNewFile: Bool = false,
+        destinationEtag: String? = nil,
         progress: Progress = .init(),
-        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in }
+        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
+        destinationWriteStartHandler: @Sendable @escaping () -> Void = {}
     ) -> Task<(
         ocId: String?,
         etag: String?,
@@ -124,9 +134,12 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
                 dbManager: dbManager,
                 progress: progress,
                 modificationDate: modificationDate,
+                options: options,
                 creatingNewFile: creatingNewFile,
+                destinationEtag: destinationEtag,
                 log: FileProviderLogMock(),
-                taskHandler: taskHandler
+                taskHandler: taskHandler,
+                destinationWriteStartHandler: destinationWriteStartHandler
             )
         }
     }
@@ -155,6 +168,48 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(actual?.host, expected.host, file: file, line: line)
         // The SDK can emit redundant separators when assembling a file at the DAV root.
         XCTAssertEqual(actual?.pathComponents, expected.pathComponents, file: file, line: line)
+    }
+
+    func testChunkedUploadRecoversMaskedDestinationPreconditionFailure() async throws {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP(failChunkFolderProbe: true)
+        defer { cleanup() }
+        let data = Data(repeating: 1, count: 8)
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try data.write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let itemIdentifier = UUID().uuidString
+        let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let uploadId = chunkUploadIdentifier(forItemWithIdentifier: itemIdentifier, fileSize: Int64(data.count), modificationDate: modificationDate)
+        defer { try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId) }
+        let destination = try XCTUnwrap(URL(string: account.davFilesUrl + "/file.txt"))
+        let etag = "version"
+        let lock = "<opaquelocktoken:edit-lock>"
+        let options = NKRequestOptions(customHeader: ["If": "<\(destination)> (\(lock))"])
+        let destinationWriteStarted = OSAllocatedUnfairLock(initialState: false)
+        let upload = startChunkUpload(
+            fileURL: fileURL,
+            destination: destination,
+            kit: kit,
+            account: account,
+            itemIdentifier: itemIdentifier,
+            modificationDate: modificationDate,
+            options: options,
+            destinationEtag: etag,
+            destinationWriteStartHandler: { destinationWriteStarted.withLock { $0 = true } }
+        )
+        defer { upload.cancel() }
+
+        let probe = try await nextUploadRequest(from: requests, method: "PROPFIND", name: "file.txt")
+        assertDestination(probe.request.url, matches: destination)
+        XCTAssertEqual(probe.request.value(forHTTPHeaderField: "If"), "<\(destination)> (\(lock) [\"\(etag)\"])")
+        XCTAssertNil(probe.request.value(forHTTPHeaderField: "If-Match"))
+        XCTAssertNil(probe.request.value(forHTTPHeaderField: "Destination"))
+        probe.respond(status: 412)
+
+        let result = try await testTaskValue(of: upload)
+        XCTAssertEqual(result.failure?.underlyingError.isPreconditionFailedError, true)
+        XCTAssertNil(result.ocId)
+        XCTAssertFalse(destinationWriteStarted.withLock { $0 })
     }
 
     private func checkCancellationDuringChunkAssembly(
@@ -210,6 +265,80 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(result.etag, headers["OC-ETag"])
         XCTAssertEqual(result.size, expectedError == .success ? Int64(data.count) : nil)
         XCTAssertTrue(try XCTUnwrap(Self.dbManager.remoteFileChunks(uploadId: uploadId)).isEmpty)
+    }
+
+    func testConditionalWritePreservesValidOpaqueETags() {
+        XCTAssertEqual(etagForConditionalWrite(#""a\b""#), #"a\b"#)
+        XCTAssertNil(etagForConditionalWrite(#""trailing\""#))
+        XCTAssertNil(etagForConditionalWrite(#"W/"weak""#))
+    }
+
+    func testExclusiveChunkedEditUsesNonOverwritingAssembly() async throws {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP()
+        defer { cleanup() }
+        let data = Data(repeating: 1, count: 4)
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try data.write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let itemIdentifier = UUID().uuidString
+        let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let destination = try XCTUnwrap(URL(string: account.davFilesUrl + "/file.txt"))
+        let cancellation = NetworkOperationCancellation(log: FileProviderLogMock())
+        let checksum = try CreateUploadChecksum.header(forFileAt: fileURL.path, cancellation: cancellation)
+        let uploadId = chunkUploadIdentifier(
+            forItemWithIdentifier: itemIdentifier,
+            fileSize: Int64(data.count),
+            modificationDate: modificationDate,
+            createDestination: destination.absoluteString,
+            createChecksum: checksum
+        )
+        defer { try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId) }
+        let options = NKRequestOptions(customHeader: ["If-None-Match": "*", "X-Custom": "unchanged"])
+        let destinationWriteStarted = OSAllocatedUnfairLock(initialState: false)
+        let upload = startChunkUpload(
+            fileURL: fileURL,
+            destination: destination,
+            kit: kit,
+            account: account,
+            itemIdentifier: itemIdentifier,
+            modificationDate: modificationDate,
+            options: options,
+            destinationWriteStartHandler: { destinationWriteStarted.withLock { $0 = true } }
+        )
+        defer { upload.cancel() }
+
+        for name in ["1", "2"] {
+            let chunk = try await nextUploadRequest(from: requests, method: "PUT", name: name)
+            XCTAssertEqual(chunk.request.url?.deletingLastPathComponent().lastPathComponent, uploadId)
+            XCTAssertNil(chunk.request.value(forHTTPHeaderField: "If-None-Match"))
+            XCTAssertEqual(chunk.request.value(forHTTPHeaderField: "X-Custom"), "unchanged")
+            XCTAssertFalse(destinationWriteStarted.withLock { $0 })
+            chunk.respond(status: 201)
+        }
+        let assembly = try await nextUploadRequest(from: requests, method: "MOVE", name: ".file")
+        XCTAssertEqual(assembly.request.value(forHTTPHeaderField: "Overwrite"), "F")
+        XCTAssertNil(assembly.request.value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertTrue(destinationWriteStarted.withLock { $0 })
+        assembly.respond(status: 412)
+        let occupied = try await nextUploadRequest(from: requests, method: "PROPFIND", name: "file.txt")
+        XCTAssertNil(occupied.request.value(forHTTPHeaderField: "If-None-Match"))
+        let listing = """
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+          <d:response><d:href>\(destination.path)</d:href><d:propstat>
+            <d:prop><oc:id>existing-id</oc:id><d:getetag>"existing-etag"</d:getetag></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat></d:response>
+        </d:multistatus>
+        """
+        occupied.respond(status: 207, headers: ["Content-Type": "application/xml"], body: Data(listing.utf8))
+        let result = try await testTaskValue(of: upload)
+        guard case let .destinationCollision(error, metadata) = result.failure else {
+            return XCTFail("Expected the existing destination to reject assembly.")
+        }
+        XCTAssertEqual(error.errorCode, 412)
+        XCTAssertEqual(metadata?.ocId, "existing-id")
+        XCTAssertNil(result.createAttempt)
+        XCTAssertNil(Self.dbManager.pendingCreateUpload(itemIdentifier: itemIdentifier))
     }
 
     func testCancellationDuringUploadCancelsNetworkHandlesAndAllowsRetry() async throws {
@@ -597,7 +726,6 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         }
         defer { upload.cancel() }
 
-        let taggedCondition = "<\(destinationURL.absoluteString)> ([\"\(etag)\"])"
         let stagingRequests = [
             (method: "PROPFIND", name: uploadId, status: 404),
             (method: "MKCOL", name: uploadId, status: 201),
@@ -606,16 +734,18 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         ]
         for request in stagingRequests {
             let http = try await nextUploadRequest(from: requests, method: request.method, name: request.name)
-            XCTAssertEqual(http.request.value(forHTTPHeaderField: "If"), taggedCondition)
+            XCTAssertNil(http.request.value(forHTTPHeaderField: "If"))
             XCTAssertNil(http.request.value(forHTTPHeaderField: "If-Match"))
             http.respond(status: request.status)
         }
 
         let move = try await nextUploadRequest(from: requests, method: "MOVE", name: ".file")
+        let moveDestination = try XCTUnwrap(move.request.value(forHTTPHeaderField: "Destination"))
+        let taggedCondition = "<\(moveDestination)> ([\"\(etag)\"])"
         XCTAssertEqual(move.request.value(forHTTPHeaderField: "If"), taggedCondition)
         XCTAssertNil(move.request.value(forHTTPHeaderField: "If-Match"))
         XCTAssertEqual(move.request.value(forHTTPHeaderField: "Overwrite"), "T")
-        assertDestination(move.request.value(forHTTPHeaderField: "Destination").flatMap { URL(string: $0) }, matches: destinationURL)
+        assertDestination(URL(string: moveDestination), matches: destinationURL)
         if moveStatus == 412 {
             move.respond(status: moveStatus)
             let result = try await testTaskValue(of: upload)
@@ -647,6 +777,27 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(result.file?.ocId, "existing-id")
         XCTAssertEqual(result.file?.etag, "new-etag")
         XCTAssertNil(options.customHeader?["If"])
+    }
+
+    func testConditionalChunkedOverwriteRejectsUnrepresentableETag() async throws {
+        let (account, kit, _, _, cleanup) = try makeChunkUploadHTTP()
+        defer { cleanup() }
+        let result = await kit.chunkedUpload(
+            localPath: "unused",
+            remotePath: account.davFilesUrl + "/file.txt",
+            remoteChunkStoreFolderName: UUID().uuidString,
+            chunkSize: 3,
+            remainingChunks: [],
+            overwrite: true,
+            destinationEtag: "provider]version",
+            account: account,
+            options: .init(),
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertNil(result.file)
+        XCTAssertNil(result.chunksDirectory)
+        XCTAssertEqual(result.failure?.underlyingError, .urlError)
     }
 
     func testConditionalChunkedOverwriteChecksTheDestinationAndOmitsGuardOnReadback() async throws {
