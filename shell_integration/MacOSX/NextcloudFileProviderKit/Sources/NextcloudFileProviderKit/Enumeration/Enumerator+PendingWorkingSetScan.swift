@@ -27,6 +27,7 @@ extension Enumerator {
     /// Commit the pass's related listings before deriving tombstones or recording scan coverage.
     func reconcilePendingWorkingSet(
         coveredTree: Bool,
+        readLimiter: ScanReadLimiter,
         state: inout WorkingSetScanState
     ) async -> Bool {
         guard !state.pendingListings.isEmpty, !Task.isCancelled else { return false }
@@ -47,10 +48,23 @@ extension Enumerator {
             && !state.stoppedAtDeadline
             && !state.pendingHierarchyIncomplete
         let missing = state.pendingUploads.filter { upload in
-            !upload.directory && !upload.isUpload && !observedIds.contains(upload.ocId)
-                && (observedPaths.contains(upload.remotePath()) || upload.status == Status.uploadAwaitingReconciliation.rawValue)
+            guard !upload.directory, !upload.isUpload, !observedIds.contains(upload.ocId) else { return false }
+            return observedPaths.contains(upload.remotePath())
+                || upload.status == Status.uploadAwaitingReconciliation.rawValue
+                || state.pendingSourceParents[upload.ocId].map { !state.survivingOcIds.contains($0) } == true
+        }
+        var confirmedMissingSourceFolders: [String: String] = [:]
+        if complete {
+            for upload in missing {
+                if let parentId = state.pendingSourceParents[upload.ocId], !state.survivingOcIds.contains(parentId) {
+                    confirmedMissingSourceFolders[upload.ocId] = parentId
+                }
+            }
         }
         var confirmedMissingUploadIds = Set(missing.compactMap { upload -> String? in
+            if confirmedMissingSourceFolders[upload.ocId] != nil {
+                return upload.ocId
+            }
             // An unsubmitted conflict copy has no server identity to find.
             let unsubmittedCopy = upload.isPendingConflictCopy && !upload.awaitsUploadVerification
             guard complete || unsubmittedCopy,
@@ -59,8 +73,9 @@ extension Enumerator {
             else { return nil }
             return upload.ocId
         })
-        let newSearchKeys = missing.filter { !confirmedMissingUploadIds.contains($0.ocId) }
-            .map(WorkingSetPendingUploadSearchKey.init)
+        let newSearchKeys = missing.filter { !confirmedMissingUploadIds.contains($0.ocId) }.map {
+            WorkingSetPendingUploadSearchKey($0, sourceParentId: state.pendingSourceParents[$0.ocId])
+        }
         let searchKeys = state.pendingSearchKeys.union(newSearchKeys)
         state.pendingSearchScheduled = !searchKeys.isSubset(of: state.pendingSearchKeys)
         let coverage = state.stoppedAtDeadline && searchKeys == state.pendingSearchKeys
@@ -79,6 +94,8 @@ extension Enumerator {
                 || listing.metadatas.first.map { destinationChains.contains($0.ocId) } == true
         }
 
+        let fileReplacements = await verifyPendingSourcePaths(readLimiter: readLimiter, state: &state)
+        guard !Task.isCancelled else { return false }
         let directories = state.pendingListings.lazy.flatMap(\.metadatas).filter(\.directory)
         let hasDuplicateDirectory = Dictionary(grouping: directories, by: \.ocId).values.contains { observations in
             Set(observations.map { $0.remotePath() }).count > 1
@@ -95,17 +112,22 @@ extension Enumerator {
         if hasDuplicateDirectory, confirmedMounts.isEmpty, ContinuousClock.now >= deadline {
             state.stoppedAtDeadline = true
             confirmedMissingUploadIds.removeAll()
+            confirmedMissingSourceFolders.removeAll()
         }
         guard !Task.isCancelled else { return false }
         let listings = state.pendingListings
         state.survivingOcIds.formUnion(listings.flatMap(\.confirmedSiblingMountOcIds))
         state.survivingOcIds.formUnion(unresolvedMountIds)
-        let result = await dbManager.perform { [confirmedMissingUploadIds, unresolvedMountIds] manager in
+        let missingDirectoryPaths = state.missingPendingPaths
+        let result = await dbManager.perform { [confirmedMissingUploadIds, confirmedMissingSourceFolders, unresolvedMountIds] manager in
             Result {
                 try manager.saveWorkingSetListings(
                     listings,
                     confirmedMissingUploadIds: confirmedMissingUploadIds,
+                    missingDirectoryPaths: missingDirectoryPaths,
+                    fileReplacements: fileReplacements,
                     confirmedMounts: confirmedMounts,
+                    confirmedMissingSourceFolders: confirmedMissingSourceFolders,
                     unresolvedSearchMountOcIds: unresolvedMountIds,
                     isCancelled: { Task.isCancelled }
                 )
@@ -125,6 +147,9 @@ extension Enumerator {
                 let chain = state.pendingListingChains[listing.serverUrl] ?? [target.ocId]
                 let ancestors = Array(chain.dropLast())
                 recordWorkingSetChanges(changes, ocId: target.ocId, ancestors: ancestors, state: &state)
+                if changes.updated.contains(where: { $0.isPendingConflictCopy && confirmedMissingSourceFolders[$0.ocId] != nil }) {
+                    state.pendingSearchScheduled = true
+                }
                 if changes.hasDeferredRemoteChanges || !listing.unresolvedMountOcIds.isEmpty {
                     forgetPendingListing(listing, state: &state)
                 } else if let reconciledState = state.pendingReconciledStates[listing.serverUrl] {
@@ -145,6 +170,103 @@ extension Enumerator {
         for ancestor in chain.dropLast() {
             state.coverage[ancestor] = state.coveredBefore[ancestor] ?? 0
         }
+    }
+
+    /// The top-down walk does not visit a disappeared cached address. Check it only when a pending identity was found elsewhere.
+    private func verifyPendingSourcePaths(
+        readLimiter: ScanReadLimiter,
+        state: inout WorkingSetScanState
+    ) async -> [String: (ocId: String, readStartedAt: Date)] {
+        let directories = Set(state.pendingListings.map(\.serverUrl))
+        let listedChildren = Dictionary(grouping: state.pendingListings.flatMap { $0.metadatas.dropFirst() }, by: \.ocId)
+        var uploadsBySource = [String: SendableItemMetadata]()
+        for upload in state.pendingUploads where !upload.isAtHoldingPath {
+            let path = upload.serverUrl
+            let observedId = upload.uploadRecovery?.conflictCopyReceipt?.ocId ?? upload.ocId
+            guard !directories.contains(path),
+                  !state.unavailablePendingPaths.contains(path),
+                  !state.missingPendingPaths.contains(path),
+                  uploadsBySource[path] == nil,
+                  listedChildren[observedId]?.contains(where: { !$0.hasSameLocation(as: upload) }) == true
+            else { continue }
+            uploadsBySource[path] = upload
+        }
+
+        let uploads = uploadsBySource.values.sorted { $0.serverUrl < $1.serverUrl }
+        guard !uploads.isEmpty else { return [:] }
+        // A slow source can remain unresolved after the next pass, so rotate which source is checked first.
+        let firstIndex = (state.pass - 1) % uploads.count
+        var fileReplacements = [String: (ocId: String, readStartedAt: Date)]()
+        for upload in uploads[firstIndex...] + uploads[..<firstIndex] {
+            let path = upload.serverUrl
+            let source = dbManager.parentDirectoryMetadataForItem(upload) ?? upload
+            guard let probe = await readPendingWorkingSetPath(
+                path,
+                metadata: source,
+                targetOnly: true,
+                deadline: state.deadline,
+                pass: state.pass,
+                readLimiter: readLimiter
+            ) else {
+                state.stoppedAtDeadline = !Task.isCancelled
+                break
+            }
+
+            if probe.error?.isNotFoundError == true {
+                state.missingPendingPaths.insert(path)
+            } else if probe.error == nil, let target = probe.metadatas?.first, let startedAt = probe.readStartedAt {
+                if target.directory {
+                    guard let read = await readPendingWorkingSetPath(
+                        path,
+                        metadata: target,
+                        deadline: state.deadline,
+                        pass: state.pass,
+                        readLimiter: readLimiter
+                    ) else {
+                        state.stoppedAtDeadline = !Task.isCancelled
+                        break
+                    }
+                    if let listing = read.pendingListing {
+                        state.pendingListings.append(listing)
+                    }
+                } else {
+                    fileReplacements[path] = (target.ocId, startedAt)
+                }
+            }
+        }
+        return fileReplacements
+    }
+
+    private func readPendingWorkingSetPath(
+        _ path: String,
+        metadata: SendableItemMetadata?,
+        targetOnly: Bool = false,
+        deadline: ContinuousClock.Instant,
+        pass: Int,
+        readLimiter: ScanReadLimiter
+    ) async -> RemoteReadResult? {
+        guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+        await readLimiter.acquire()
+        guard !Task.isCancelled, ContinuousClock.now < deadline else {
+            await readLimiter.release()
+            return nil
+        }
+        let result = await Self.readServerUrl(
+            path,
+            account: account,
+            sourceMetadata: metadata,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            expectedDirectoryOcId: targetOnly ? nil : metadata?.ocId,
+            depth: targetOnly ? .target : .targetAndDirectChildren,
+            recordVisit: false,
+            storedParentChecks: 1,
+            mountProbeScan: (deadline, pass),
+            isWorkingSetPendingScan: true,
+            log: logger.log
+        )
+        await readLimiter.release()
+        return result
     }
 
     func orderUpdatesAfterMoves(
