@@ -25,6 +25,8 @@ WizardItemDelegate {
 
     readonly property bool pending: !!root.share && root.share.state === Share.Draft
 
+    onClicked: root.configureRequested()
+
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
     contentItem: RowLayout {
         spacing: Style.standardSpacing
