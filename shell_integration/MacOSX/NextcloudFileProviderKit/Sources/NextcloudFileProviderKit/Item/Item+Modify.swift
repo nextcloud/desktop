@@ -638,7 +638,25 @@ public extension Item {
                         else {
                             return (nil, Self.uploadVerificationRetryError(progress: progress))
                         }
-                        publishedCopyParent = dbManager.parentItemIdentifierFromMetadata(publishedCopy)
+                        if let cachedParent = dbManager.parentItemIdentifierFromMetadata(publishedCopy) {
+                            publishedCopyParent = cachedParent
+                        } else {
+                            let parentRead = await Enumerator.readServerUrl(
+                                publishedCopy.serverUrl,
+                                account: account,
+                                sourceMetadata: publishedCopy,
+                                remoteInterface: remoteInterface,
+                                dbManager: dbManager,
+                                depth: .target,
+                                taskHandler: registerTask,
+                                isCancelled: { Task.isCancelled || progress.isCancelled },
+                                recoveringParentDirectory: true,
+                                log: logger.log
+                            )
+                            if parentRead.error == nil, let parent = parentRead.metadatas?.first {
+                                publishedCopyParent = NSFileProviderItemIdentifier(parent.ocId)
+                            }
+                        }
                         guard publishedCopyParent != nil else {
                             signalUploadReconciliation(for: domain)
                             return (nil, Self.uploadVerificationRetryError(progress: progress))
