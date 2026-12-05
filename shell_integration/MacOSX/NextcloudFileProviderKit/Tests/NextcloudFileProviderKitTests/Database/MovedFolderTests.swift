@@ -168,6 +168,72 @@ extension DatabaseTestSuites {
             expectDescendantsMoved(to: filesUrl + "/dst/oud")
         }
 
+        /// Two listings which both found no stored row for a folder ran their writes one after the other: the second leaves the folder where the first stored it.
+        @Test func aFolderStoredElsewhereSinceThePlacementCheckStaysWhereItIs() throws {
+            store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
+            var storedByA = metadata("x", "x", at: filesUrl + "/a", directory: true)
+            storedByA.keepDownloaded = true
+            store(storedByA)
+
+            let changes = try #require(manager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: filesUrl + "/b",
+                updatedMetadatas: [metadata("b", "b", at: filesUrl, directory: true), metadata("x", "x", at: filesUrl + "/b", directory: true)],
+                keepExistingDownloadState: true,
+                listedWithoutStoredRow: ["x"]
+            ))
+
+            #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/a")
+            #expect(!changes.updated.contains { $0.ocId == "x" })
+            #expect(!changes.created.contains { $0.ocId == "x" })
+        }
+
+        /// A listing requested while a folder was stored at the path it reads may be older than a write which moved the folder away since, so it writes nothing, whether it lists the folder or its old parent.
+        @Test func aListingRequestedBeforeAFolderMovedAwayWritesNothing() {
+            store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
+            store(metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x"))
+            let listings = [
+                [metadata("a", "a", at: filesUrl, directory: true), metadata("x", "x", at: filesUrl + "/a", directory: true)],
+                [metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x")]
+            ]
+            let storedAtListingStarts = listings.map { listing in (time: Date(), paths: manager.remotePathsStored(atOrDirectlyBelow: listing[0].remotePath()) ?? [:]) }
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "x", newServerUrl: filesUrl + "/b", newFileName: "x")
+
+            for (listing, storedAtListingStart) in zip(listings, storedAtListingStarts) {
+                let changes = manager.depth1ReadUpdateItemMetadatas(
+                    account: account.ncKitAccount,
+                    serverUrl: listing[0].remotePath(),
+                    updatedMetadatas: listing,
+                    keepExistingDownloadState: true,
+                    storedAtListingStart: storedAtListingStart
+                )
+
+                #expect(changes == nil)
+                #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/b")
+                #expect(manager.itemMetadata(ocId: "f")?.serverUrl == filesUrl + "/b/x")
+            }
+        }
+
+        /// A folder another write carried along with its parent since a listing was requested is moved by that listing, which found it where it was not stored when it was requested.
+        @Test func aListingMovesAFolderCarriedElsewhereSinceItWasRequested() {
+            store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
+            store(metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x"))
+            let storedAtListingStart = (time: Date(), paths: manager.remotePathsStored(atOrDirectlyBelow: filesUrl + "/b") ?? [:])
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "a", newServerUrl: filesUrl, newFileName: "c")
+
+            let changes = manager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: filesUrl + "/b",
+                updatedMetadatas: [metadata("b", "b", at: filesUrl, directory: true), metadata("x", "x", at: filesUrl + "/b", directory: true)],
+                keepExistingDownloadState: true,
+                storedAtListingStart: storedAtListingStart
+            )
+
+            #expect(changes != nil)
+            #expect(manager.itemMetadata(ocId: "x")?.serverUrl == filesUrl + "/b")
+            #expect(manager.itemMetadata(ocId: "f")?.serverUrl == filesUrl + "/b/x")
+        }
+
         @Test func cancellationRollsBackCompletedMoveReconciliation() async {
             seedFolderBelowSource()
             let sourcePath = filesUrl + "/src/Ontwerp"
@@ -411,6 +477,27 @@ extension DatabaseTestSuites {
             #expect(liveRows(at: filesUrl + "/dst/Project", named: "Report.docx").map(\.ocId) == ["new-report"])
         }
 
+        /// A folder parked because a new folder took its name is reported deleted alone: the children which moved to the holding path with it wait for its placement.
+        @Test func aParkedFolderIsReportedDeletedWithoutItsChildren() throws {
+            var oldDocs = metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true)
+            oldDocs.visitedDirectory = true
+            var oldFile = metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
+            oldFile.downloaded = true
+            var uploading = metadata("uploading", "draft.txt", at: filesUrl + "/dst/Docs")
+            uploading.status = Status.uploading.rawValue
+            var removed = metadata("removed", "removed.txt", at: filesUrl + "/dst/Docs")
+            removed.deleted = true
+            store(metadata("dst", "dst", at: filesUrl, directory: true), oldDocs, oldFile, uploading, removed)
+            let anchor = Date()
+
+            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+
+            #expect(manager.itemMetadata(ocId: "old-docs")?.fileName == "Docs\u{1}old-docs")
+            let pending = try #require(manager.pendingWorkingSetChanges(since: anchor))
+            #expect(pending.deleted.map(\.ocId).contains("old-docs"))
+            #expect(Set(pending.deleted.map(\.ocId)).isDisjoint(with: ["old-file", "uploading", "removed"]))
+        }
+
         /// A file with a pending upload moves along with its parked folder and keeps its status.
         @Test func aFileWithAPendingUploadMovesWithItsParkedFolder() {
             var pending = metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
@@ -543,7 +630,7 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "child")?.deleted == false)
         }
 
-        /// The working set scan does not read a downloaded file at its parked folder's holding path, where the refused read would count as a failure and hold back the sync point.
+        /// The working set scan does not read a downloaded file at its parked folder's holding path, where the refused read would count as an item it could not read.
         @Test func theScanDoesNotReadAFileBelowAParkedFolder() async throws {
             var other = metadata("other", "other.txt", at: filesUrl + "/dst/Docs")
             other.downloaded = true
@@ -553,9 +640,24 @@ extension DatabaseTestSuites {
 
             let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
 
-            #expect(!scan.hadFailure)
+            #expect(!scan.storeUnreadable)
+            #expect(scan.failedListingCount == 0)
             #expect(!scan.deleted.map(\.ocId).contains("other"))
             #expect(manager.itemMetadata(ocId: "other")?.deleted == false)
+        }
+
+        /// A parked folder's holding name gives back the name it had, whether it was parked live or deleted.
+        @Test(arguments: [false, true])
+        func aParkedFolderGivesBackItsNameBeforeParking(deleted: Bool) throws {
+            var oldDocs = metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true)
+            oldDocs.deleted = deleted
+            store(metadata("dst", "dst", at: filesUrl, directory: true), oldDocs)
+            write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+
+            let parked = try #require(manager.itemMetadata(ocId: "old-docs"))
+            #expect(parked.isAtHoldingPath)
+            #expect(parked.fileNameBeforeParking == "Docs")
+            #expect(try #require(manager.itemMetadata(ocId: "new-docs")).fileNameBeforeParking == "Docs")
         }
 
         /// Once the deletion of a parked folder is acknowledged and its row removed, a visited subfolder left at the holding path is not enumerated in the working set, where it would have no parent.
@@ -846,7 +948,9 @@ extension DatabaseTestSuites {
             let remoteDestination = remoteItem("dst", "dst", at: filesUrl, directory: true)
             let atDestination = remoteItem("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)
             let laterItem = remoteItem("later", "later", at: filesUrl + "/src", directory: true)
-            root.children = [source, remoteDestination]
+            // The destination is listed before the source, and one listing at a time, so the folder is found
+            // at its destination before the read of the source removes its row.
+            root.children = [remoteDestination, source]
             source.parent = root
             source.children = [laterItem]
             laterItem.parent = source
@@ -860,9 +964,12 @@ extension DatabaseTestSuites {
                 }
             }
 
-            let scan = try await Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log).scanMaterialisedItemsForRemoteChanges()
+            let scan = try await Enumerator(
+                enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+                scanLimits: WorkingSetScanLimits(listingBudget: .seconds(20), resumeDelay: .seconds(5), concurrentListings: 1), log: log
+            ).scanMaterialisedItemsForRemoteChanges()
 
-            #expect(scan.hadFailure)
+            #expect(scan.storeUnreadable)
             #expect(!scan.updated.map(\.ocId).contains("folder"))
             #expect(!scan.deleted.map(\.ocId).contains("folder"))
         }

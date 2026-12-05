@@ -35,4 +35,15 @@ NSEvent *mouseEvent(NSEventType type)
     return [NSEvent mouseEventWithType:type location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:0];
 }
 
+NSColor *layerBackgroundColor(CALayer *layer)
+{
+    const auto cgColor = layer.backgroundColor;
+    return cgColor ? [[NSColor colorWithCGColor:cgColor] colorUsingColorSpace:NSColorSpace.sRGBColorSpace] : nil;
+}
+
+CGFloat brightness(NSColor *color)
+{
+    return (color.redComponent + color.greenComponent + color.blueComponent) / 3.0;
+}
+
 }

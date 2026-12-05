@@ -17,6 +17,14 @@ class TestMacTrayPopupViewUtils : public QObject
     Q_OBJECT
 
 private:
+    static NSColor *hoverColor(NSString *appearanceName, const BOOL increasedContrast)
+    {
+        const auto view = [[NSView alloc] init];
+        view.wantsLayer = YES;
+        ViewUtils::applyHoverColor(view.layer, [NSAppearance appearanceNamed:appearanceName], increasedContrast);
+        return Caller::layerBackgroundColor(view.layer);
+    }
+
     static NSPanel *makePanel()
     {
         return [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, kPopupWidth, kRowHeight)
@@ -29,6 +37,51 @@ private Q_SLOTS:
     void initTestCase()
     {
         [NSApplication sharedApplication];
+    }
+
+    void hoverColorFollowsAppearance_data()
+    {
+        QTest::addColumn<QString>("appearanceName");
+        QTest::addColumn<bool>("increasedContrast");
+        QTest::addColumn<bool>("dark");
+        for (const auto increasedContrast : {false, true}) {
+            const auto suffix = increasedContrast ? "-increased-contrast" : "";
+            QTest::addRow("light%s", suffix) << QString::fromNSString(NSAppearanceNameAqua) << increasedContrast << false;
+            QTest::addRow("dark%s", suffix) << QString::fromNSString(NSAppearanceNameDarkAqua) << increasedContrast << true;
+            QTest::addRow("vibrant-light%s", suffix) << QString::fromNSString(NSAppearanceNameVibrantLight) << increasedContrast << false;
+            QTest::addRow("vibrant-dark%s", suffix) << QString::fromNSString(NSAppearanceNameVibrantDark) << increasedContrast << true;
+        }
+    }
+
+    void hoverColorFollowsAppearance()
+    {
+        QFETCH(QString, appearanceName);
+        QFETCH(bool, increasedContrast);
+        QFETCH(bool, dark);
+        @autoreleasepool {
+            const auto color = hoverColor(appearanceName.toNSString(), increasedContrast);
+            QVERIFY(color);
+            QVERIFY(color.alphaComponent > 0.0);
+            QVERIFY(color.alphaComponent < 1.0);
+            QCOMPARE(Caller::brightness(color) > 0.5, dark);
+        }
+    }
+
+    void hoverColorIsStrongerWithIncreasedContrast_data()
+    {
+        QTest::addColumn<QString>("appearanceName");
+        QTest::newRow("light") << QString::fromNSString(NSAppearanceNameAqua);
+        QTest::newRow("dark") << QString::fromNSString(NSAppearanceNameDarkAqua);
+    }
+
+    void hoverColorIsStrongerWithIncreasedContrast()
+    {
+        QFETCH(QString, appearanceName);
+        @autoreleasepool {
+            const auto standard = hoverColor(appearanceName.toNSString(), NO);
+            const auto increased = hoverColor(appearanceName.toNSString(), YES);
+            QVERIFY(increased.alphaComponent > standard.alphaComponent);
+        }
     }
 
     void arcCallerPreservesOwnership()

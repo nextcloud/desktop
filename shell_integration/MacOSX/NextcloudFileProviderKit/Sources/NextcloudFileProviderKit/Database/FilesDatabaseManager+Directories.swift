@@ -41,6 +41,30 @@ public extension FilesDatabaseManager {
         } ?? []
     }
 
+    /// The remote path of every row stored at `serverUrl` or directly below it, keyed by identifier, or `nil` when the read fails.
+    func remotePathsStored(atOrDirectlyBelow serverUrl: String) -> [String: String]? {
+        guard let slash = serverUrl.lastIndex(of: "/") else {
+            return [:]
+        }
+
+        return read("Could not read the rows stored at a path.", [.url: serverUrl]) { db in
+            var paths: [String: String] = [:]
+            let rows = try Row.fetchCursor(
+                db,
+                ItemMetadataRecord
+                    .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
+                    .filter(
+                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
+                            || ItemMetadataRecord.hasLocation(serverUrl: String(serverUrl[..<slash]), fileName: String(serverUrl[serverUrl.index(after: slash)...]))
+                    )
+            )
+            while let row = try rows.next() {
+                paths[row[0]] = (row[1] as String) + "/" + (row[2] as String)
+            }
+            return paths
+        }
+    }
+
     ///
     /// The number of **direct** children of a directory, as vended by `Item.childItemCount`,
     /// excluding tombstones, other accounts' rows and the container's own row, which for the root
@@ -189,9 +213,16 @@ public extension FilesDatabaseManager {
         } ?? nil
     }
 
-    /// Deletes all metadatas related to the info of the directory provided
+    /// Mark the directory and everything below it deleted.
+    ///
+    /// - Parameters:
+    ///   - ocId: The directory.
+    ///   - stampingSyncTime: When given, every row marked here gets this `syncTime`, so the working-set derivation finds the deletions by date. The default leaves the stamps alone.
+    ///
+    /// - Returns: The rows as they were before, or `nil` when the directory is unknown.
+    ///
     func deleteDirectoryAndSubdirectoriesMetadata(
-        ocId: String
+        ocId: String, stampingSyncTime: Date? = nil
     ) -> [SendableItemMetadata]? {
         write("Failure to delete directory metadata in recursive delete.", [.item: ocId]) { db in
             guard var directoryMetadata = try directoryMetadata(ocId: ocId, in: db) else {
@@ -208,6 +239,9 @@ public extension FilesDatabaseManager {
             logger.debug("Deleting root directory metadata in recursive delete.", [.eTag: directoryEtag, .item: directoryMetadata.ocId, .url: directoryUrlPath])
 
             directoryMetadata.deleted = true
+            if let stampingSyncTime {
+                directoryMetadata.syncTime = stampingSyncTime
+            }
             try directoryMetadata.upsertRow(db)
 
             var deletedMetadatas: [SendableItemMetadata] = [directoryMetadataCopy]
@@ -232,8 +266,16 @@ public extension FilesDatabaseManager {
                     logger.info("Skipping deletion of local-origin lock file during directory delete.", [.item: result.ocId, .name: result.fileName])
                     continue
                 }
+                if result.isAtHoldingPath || result.serverUrl.contains(FilesDatabaseManager.holdingNameSeparator) {
+                    // A folder parked at a holding path, and what waits below it, belong to the placement to come.
+                    logger.info("Skipping deletion of an item waiting at a holding path.", [.item: result.ocId, .name: result.fileName])
+                    continue
+                }
                 let inactiveItemMetadata = result.metadata
                 result.deleted = true
+                if let stampingSyncTime {
+                    result.syncTime = stampingSyncTime
+                }
                 try result.upsertRow(db)
                 deletedMetadatas.append(inactiveItemMetadata)
             }
@@ -242,6 +284,43 @@ public extension FilesDatabaseManager {
 
             return deletedMetadatas
         } ?? nil
+    }
+
+    ///
+    /// Tombstone the children of a directory which a complete paginated listing did not return.
+    ///
+    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows. Every row a page writes carries a `syncTime` no earlier than the listing's first request, so a child stamped before it was in no page: the server no longer has it there. A row already marked deleted is returned and stamped again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row. Rows the server never confirmed, rows in transit and lock files of local origin are left alone, as the depth-1 write leaves them, and a directory is tombstoned alone, as there, so a folder the server moved keeps its contents for the listing which finds it at its new parent. Every tombstone is stamped with one time, so the working-set derivation finds the deletions by date.
+    ///
+    /// - Parameters:
+    ///   - directoryServerUrl: The directory's full remote path.
+    ///   - listingStart: When the listing's first page was requested.
+    /// - Returns: The rows as they were before, or `nil` when the write fails.
+    ///
+    func deleteChildrenNotListed(of directoryServerUrl: String, account: String, since listingStart: Date) -> [SendableItemMetadata]? {
+        write("Could not tombstone the children a paginated listing no longer returns.", [.url: directoryServerUrl], durability: .relaxed) { db in
+            let missing = try ItemMetadataRecord
+                .filter(ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue)
+                .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
+                .filter(ItemMetadataRecord.Columns.account == account)
+                .filter(ItemMetadataRecord.Columns.uploaded == true)
+                .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
+                .filter(ItemMetadataRecord.Columns.status == Status.normal.rawValue)
+                .filter(ItemMetadataRecord.syncedBefore(listingStart))
+                .fetchRecords(db, logger: logger)
+
+            let deletionTime = Date()
+            var deleted: [SendableItemMetadata] = []
+
+            for var row in missing {
+                deleted.append(row.metadata)
+                row.deleted = true
+                row.syncTime = deletionTime
+                try row.upsertRow(db)
+                logger.debug("Tombstoned a child a paginated listing did not return.", [.item: row.ocId, .name: row.fileName])
+            }
+
+            return deleted
+        }
     }
 
     func renameDirectoryAndPropagateToChildren(
@@ -262,6 +341,26 @@ extension FilesDatabaseManager {
             .filter(key: ocId)
             .filter(ItemMetadataRecord.Columns.directory == true)
             .fetchRecord(db, logger: logger)
+    }
+
+    /// Whether a live directory other than the deleted directory took its location, so what is below that location belongs to that directory. A file cannot hold anything, so one at the location leaves what is below to the deleted directory.
+    func isRecreated(_ deletedDirectory: any ItemMetadata, in db: Database) throws -> Bool {
+        try liveItemOccupies(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName, otherThan: deletedDirectory.ocId, directoriesOnly: true, in: db)
+    }
+
+    /// Whether a live item with another identifier occupies the logical address, only a directory counting when `directoriesOnly`.
+    func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String, directoriesOnly: Bool, in db: Database) throws -> Bool {
+        var occupants = ItemMetadataRecord.filter(
+            ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
+                && ItemMetadataRecord.Columns.deleted == false
+                && ItemMetadataRecord.Columns.ocId != ocId
+        )
+
+        if directoriesOnly {
+            occupants = occupants.filter(ItemMetadataRecord.Columns.directory == true)
+        }
+
+        return try occupants.limit(1).fetchCount(db) > 0
     }
 
     ///
@@ -377,6 +476,7 @@ extension FilesDatabaseManager {
             )
             childItem.updateLocation(serverUrl: movedServerUrl, fileName: childItem.fileName)
             childItem.lockToken = nil
+            childItem.syncTime = Date()
             try childItem.upsertRow(db)
             movedChildren.append(childItem.metadata)
             logger.debug(

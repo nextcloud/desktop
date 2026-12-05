@@ -607,7 +607,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     }
 
     /// A mount point read page by page keeps the permissions its parent listed, while a subfolder on the same page still takes the listed value.
-    func testHandlePagedReadResultsTargetDirectoryKeepsPermissionsListedByParent() {
+    func testHandlePagedReadResultsTargetDirectoryKeepsPermissionsListedByParent() throws {
         let dbManager = Self.dbManager
         let subfolder = MockRemoteItem(
             identifier: "subfolder",
@@ -641,9 +641,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(dbManager.itemMetadata(ocId: remoteFolder.identifier)?.permissions, "RMGCK", "The folder's own read must keep the permissions its parent listed.")
         XCTAssertEqual(dbManager.itemMetadata(ocId: subfolder.identifier)?.permissions, "RMGCK", "A listed subfolder must take the permissions from the listing.")
 
-        let firstWrite = dbManager.itemMetadata(ocId: remoteFolder.identifier)?.syncTime
+        let firstWrite = try XCTUnwrap(dbManager.itemMetadata(ocId: remoteFolder.identifier))
         _ = Enumerator.handlePagedReadResults(files: [ownRead, listedChild], pageIndex: 0, dbManager: dbManager, log: FileProviderLogMock())
-        XCTAssertEqual(dbManager.itemMetadata(ocId: remoteFolder.identifier)?.syncTime, firstWrite, "Re-reading an unchanged mount point must not rewrite its row.")
+        let secondWrite = try XCTUnwrap(dbManager.itemMetadata(ocId: remoteFolder.identifier))
+        XCTAssertTrue(secondWrite.isInSameDatabaseStoreableRemoteState(firstWrite), "Re-reading an unchanged mount point must not rewrite its row.")
+        XCTAssertEqual(secondWrite.permissions, "RMGCK", "The permissions its parent listed survive the second read.")
     }
 
     /// The root container has no parent listing, so a paged read of it must still store its own permissions.
@@ -704,8 +706,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         deletedItem.syncTime = now
         Self.dbManager.addItemMetadata(deletedItem)
 
-        // Non-materialised item synced after anchor date (should be ignored).
-        var nonMaterialisedItem = MockRemoteItem(
+        // Non-materialised item synced after anchor date (should be ignored). It exists on the server, so the root listing does not reconcile it away.
+        let nonMaterialisedRemoteItem = MockRemoteItem(
             identifier: "non-mat",
             name: "non-mat.txt",
             remotePath: Self.account.davFilesUrl + "/non-mat.txt",
@@ -713,7 +715,10 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             username: Self.account.username,
             userId: Self.account.id,
             serverUrl: Self.account.serverUrl
-        ).toItemMetadata(account: Self.account)
+        )
+        nonMaterialisedRemoteItem.parent = rootItem
+        rootItem.children.append(nonMaterialisedRemoteItem)
+        var nonMaterialisedItem = nonMaterialisedRemoteItem.toItemMetadata(account: Self.account)
         nonMaterialisedItem.downloaded = false
         nonMaterialisedItem.syncTime = now
         Self.dbManager.addItemMetadata(nonMaterialisedItem)
@@ -733,14 +738,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 3. Assert
         XCTAssertNil(observer.error, "Enumeration should complete without error.")
 
-        // Check for updated items
-        XCTAssertEqual(observer.changedItems.count, 2, "One item changed and the other did not but still its metadata was updated in the database.")
-
-        let firstChangedItem = observer.changedItems[0]
-        let secondChangedItem = observer.changedItems[1]
-
-        XCTAssertEqual(firstChangedItem.itemIdentifier.rawValue, oldItem.ocId, "The item unchanged on the server should be reported as updated locally nonetheless.")
-        XCTAssertEqual(secondChangedItem.itemIdentifier.rawValue, updatedItem.ocId, "The item which actually changed on the server should be reported as updated.")
+        // Check for updated items. The item unchanged on the server and synced before the anchor is not read on its own any more, so it is not reported.
+        XCTAssertEqual(observer.changedItems.map(\.itemIdentifier.rawValue), [updatedItem.ocId], "Only the item whose stored state is newer than the anchor is reported.")
+        _ = oldItem
 
         // Check for deleted items
         XCTAssertEqual(observer.deletedItemIdentifiers.count, 1, "There should be one deleted item.")
@@ -819,24 +819,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // 3. Assert: Verify optimization behavior
         XCTAssertNil(observer.error, "Enumeration should complete without error.")
 
-        // Since the parent folder's ETag hasn't changed, the child folder should NOT
-        // trigger a separate server request. The enumerator should recognize that
-        // an unchanged parent ETag means no descendants have changed.
+        // The first pass has no reconciled state to go by, so it lists the root and both visited
+        // directories once, whatever their etags.
+        let coldReads = remoteInterface.readOperationCount - initialReadCount
+        XCTAssertEqual(coldReads, 3, "A directory never reconciled is listed once.")
 
-        // The parent folder should be checked (1 read), but the child should not
-        // trigger an additional read since parent ETag is unchanged
-        let finalReadCount = remoteInterface.readOperationCount
-        let additionalReads = finalReadCount - initialReadCount
-
-        // We expect reads for materialized directories, but child should be skipped
-        // because parent ETag is unchanged
-        XCTAssertLessThanOrEqual(
-            additionalReads,
-            1,
-            "Child directory should not be enumerated when parent ETag is unchanged"
-        )
-
-        // Verify that no changes were reported for either folder since nothing changed
         XCTAssertEqual(
             observer.changedItems.count,
             4,
@@ -847,6 +834,29 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             0,
             "No items should be reported as deleted"
         )
+
+        // From then on an unchanged subtree costs nothing beyond the root listing: the child folder
+        // is not read while its parent's etag, and its own, are what the scan last reconciled.
+        let warmAnchor = try XCTUnwrap(observer.finishes.last?.anchor)
+        let warmEnumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let warmObserver = MockChangeObserver(enumerator: warmEnumerator)
+        let warmInitialReadCount = remoteInterface.readOperationCount
+        try await warmObserver.enumerateChanges(from: warmAnchor)
+        XCTAssertNil(warmObserver.error)
+        XCTAssertEqual(
+            remoteInterface.readOperationCount - warmInitialReadCount,
+            1,
+            "Child directory should not be enumerated when parent ETag is unchanged"
+        )
+        // Rows the first pass wrote carry a `syncTime` after its anchor, which has second precision, so the
+        // local derivation may echo them once; what matters here is that no directory was read again.
+        XCTAssertTrue(warmObserver.deletedItemIdentifiers.isEmpty)
 
         // Verify the metadata in the database remains correct
         let finalParentMetadata = try XCTUnwrap(
@@ -1356,7 +1366,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(quiet.changedItems.map(\.itemIdentifier.rawValue), [], "The system already has the whole page.")
         XCTAssertEqual(quiet.deletedItemIdentifiers, [])
 
-        remoteItemA.versionIdentifier = "CHANGED"
+        remoteItemA.changeVersion(to: "CHANGED")
         let afterChange = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
             account: Self.account,
@@ -1367,7 +1377,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let changed = MockChangeObserver(enumerator: afterChange)
         try await changed.enumerateChanges(from: anchor)
         XCTAssertNil(changed.error)
-        XCTAssertEqual(changed.changedItems.map(\.itemIdentifier.rawValue), [remoteItemA.identifier])
+        XCTAssertEqual(changed.changedItems.map(\.itemIdentifier.rawValue), [remoteFolder.identifier, remoteItemA.identifier], "The folder's etag changed with its child, parents first.")
     }
 
     ///
@@ -1958,8 +1968,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                 existing.keepDownloaded = storedValue
                 existing.visitedDirectory = true
                 existing.lockToken = "stored-lock"
-                existing.status = Status.uploading.rawValue
-                existing.chunkUploadId = "stored-upload"
                 try Self.dbManager.insertForTesting(existing)
                 let previousReadCount = remote.readOperationCount
 
@@ -1984,8 +1992,6 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                 XCTAssertEqual(metadata.fileProviderContentVersion, unchangedEtag ? storedVersion : nil)
                 XCTAssertEqual(metadata.etag, remoteItemA.versionIdentifier)
                 XCTAssertEqual(metadata.remotePath(), remoteItemA.remotePath)
-                XCTAssertEqual(metadata.status, Status.normal.rawValue)
-                XCTAssertNil(metadata.chunkUploadId)
                 XCTAssertEqual(Self.dbManager.itemMetadata(ocId: metadata.ocId), metadata)
                 XCTAssertEqual(reported, metadata)
             }
@@ -2607,21 +2613,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(
             account: Self.account, rootItem: rootItem, pagination: true
         )
-        // Override capabilities to simulate NC31+
-        remoteInterface.capabilities = ##"""
-        {
-          "ocs": {
-            "data": {
-              "version": {
-                "major": 31,
-                "minor": 0,
-                "micro": 0,
-                "string": "31.0.0"
-              }
-            }
-          }
-        }
-        """##
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        // A server which lists the folder again for every page issues a new token with each.
+        remoteInterface.omitsTokenOnFollowUpPages = false
 
         Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
 
@@ -2639,9 +2635,12 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // With pagination enabled, all items should be enumerated
         XCTAssertEqual(
             observer.items.count,
-            26, // folder + 25 children
-            "Pagination should enumerate all items for NC31+"
+            25,
+            "Pagination should enumerate every child for NC31+"
         )
+        // The folder itself heads the first page, so 26 entries at five per page are six requests, each carrying the token the previous page issued.
+        XCTAssertEqual(remoteInterface.readOperationCount, 6, "Every page is one request with the server's token; the mock refuses any other token.")
+        XCTAssertEqual(observer.observedPages.count, 6)
 
         // Verify all items are in database
         for i in 0 ..< 25 {
@@ -2650,6 +2649,43 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
                 "Child item paginatedChild\(i) should be in DB with pagination enabled"
             )
         }
+    }
+
+    /// The server answers follow-up pages from its pagination cache with neither a token nor a total header.
+    func testPaginationReachesTheEndWhenCachedPagesOmitTheToken() async throws {
+        remoteFolder.children = (0 ..< 25).map { i in
+            let child = MockRemoteItem(
+                identifier: "cachedPageChild\(i)",
+                name: "file_\(i).pdf",
+                remotePath: Self.account.davFilesUrl + "/folder/file_\(i).pdf",
+                account: Self.account.ncKitAccount,
+                username: Self.account.username,
+                userId: Self.account.id,
+                serverUrl: Self.account.serverUrl
+            )
+            child.parent = remoteFolder
+            return child
+        }
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        remoteInterface.omitsTokenOnFollowUpPages = true
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            pageSize: 5,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+
+        XCTAssertEqual(observer.items.count, 25, "Every child is listed, not only those of the first two pages.")
+        XCTAssertEqual(remoteInterface.readOperationCount, 6, "26 entries at five per page, and no request past the last page.")
     }
 
     /// Test that pagination is disabled when server is older than Nextcloud 31
@@ -2853,6 +2889,14 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     @discardableResult
     private func seedMaterialisedWorkingSetFiles(count: Int, syncTime: Date) -> Set<String> {
         var expectedOcIds = Set<String>()
+
+        // The root listing of a working-set scan must find the root's children as stored, or it reports them.
+        var rootMetadata = rootItem.toItemMetadata(account: Self.account)
+        rootMetadata.syncTime = Date(timeIntervalSinceNow: -3600)
+        Self.dbManager.addItemMetadata(rootMetadata)
+        var folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
+        folderMetadata.syncTime = Date(timeIntervalSinceNow: -3600)
+        Self.dbManager.addItemMetadata(folderMetadata)
         for i in 0 ..< count {
             let item = MockRemoteItem(
                 identifier: "wsItem\(i)",

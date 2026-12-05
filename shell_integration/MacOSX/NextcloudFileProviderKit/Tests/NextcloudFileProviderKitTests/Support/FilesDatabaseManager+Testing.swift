@@ -75,6 +75,17 @@ extension FilesDatabaseManager {
     }
 
     ///
+    /// The remote state at which the working-set scan last reconciled the directory, or `nil`.
+    ///
+    func scannedRemoteStateForTesting(ocId: String) -> String? {
+        let state = try? writer.read { db in
+            try String.fetchOne(db, sql: "SELECT scannedRemoteState FROM itemMetadata WHERE ocId = ?", arguments: [ocId])
+        }
+
+        return state ?? nil
+    }
+
+    ///
     /// Every stored item row, ordered by identifier.
     ///
     func allItemMetadatasForTesting() -> [SendableItemMetadata] {
@@ -93,6 +104,21 @@ extension FilesDatabaseManager {
         let queue = try DatabaseQueue(path: path)
         try queue.write { db in
             try db.execute(sql: "DROP TABLE \(tableName)")
+        }
+    }
+
+    enum MetadataWriteOperation: String {
+        case insert = "INSERT"
+        case update = "UPDATE"
+    }
+
+    func rejectMetadataWriteForTesting(_ operation: MetadataWriteOperation, size: Int64) async throws {
+        try await writer.write { db in
+            try db.execute(sql: """
+            CREATE TEMP TRIGGER audit_fail_uploaded_size BEFORE \(operation.rawValue) ON itemMetadata
+            WHEN NEW.size = \(size)
+            BEGIN SELECT RAISE(ABORT, 'Injected completion write failure'); END
+            """)
         }
     }
 
@@ -120,6 +146,39 @@ extension FilesDatabaseManager {
                 } else {
                     try db.execute(sql: "DROP TRIGGER IF EXISTS \(trigger)")
                 }
+            }
+        }
+    }
+
+    /// Reject turning a tombstone back into a live row while keeping every other write available.
+    func setRevivalFailureForTesting(_ enabled: Bool) throws {
+        try writer.write { db in
+            if enabled {
+                try db.execute(sql: """
+                CREATE TRIGGER fail_revival BEFORE UPDATE OF deleted ON itemMetadata
+                WHEN OLD.deleted = 1 AND NEW.deleted = 0
+                BEGIN
+                    SELECT RAISE(ABORT, 'Injected revival failure');
+                END
+                """)
+            } else {
+                try db.execute(sql: "DROP TRIGGER IF EXISTS fail_revival")
+            }
+        }
+    }
+
+    /// Reject storing a change delivery session while keeping its reads and every other write available.
+    func setChangeDeliverySessionWriteFailureForTesting(_ enabled: Bool) throws {
+        try writer.write { db in
+            if enabled {
+                try db.execute(sql: """
+                CREATE TRIGGER fail_change_delivery_session_insert BEFORE INSERT ON \(ChangeDeliverySessionRecord.databaseTableName)
+                BEGIN
+                    SELECT RAISE(ABORT, 'Injected change delivery session write failure');
+                END
+                """)
+            } else {
+                try db.execute(sql: "DROP TRIGGER IF EXISTS fail_change_delivery_session_insert")
             }
         }
     }

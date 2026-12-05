@@ -166,10 +166,6 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager
     ) {
-        let deletedFileProviderItemIdentifiers = deleted.compactMap {
-            $0.ocId.isEmpty ? nil : NSFileProviderItemIdentifier($0.ocId)
-        }
-
         // Per-item trace so a debug archive can reconstruct exactly which items each batch carried.
         for metadata in updated {
             logger.debug("Reporting updated item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
@@ -179,15 +175,10 @@ extension Enumerator {
             logger.debug("Reporting deleted item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
         }
 
-        // Report deletions once, here — not inside the update path, so the invalid-parent retry below
-        // does not re-issue them.
-        if deletedFileProviderItemIdentifiers.isEmpty == false {
-            observer.didDeleteItems(withIdentifiers: deletedFileProviderItemIdentifiers)
-        }
-
         reportBatchUpdates(
             observer,
             updated: updated,
+            deleted: deleted,
             anchor: anchor,
             moreComing: moreComing,
             acknowledgement: acknowledgement,
@@ -198,18 +189,18 @@ extension Enumerator {
     }
 
     ///
-    /// Convert and report updated items, finish the batch, then acknowledge it.
-    /// If an update has a missing parent, recover the parent and retry once. Deletions are reported
-    /// separately by ``completeChangesBatch``.
+    /// Convert updated items, report the deletions and the updates, finish the batch, then acknowledge it.
+    /// If an update has a missing parent, recover the parent and retry once.
     ///
     /// A buffered snapshot which differs from the stored state of a row the system holds a state of is left
-    /// out, so newer state is not overwritten. Batches are not marked as reported: the framework may ask
-    /// again from the anchor this batch started at, and the advancing anchor already keeps delivered rows
-    /// out of the next derivation.
+    /// out, so newer state is not overwritten, and so is a deletion whose row is live again. Batches are not
+    /// marked as reported: the framework may ask again from the anchor this batch started at, and the
+    /// advancing anchor already keeps delivered rows out of the next derivation.
     ///
     private func reportBatchUpdates(
         _ observer: NSFileProviderChangeObserver,
         updated: [SendableItemMetadata],
+        deleted: [SendableItemMetadata],
         anchor: NSFileProviderSyncAnchor,
         moreComing: Bool,
         acknowledgement: (sessionId: String, endSequence: Int)?,
@@ -218,7 +209,7 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         handleInvalidParent: Bool = true
     ) {
-        Task { [updated] in
+        Task { [updated, deleted] in
             do {
                 let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
 
@@ -229,12 +220,35 @@ extension Enumerator {
                         logger.debug("Leaving buffered updates out of the batch because their rows hold newer state.", [.item: enumeratedItemIdentifier, .name: "\(convertedItems.count - updatedItems.count) item(s)"])
                     }
 
+                    let storedDeletions = dbManager.itemMetadatas(ocIds: deleted.map(\.ocId))
+                    let deletedIdentifiers = deleted.compactMap { metadata -> NSFileProviderItemIdentifier? in
+                        guard !metadata.ocId.isEmpty else {
+                            return nil
+                        }
+
+                        guard storedDeletions?[metadata.ocId]?.deleted != false else {
+                            logger.debug("Leaving a buffered deletion out of the batch because the item is live again.", [.item: metadata.ocId])
+                            return nil
+                        }
+
+                        return NSFileProviderItemIdentifier(metadata.ocId)
+                    }
+
+                    if !deletedIdentifiers.isEmpty {
+                        observer.didDeleteItems(withIdentifiers: deletedIdentifiers)
+                    }
+
                     if !updatedItems.isEmpty {
                         observer.didUpdate(updatedItems)
                     }
 
                     observer.finishEnumeratingChanges(upTo: anchor, moreComing: moreComing)
                     changeBuffer.acknowledgeBatch(acknowledgement)
+
+                    // The enumeration is no longer outstanding from here on; a pass which stopped early asks for the next one now.
+                    if !moreComing, enumeratedItemIdentifier == .workingSet, dbManager.workingSetResumeRequest.consume() {
+                        resumeAfterDelay()
+                    }
                 }
             } catch let error as NSError { // This error can only mean a missing parent item identifier
                 guard handleInvalidParent else {
@@ -259,6 +273,7 @@ extension Enumerator {
                     reportBatchUpdates(
                         observer,
                         updated: [metadata] + updated,
+                        deleted: deleted,
                         anchor: anchor,
                         moreComing: moreComing,
                         acknowledgement: acknowledgement,

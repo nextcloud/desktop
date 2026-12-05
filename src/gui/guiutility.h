@@ -16,6 +16,7 @@
 #include "common/pinstate.h"
 
 class QLabel;
+class QWindow;
 
 namespace OCC {
 namespace Utility {
@@ -53,6 +54,14 @@ namespace Utility {
 
     /** Dim a hint label while preserving its current palette. */
     void customizeHintLabel(QLabel *label);
+
+    /**
+     * @brief Restores the size and position @p window had when a window named @p name was last hidden.
+     *
+     * Sets @p name as the window's objectName(), which ConfigFile uses as the settings group, and saves
+     * the geometry again every time the window gets hidden.
+     */
+    void rememberWindowGeometry(QWindow *window, const QString &name);
 
 } // namespace Utility
 } // namespace OCC

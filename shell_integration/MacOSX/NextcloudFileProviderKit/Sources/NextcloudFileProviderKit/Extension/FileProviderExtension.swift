@@ -29,6 +29,7 @@ import OSLog
     /// The file provider manager for the domain managed by this extension implementation.
     ///
     let manager: NSFileProviderManager?
+    let createUploadJournalCleanup: CreateUploadJournalCleanup
 
     ///
     /// Observation of the process-global `blockSync` user default, used only to notice when synchronization is unblocked.
@@ -117,7 +118,15 @@ import OSLog
 
     init(domain: NSFileProviderDomain, ncKit: NextcloudKit) {
         self.domain = domain
-        manager = NSFileProviderManager(for: domain)
+        let manager = NSFileProviderManager(for: domain)
+        self.manager = manager
+        createUploadJournalCleanup = CreateUploadJournalCleanup { completion in
+            guard let manager else {
+                completion(NSFileProviderError(.serverUnreachable))
+                return
+            }
+            manager.waitForChanges(below: .rootContainer, completionHandler: completion)
+        }
 
         // Set up logging.
         log = FileProviderLog(fileProviderDomainIdentifier: domain.identifier)
@@ -135,6 +144,7 @@ import OSLog
 
     public func invalidate() {
         logger.debug("File provider extension process is being invalidated.")
+        createUploadJournalCleanup.invalidate()
         blockSyncObservation?.invalidate()
         blockSyncObservation = nil
         // The running drain nudges through this instance's manager and database, so it stops; what is still pending waits for the next enqueue's drain.
@@ -379,7 +389,9 @@ import OSLog
         }
 
         let progress = Progress()
+        createUploadJournalCleanup.createStarted()
         Task {
+            defer { createUploadJournalCleanup.createFinished() }
             let (item, error) = await Item.create(
                 basedOn: itemTemplate,
                 fields: fields,
@@ -894,6 +906,7 @@ import OSLog
             return false
         }
 
+        createUploadJournalCleanup.setDatabase(nil)
         ncAccount = account
 
         return true
@@ -912,6 +925,7 @@ import OSLog
         setupGeneration += 1
         pendingAccount = nil
         ncAccount = nil
+        createUploadJournalCleanup.setDatabase(nil)
 
         return keychain.deletePassword()
     }
@@ -1000,11 +1014,17 @@ import OSLog
                 logger: logger
             )
             dbManager = databaseManager
+            setupLock.withLock {
+                if generation == setupGeneration {
+                    createUploadJournalCleanup.setDatabase(databaseManager)
+                }
+            }
 
             ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier!)
             signalAccountReady()
             completionHandler?(nil)
             signalEnumeratorAfterAccountSetup()
+            createUploadJournalCleanup.schedule()
         }
     }
 

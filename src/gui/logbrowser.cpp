@@ -9,18 +9,20 @@
 #include <cstdio>
 #include <iostream>
 
-#include <QDialogButtonBox>
-#include <QLayout>
-#include <QPushButton>
-#include <QLabel>
-#include <QDir>
-#include <QTextStream>
-#include <QMessageBox>
-#include <QCoreApplication>
-#include <QSettings>
 #include <QAction>
+#include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QLabel>
+#include <QLayout>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QTextStream>
 
+#include "application.h"
 #include "configfile.h"
 #include "logger.h"
 
@@ -54,13 +56,22 @@ LogBrowser::LogBrowser(QWidget *parent)
     // button to permanently save logs
     auto enableLoggingButton = new QCheckBox;
     enableLoggingButton->setText(tr("Enable logging to temporary folder"));
-    enableLoggingButton->setChecked(ConfigFile().automaticLogDir());
-    connect(enableLoggingButton, &QCheckBox::toggled, this, &LogBrowser::togglePermanentLogging);
+    const auto app = qobject_cast<Application *>(qApp);
+    const auto refreshLoggingControl = [enableLoggingButton, app] {
+        const auto blocker = QSignalBlocker(enableLoggingButton);
+        enableLoggingButton->setChecked(Logger::instance()->isLoggingToTemporaryFolder());
+        enableLoggingButton->setEnabled(!app || !app->hasLogOutputOverride());
+    };
+    refreshLoggingControl();
+    if (app) {
+        connect(app, &Application::logOutputChanged, this, refreshLoggingControl);
+        connect(enableLoggingButton, &QCheckBox::toggled, app, &Application::setTemporaryFolderLoggingEnabled);
+    }
     mainLayout->addWidget(enableLoggingButton);
 
-    label = new QLabel(
-        tr("This setting persists across client restarts.\n"
-           "Note that using any logging command line options will override this setting."));
+    label =
+        new QLabel(tr("This setting persists across client restarts.\n"
+                      "A log file or directory specified on the command line overrides this setting."));
     label->setWordWrap(true);
     label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::MinimumExpanding);
     mainLayout->addWidget(label);
@@ -96,25 +107,11 @@ LogBrowser::LogBrowser(QWidget *parent)
 
 LogBrowser::~LogBrowser() = default;
 
-void LogBrowser::closeEvent(QCloseEvent *)
+void LogBrowser::hideEvent(QHideEvent *event)
 {
     ConfigFile cfg;
     cfg.saveGeometry(this);
-}
-
-void LogBrowser::togglePermanentLogging(bool enabled)
-{
-    ConfigFile().setAutomaticLogDir(enabled);
-
-    auto logger = Logger::instance();
-    if (enabled) {
-        if (!logger->isLoggingToFile()) {
-            logger->setupTemporaryFolderLogDir();
-            logger->enterNextLogFile(QStringLiteral("nextcloud.log"), OCC::Logger::LogType::Log);
-        }
-    } else {
-        logger->disableTemporaryFolderLogDir();
-    }
+    QDialog::hideEvent(event);
 }
 
 } // namespace

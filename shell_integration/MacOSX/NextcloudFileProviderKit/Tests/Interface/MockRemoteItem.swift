@@ -24,6 +24,14 @@ public class MockRemoteItem: Equatable {
     public var locked: Bool
     public var lockOwner: String
     public var lockTimeOut: Date?
+    /// The permissions the item's own listing reports.
+    public var permissions = "RGDNVW"
+    /// The permissions the parent's listing reports for the item, when they differ, as the server does for a mount point.
+    public var permissionsAsListedByParent: String?
+    /// The version the parent's listing reports for the item, when it differs from the one its own listing reports.
+    public var versionIdentifierAsListedByParent: String?
+    /// The mount type the server reports, `""` for the user's own storage.
+    public var mountType = ""
     public var size: Int64 {
         Int64(data?.count ?? 0)
     }
@@ -125,7 +133,62 @@ public class MockRemoteItem: Equatable {
         self.trashbinOriginalLocation = trashbinOriginalLocation
     }
 
-    public func toNKFile() -> NKFile {
+    ///
+    /// Give the item a new version and bump every ancestor's version, as the server propagates an etag change up to the root.
+    ///
+    public func changeVersion(to newVersion: String) {
+        versionIdentifier = newVersion
+        modificationDate = Date()
+        parent?.bumpVersion()
+    }
+
+    ///
+    /// Bump this item's version and every ancestor's, as the server does when the item's contents change.
+    ///
+    public func bumpVersion() {
+        versionIdentifier += "+"
+        parent?.bumpVersion()
+    }
+
+    ///
+    /// Add a child and bump the versions along the path to the root.
+    ///
+    public func addChild(_ child: MockRemoteItem) {
+        child.parent = self
+        children.append(child)
+        bumpVersion()
+    }
+
+    ///
+    /// Remove a child and bump the versions along the path to the root.
+    ///
+    public func removeChild(_ child: MockRemoteItem) {
+        children.removeAll { $0 === child }
+        child.parent = nil
+        bumpVersion()
+    }
+
+    ///
+    /// Move the item below another directory, rewriting the paths of everything below it. The item keeps its own version, as the server does; both parents are bumped.
+    ///
+    public func move(to newParent: MockRemoteItem, renamingTo newName: String? = nil) {
+        parent?.children.removeAll { $0 === self }
+        parent?.bumpVersion()
+        name = newName ?? name
+        parent = newParent
+        newParent.children.append(self)
+        rewritePaths(below: newParent.remotePath)
+        newParent.bumpVersion()
+    }
+
+    private func rewritePaths(below parentPath: String) {
+        remotePath = parentPath + "/" + name
+        for child in children {
+            child.rewritePaths(below: remotePath)
+        }
+    }
+
+    public func toNKFile(asListedByParent: Bool = false) -> NKFile {
         let isRoot = identifier == NSFileProviderItemIdentifier.rootContainer.rawValue
         var file = NKFile()
         file.fileName = isRoot
@@ -135,8 +198,9 @@ public class MockRemoteItem: Equatable {
         file.creationDate = creationDate
         file.date = modificationDate
         file.directory = isRoot ? false : directory
-        file.permissions = "RGDNVW"
-        file.etag = versionIdentifier
+        file.permissions = asListedByParent ? permissionsAsListedByParent ?? permissions : permissions
+        file.mountType = mountType
+        file.etag = asListedByParent ? versionIdentifierAsListedByParent ?? versionIdentifier : versionIdentifier
         file.ocId = identifier
         file.fileId = identifier.replacingOccurrences(of: trashedItemIdSuffix, with: "")
         file.serverUrl = isRoot ? "\(serverUrl)/remote.php/dav/files/\(userId)" : parent?.remotePath ?? serverUrl
@@ -196,7 +260,7 @@ public class MockRemoteItem: Equatable {
             fileNameView: name,
             hasPreview: false, // Default as not set in original code
             iconName: "", // Placeholder as not set in original code
-            mountType: "", // Placeholder as not set in original code
+            mountType: mountType,
             name: name,
             ownerId: "", // Placeholder as not set in original code
             ownerDisplayName: "", // Placeholder as not set in original code
