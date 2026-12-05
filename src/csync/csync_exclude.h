@@ -14,10 +14,12 @@
 
 #include "csync.h"
 
+#include <QDateTime>
+#include <QHash>
 #include <QObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
-#include <QRegularExpression>
 
 #include <functional>
 
@@ -42,6 +44,7 @@ enum CSYNC_EXCLUDE_TYPE {
 
 class ExcludedFilesTest;
 class QFile;
+class QFileInfo;
 
 /**
  * Manages file/directory exclusion.
@@ -166,10 +169,6 @@ public Q_SLOTS:
      * Reloads the exclude patterns from the registered paths.
      */
     bool reloadExcludeFiles();
-    /**
-     * Loads the exclude patterns from file the registered base paths.
-     */
-    void loadExcludeFilePatterns(const QString &basePath, QFile &file);
 
 private:
     /**
@@ -249,6 +248,34 @@ private:
 
     void prepare();
 
+    /**
+     * Rebuilds the patterns and regular expressions anchored to basePath
+     * from its loaded exclude files and manual excludes.
+     */
+    void rebuildExcludes(const BasePathString &basePath);
+
+    /**
+     * Reads the exclude file into _loadedExcludeFiles.
+     *
+     * Returns false if the file cannot be opened.
+     */
+    bool loadExcludeFile(const QString &filePath, const QFileInfo &fileInfo);
+
+    /**
+     * Loads the .sync-exclude.lst of the directory at basePath and rebuilds
+     * the excludes anchored there.
+     *
+     * A list whose size and modification time match the loaded one is not
+     * read again. The patterns of a list that is no longer readable are dropped.
+     */
+    void loadDirectoryExcludeFile(const BasePathString &basePath);
+
+    /**
+     * Returns the patterns of an exclude file, without comments and without
+     * lines disabled by a version directive.
+     */
+    [[nodiscard]] QStringList readExcludeFilePatterns(QFile &file) const;
+
     static QString extractBnameTrigger(const QString &exclude, bool wildcardsMatchSlash);
     static QString convertToRegexpSyntax(QString exclude, bool wildcardsMatchSlash);
 
@@ -256,6 +283,15 @@ private:
 
     /// Files to load excludes from
     QMap<BasePathString, QStringList> _excludeFiles;
+
+    struct LoadedExcludeFile {
+        QStringList patterns;
+        QDateTime lastModified;
+        qint64 size = 0;
+    };
+
+    /// Patterns of the exclude files read so far, by file path
+    QHash<QString, LoadedExcludeFile> _loadedExcludeFiles;
 
     /// Exclude patterns added with addManualExclude()
     QMap<BasePathString, QStringList> _manualExcludes;
