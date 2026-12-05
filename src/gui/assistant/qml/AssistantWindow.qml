@@ -109,12 +109,15 @@ WizardStyledWindow {
             }
 
             Loader {
+                id: assistantViewLoader
                 objectName: "assistantViewLoader"
                 sourceComponent: root.assistantController.selectedTaskTypeIsChat
                     ? chatComponent
                     : taskComponent
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                Layout.preferredHeight: 0
             }
 
             EnforcedPlainTextLabel {

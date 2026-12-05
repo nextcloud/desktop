@@ -205,9 +205,12 @@ private Q_SLOTS:
         QPointer<QQuickWindow> windowGuard(window);
         QTRY_COMPARE_WITH_TIMEOUT(browserSpy.count(), 1, 5000);
 
-        auto *const controller = window->property("controller").value<QObject *>();
-        QVERIFY(controller);
-        QVERIFY(QMetaObject::invokeMethod(controller, "pollNow"));
+        if (askedSpy.isEmpty()) {
+            QVERIFY(windowGuard);
+            const auto controller = windowGuard->property("controller").value<QObject *>();
+            QVERIFY(controller);
+            QVERIFY(QMetaObject::invokeMethod(controller, "pollNow"));
+        }
 
         QTRY_COMPARE_WITH_TIMEOUT(askedSpy.count(), 1, 5000);
         QCOMPARE(credentials->user(), QStringLiteral("alice"));

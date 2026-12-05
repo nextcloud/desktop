@@ -132,8 +132,8 @@ if(NOT APPLE)
     set_tests_properties(TrayAccountMenuQtTest PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen:configfile=trayaccountmenuqt-offscreen.json;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
-        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" tray_menu_font_dir)
-        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${tray_menu_font_dir}")
+        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" windows_test_font_dir)
+        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${windows_test_font_dir}")
     endif()
 endif()
 nextcloud_add_test(TrayActivationPolicy)
@@ -151,12 +151,12 @@ nextcloud_add_test(UnifiedSearchListmodel)
 nextcloud_add_test(AssistantController)
 target_sources(AssistantControllerTest PRIVATE assistant/fakeassistantclient.cpp)
 nextcloud_add_test(AssistantModels)
+nextcloud_add_test(AssistantAttachments)
 add_executable(AssistantQmlTest
     qml/assistant/assistantqmltestrunner.cpp
     assistant/fakeassistantclient.cpp
-    testhelper.h
 )
-target_link_libraries(AssistantQmlTest PRIVATE nextcloudCore Qt::QuickTest)
+target_link_libraries(AssistantQmlTest PRIVATE nextcloudCore testutils cmdCore Qt::QuickTest)
 target_include_directories(AssistantQmlTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(AssistantQmlTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${BIN_OUTPUT_DIRECTORY}
@@ -167,6 +167,10 @@ add_test(NAME AssistantQmlTest
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 set_tests_properties(AssistantQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    set_property(TEST AssistantQmlTest APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${windows_test_font_dir}" "QT_FORCE_STDERR_LOGGING=1" "QT_QUICK_BACKEND=software")
+endif()
 add_executable(WindowCloseQmlTest
     qml/windowclose/windowcloseqmltestrunner.cpp
 )
