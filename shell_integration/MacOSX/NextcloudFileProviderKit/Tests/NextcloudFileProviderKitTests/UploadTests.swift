@@ -11,6 +11,10 @@ import TestInterface
 import XCTest
 
 final class UploadTests: NextcloudFileProviderKitTestCase {
+    private struct UploadHTTPEvent: Sendable {
+        let http: MockHTTPURLProtocol
+    }
+
     static let account = Account(user: "user", id: "id", serverUrl: "test.cloud.com", password: "1234")
     static let dbManager = try! FilesDatabaseManager(account: account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("test"), log: FileProviderLogMock())
 
@@ -28,7 +32,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     ) throws -> (
         account: Account,
         kit: NextcloudKit,
-        requests: AsyncStream<MockHTTPURLProtocol>,
+        requests: AsyncStream<UploadHTTPEvent>,
         stoppedRequests: AsyncStream<URLRequest>,
         cleanup: @Sendable () -> Void
     ) {
@@ -54,14 +58,14 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             sessionDataOverride: session
         ))
 
-        let (requests, requestEvents) = AsyncStream<MockHTTPURLProtocol>.makeStream()
+        let (requests, requestEvents) = AsyncStream<UploadHTTPEvent>.makeStream()
         let (stoppedRequests, stopEvents) = AsyncStream<URLRequest>.makeStream()
         MockHTTPURLProtocol.setHandlers(
             forHost: host,
             start: { http in
                 let request = http.request
                 guard request.httpMethod == "PROPFIND", let path = request.url?.path else {
-                    requestEvents.yield(http)
+                    requestEvents.yield(UploadHTTPEvent(http: http))
                     return
                 }
 
@@ -83,7 +87,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
                 } else if let destinationLookupStatus, path.hasPrefix(parentPath + "/") {
                     http.respond(status: destinationLookupStatus)
                 } else {
-                    requestEvents.yield(http)
+                    requestEvents.yield(UploadHTTPEvent(http: http))
                 }
             },
             stop: { request in
@@ -145,14 +149,14 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     }
 
     private func nextUploadRequest(
-        from requests: AsyncStream<MockHTTPURLProtocol>,
+        from requests: AsyncStream<UploadHTTPEvent>,
         method: String,
         name: String,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws -> MockHTTPURLProtocol {
         let event = try await nextTestValue(from: requests)
-        let http = try XCTUnwrap(event, file: file, line: line)
+        let http = try XCTUnwrap(event, file: file, line: line).http
         XCTAssertEqual(http.request.httpMethod, method, file: file, line: line)
         XCTAssertEqual(http.request.url?.lastPathComponent, name, file: file, line: line)
         return http
@@ -835,7 +839,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             let preflight = try await nextUploadRequest(from: requests, method: "PROPFIND", name: filename)
             preflight.respond(status: 404)
             let lookup = try await nextTestValue(from: requests)
-            let folderLookup = try XCTUnwrap(lookup)
+            let folderLookup = try XCTUnwrap(lookup).http
             XCTAssertEqual(folderLookup.request.httpMethod, "PROPFIND")
             let uploadFolder = try XCTUnwrap(folderLookup.request.url)
             guard uploadFolders.insert(uploadFolder).inserted else {
