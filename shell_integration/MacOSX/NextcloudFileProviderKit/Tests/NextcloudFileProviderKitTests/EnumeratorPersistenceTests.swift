@@ -65,28 +65,38 @@ struct EnumeratorPersistenceTests {
         manager.addItemMetadata(fileMetadata)
     }
 
-    @Test func permanentlyDeletingARejectedEditWithNoServerSourceDiscardsOnlyLocalState() async throws {
+    @Test(arguments: [(412, false), (412, true), (503, false)])
+    func permanentlyDeletingARejectedEditWithNoServerSourceDiscardsOnlyLocalState(
+        uploadStatus: Int,
+        refreshBeforeRemoval: Bool
+    ) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        folder.removeChild(file)
-        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        remote.uploadError = NKError(statusCode: uploadStatus, fallbackDescription: "Upload rejected")
         let (reported, error) = try await uploadEdit(
             metadata: original,
             contents: Data("Pending edit".utf8),
             modifiedAt: Date()
         )
         #expect(reported == nil)
-        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        if uploadStatus == 412 {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        } else {
+            #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
+        }
 
-        let listing = await Enumerator.readServerUrl(
-            folder.remotePath,
-            account: account,
-            remoteInterface: remote,
-            dbManager: manager,
-            log: FileProviderLogMock()
-        )
+        if !refreshBeforeRemoval {
+            folder.removeChild(file)
+        }
+        let listing = await readFolder()
         try #require(listing.error == nil)
         let pending = try #require(manager.itemMetadata(ocId: original.ocId))
-        #expect(pending.status == Status.uploadAwaitingReconciliation.rawValue)
+        let awaitsListing = uploadStatus == 412 && !refreshBeforeRemoval
+        let status: Status = awaitsListing ? .uploadAwaitingReconciliation : .uploadError
+        #expect(pending.status == status.rawValue)
+        #expect(pending.uploaded == refreshBeforeRemoval)
+        if refreshBeforeRemoval {
+            folder.removeChild(file)
+        }
         let item = Item(
             metadata: pending,
             parentItemIdentifier: .init(folder.identifier),
@@ -95,16 +105,26 @@ struct EnumeratorPersistenceTests {
             dbManager: manager
         )
 
+        #expect(await item.delete(trashing: true, dbManager: manager) != nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+
         remote.enumerateErrorBySuffix[pending.fileName] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
         #expect(await item.delete(dbManager: manager) != nil)
         #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
         remote.enumerateErrorBySuffix = [:]
 
-        file.parent = folder
-        folder.children = [file]
+        if awaitsListing {
+            folder.addChild(file)
+            #expect(await item.delete(dbManager: manager) != nil)
+            #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+            folder.removeChild(file)
+        }
+        let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+        folder.addChild(replacement)
         #expect(await item.delete(dbManager: manager) != nil)
         #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
-        folder.removeChild(file)
+        #expect(folder.children.contains(replacement))
+        folder.removeChild(replacement)
 
         #expect(await item.delete(dbManager: manager) == nil)
         let discarded = try #require(manager.itemMetadata(ocId: pending.ocId))

@@ -74,6 +74,17 @@ public extension Item {
                 )
             }
         }
+        func discardLocalEdit() -> Error? {
+            do {
+                try dbManager.discardPendingUploadWhileModifying(current)
+                deletionCompleted = true
+                signalUploadReconciliation(for: domain)
+                return nil
+            } catch {
+                return error
+            }
+        }
+
         if current.isPendingConflictCopy || current.status == Status.uploadAwaitingReconciliation.rawValue {
             guard !trashing else { return CocoaError(.fileWriteUnknown) }
             if !current.isPendingConflictCopy {
@@ -89,14 +100,7 @@ public extension Item {
                 guard source.error.isNotFoundError else { return CocoaError(.fileWriteUnknown) }
             }
 
-            do {
-                try dbManager.discardPendingUploadWhileModifying(current)
-                deletionCompleted = true
-                signalUploadReconciliation(for: domain)
-                return nil
-            } catch {
-                return error
-            }
+            return discardLocalEdit()
         }
         guard current.hasSameLocation(as: metadata) else { return CocoaError(.fileWriteUnknown) }
 
@@ -190,10 +194,22 @@ public extension Item {
         }
 
         var headers: [String: String]?
-        if current.requiresSourceVerificationForMutation {
-            guard let etag = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask) else {
+        let isFailedEdit = current.status == Status.uploadError.rawValue
+        let requiresVerification = current.requiresSourceVerificationForMutation
+        if requiresVerification {
+            let source = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask)
+            guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
+            if isFailedEdit,
+               !trashing,
+               !isTrashbinPurge,
+               !current.directory,
+               source.error.isNotFoundError
+            {
+                return discardLocalEdit()
+            }
+            guard let etag = source.etag else {
                 signalUploadReconciliation(for: domain)
-                return CocoaError(Task.isCancelled ? .userCancelled : .fileWriteUnknown)
+                return CocoaError(.fileWriteUnknown)
             }
             headers = ["If-Match": "\"\(etag)\""]
         }
@@ -205,7 +221,7 @@ public extension Item {
         )
 
         guard error == .success else {
-            if current.requiresSourceVerificationForMutation, error.isNotFoundError || error.isPreconditionFailedError {
+            if requiresVerification, error.isNotFoundError || error.isPreconditionFailedError {
                 signalUploadReconciliation(for: domain)
                 return CocoaError(.fileWriteUnknown)
             }
