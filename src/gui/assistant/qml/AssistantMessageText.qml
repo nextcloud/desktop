@@ -59,11 +59,9 @@ Item {
         TextEdit {
             id: messageText
             objectName: "assistantMessageText"
-            width: viewport.width
-            containmentMask: Item {
-                width: viewport.contentWidth
-                height: messageText.height
-            }
+            // Extend the editor over the visible code while keeping the wrapping width fixed.
+            rightPadding: Math.max(0, viewport.contentX)
+            width: viewport.width + rightPadding
             height: implicitHeight
             text: root.text
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
