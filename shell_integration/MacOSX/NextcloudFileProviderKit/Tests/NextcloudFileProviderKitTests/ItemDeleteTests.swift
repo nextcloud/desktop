@@ -144,6 +144,45 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemIdentifier)?.deleted, true)
     }
 
+    func testDeleteAfterAbandonedUploadRetriesWhenTheVerifiedServerVersionChanges() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let remoteItem = MockRemoteItem(
+            identifier: "abandoned-edit",
+            versionIdentifier: "first-server-version",
+            name: "abandoned.txt",
+            remotePath: Self.account.davFilesUrl + "/abandoned.txt",
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        remoteItem.parent = rootItem
+        rootItem.children = [remoteItem]
+        let metadata = remoteItem.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(metadata)
+        let abandoned = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(metadata, status: .uploading))
+        let item = Item(
+            metadata: abandoned,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+
+        remoteInterface.deleteCallHandler = { remoteItem.versionIdentifier = "later-server-version" }
+        let error = await item.delete(dbManager: Self.dbManager)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+        XCTAssertEqual(remoteInterface.lastDeleteIfMatchHeader, "\"first-server-version\"")
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: metadata.ocId), abandoned)
+        XCTAssertTrue(rootItem.children.contains { $0 === remoteItem })
+
+        remoteInterface.deleteCallHandler = nil
+        let retryError = await item.delete(dbManager: Self.dbManager)
+        XCTAssertNil(retryError)
+        XCTAssertEqual(remoteInterface.lastDeleteIfMatchHeader, "\"later-server-version\"")
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: metadata.ocId)?.deleted, true)
+    }
+
     func testDeleteTreatsMissingFileAsSuccess() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")

@@ -137,12 +137,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
         try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 2)
+        XCTAssertEqual(observer.items.count, 1)
 
-        let retrievedRootItem = try XCTUnwrap(observer.items.first)
-        XCTAssertEqual(retrievedRootItem.itemIdentifier.rawValue, rootItem.identifier)
-
-        let retrievedFolderItem = try XCTUnwrap(observer.items.last)
+        let retrievedFolderItem = try XCTUnwrap(observer.items.first)
         XCTAssertEqual(retrievedFolderItem.itemIdentifier.rawValue, remoteFolder.identifier)
         XCTAssertEqual(retrievedFolderItem.filename, remoteFolder.name)
         XCTAssertEqual(retrievedFolderItem.parentItemIdentifier.rawValue, rootItem.identifier)
@@ -897,7 +894,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
         try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 3)
+        XCTAssertEqual(observer.items.count, 2)
 
         // A pass of enumerating a target should update the target too. Let's check.
         let dbFolderMetadata = try XCTUnwrap(
@@ -968,9 +965,10 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         try await observer.enumerateItems()
         XCTAssertNil(observer.error)
 
-        let handedFolder = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteFolder.identifier }) as? Item)
-        XCTAssertTrue(handedFolder.metadata.keepDownloaded)
-        XCTAssertTrue(handedFolder.metadata.visitedDirectory)
+        XCTAssertFalse(observer.items.contains { $0.itemIdentifier.rawValue == remoteFolder.identifier })
+        let storedFolder = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
+        XCTAssertTrue(storedFolder.keepDownloaded)
+        XCTAssertTrue(storedFolder.visitedDirectory)
 
         let handedItemA = try XCTUnwrap(observer.items.first(where: { $0.itemIdentifier.rawValue == remoteItemA.identifier }) as? Item)
         XCTAssertTrue(handedItemA.metadata.keepDownloaded)
@@ -1017,6 +1015,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(handedItemB.metadata.keepDownloaded)
         XCTAssertNil(handedItemB.metadata.lockToken, "A token held at the old path does not follow the rename.")
         XCTAssertEqual(handedItemB.metadata.status, Status.downloadError.rawValue)
+        let storedItemB = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItemB.identifier))
+        XCTAssertEqual(storedItemB.fileName, failedItemB.fileName)
+        XCTAssertEqual(storedItemB.etag, failedItemB.etag)
     }
 
     ///
@@ -1157,9 +1158,10 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
         try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 3)
+        XCTAssertEqual(observer.items.count, 2)
 
-        for ocId in [remoteFolder.identifier, remoteItemA.identifier, remoteItemB.identifier] {
+        XCTAssertNil(Self.dbManager.revisionsForTesting(ocId: remoteFolder.identifier)?.reported)
+        for ocId in [remoteItemA.identifier, remoteItemB.identifier] {
             XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: ocId), "\(ocId) was handed over as stored, so it is marked before the observer took the page.")
         }
     }
@@ -1206,7 +1208,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let observer = MockEnumerationObserver(enumerator: enumerator)
         enumerator.invalidate()
         try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 3)
+        XCTAssertEqual(observer.items.count, 2)
 
         for ocId in [remoteFolder.identifier, remoteItemA.identifier, remoteItemB.identifier] {
             XCTAssertNil(Self.dbManager.revisionsForTesting(ocId: ocId)?.reported, "\(ocId) must stay pending.")
@@ -1348,10 +1350,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let pageObserver = MockEnumerationObserver(enumerator: folderEnumerator)
         try await pageObserver.enumerateItems()
-        XCTAssertEqual(pageObserver.items.count, 3)
-        for ocId in [remoteFolder.identifier, remoteItemA.identifier, remoteItemB.identifier] {
+        XCTAssertEqual(Set(pageObserver.items.map(\.itemIdentifier.rawValue)), [remoteItemA.identifier, remoteItemB.identifier])
+        for ocId in [remoteItemA.identifier, remoteItemB.identifier] {
             XCTAssertTrue(Self.dbManager.isReportedForTesting(ocId: ocId), "\(ocId) was handed over.")
         }
+        XCTAssertFalse(Self.dbManager.isReportedForTesting(ocId: remoteFolder.identifier))
 
         let workingSet = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
@@ -1363,7 +1366,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let quiet = MockChangeObserver(enumerator: workingSet)
         try await quiet.enumerateChanges(from: anchor)
         XCTAssertNil(quiet.error)
-        XCTAssertEqual(quiet.changedItems.map(\.itemIdentifier.rawValue), [], "The system already has the whole page.")
+        XCTAssertEqual(quiet.changedItems.map(\.itemIdentifier.rawValue), [remoteFolder.identifier], "The system already has the folder's children.")
         XCTAssertEqual(quiet.deletedItemIdentifiers, [])
 
         remoteItemA.changeVersion(to: "CHANGED")
@@ -2179,16 +2182,20 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
         try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 2)
-        XCTAssertFalse(
-            observer.items.contains(where: { $0.itemIdentifier.rawValue == "lock-file" })
-        )
+        XCTAssertEqual(observer.items.map(\.itemIdentifier.rawValue), [remoteFolder.identifier])
     }
 
     /// Tests situation where we are enumerating files and we can no longer find the parent item
     /// in the database. So we need to simulate a situation where this takes place.
     func testCorrectEnumerateFileWithMissingParentInDb() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+
+        let folderPath = remoteFolder.remotePath
+        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            if path == folderPath {
+                XCTAssertEqual(depth, .target)
+            }
+        }
 
         var itemAMetadata = remoteItemA.toItemMetadata(account: Self.account)
         itemAMetadata.etag = "OLD"
@@ -2245,7 +2252,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             let childItem = MockRemoteItem(
                 identifier: "folderChild\(i)",
                 name: "folderChild\(i).txt",
-                remotePath: Self.account.davFilesUrl + "folder/folderChild\(i).txt",
+                remotePath: remoteFolder.remotePath + "/folderChild\(i).txt",
                 directory: i % 5 == 0,
                 account: Self.account.ncKitAccount,
                 username: Self.account.username,
@@ -2257,6 +2264,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         }
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 33"##)
+        remoteInterface.omitsTokenOnFollowUpPages = true
 
         let oldEtag = "OLD"
         var folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
@@ -2275,19 +2284,19 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
         let observer = MockEnumerationObserver(enumerator: enumerator)
         try await observer.enumerateItems()
-        XCTAssertEqual(observer.items.count, 22)
+        XCTAssertEqual(observer.items.count, 21)
 
         for item in observer.items {
             XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue))
         }
         XCTAssertEqual(
-            observer.items.count(where: { $0.contentType?.conforms(to: .folder) ?? false }),
-            6
+            observer.items.count(where: { ($0 as? Item)?.metadata.directory == true }),
+            5
         )
-        XCTAssertTrue(observer.items.last?.contentType?.conforms(to: .folder) ?? false)
+        XCTAssertEqual((observer.items.last as? Item)?.metadata.directory, true)
 
         XCTAssertEqual(observer.observedPages.first, NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
-        // XCTAssertEqual(observer.observedPages.count, 5)
+        XCTAssertEqual(observer.observedPages.count, 5)
     }
 
     func testEmptyFolderPaginatedEnumeration() async throws {
@@ -2300,6 +2309,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
 
         // Enable pagination in MockRemoteInterface to ensure the pagination path is taken
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 33"##)
+        remoteInterface.omitsTokenOnFollowUpPages = true
 
         // 2. Create enumerator for the empty folder with a specific pageSize.
         let enumerator = try Enumerator(
@@ -2316,11 +2327,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         try await observer.enumerateItems()
 
         // 4. Assertions.
-        // When enumerating a folder (even an empty one) with depth .targetAndDirectChildren,
-        // the folder item itself should be returned.
-        XCTAssertEqual(observer.items.count, 1, "Should enumerate nothing.")
+        XCTAssertTrue(observer.items.isEmpty)
 
-        // For an empty folder, there's only one "page" of results (the folder itself).
+        // The server lists the folder itself, so only one page is needed.
         XCTAssertEqual(observer.observedPages.count, 1, "Should be one page call for an empty folder.")
 
         // Verify the folder's metadata in the database is up-to-date.
@@ -2381,12 +2390,8 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         try await observer.enumerateItems()
 
         // 4. Assertions.
-        // Expected items: 1 (folder itself) + 3 children = 3 items.
-        XCTAssertEqual(observer.items.count, 4, "Should enumerate the folder and 3 children.")
-        XCTAssertTrue(
-            observer.items.contains(where: { $0.itemIdentifier.rawValue == remoteFolder.identifier }),
-            "Folder itself should be enumerated."
-        )
+        XCTAssertEqual(observer.items.count, 3, "Should enumerate the three children.")
+        XCTAssertFalse(observer.items.contains { $0.itemIdentifier.rawValue == remoteFolder.identifier })
         for i in 0 ..< 3 {
             XCTAssertTrue(
                 observer.items.contains(where: { $0.itemIdentifier.rawValue == "fewItems-child\(i)" }),
@@ -2638,8 +2643,11 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             25,
             "Pagination should enumerate every child for NC31+"
         )
-        // The folder itself heads the first page, so 26 entries at five per page are six requests, each carrying the token the previous page issued.
-        XCTAssertEqual(remoteInterface.readOperationCount, 6, "Every page is one request with the server's token; the mock refuses any other token.")
+        // The folder heads the first page, so 26 entries at five per page are six pages.
+        let pageCount = remoteInterface.paginatedReadTokens.count
+        XCTAssertEqual(pageCount, 6)
+        // The server lists from a fresh snapshot on each continuation, requiring an identity check.
+        XCTAssertEqual(remoteInterface.readOperationCount, pageCount + (pageCount - 1))
         XCTAssertEqual(observer.observedPages.count, 6)
 
         // Verify all items are in database
@@ -2743,7 +2751,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         // With pagination disabled, all items should still be enumerated (in single request)
         XCTAssertEqual(
             observer.items.count,
-            11, // folder + 10 children
+            10,
             "Non-paginated enumeration should work for older servers"
         )
 
@@ -3295,6 +3303,60 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             previousTotal = total
         }
         XCTAssertEqual(observer.finishes.last?.moreComing, false)
+    }
+
+    func testContainerChangesReportThePreviousNameOwnerBeforeTheRelocatedPendingEdit() async throws {
+        try await assertContainerChangesReportNameOwnersBeforeRelocatingThePendingEdit(chainedMoves: false)
+    }
+
+    func testContainerChangesReportChainedNameOwnersBeforeTheRelocatedPendingEdit() async throws {
+        try await assertContainerChangesReportNameOwnersBeforeRelocatingThePendingEdit(chainedMoves: true)
+    }
+
+    private func assertContainerChangesReportNameOwnersBeforeRelocatingThePendingEdit(chainedMoves: Bool) async throws {
+        let pendingID = remoteItemA.identifier
+        let previousOwnerID = remoteItemB.identifier
+        let reusedName = remoteItemB.name
+        let previousOwnerDestination = "renamed-to-a-much-longer-filename.txt"
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+        Self.dbManager.addItemMetadata(remoteItemB.toItemMetadata(account: Self.account))
+        var pending = remoteItemA.toItemMetadata(account: Self.account)
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        pending.uploaded = false
+        Self.dbManager.addItemMetadata(pending)
+
+        var expectedIDs = [previousOwnerID, pendingID]
+        var expectedNames = [previousOwnerDestination, reusedName]
+        if chainedMoves {
+            let firstDestination = "renamed-to-an-even-longer-filename-than-the-next-file.txt"
+            remoteItemC.move(to: remoteFolder, renamingTo: previousOwnerDestination)
+            Self.dbManager.addItemMetadata(remoteItemC.toItemMetadata(account: Self.account))
+            remoteItemC.move(to: remoteFolder, renamingTo: firstDestination)
+            expectedIDs.insert(remoteItemC.identifier, at: 0)
+            expectedNames.insert(firstDestination, at: 0)
+        }
+        remoteItemB.move(to: remoteFolder, renamingTo: previousOwnerDestination)
+        remoteItemA.move(to: remoteFolder, renamingTo: reusedName)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: enumerator)
+        observer.suggestedBatchSize = 1
+        try await observer.enumerateChanges()
+
+        let updates = observer.changedItems.filter { item in
+            expectedIDs.contains(item.itemIdentifier.rawValue)
+        }
+        XCTAssertEqual(updates.map(\.itemIdentifier.rawValue), expectedIDs)
+        XCTAssertEqual(updates.map(\.filename), expectedNames)
+        XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
+        XCTAssertEqual(observer.reportedCountsAtFinish, observer.changedItems.indices.map { $0 + 1 })
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: pendingID)?.status, Status.uploadError.rawValue)
     }
 
     func testWorkingSetChangesBatchMixingUpdatesAndDeletions() async throws {

@@ -12,6 +12,21 @@ struct EnumeratorPageResponse: Codable {
     var startedAt: Date?
     /// The directory's state, etag and permissions, as its first page reported it. Carried through the pages, so the last one records the directory as reconciled at the state its pages came from, not at whatever another listing stored meanwhile.
     var remoteState: String?
+    var generation: UUID?
+    var hasDeferredRemoteChanges: Bool?
+    var conflictCopyListingStartedAt: Date?
+    /// The last ID delivered in the local pages preceding the first DAV page.
+    var conflictCopiesAfter: String?
+    var conflictCopyScope: Data?
+
+    init(conflictCopiesAfter: String?, scope: Data, listingStartedAt: Date, generation: UUID) {
+        token = nil
+        index = 0
+        self.conflictCopiesAfter = conflictCopiesAfter
+        conflictCopyScope = scope
+        conflictCopyListingStartedAt = listingStartedAt
+        self.generation = generation
+    }
 
     /// `fallbackToken`: the server answers follow-up pages from its cache without re-sending the token header.
     init?(nkResponseData: AFDataResponse<Data>?, index: Int, fallbackToken: String? = nil, log _: any FileProviderLogging) {

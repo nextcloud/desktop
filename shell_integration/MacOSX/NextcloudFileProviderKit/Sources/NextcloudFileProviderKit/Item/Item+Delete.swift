@@ -16,6 +16,27 @@ public extension Item {
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager
     ) async -> Error? {
+        let ocId = itemIdentifier.rawValue
+        guard dbManager.beginItemModification(ocId: ocId) else {
+            return metadata.isPendingConflictCopy ? NSFileProviderError(.cannotSynchronize) : CocoaError(.fileWriteUnknown)
+        }
+        defer { dbManager.endItemModification(ocId: ocId) }
+        return await deleteWhileModifying(
+            trashing: trashing,
+            options: options,
+            domain: domain,
+            ignoredFiles: ignoredFiles,
+            dbManager: dbManager
+        )
+    }
+
+    internal func deleteWhileModifying(
+        trashing: Bool,
+        options: NSFileProviderDeleteItemOptions = [.recursive],
+        domain: NSFileProviderDomain?,
+        ignoredFiles: IgnoredFilesMatcher? = nil,
+        dbManager: FilesDatabaseManager
+    ) async -> Error? {
         // `childItemCount` is nil both for a file and for a directory nobody has enumerated, so
         // a directory whose contents are unknown must not be treated as empty here.
         let isEmptyDirOrIsFile = !metadata.directory || childItemCount == 0
@@ -38,6 +59,47 @@ public extension Item {
         }
 
         let ocId = itemIdentifier.rawValue
+        guard let current = dbManager.itemMetadata(ocId: ocId) else {
+            return NSFileProviderError(.cannotSynchronize)
+        }
+        if current.deleted, !current.isAtHoldingPath {
+            return nil
+        }
+        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
+            if let domain {
+                NSFileProviderManager(for: domain)?.register(
+                    task,
+                    forItemWithIdentifier: self.itemIdentifier,
+                    completionHandler: { _ in }
+                )
+            }
+        }
+        if current.isPendingConflictCopy || current.status == Status.uploadAwaitingReconciliation.rawValue {
+            guard !trashing else { return CocoaError(.fileWriteUnknown) }
+            if !current.isPendingConflictCopy {
+                guard !current.directory,
+                      !current.isAtHoldingPath,
+                      current.hasSameLocation(as: metadata)
+                else { return CocoaError(.fileWriteUnknown) }
+
+                let source = await NetworkOperationCancellation(log: logger.log).run(progress: Progress()) { [self] cancellation in
+                    await readSourceFile(at: current.remotePath(), cancellation: cancellation, taskHandler: registerTask)
+                }
+                guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
+                guard source.error.isNotFoundError else { return CocoaError(.fileWriteUnknown) }
+            }
+
+            do {
+                try dbManager.discardPendingUploadWhileModifying(current)
+                deletionCompleted = true
+                signalUploadReconciliation(for: domain)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        guard current.hasSameLocation(as: metadata) else { return CocoaError(.fileWriteUnknown) }
+
         let relativePath = account.filesRootRelativePath(for: metadata.remotePath())
         let isExcluded = relativePath.map { ignoredFiles?.isExcluded($0) ?? false } ?? false
 
@@ -127,22 +189,26 @@ public extension Item {
             }
         }
 
+        var headers: [String: String]?
+        if current.requiresSourceVerificationForMutation {
+            guard let etag = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask) else {
+                signalUploadReconciliation(for: domain)
+                return CocoaError(Task.isCancelled ? .userCancelled : .fileWriteUnknown)
+            }
+            headers = ["If-Match": "\"\(etag)\""]
+        }
         let (_, _, error) = await remoteInterface.delete(
             remotePath: serverFileNameUrl,
             account: account,
-            options: .init(),
-            taskHandler: { task in
-                if let domain {
-                    NSFileProviderManager(for: domain)?.register(
-                        task,
-                        forItemWithIdentifier: self.itemIdentifier,
-                        completionHandler: { _ in }
-                    )
-                }
-            }
+            options: .init(customHeader: headers),
+            taskHandler: registerTask
         )
 
         guard error == .success else {
+            if current.requiresSourceVerificationForMutation, error.isNotFoundError || error.isPreconditionFailedError {
+                signalUploadReconciliation(for: domain)
+                return CocoaError(.fileWriteUnknown)
+            }
             // Treat 404s as success unless a trash purge used an unresolved fallback path.
             // That path may be stale when the server renamed a colliding trash entry.
             let canTreatMissingItemAsSuccess = !isTrashbinPurge || usedAuthoritativeTrashbinPath

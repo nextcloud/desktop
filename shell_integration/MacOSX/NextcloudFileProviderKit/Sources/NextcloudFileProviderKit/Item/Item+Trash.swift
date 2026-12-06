@@ -15,7 +15,7 @@ extension Item {
     ) async -> (Item, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
 
-        let deleteError = await modifiedItem.delete(trashing: true, domain: domain, dbManager: dbManager)
+        let deleteError = await modifiedItem.deleteWhileModifying(trashing: true, domain: domain, dbManager: dbManager)
 
         guard deleteError == nil else {
             logger.error("Error attempting to move item into trash.", [.name: modifiedItem.filename, .error: deleteError])

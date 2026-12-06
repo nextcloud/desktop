@@ -266,7 +266,7 @@ extension DatabaseTestSuites {
             let observer = MockEnumerationObserver(enumerator: enumerator)
             try await observer.enumerateItems()
 
-            #expect(observer.items.map(\.itemIdentifier.rawValue).sorted() == [file.identifier, folder.identifier], "The page is still handed over.")
+            #expect(observer.items.map(\.itemIdentifier.rawValue) == [file.identifier], "The child is still handed over.")
             for ocId in [folder.identifier, file.identifier] {
                 #expect(manager.revisionsForTesting(ocId: ocId)?.reported == nil, "\(ocId) must stay pending.")
             }
