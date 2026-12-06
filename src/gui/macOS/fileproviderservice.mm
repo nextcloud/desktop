@@ -83,6 +83,21 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, domainId));
 }
 
+- (void)presentLegacySharing:(NSDictionary<NSString *, NSString *> *)item forDomainIdentifier:(NSString *)domainIdentifier
+{
+    auto details = QVariantMap{};
+    for (NSString *key in item) {
+        details.insert(QString::fromNSString(key), QString::fromNSString(item[key]));
+    }
+    const auto domain = QString::fromNSString(domainIdentifier);
+    QMetaObject::invokeMethod(
+        _service,
+        [service = _service, details, domain] {
+            Q_EMIT service->showLegacySharingDialog(details, domain);
+        },
+        Qt::QueuedConnection);
+}
+
 - (void)openItemInBrowser:(NSString *)fileId
            remoteItemPath:(NSString *)remoteItemPath
       forDomainIdentifier:(NSString *)domainIdentifier

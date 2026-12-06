@@ -160,6 +160,7 @@ Q_SIGNALS:
 
 public Q_SLOTS:
     void setAccountState(OCC::AccountState *accountState);
+    void setProviderItem(const QVariantMap &item);
     void setLocalPath(const QString &localPath);
 
     void createNewLinkShare() const;
@@ -195,6 +196,7 @@ public Q_SLOTS:
 
 private Q_SLOTS:
     void resetData();
+    bool loadSyncFolderData();
     void updateData();
     void initShareManager();
     void handlePlaceholderLinkShare();
@@ -242,6 +244,7 @@ private:
     QPointer<AccountState> _accountState;
     QPointer<Folder> _synchronizationFolder;
 
+    QVariantMap _providerItem;
     QString _localPath;
     QString _sharePath;
     SharePermissions _maxSharingPermissions;

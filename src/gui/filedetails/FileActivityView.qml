@@ -15,6 +15,7 @@ import "../activity/qml"
 ActivityList {
     id: root
 
+    property alias providerFileId: activityListModel.providerFileId
     property alias localPath: activityListModel.localPath
     property alias accountState: activityListModel.accountState
 

@@ -153,6 +153,83 @@ private Q_SLOTS:
         QVERIFY(Systray::instance()->trayEngine());
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void providerSharingOpensCombinedWindowWithoutSyncFolder()
+    {
+        FakeFolder fakeFolder{FileInfo { }};
+        const auto manager = AccountManager::instance();
+        const auto domain = u"test-provider-domain"_s;
+        fakeFolder.account()->setFileProviderDomainIdentifier(domain);
+        fakeFolder.account()->setCapabilities({{ u"files_sharing"_s, QVariantMap { { u"api_enabled"_s, true } } }});
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        const auto localPath = fakeFolder.localPath() + u"online-only.pdf"_s;
+        const auto item = QVariantMap{
+            {u"localPath"_s, localPath},
+            {u"remotePath"_s, u"/Team/online-only.pdf"_s},
+            {u"fileId"_s, u"4294967297"_s},
+            {u"directory"_s, u"false"_s},
+            {u"size"_s, u"1234"_s},
+            {u"modified"_s, QDateTime::currentSecsSinceEpoch()},
+            {u"status"_s, u"synced"_s},
+        };
+        const auto tray = Systray::instance();
+        tray->slotShowFileProviderLegacySharingDialog(item, u"missing"_s);
+        QVERIFY(!visibleFileDetailsWindow(localPath));
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        const auto window = visibleFileDetailsWindow(localPath);
+        QVERIFY(window);
+        QVERIFY(window->title().contains(u"online-only.pdf"_s));
+        const auto content = window->contentItem();
+        const auto sharing = findItem(content, u"fileDetailsSharingTab"_s);
+        const auto activity = findItem(content, u"fileDetailsActivityTab"_s);
+        QVERIFY(sharing && activity);
+        QVERIFY(sharing->property("checked").toBool());
+        const auto thumbnail = findItem(content, u"fileDetailsThumbnailImage"_s);
+        QVERIFY(thumbnail);
+        QVERIFY(thumbnail->property("source").toUrl().path().endsWith(u"/4294967297"_s));
+        QVERIFY(QMetaObject::invokeMethod(activity, "clicked"));
+        QVERIFY(activity->property("checked").toBool());
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        QCOMPARE(visibleFileDetailsWindow(localPath), window);
+        QVERIFY(sharing->property("checked").toBool());
+
+        auto replacement = item;
+        replacement.insert(u"fileId"_s, u"43"_s);
+        tray->slotShowFileProviderLegacySharingDialog(replacement, domain);
+        const auto updated = visibleFileDetailsWindow(localPath);
+        QVERIFY(updated && updated != window);
+        const auto newThumbnail = findItem(updated->contentItem(), u"fileDetailsThumbnailImage"_s);
+        QVERIFY(newThumbnail);
+        QVERIFY(newThumbnail->property("source").toUrl().path().endsWith(u"/43"_s));
+    }
+#endif
+
+    void providerActivityUsesServerFileId()
+    {
+        QUrl activityRequest;
+        FakeFolder fakeFolder{FileInfo{}};
+        fakeFolder.account()->setCapabilities({{u"activity"_s, QVariantMap{}}});
+        fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            if (request.url().path().endsWith(u"/activity/filter"_s)) {
+                activityRequest = request.url();
+            }
+            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+        });
+        FileActivityListModel model;
+        model.setAccountState(&fakeFolder.accountState());
+        QVERIFY(model.setProperty("providerFileId", u"invalid"_s));
+        QVERIFY(activityRequest.isEmpty());
+        QVERIFY(model.setProperty("providerFileId", u"4294967297"_s));
+        QTRY_VERIFY(!activityRequest.isEmpty());
+        const auto query = QUrlQuery(activityRequest);
+        QCOMPARE(query.queryItemValue(u"object_type"_s), u"files"_s);
+        QCOMPARE(query.queryItemValue(u"object_id"_s), u"4294967297"_s);
+    }
+
     void titleNamesTheFile()
     {
         FakeFolder fakeFolder{FileInfo{}};
@@ -343,6 +420,8 @@ private Q_SLOTS:
         const auto page = findItem(contentItem, u"fileDetailsPage"_s);
         QVERIFY(page);
 #ifdef Q_OS_MACOS
+        QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::ExpandedClientAreaHint));
+        QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::NoTitleBarBackgroundHint));
         constexpr auto expectedBackgroundRole = QPalette::Window;
 #else
         constexpr auto expectedBackgroundRole = QPalette::Base;

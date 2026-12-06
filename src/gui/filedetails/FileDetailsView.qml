@@ -15,6 +15,7 @@ StackView {
 
     signal closeButtonClicked
 
+    property alias providerItem: fileDetailsPage.providerItem
     property alias accountState: fileDetailsPage.accountState
     property alias localPath: fileDetailsPage.localPath
     property alias showCloseButton: fileDetailsPage.showCloseButton

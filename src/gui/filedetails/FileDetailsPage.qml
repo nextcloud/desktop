@@ -19,6 +19,7 @@ Page {
     signal closeButtonClicked
 
     property var accountState: ({})
+    property var providerItem: null
     property string localPath: ""
 
     // We want the SwipeView to "spill" over the edges of the window to really
@@ -37,7 +38,12 @@ Page {
 
     property FileDetails fileDetails: FileDetails {
         id: fileDetails
-        localPath: root.localPath
+        localPath: root.providerItem ? "" : root.localPath
+        Component.onCompleted: {
+            if (root.providerItem) {
+                setProviderItem(root.accountState, root.providerItem)
+            }
+        }
     }
 
     Connections {
@@ -151,7 +157,7 @@ Page {
                     Layout.fillWidth: true
                     Layout.topMargin: Style.extraSmallSpacing
 
-                    visible: tagRepeater.fileTagModel.totalTags > 0
+                    visible: overflowTag.totalFileTags > 0
 
                     Repeater {
                         id: tagRepeater
@@ -168,14 +174,18 @@ Page {
                             text: model.display
                         }
 
-                        Component.onCompleted: fileTagModel.maxTags = 3
+                        onFileTagModelChanged: {
+                            if (fileTagModel) {
+                                fileTagModel.maxTags = maxTags
+                            }
+                        }
                     }
 
                     FileTag {
                         id: overflowTag
 
-                        readonly property int totalFileTags: tagRepeater.fileTagModel.totalTags
-                        readonly property int maxFileTags: tagRepeater.fileTagModel.maxTags
+                        readonly property int totalFileTags: tagRepeater.fileTagModel?.totalTags ?? 0
+                        readonly property int maxFileTags: tagRepeater.maxTags
 
                         visible: totalFileTags > maxFileTags
                         text: "+" + String(totalFileTags - maxFileTags)
@@ -187,7 +197,7 @@ Page {
                         ToolTip {
                             popupType: Qt.platform.os === "windows" ? Popup.Item : Popup.Native
                             visible: hoverHandler.hovered
-                            text: tagRepeater.fileTagModel.overflowTagsString
+                            text: tagRepeater.fileTagModel?.overflowTagsString ?? ""
                         }
                     }
                 }
@@ -262,7 +272,8 @@ Page {
             systemListStyle: true
 
             accountState: root.accountState
-            localPath: root.localPath
+            providerFileId: root.providerItem ? root.providerItem.fileId : ""
+            localPath: root.providerItem ? "" : root.localPath
             iconSize: root.iconSize
         }
 
@@ -281,6 +292,7 @@ Page {
                 anchors.fill: parent
 
                 accountState: root.accountState
+                providerItem: root.providerItem
                 localPath: root.localPath
                 fileDetails: root.fileDetails
                 horizontalPadding: root.intendedPadding

@@ -16,6 +16,7 @@ import "../"
 ColumnLayout {
     id: root
 
+    property var providerItem: null
     property string localPath: ""
     property var accountState: ({})
     property FileDetails fileDetails: FileDetails {}
@@ -38,7 +39,12 @@ ColumnLayout {
 
     readonly property ShareModel shareModel: ShareModel {
         accountState: root.accountState
-        localPath: root.localPath
+        localPath: root.providerItem ? "" : root.localPath
+        Component.onCompleted: {
+            if (root.providerItem) {
+                setProviderItem(root.providerItem)
+            }
+        }
 
         onSharesChanged: root.waitingForSharesToChange = false
 
@@ -283,6 +289,12 @@ ColumnLayout {
         }
     }
 
+    NCBusyIndicator {
+        Layout.alignment: Qt.AlignCenter
+        running: root.providerItem !== null && shareModel.fetchOngoing && !root.sharingPossible
+        visible: running
+    }
+
     Loader {
         id: sharingNotPossibleView
 
@@ -291,7 +303,8 @@ ColumnLayout {
         Layout.leftMargin: root.horizontalPadding
         Layout.rightMargin: root.horizontalPadding
 
-        active: !root.sharingPossible
+        active: !root.sharingPossible && !(root.providerItem && shareModel.fetchOngoing)
+        visible: active
 
         sourceComponent: Column {
             anchors.left: parent.left

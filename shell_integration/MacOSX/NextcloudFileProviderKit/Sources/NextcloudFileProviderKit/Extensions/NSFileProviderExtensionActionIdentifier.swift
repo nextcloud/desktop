@@ -11,6 +11,10 @@ extension NSFileProviderExtensionActionIdentifier {
         "com.nextcloud.desktopclient.FileProviderExt."
     }
 
+    static var share: NSFileProviderExtensionActionIdentifier {
+        NSFileProviderExtensionActionIdentifier("\(prefix)ShareAction")
+    }
+
     ///
     /// Custom action to copy the selected item's Nextcloud internal link to the user's pasteboard.
     ///
