@@ -26,6 +26,8 @@ static const auto secureFileDropPlaceholderLinkShareId = QStringLiteral("__secur
 
 }
 
+using namespace Qt::StringLiterals;
+
 namespace OCC
 {
 Q_LOGGING_CATEGORY(lcShareModel, "com.nextcloud.sharemodel")
@@ -227,26 +229,20 @@ void ShareModel::resetData()
     endResetModel();
 }
 
-void ShareModel::updateData()
+void ShareModel::setProviderItem(const QVariantMap &item)
 {
-    resetData();
+    _providerItem = item;
+    setLocalPath(item.value(u"localPath"_s).toString());
+}
 
-    if (_localPath.isEmpty() || !_accountState || _accountState->account().isNull()) {
-        qCWarning(lcShareModel) << "Not updating share model data. Local path is:" << _localPath << "Is account state null:" << !_accountState;
-        return;
-    }
-
-    if (!sharingEnabled()) {
-        qCWarning(lcShareModel) << "Server does not support sharing";
-        return;
-    }
-
+bool ShareModel::loadSyncFolderData()
+{
     _synchronizationFolder = FolderMan::instance()->folderForPath(_localPath);
 
     if (!_synchronizationFolder) {
         qCWarning(lcShareModel) << "Could not update share model data for" << _localPath << "no responsible folder found";
         resetData();
-        return;
+        return false;
     }
 
     qCDebug(lcShareModel) << "Updating share model data now.";
@@ -292,6 +288,33 @@ void ShareModel::updateData()
         Q_EMIT isShareDisabledEncryptedFolderChanged();
     }
 
+    return true;
+}
+
+void ShareModel::updateData()
+{
+    resetData();
+
+    if (_localPath.isEmpty() || !_accountState || _accountState->account().isNull()) {
+        qCWarning(lcShareModel) << "Not updating share model data. Local path is:" << _localPath << "Is account state null:" << !_accountState;
+        return;
+    }
+
+    if (!sharingEnabled()) {
+        qCWarning(lcShareModel) << "Server does not support sharing";
+        return;
+    }
+
+    if (!_providerItem.isEmpty()) {
+        _sharePath = _providerItem.value(u"remotePath"_s).toString();
+        _numericFileId = _providerItem.value(u"fileId"_s).toByteArray();
+        _sharedItemType = _providerItem.value(u"directory"_s).toBool() ? SharedItemType::SharedItemTypeFolder : SharedItemType::SharedItemTypeFile;
+        // The server's share-permissions response authorizes sharing without a classic journal.
+        Q_EMIT sharePermissionsChanged();
+    } else if (!loadSyncFolderData()) {
+        return;
+    }
+
     // Will get added when shares are fetched if no link shares are fetched
     _placeholderLinkShare.reset(new Share(_accountState->account(),
                                           placeholderLinkShareId,
@@ -335,7 +358,9 @@ void ShareModel::updateData()
     Q_EMIT fetchOngoingChanged();
     job->start();
 
-    initShareManager();
+    if (_providerItem.isEmpty()) {
+        initShareManager();
+    }
 }
 
 void ShareModel::initShareManager()
@@ -445,6 +470,11 @@ void ShareModel::slotPropfindReceived(const QVariantMap &result)
 {
     _fetchOngoing = false;
     Q_EMIT fetchOngoingChanged();
+
+    if (!_providerItem.isEmpty() && result.value(u"fileid"_s).toLongLong() != _numericFileId.toLongLong()) {
+        Q_EMIT serverError(409, tr("The file has changed. Reopen sharing from Finder."));
+        return;
+    }
 
     const QVariant receivedPermissions = result["share-permissions"];
     if (!receivedPermissions.toString().isEmpty()) {

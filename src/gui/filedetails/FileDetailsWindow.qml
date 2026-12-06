@@ -15,6 +15,7 @@ ApplicationWindow {
     id: root
 
     property var accountState
+    property var providerItem: null
     property string localPath: ""
 
     LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
@@ -37,6 +38,7 @@ ApplicationWindow {
         id: fileDetailsPage
         anchors.fill: parent
         accountState: root.accountState
+        providerItem: root.providerItem
         localPath: root.localPath
     }
 }

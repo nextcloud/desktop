@@ -184,8 +184,9 @@ public Q_SLOTS:
      * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
      */
     void slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
+    void slotShowFileProviderLegacySharingDialog(const QVariantMap &item, const QString &domainIdentifier);
 
-    #endif
+#endif
 
     void presentShareViewInTray(const QString &localPath);
     void presentFileActionsViewInSystray(const QString &localPath);
@@ -202,6 +203,7 @@ private:
     Systray();
 
     void setupContextMenu();
+    void showFileDetailsWindow(AccountState *accountState, const QString &localPath, FileDetailsPage page, const QVariantMap &providerItem = {});
     void createFileDetailsDialog(const QString &localPath, FileDetailsPage page, const QString &fileId = {});
 
     /**

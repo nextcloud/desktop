@@ -777,7 +777,7 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testShareActionActivationRequiresSingleSelection() {
-        // Cross-check the activation rule from `FileProviderUIExt/Info.plist` so the
+        // Cross-check the activation rule from `FileProviderExt/Info.plist` so the
         // share action is not offered when Finder passes more than one item.
         let activationPredicate = NSPredicate(
             format: "fileproviderItems.@count == 1 && SUBQUERY ( fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo.displayShare == true ).@count == 1"
