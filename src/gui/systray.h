@@ -209,6 +209,7 @@ public Q_SLOTS:
                                                   const QString &localPath,
                                                   const QString &remoteItemPath,
                                                   const QString &fileProviderDomainIdentifier);
+    void slotShowFileProviderLegacySharingDialog(const QVariantMap &item, const QString &domainIdentifier);
 
 #endif
 
@@ -229,6 +230,7 @@ private:
 #ifndef Q_OS_MACOS
     void setupContextMenu();
 #endif
+    void showFileDetailsWindow(AccountState *accountState, const QString &localPath, FileDetailsPage page, const QVariantMap &providerItem = {});
     void createFileDetailsDialog(const QString &localPath, FileDetailsPage page, const QString &fileId = {});
 
     /**

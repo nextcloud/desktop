@@ -145,7 +145,12 @@ private Q_SLOTS:
         const auto tray = Systray::instance();
 
         tray->createShareDialog(localPath);
-        QCOMPARE(visibleWindowsForPath(localPath, shareDialogType).size(), 1);
+        const auto sharingWindows = visibleWindowsForPath(localPath, shareDialogType);
+        QCOMPARE(sharingWindows.size(), 1);
+#ifdef Q_OS_MACOS
+        QVERIFY(!sharingWindows.constFirst()->flags().testFlag(Qt::ExpandedClientAreaHint));
+        QVERIFY(!sharingWindows.constFirst()->flags().testFlag(Qt::NoTitleBarBackgroundHint));
+#endif
         QVERIFY(visibleWindowsForPath(localPath, fileDetailsWindowType).isEmpty());
 
         // Mirrors the application wiring of the file manager "Activity" entry.
