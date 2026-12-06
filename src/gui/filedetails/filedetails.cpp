@@ -8,6 +8,10 @@
 #include "accountstate.h"
 #include "filedetails.h"
 #include "folderman.h"
+#include "syncengine.h"
+#include "syncfilestatustracker.h"
+
+using namespace Qt::StringLiterals;
 
 namespace OCC {
 
@@ -30,6 +34,36 @@ void FileDetails::refreshFileDetails()
 QString FileDetails::localPath() const
 {
     return _localPath;
+}
+
+void FileDetails::setProviderItem(AccountState *state, const QVariantMap &item)
+{
+    if (!state || !state->account() || item.isEmpty()) {
+        return;
+    }
+    _providerAccount = state;
+    _providerItem = item;
+    _localPath = item.value(u"localPath"_s).toString();
+    _fileInfo = QFileInfo(_localPath);
+    _sharingAvailable = state->account()->capabilities().shareAPI();
+    _fileTagModel = std::make_unique<FileTagModel>(item.value(u"remotePath"_s).toString(), state->account());
+    const auto status = item.value(u"status"_s).toString();
+    if (status == u"error"_s) {
+        _syncStatus = SyncFileStatus::StatusError;
+    } else if (status == u"syncing"_s) {
+        _syncStatus = SyncFileStatus::StatusSync;
+    } else if (status == u"synced"_s) {
+        _syncStatus = SyncFileStatus::StatusUpToDate;
+    }
+    _filelockState._lockTime = QDateTime::currentSecsSinceEpoch();
+    _filelockState._lockTimeout = item.value(u"lockExpiry"_s).toLongLong() - _filelockState._lockTime;
+    _filelockState._locked = _filelockState._lockTimeout > 0;
+    _filelockState._lockOwnerDisplayName = item.value(u"lockOwner"_s).toString();
+    updateLockExpireString();
+    Q_EMIT fileTagModelChanged();
+    Q_EMIT syncStatusChanged();
+    Q_EMIT isFolderChanged();
+    Q_EMIT fileChanged();
 }
 
 void FileDetails::setLocalPath(const QString &localPath)
@@ -60,6 +94,12 @@ void FileDetails::setLocalPath(const QString &localPath)
     }
 
     const auto file = _localPath.mid(_folder->cleanPath().length() + 1);
+
+    auto &fileStatusTracker = _folder->syncEngine().syncFileStatusTracker();
+    disconnect(_fileStatusConnection);
+    _fileStatusConnection = connect(&fileStatusTracker, &SyncFileStatusTracker::fileStatusChanged, this, &FileDetails::slotFileStatusChanged);
+    _syncStatus = fileStatusTracker.fileStatus(file);
+    Q_EMIT syncStatusChanged();
 
     if (!_folder->journalDb()->getFileRecord(file, &_fileRecord)) {
         qCWarning(lcFileDetails) << "Invalid file record for path:"
@@ -98,7 +138,7 @@ QString FileDetails::name() const
 
 QString FileDetails::sizeString() const
 {
-    return _locale.formattedDataSize(_fileInfo.size());
+    return _locale.formattedDataSize(_providerItem.isEmpty() ? _fileInfo.size() : _providerItem.value(u"size"_s).toLongLong());
 }
 
 QString FileDetails::lastChangedString() const
@@ -109,7 +149,8 @@ QString FileDetails::lastChangedString() const
     static constexpr auto secsInMonth = secsInDay * 30;
     static constexpr auto secsInYear = secsInMonth * 12;
 
-    const auto elapsedSecs = _fileInfo.lastModified().secsTo(QDateTime::currentDateTime());
+    const auto modified = _providerItem.isEmpty() ? _fileInfo.lastModified() : QDateTime::fromSecsSinceEpoch(_providerItem.value(u"modified"_s).toLongLong());
+    const auto elapsedSecs = modified.secsTo(QDateTime::currentDateTime());
 
     if(elapsedSecs < 60) {
         const auto elapsedSecsAsInt = static_cast<int>(elapsedSecs);
@@ -135,6 +176,57 @@ QString FileDetails::lastChangedString() const
 QString FileDetails::iconUrl() const
 {
     return QStringLiteral("image://tray-image-provider/:/fileicon") + _localPath;
+}
+
+QString FileDetails::thumbnailUrl() const
+{
+    auto state = _providerAccount.data();
+    auto fileId = _providerItem.value(u"fileId"_s).toByteArray();
+    if (_providerItem.isEmpty()) {
+        if (!_folder || !_fileRecord.isValid() || _fileRecord.isDirectory()) {
+            return {};
+        }
+        state = _folder->accountState();
+        fileId = _fileRecord.numericFileId();
+    }
+    if (!state || _providerItem.value(u"directory"_s).toBool()) {
+        return {};
+    }
+    const auto account = state->account();
+    if (!account || account->id().isEmpty() || fileId.isEmpty()) {
+        return {};
+    }
+
+    return u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->id(), QString::fromLatin1(fileId));
+}
+
+QString FileDetails::syncStatusString() const
+{
+    switch (_syncStatus.tag()) {
+    case SyncFileStatus::StatusSync:
+        return tr("Syncing", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusWarning:
+        return tr("Synced with warnings", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusUpToDate:
+        return tr("Synced", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusError:
+        return tr("Sync error", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusExcluded:
+        return tr("Excluded from sync", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusNone:
+        break;
+    }
+    return {};
+}
+
+void FileDetails::slotFileStatusChanged(const QString &systemFileName, const SyncFileStatus fileStatus)
+{
+    if (systemFileName != _localPath || fileStatus == _syncStatus) {
+        return;
+    }
+
+    _syncStatus = fileStatus;
+    Q_EMIT syncStatusChanged();
 }
 
 QString FileDetails::lockExpireString() const
@@ -166,7 +258,7 @@ void FileDetails::updateLockExpireString()
 
 bool FileDetails::isFolder() const
 {
-    return _fileInfo.isDir();
+    return _providerItem.isEmpty() ? _fileInfo.isDir() : _providerItem.value(u"directory"_s).toBool();
 }
 
 FileTagModel *FileDetails::fileTagModel() const

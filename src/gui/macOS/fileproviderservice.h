@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QObject>
 #include <QReadWriteLock>
+#include <QVariantMap>
 
 #include "libsync/account.h"
 #include "libsync/syncresult.h"
@@ -76,6 +77,7 @@ Q_SIGNALS:
      * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
      */
     void showUnifiedSharingDialog(const QString &fileId, const QString &localFile, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
+    void showLegacySharingDialog(const QVariantMap &item, const QString &domainIdentifier);
 
     /**
      * @brief Emitted when a file provider extension requests to open an item's page in the user's web browser.

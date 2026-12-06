@@ -18,6 +18,7 @@
 #include "libsync/theme.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestShareModel : public QObject
 {
@@ -119,6 +120,39 @@ private Q_SLOTS:
         model.setLocalPath(localPath);
         QCOMPARE(localPathChanged.count(), 1);
         QCOMPARE(model.localPath(), localPath);
+    }
+
+    void testProviderSharingChecksRemoteIdentity()
+    {
+        helper.resetTestData();
+        helper.appendShareReplyData(_testLinkShareDefinition);
+        const auto file = helper.fakeFolder.remoteModifier().find(helper.testFileName);
+        QVERIFY(file);
+        const auto fileId = file->numericFileId();
+        auto item = QVariantMap{
+            {u"localPath"_s, u"/Cloud/online-only.md"_s},
+            {u"remotePath"_s, u"/file.md"_s},
+            {u"fileId"_s, fileId},
+        };
+
+        ShareModel model;
+        model.setAccountState(helper.accountState.data());
+        QSignalSpy sharesChanged(&model, &ShareModel::sharesChanged);
+        model.setProviderItem(item);
+        QVERIFY(!model.canShare());
+        QTRY_VERIFY(!sharesChanged.isEmpty());
+        QVERIFY(model.canShare());
+        QCOMPARE(model.rowCount(), helper.shareCount() + 1);
+
+        ShareModel replaced;
+        replaced.setAccountState(helper.accountState.data());
+        QSignalSpy error(&replaced, &ShareModel::serverError);
+        item.insert(u"fileId"_s, fileId.toLongLong() + 1);
+        replaced.setProviderItem(item);
+        QTRY_COMPARE(error.count(), 1);
+        QCOMPARE(error.first().first().toInt(), 409);
+        QVERIFY(!replaced.canShare());
+        QCOMPARE(replaced.rowCount(), 0);
     }
 
     void testSuccessfulFetchShares()
