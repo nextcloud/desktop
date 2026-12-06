@@ -60,6 +60,7 @@ set(libsync_SRCS
     httplogger.cpp
     updatechannel.h
     updatechannel.cpp
+    guinotificationcontext.h
     logger.h
     logger.cpp
     accessmanager.h

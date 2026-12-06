@@ -87,6 +87,7 @@ struct RichSubjectParameter {
     Q_PROPERTY(QString name MEMBER name)
     Q_PROPERTY(QString path MEMBER path)
     Q_PROPERTY(QUrl link MEMBER link)
+    Q_PROPERTY(QString server MEMBER server)
 
 public:
     QString type;    // Required
@@ -94,6 +95,7 @@ public:
     QString name;    // Required
     QString path;    // Required (for files only)
     QUrl link;    // Optional (files only)
+    QString server; // Optional (users only): set for users of another server
 };
 
 struct TalkNotificationData {
@@ -185,6 +187,7 @@ public:
     QString _fileAction;
     int _objectId = 0;
     TalkNotificationData _talkNotificationData;
+    QString _app;
     QString _objectType;
     QString _objectName;
     QString _subject;
@@ -241,9 +244,22 @@ public:
 
     [[nodiscard]] QString compactNotificationTitle() const;
 
+    /**
+     * User ID, on the account's server, of the person the subject names: the parameter "user",
+     * else "actor" or "author", else the first user parameter in subject order.
+     * Guests and users of other servers are skipped. Empty if the subject names no such person.
+     */
+    [[nodiscard]] QString subjectPersonUserId() const;
+
     [[nodiscard]] QString recentActivitySystemIconName() const;
 
 private:
+    /**
+     * The rich subject parameter keys in the order their placeholders appear in the rich subject,
+     * followed by keys without a placeholder there, sorted.
+     */
+    [[nodiscard]] QStringList subjectRichParameterKeysInSubjectOrder() const;
+
     static QVariantMap notificationPreviewAction(const QString &label,
                                                  const QString &actionType,
                                                  const int actionIndex = -1,

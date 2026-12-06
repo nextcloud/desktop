@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "common/utility.h"
+#include "guinotificationcontext.h"
 #include "owncloudlib.h"
 
 namespace OCC {
@@ -41,7 +42,7 @@ public:
 
     static Logger *instance();
 
-    void postGuiLog(const QString &title, const QString &message);
+    void postGuiLog(const QString &title, const QString &message, const OCC::GuiNotificationContext &context = {});
     void postGuiMessage(const QString &title, const QString &message);
 
     [[nodiscard]] QString logFile() const;
@@ -87,7 +88,7 @@ public:
 Q_SIGNALS:
     void logWindowLog(const QString &);
 
-    void guiLog(const QString &, const QString &);
+    void guiLog(const QString &title, const QString &message, const OCC::GuiNotificationContext &context);
     void guiMessage(const QString &, const QString &);
 
 public Q_SLOTS:

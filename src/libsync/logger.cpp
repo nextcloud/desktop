@@ -98,10 +98,9 @@ Logger::~Logger()
 #endif
 }
 
-
-void Logger::postGuiLog(const QString &title, const QString &message)
+void Logger::postGuiLog(const QString &title, const QString &message, const GuiNotificationContext &context)
 {
-    Q_EMIT guiLog(title, message);
+    Q_EMIT guiLog(title, message, context);
 }
 
 void Logger::postGuiMessage(const QString &title, const QString &message)

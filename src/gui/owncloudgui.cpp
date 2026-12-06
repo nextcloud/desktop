@@ -544,11 +544,11 @@ void ownCloudGui::hideAndShowTray()
     _tray->show();
 }
 
-void ownCloudGui::slotShowTrayMessage(const QString &title, const QString &msg)
+void ownCloudGui::slotShowTrayMessage(const QString &title, const QString &msg, const GuiNotificationContext &context)
 {
     qCDebug(lcOwnCloudGui) << "Going to show notification with title: '" << title << "' and message: '" << msg << "'";
     if (_tray) {
-        _tray->showMessage(title, msg);
+        _tray->showMessage(title, msg, QSystemTrayIcon::Information, context);
     } else {
         qCWarning(lcApplication) << "Tray not ready: " << msg;
     }
