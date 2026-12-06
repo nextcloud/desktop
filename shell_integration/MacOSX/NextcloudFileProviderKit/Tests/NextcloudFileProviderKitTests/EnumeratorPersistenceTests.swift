@@ -1136,6 +1136,75 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-v3")
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func reconcilingARejectedEditKeepsMutationsAndFetchesBoundToItsIdentity(replaced: Bool, fetchContents: Bool) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (_, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect(error != nil)
+
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.uploaded)
+        try #require(rejected.uploadRecovery == nil)
+
+        let occupant: MockRemoteItem
+        if replaced {
+            folder.removeChild(file)
+            occupant = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+            occupant.versionIdentifier = "unrelated-server-version"
+            folder.addChild(occupant)
+        } else {
+            occupant = file
+        }
+        let item = Item(
+            metadata: rejected,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        if fetchContents {
+            let (url, fetched, fetchError) = await item.fetchContents(dbManager: manager)
+            defer {
+                if let url {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            if replaced {
+                #expect(url == nil)
+                #expect(fetched == nil)
+                #expect(fetchError != nil)
+                #expect(remote.downloadOperationCount == 0)
+            } else {
+                #expect(url != nil)
+                #expect(fetched?.itemIdentifier.rawValue == original.ocId)
+                #expect(fetchError == nil)
+                #expect(remote.lastDownloadIfMatchHeader == "\"\(rejected.etag)\"")
+            }
+            #expect(manager.itemMetadata(ocId: original.ocId) == rejected)
+        } else {
+            let deletionError = await item.delete(dbManager: manager)
+            if replaced {
+                #expect(deletionError != nil)
+                #expect(remote.lastDeleteRemotePath == nil)
+                #expect(folder.children.contains { $0.identifier == occupant.identifier })
+                #expect(manager.itemMetadata(ocId: original.ocId) == rejected)
+            } else {
+                #expect(deletionError == nil)
+                #expect(remote.lastDeleteIfMatchHeader == "\"\(rejected.etag)\"")
+                #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == true)
+            }
+        }
+    }
+
     @Test(arguments: [false, true])
     func aReconciledUploadRejectionDoesNotBlockAReplacement(paged: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
@@ -1283,6 +1352,40 @@ struct EnumeratorPersistenceTests {
         case folderChanges
         case folderPage
         case folderMissingChild
+    }
+
+    @Test func aReconciledRejectedEditRetriesAtTheNewServerName() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Pending local edit".utf8)
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (_, rejection) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        try #require(rejection != nil)
+        let first = await readFolder()
+        try #require(first.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.uploaded)
+
+        file.move(to: folder, renamingTo: "renamed-on-server.txt")
+        let second = await readFolder()
+        try #require(second.error == nil)
+        let relocated = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(relocated.status == Status.uploadError.rawValue)
+        #expect(relocated.remotePath() == file.remotePath)
+        #expect(relocated.uploaded)
+
+        remote.uploadError = nil
+        let (modified, retryError) = try await uploadEdit(
+            metadata: relocated,
+            contents: contents,
+            modifiedAt: Date(),
+            targetMetadata: original
+        )
+        #expect(retryError == nil)
+        #expect(modified?.metadata.remotePath() == file.remotePath)
+        #expect(file.data == contents)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastMoveRemotePathSource == nil)
     }
 
     @Test(arguments: [ReadKind.singleItem, .folderChanges, .folderPage])

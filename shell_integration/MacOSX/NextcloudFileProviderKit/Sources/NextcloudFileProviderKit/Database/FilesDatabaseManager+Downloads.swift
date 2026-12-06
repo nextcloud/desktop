@@ -43,7 +43,7 @@ extension FilesDatabaseManager {
                 && item.etag.utf8.elementsEqual(started.etag.utf8)
                 && !hasActiveItemModification(ocId: item.ocId)
         }
-        return !item.hasPendingUpload
+        return !item.retainsLocalUpload
     }
 
     /// Use listed server metadata for live children without undoing local deletions.
@@ -115,8 +115,8 @@ extension FilesDatabaseManager {
                 if item.status == Status.uploadAwaitingReconciliation.rawValue || item.isPendingConflictCopy {
                     return nil
                 }
-                if item.hasPendingUpload {
-                    // Materialize the server version without replacing the abandoned upload's recovery state.
+                if item.retainsLocalUpload {
+                    // A guarded fetch can materialize server bytes while preserving the local upload state.
                     guard !item.downloaded,
                           etagForConditionalWrite(item.etag) != nil
                     else {
@@ -157,7 +157,7 @@ extension FilesDatabaseManager {
                 metadata.etag,
                 metadata.remotePath(),
                 metadata.deleted,
-                metadata.hasPendingUpload ? metadata : nil
+                metadata.retainsLocalUpload ? metadata : nil
             )
             return (metadata, supersededOperation)
         }

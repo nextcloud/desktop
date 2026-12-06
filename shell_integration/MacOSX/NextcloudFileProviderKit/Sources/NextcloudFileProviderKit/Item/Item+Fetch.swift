@@ -215,7 +215,7 @@ public extension Item {
                         itemIdentifier: identifier,
                         domain: domain,
                         progress: progress,
-                        matchingETag: stagedMetadata.hasPendingUpload ? etagForConditionalWrite(stagedMetadata.etag) : nil,
+                        matchingETag: stagedMetadata.retainsLocalUpload ? etagForConditionalWrite(stagedMetadata.etag) : nil,
                         cancellation: operation.cancellation
                     )
 
@@ -369,7 +369,7 @@ public extension Item {
             }
 
         } else {
-            let matchingETag = updatedMetadata.hasPendingUpload ? etagForConditionalWrite(updatedMetadata.etag) : nil
+            let matchingETag = updatedMetadata.retainsLocalUpload ? etagForConditionalWrite(updatedMetadata.etag) : nil
             let error = await downloadFileContents(
                 remotePath: serverUrlFileName,
                 localPath: localPath.path,
