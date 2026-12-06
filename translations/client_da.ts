@@ -3707,7 +3707,7 @@ For avancerede brugere: Problemet kan skyldes, at der findes flere synkroniserin
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="53"/>
         <source>Show notification when quota usage exceeds 80%.</source>
-        <translation>Vis en notifikation, når kvoteforbruget overstiger 80 %.</translation>
+        <translation>Vis en notifikation, når kvoteforbruget overstiger 80%.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="58"/>
@@ -4378,7 +4378,8 @@ Bemærk, at logningsindstillinger på kommandolinjen tilsidesætter denne indsti
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Denne indstilling bevares, når klienten genstartes.
+En logfil eller mappe, der er angivet på kommandolinjen, tilsidesætter denne indstilling.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4680,7 +4681,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>Filsystemet for %1 understøtter ikke udvidede attributter.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -7654,7 +7655,7 @@ Serveren svarede med fejl: %2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Link kopieret til udklipsholderen</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>
