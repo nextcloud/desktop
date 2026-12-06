@@ -4378,7 +4378,8 @@ Nótese que usar cualquier opción de recolección de registros a través de lí
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Esta configuración se mantiene incluso tras reiniciar el cliente.
+Si se especifica un archivo de registro o un directorio en la línea de comandos, este anula esta configuración.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4680,7 +4681,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>El sistema de archivos de %1 no admite atributos extendidos.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -7654,7 +7655,7 @@ El servidor respondió con el error: %2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Enlace copiado al portapapeles</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>
