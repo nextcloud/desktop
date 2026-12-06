@@ -164,7 +164,7 @@ private Q_SLOTS:
         FileDetails details;
         QSignalSpy changed(&details, &FileDetails::fileChanged);
         auto item = QVariantMap{
-            {u"localPath"_s, fakeFolder.localPath() + u"online-only.pdf"_s},
+            {u"localPath"_s, QString(fakeFolder.localPath() + u"online-only.pdf"_s)},
             {u"remotePath"_s, u"/Team/online-only.pdf"_s},
             {u"fileId"_s, u"4294967297"_s},
             {u"directory"_s, u"false"_s},
@@ -220,7 +220,7 @@ private Q_SLOTS:
             manager->removeAccountState(state);
         });
         const auto cleanup = setUpReportFolder(fakeFolder);
-        const auto localPath = fakeFolder.localPath() + u"online-only.pdf"_s;
+        const auto localPath = QString(fakeFolder.localPath() + u"online-only.pdf"_s);
         const auto item = QVariantMap{
             {u"localPath"_s, localPath},
             {u"remotePath"_s, u"/Team/online-only.pdf"_s},
@@ -290,7 +290,7 @@ private Q_SLOTS:
         const auto cleanup = setUpReportFolder(fakeFolder);
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
-        const auto localPath = fakeFolder.localPath() + reportPath;
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
         Systray::instance()->createFileActivityDialog(localPath);
 
         const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
@@ -376,7 +376,7 @@ private Q_SLOTS:
         const auto folder = addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile);
         QVERIFY(folder);
 
-        const auto localPath = fakeFolder.localPath() + reportPath;
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
         FileDetails fileDetails;
         fileDetails.setLocalPath(localPath);
         QCOMPARE(fileDetails.syncStatusString(), u"Synced"_s);
@@ -407,7 +407,7 @@ private Q_SLOTS:
         const auto cleanup = setUpReportFolder(fakeFolder);
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
-        const auto localPath = fakeFolder.localPath() + reportPath;
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
         Systray::instance()->createFileActivityDialog(localPath);
         const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
         QVERIFY(fileDetailsWindow);
@@ -449,7 +449,7 @@ private Q_SLOTS:
         const auto cleanup = setUpReportFolder(fakeFolder);
         QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
 
-        const auto localPath = fakeFolder.localPath() + reportPath;
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
         Systray::instance()->createFileActivityDialog(localPath);
         const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
         QVERIFY(fileDetailsWindow);
