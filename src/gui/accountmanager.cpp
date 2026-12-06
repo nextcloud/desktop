@@ -270,9 +270,6 @@ bool AccountManager::restoreFromLegacySettings()
     migrate(ConfigFile::isVfsEnabledC, [&configFile](const QVariant &value) {
         configFile.setVfsEnabled(value.toBool());
     });
-    migrate(ConfigFile::launchOnSystemStartupC, [&configFile](const QVariant &value) {
-        configFile.setLaunchOnSystemStartup(value.toBool());
-    });
     migrate(ConfigFile::monoIconsC, [&configFile](const QVariant &value) {
         Theme::instance()->setSystrayUseMonoIcons(value.toBool());
         configFile.setMonoIcons(value.toBool());
