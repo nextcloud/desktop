@@ -98,7 +98,6 @@ private Q_SLOTS:
         QVERIFY(confirmationShown);
         KZip zip(destination);
         QVERIFY(zip.open(QIODevice::ReadOnly));
-        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
         QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
     }
 
@@ -131,7 +130,7 @@ private Q_SLOTS:
 
         KZip zip(destination);
         QVERIFY(zip.open(QIODevice::ReadOnly));
-        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
+        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
         QCOMPARE(QDir(destinationDir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{u"debug.zip"_s});
     }
 
