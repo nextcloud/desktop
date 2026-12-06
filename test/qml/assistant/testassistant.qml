@@ -437,11 +437,15 @@ Item {
             mouseWheel(textItem, viewport.width / 2, viewport.height / 2, -120, 0)
             tryVerify(() => viewport.contentX > 0)
             viewport.cancelFlick()
-            viewport.contentX = viewport.width * 2
-            const x = viewport.contentX + 10
-            const y = textItem.positionToRectangle(textItem.length / 2).y
-                + textItem.cursorRectangle.height / 2
-            mouseDrag(textItem, x, y, viewport.width / 2, 0, Qt.LeftButton)
+            const start = Math.floor(textItem.length / 2)
+            const first = textItem.positionToRectangle(start)
+            const last = textItem.positionToRectangle(start + 8)
+            verify(first.x > viewport.width)
+            viewport.contentX = first.x - viewport.width / 4
+            verify(waitForRendering(viewport))
+            const point = textItem.mapToItem(viewport, first.x, first.y + first.height / 2)
+            verify(point.x > 0 && point.x + last.x - first.x < viewport.width)
+            mouseDrag(viewport, point.x, point.y, last.x - first.x, 0, Qt.LeftButton)
             verify(textItem.selectedText.length > 0)
             createdObject.text = "Short response"
             tryVerify(() => !scrollbar.visible)
