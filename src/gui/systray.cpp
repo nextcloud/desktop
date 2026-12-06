@@ -26,10 +26,8 @@
 #endif
 
 #include <QCursor>
-#include <QEvent>
 #include <QGuiApplication>
 #include <QMenu>
-#include <QMouseEvent>
 #include <QNetworkDiskCache>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -52,59 +50,6 @@ using namespace Qt::StringLiterals;
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcSystray, "nextcloud.gui.systray")
-
-namespace {
-#if defined(Q_OS_MACOS)
-constexpr auto macOSWindowDragHandleHeight = 28;
-
-class QuickWindowDragHandle : public QObject
-{
-public:
-    explicit QuickWindowDragHandle(QQuickWindow *window)
-        : QObject(window)
-        , _window(window)
-    {
-    }
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
-    {
-        if (!_window || event->type() != QEvent::MouseButtonPress) {
-            return QObject::eventFilter(watched, event);
-        }
-
-        const auto *mouseEvent = static_cast<QMouseEvent *>(event);
-        if (mouseEvent->button() != Qt::LeftButton) {
-            return QObject::eventFilter(watched, event);
-        }
-
-        const auto windowPosition = _window->mapFromGlobal(mouseEvent->globalPosition().toPoint());
-        if (windowPosition.y() < 0 || windowPosition.y() > macOSWindowDragHandleHeight) {
-            return QObject::eventFilter(watched, event);
-        }
-
-        if (_window->startSystemMove()) {
-            event->accept();
-            return true;
-        }
-
-        return QObject::eventFilter(watched, event);
-    }
-
-private:
-    QPointer<QQuickWindow> _window;
-};
-
-void configureMacOSExpandedQuickWindow(QQuickWindow *window)
-{
-    window->setFlag(Qt::ExpandedClientAreaHint, true);
-    window->setFlag(Qt::NoTitleBarBackgroundHint, true);
-
-    auto *dragHandle = new QuickWindowDragHandle(window);
-    window->installEventFilter(dragHandle);
-}
-#endif
-}
 
 Systray *Systray::_instance = nullptr;
 
@@ -316,10 +261,6 @@ void Systray::showActivitiesWindow(int userIndex)
     window->installEventFilter(fgbg);
 #endif
 
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(window);
-#endif
-
     connect(window, &QObject::destroyed, this, [this, windowKey] {
         _activitiesWindows.remove(windowKey);
     });
@@ -373,10 +314,6 @@ void Systray::showAssistantWindow(int userIndex)
 #ifdef Q_OS_MACOS
     auto *fgbg = new ForegroundBackground(this);
     window->installEventFilter(fgbg);
-#endif
-
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(window);
 #endif
 
     connect(window, &QObject::destroyed, this, [this, windowKey] {
@@ -460,10 +397,6 @@ void Systray::showSearchWindow(int userIndex)
     window->installEventFilter(fgbg);
 #endif
 
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(window);
-#endif
-
     connect(window, &QObject::destroyed, this, [this, windowKey] {
         _searchWindows.remove(windowKey);
     });
@@ -540,10 +473,6 @@ void Systray::showUserStatusWindow(int userIndex)
 #ifdef Q_OS_MACOS
     auto *fgbg = new ForegroundBackground(this);
     _userStatusWindow->installEventFilter(fgbg);
-#endif
-
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(_userStatusWindow.data());
 #endif
 
     connect(_userStatusWindow.data(), &QObject::destroyed, this, [this] {
@@ -917,10 +846,6 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
     }
 
     _unifiedSharingDialogs.append(dialog);
-
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(dialog);
-#endif
 
     Utility::rememberWindowGeometry(dialog, u"ShareDialog"_s);
     dialog->show();

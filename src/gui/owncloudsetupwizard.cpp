@@ -14,7 +14,6 @@
 
 #ifdef Q_OS_MACOS
 #include "foregroundbackground_interface.h"
-#include "nativetitlebar_mac.h"
 #endif
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -190,16 +189,6 @@ bool OwncloudSetupWizard::startQmlWizard()
     _qmlWizardWindow->raise();
     _qmlWizardWindow->requestActivate();
 
-#ifdef Q_OS_MACOS
-    styleNativeTitleBar(_qmlWizardWindow, /*hideTitleText=*/true);
-    // Re-apply when the window colour changes (e.g. the macOS light/dark switch) so the title bar
-    // keeps matching the body. Updating it in the same synchronous step lets the system appearance
-    // cross-fade animate the title bar together with the window content.
-    connect(_qmlWizardWindow, &QQuickWindow::colorChanged, this, [this] {
-        styleNativeTitleBar(_qmlWizardWindow, /*hideTitleText=*/true);
-    });
-#endif
-
     return true;
 }
 
@@ -258,13 +247,6 @@ bool OwncloudSetupWizard::startQmlWizardForLoginFlow(const QUrl &serverUrl)
     _qmlWizardWindow->show();
     _qmlWizardWindow->raise();
     _qmlWizardWindow->requestActivate();
-
-#ifdef Q_OS_MACOS
-    styleNativeTitleBar(_qmlWizardWindow, /*hideTitleText=*/true);
-    connect(_qmlWizardWindow, &QQuickWindow::colorChanged, this, [this] {
-        styleNativeTitleBar(_qmlWizardWindow, /*hideTitleText=*/true);
-    });
-#endif
 
     return true;
 }
