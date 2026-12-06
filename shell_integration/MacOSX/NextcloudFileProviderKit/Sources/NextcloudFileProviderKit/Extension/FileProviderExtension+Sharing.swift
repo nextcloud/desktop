@@ -4,8 +4,8 @@
 @preconcurrency import FileProvider
 import Foundation
 import NextcloudCapabilitiesKit
-import NextcloudKit
 import NextcloudFileProviderXPC
+import NextcloudKit
 
 extension FileProviderExtension {
     func presentSharing(for selection: NSFileProviderItemIdentifier) async throws {
@@ -40,7 +40,8 @@ extension FileProviderExtension {
         domainIdentifier: String, unified: Bool, app: any AppProtocol
     ) throws {
         guard metadata.account == account.ncKitAccount, metadata.allowsRemoteActions, !localPath.isEmpty,
-              let id = Int64(metadata.fileId), id > 0 else {
+              let id = Int64(metadata.fileId), id > 0
+        else {
             throw NSFileProviderError(.noSuchItem)
         }
         guard metadata.permissions.uppercased().contains("R") else {
@@ -54,7 +55,8 @@ extension FileProviderExtension {
             return
         }
         guard let item = legacySharingItem(metadata, account: account, localPath: localPath),
-              app.presentLegacySharing?(item, forDomainIdentifier: domainIdentifier) != nil else {
+              app.presentLegacySharing?(item, forDomainIdentifier: domainIdentifier) != nil
+        else {
             throw CocoaError(.featureUnsupported)
         }
     }
