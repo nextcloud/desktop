@@ -873,7 +873,7 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
     showFileDetailsWindow(folder->accountState(), localPath, page);
 }
 
-void Systray::showFileDetailsWindow(AccountState *accountState, const QString &localPath, FileDetailsPage page, const QVariantMap &providerItem)
+void Systray::showFileDetailsWindow(AccountState *const accountState, const QString &localPath, const FileDetailsPage page, const QVariantMap &providerItem)
 {
     auto initialProperties = QVariantMap{
         {u"accountState"_s, QVariant::fromValue(accountState)},

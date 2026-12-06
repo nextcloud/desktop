@@ -44,7 +44,7 @@ public:
     [[nodiscard]] QString sizeString() const;
     [[nodiscard]] QString lastChangedString() const;
     [[nodiscard]] QString iconUrl() const;
-    /** @brief Image source of the server preview of the file, or an empty string when the server cannot have one. */
+    // Empty when the file cannot have a server preview.
     [[nodiscard]] QString thumbnailUrl() const;
     [[nodiscard]] QString syncStatusString() const;
     [[nodiscard]] QString lockExpireString() const;

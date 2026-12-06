@@ -153,6 +153,60 @@ private Q_SLOTS:
         QVERIFY(Systray::instance()->trayEngine());
     }
 
+    void providerMetadataWithoutLocalFile()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        FileDetails details;
+        QSignalSpy changed(&details, &FileDetails::fileChanged);
+        auto item = QVariantMap{
+            {u"localPath"_s, fakeFolder.localPath() + u"online-only.pdf"_s},
+            {u"remotePath"_s, u"/Team/online-only.pdf"_s},
+            {u"fileId"_s, u"4294967297"_s},
+            {u"directory"_s, u"false"_s},
+            {u"size"_s, u"1234"_s},
+            {u"modified"_s, QDateTime::currentSecsSinceEpoch()},
+            {u"status"_s, u"synced"_s},
+            {u"lockOwner"_s, u"Alice"_s},
+            {u"lockExpiry"_s, QDateTime::currentSecsSinceEpoch() + 3600},
+        };
+        details.setProviderItem(nullptr, item);
+        details.setProviderItem(state, {});
+        QCOMPARE(changed.count(), 0);
+
+        details.setProviderItem(state, item);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(details.name(), u"online-only.pdf"_s);
+        QCOMPARE(details.syncStatusString(), u"Synced"_s);
+        QVERIFY(details.lockExpireString().contains(u"Alice"_s));
+        QVERIFY(!details.isFolder());
+        QCOMPARE(details.thumbnailUrl(), u"image://tray-image-provider/file-preview/%1/4294967297"_s.arg(state->account()->id()));
+
+        item.remove(u"lockExpiry"_s);
+        item.insert(u"directory"_s, u"true"_s);
+        item.insert(u"status"_s, u"syncing"_s);
+        details.setProviderItem(state, item);
+        QVERIFY(details.isFolder());
+        QVERIFY(details.thumbnailUrl().isEmpty());
+        QVERIFY(details.lockExpireString().isEmpty());
+        QCOMPARE(details.syncStatusString(), u"Syncing"_s);
+
+        item.remove(u"fileId"_s);
+        item.insert(u"directory"_s, u"false"_s);
+        item.insert(u"status"_s, u"error"_s);
+        details.setProviderItem(state, item);
+        QVERIFY(details.thumbnailUrl().isEmpty());
+        QCOMPARE(details.syncStatusString(), u"Sync error"_s);
+
+        item.remove(u"status"_s);
+        details.setProviderItem(state, item);
+        QVERIFY(details.syncStatusString().isEmpty());
+    }
+
 #ifdef BUILD_FILE_PROVIDER_MODULE
     void providerSharingOpensCombinedWindowWithoutSyncFolder()
     {

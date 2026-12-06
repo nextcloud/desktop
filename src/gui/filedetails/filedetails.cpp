@@ -36,7 +36,7 @@ QString FileDetails::localPath() const
     return _localPath;
 }
 
-void FileDetails::setProviderItem(AccountState *state, const QVariantMap &item)
+void FileDetails::setProviderItem(AccountState *const state, const QVariantMap &item)
 {
     if (!state || !state->account() || item.isEmpty()) {
         return;
@@ -47,13 +47,14 @@ void FileDetails::setProviderItem(AccountState *state, const QVariantMap &item)
     _fileInfo = QFileInfo(_localPath);
     _sharingAvailable = state->account()->capabilities().shareAPI();
     _fileTagModel = std::make_unique<FileTagModel>(item.value(u"remotePath"_s).toString(), state->account());
-    const auto status = item.value(u"status"_s).toString();
-    if (status == u"error"_s) {
+    if (const auto status = item.value(u"status"_s).toString(); status == u"error"_s) {
         _syncStatus = SyncFileStatus::StatusError;
     } else if (status == u"syncing"_s) {
         _syncStatus = SyncFileStatus::StatusSync;
     } else if (status == u"synced"_s) {
         _syncStatus = SyncFileStatus::StatusUpToDate;
+    } else {
+        _syncStatus = SyncFileStatus::StatusNone;
     }
     _filelockState._lockTime = QDateTime::currentSecsSinceEpoch();
     _filelockState._lockTimeout = item.value(u"lockExpiry"_s).toLongLong() - _filelockState._lockTime;
@@ -213,10 +214,9 @@ QString FileDetails::syncStatusString() const
         return tr("Sync error", "sync status of the file shown in the file details");
     case SyncFileStatus::StatusExcluded:
         return tr("Excluded from sync", "sync status of the file shown in the file details");
-    case SyncFileStatus::StatusNone:
-        break;
+    default:
+        return {};
     }
-    return {};
 }
 
 void FileDetails::slotFileStatusChanged(const QString &systemFileName, const SyncFileStatus fileStatus)
