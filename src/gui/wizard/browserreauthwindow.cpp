@@ -13,7 +13,6 @@
 
 #ifdef Q_OS_MACOS
 #include "foregroundbackground_interface.h"
-#include "nativetitlebar_mac.h"
 #endif
 
 #include <QQmlApplicationEngine>
@@ -75,12 +74,6 @@ BrowserReAuthWindow::BrowserReAuthWindow(Account *account, QObject *parent)
 
 #ifdef Q_OS_MACOS
     _window->installEventFilter(new ForegroundBackground(this));
-    styleNativeTitleBar(_window, /*hideTitleText=*/true);
-    connect(_window, &QQuickWindow::colorChanged, this, [this] {
-        if (_window) {
-            styleNativeTitleBar(_window, /*hideTitleText=*/true);
-        }
-    });
 #endif
 
     connect(_window, &QQuickWindow::activeChanged, this, [this] {
