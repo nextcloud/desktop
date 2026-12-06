@@ -152,8 +152,13 @@ public extension ItemMetadata {
         !deleted && (isUpload || (!uploaded && hasUploadError))
     }
 
+    /// A listing can refresh the server version while a rejected edit still needs reconciliation.
+    internal var retainsLocalUpload: Bool {
+        hasPendingUpload || (!deleted && status == Status.uploadError.rawValue)
+    }
+
     internal var requiresSourceVerificationForMutation: Bool {
-        hasPendingUpload || uploadRecovery != nil
+        retainsLocalUpload || uploadRecovery != nil
     }
 
     internal var hasUploadError: Bool {

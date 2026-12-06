@@ -1120,7 +1120,7 @@ public extension Item {
 
         // A retry may still carry the item snapshot from before a server-side rename.
         let retryingFailedUpload = modifiedItem.metadata.uploadRecovery != nil
-            || (modifiedItem.metadata.hasPendingUpload && modifiedItem.metadata.status == Status.uploadError.rawValue)
+            || modifiedItem.metadata.status == Status.uploadError.rawValue
         let newParentItemIdentifier = retryingFailedUpload && !changedFields.contains(.parentItemIdentifier)
             ? modifiedItem.parentItemIdentifier : itemTarget.parentItemIdentifier
         let destinationFilename = retryingFailedUpload && !changedFields.contains(.filename)
