@@ -1515,4 +1515,90 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
             "Pinned but undownloaded items have nothing to evict and must not qualify."
         )
     }
+
+    private func lockedItem(
+        ownerType: NKLockType,
+        owner: String? = "bob",
+        displayName: String? = "Bob",
+        editor: String? = nil,
+        token: String? = nil,
+        timeOut: Date? = Date().addingTimeInterval(30 * 60),
+        keepDownloaded: Bool = false
+    ) -> Item {
+        var metadata = SendableItemMetadata(ocId: "locked-id", fileName: "report.odt", account: Self.account)
+        metadata.lock = true
+        metadata.lockOwnerType = ownerType.rawValue
+        metadata.lockOwner = owner
+        metadata.lockOwnerDisplayName = displayName
+        metadata.lockOwnerEditor = editor
+        metadata.lockToken = token
+        metadata.lockTime = Date()
+        metadata.lockTimeOut = timeOut
+        metadata.keepDownloaded = keepDownloaded
+
+        return Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account),
+            dbManager: Self.dbManager
+        )
+    }
+
+    func testLockHolder() {
+        let ownUserId = Self.account.id
+
+        XCTAssertEqual(lockedItem(ownerType: .user).lockHolder, .others(name: "Bob"))
+        XCTAssertEqual(lockedItem(ownerType: .user, displayName: "").lockHolder, .others(name: "bob"))
+        XCTAssertEqual(lockedItem(ownerType: .user, owner: ownUserId, displayName: "Me").lockHolder, .currentUser)
+        XCTAssertEqual(lockedItem(ownerType: .user, owner: nil, displayName: nil).lockHolder, .unknown)
+
+        // A token lock is the user's own only if this client knows the token.
+        XCTAssertEqual(lockedItem(ownerType: .token, owner: ownUserId, displayName: "Me (Desktop)").lockHolder, .others(name: "Me (Desktop)"))
+        XCTAssertEqual(lockedItem(ownerType: .token, owner: ownUserId, displayName: "Me (Desktop)", token: "token").lockHolder, .currentUser)
+
+        // A web app editing session counts as held by others, even when the user started it.
+        XCTAssertEqual(lockedItem(ownerType: .app, owner: ownUserId, displayName: "Nextcloud Office").lockHolder, .others(name: "Nextcloud Office"))
+        XCTAssertEqual(lockedItem(ownerType: .app, owner: ownUserId, displayName: nil, editor: "text").lockHolder, .others(name: "text"))
+
+        XCTAssertNil(lockedItem(ownerType: .user, timeOut: Date().addingTimeInterval(-60)).lockHolder)
+        XCTAssertEqual(lockedItem(ownerType: .user, timeOut: nil).lockHolder, .others(name: "Bob"))
+
+        let unlocked = Item(
+            metadata: SendableItemMetadata(ocId: "unlocked-id", fileName: "report.odt", account: Self.account),
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account),
+            dbManager: Self.dbManager
+        )
+        XCTAssertNil(unlocked.lockHolder)
+        XCTAssertNil(unlocked.decorations)
+        XCTAssertNil(unlocked.userInfo?["lockOwnerName"])
+    }
+
+    func testLockDecorationsAndOwnerName() throws {
+        let lockedByOthers = lockedItem(ownerType: .user)
+        XCTAssertEqual(lockedByOthers.decorations?.count, 1)
+        XCTAssertTrue(try XCTUnwrap(lockedByOthers.decorations?.first).rawValue.hasSuffix(".locked-by-others"))
+        // The badge label in `FileProviderExt/Info.plist` reads `item.userInfo.lockOwnerName`.
+        XCTAssertEqual(lockedByOthers.value(forKeyPath: "userInfo.lockOwnerName") as? String, "Bob")
+
+        let lockedByMe = lockedItem(ownerType: .user, owner: Self.account.id)
+        XCTAssertTrue(try XCTUnwrap(lockedByMe.decorations?.first).rawValue.hasSuffix(".locked-by-you"))
+        XCTAssertNil(lockedByMe.userInfo?["lockOwnerName"])
+
+        let unnamed = lockedItem(ownerType: .user, owner: nil, displayName: nil)
+        XCTAssertTrue(try XCTUnwrap(unnamed.decorations?.first).rawValue.hasSuffix(".locked"))
+        XCTAssertNil(unnamed.userInfo?["lockOwnerName"])
+
+        let expired = lockedItem(ownerType: .user, timeOut: Date().addingTimeInterval(-60))
+        XCTAssertNil(expired.decorations)
+        XCTAssertNil(expired.userInfo?["lockOwnerName"])
+
+        // Finder shows only the first badge, and the lock matters more than the pin.
+        let pinnedAndLocked = try XCTUnwrap(lockedItem(ownerType: .user, keepDownloaded: true).decorations)
+        XCTAssertEqual(pinnedAndLocked.count, 2)
+        XCTAssertTrue(pinnedAndLocked[0].rawValue.hasSuffix(".locked-by-others"))
+        XCTAssertTrue(pinnedAndLocked[1].rawValue.hasSuffix(".keep-downloaded"))
+    }
 }
