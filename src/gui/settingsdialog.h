@@ -69,7 +69,6 @@ protected:
     void reject() override;
     void accept() override;
     void changeEvent(QEvent *) override;
-    void showEvent(QShowEvent *event) override;
 
 private Q_SLOTS:
     void accountAdded(OCC::AccountState *);
