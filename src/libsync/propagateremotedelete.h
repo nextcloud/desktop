@@ -11,6 +11,7 @@
 namespace OCC {
 
 class DeleteJob;
+class QueuedDavMutationJob;
 
 class BasePropagateRemoteDeleteEncrypted;
 
@@ -22,6 +23,7 @@ class PropagateRemoteDelete : public PropagateItemJob
 {
     Q_OBJECT
     QPointer<DeleteJob> _job;
+    QPointer<QueuedDavMutationJob> _queuedJob;
     BasePropagateRemoteDeleteEncrypted *_deleteEncryptedHelper = nullptr;
 
 public:
@@ -37,5 +39,10 @@ public:
 
 private Q_SLOTS:
     void slotDeleteJobFinished();
+
+private:
+    void startLegacyDelete(const QString &source, const QMap<QByteArray, QByteArray> &headers);
+    void onDeleteJobFinished(AbstractNetworkJob *job);
+    void finalize();
 };
 }

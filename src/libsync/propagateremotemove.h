@@ -10,6 +10,8 @@
 
 namespace OCC {
 
+class QueuedDavMutationJob;
+
 /**
  * @brief The MoveJob class
  * @ingroup libsync
@@ -41,6 +43,7 @@ class PropagateRemoteMove : public PropagateItemJob
 {
     Q_OBJECT
     QPointer<MoveJob> _job;
+    QPointer<QueuedDavMutationJob> _queuedJob;
 
 public:
     PropagateRemoteMove(OwncloudPropagator *propagator, const SyncFileItemPtr &item)
@@ -59,5 +62,10 @@ public:
 private Q_SLOTS:
     void slotMoveJobFinished();
     void finalize();
+
+private:
+    void startLegacyMove(const QString &source, const QString &destination);
+    void onMoveJobFinished(AbstractNetworkJob *job);
+    void failAndRestoreLocalMove(SyncFileItem::Status status, const QString &message);
 };
 }

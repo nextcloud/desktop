@@ -16,8 +16,9 @@
 
 #include "application.h"
 #include "cocoainitializer.h"
-#include "theme.h"
 #include "common/utility.h"
+#include "queueddavmutationjob.h"
+#include "theme.h"
 
 #if defined(BUILD_UPDATER)
 #include "updater/updater.h"
@@ -103,6 +104,7 @@ static int runApplication(int argc, char **argv)
 #endif
 
     OCC::Application app(argc, argv);
+    QueuedDavMutationJob::enableInDesktopApplication();
 
     if (!widgetsStyle.isEmpty()) {
         QApplication::setStyle(QStyleFactory::create(widgetsStyle));

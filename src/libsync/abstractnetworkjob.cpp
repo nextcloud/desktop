@@ -184,9 +184,8 @@ void AbstractNetworkJob::slotFinished()
     // Qt doesn't yet transparently resend HTTP2 requests, do so here
     const auto maxHttp2Resends = 3;
     QByteArray verb = HttpLogger::requestVerb(*reply());
-    if (_reply->error() == QNetworkReply::ContentReSendError
+    if (automaticRetriesEnabled() && _reply->error() == QNetworkReply::ContentReSendError
         && _reply->attribute(QNetworkRequest::Http2WasUsedAttribute).toBool()) {
-
         if ((_requestBody && !_requestBody->isSequential()) || verb.isEmpty()) {
             qCWarning(lcNetworkJob) << "Can't resend HTTP2 request, verb or body not suitable"
                                     << _reply->request().url() << verb << _requestBody;
@@ -213,14 +212,14 @@ void AbstractNetworkJob::slotFinished()
     }
 
     if (_reply->error() != QNetworkReply::NoError) {
-        if (!_wasRetriedAfterConnectionClosed && _reply->error() == QNetworkReply::RemoteHostClosedError) {
+        if (automaticRetriesEnabled() && !_wasRetriedAfterConnectionClosed && _reply->error() == QNetworkReply::RemoteHostClosedError) {
             qCWarning(lcNetworkJob()) << "Will retry sending the request once when we detect a remote host closed error";
             _wasRetriedAfterConnectionClosed = true;
             retry();
             return;
         }
 
-        if (_account->credentials()->retryIfNeeded(this)) {
+        if (automaticRetriesEnabled() && _account->credentials()->retryIfNeeded(this)) {
             return;
         }
 

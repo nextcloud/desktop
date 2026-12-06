@@ -5,12 +5,13 @@
  */
 
 #include "propagateremotedelete.h"
+#include "account.h"
+#include "common/asserts.h"
+#include "deletejob.h"
+#include "owncloudpropagator_p.h"
 #include "propagateremotedeleteencrypted.h"
 #include "propagateremotedeleteencryptedrootfolder.h"
-#include "owncloudpropagator_p.h"
-#include "account.h"
-#include "deletejob.h"
-#include "common/asserts.h"
+#include "queueddavmutationjob.h"
 
 #include <QLoggingCategory>
 
@@ -68,15 +69,58 @@ void PropagateRemoteDelete::createDeleteJob(const QString &filename)
     if (_item->_locked == SyncFileItem::LockStatus::LockedItem) {
         headers[QByteArrayLiteral("If")] = (QLatin1String("<") + propagator()->account()->davUrl().toString() + _item->_file + "> (<opaquelocktoken:" + _item->_lockToken.toUtf8() + ">)").toUtf8();
     }
-    _job = new DeleteJob(propagator()->account(), propagator()->fullRemotePath(remoteFilename), headers, this);
+    const auto source = propagator()->fullRemotePath(remoteFilename);
+    propagator()->_activeJobList.append(this);
+    if (QueuedDavMutationJob::enabled() && headers.isEmpty() && _item->_wantsSpecificActions != SyncFileItem::SynchronizationOptions::WantsPermanentDeletion) {
+        _queuedJob = new QueuedDavMutationJob(propagator()->account(), "DELETE", source, QNetworkRequest(), _item->_fileId, this);
+        connect(_queuedJob.data(), &QueuedDavMutationJob::completed, this, [this, source, headers](auto outcome) {
+            using Outcome = QueuedDavMutationJob::Outcome;
+            if (outcome == Outcome::UseLegacy) {
+                startLegacyDelete(source, headers);
+                return;
+            }
+            if (outcome == Outcome::SynchronousResult) {
+                onDeleteJobFinished(_queuedJob);
+                return;
+            }
+            propagator()->_activeJobList.removeOne(this);
+            _item->_responseTimeStamp = _queuedJob->responseTimestamp();
+            _item->_requestId = _queuedJob->requestId();
+            if (outcome == Outcome::Rediscover) {
+                const auto scheduled = propagator()->_journal->trySchedulePathForRemoteDiscovery(_item->_file.toUtf8());
+                _queuedJob->confirmJournalCommit(scheduled && propagator()->_journal->tryCommit(QStringLiteral("rediscover missing DAV receipt")));
+                propagator()->_anotherSyncNeeded = true;
+                done(SyncFileItem::SoftError, _queuedJob->operationError(), ErrorCategory::GenericError);
+                return;
+            }
+            if (outcome == Outcome::Succeeded) {
+                _item->_httpErrorCode = HttpErrorCodeSuccessNoContent;
+                finalize();
+                return;
+            }
+            done(outcome == Outcome::Unconfirmed ? SyncFileItem::SoftError : SyncFileItem::NormalError,
+                 _queuedJob->operationError(),
+                 ErrorCategory::GenericError);
+        });
+        _queuedJob->start();
+        return;
+    }
+    startLegacyDelete(source, headers);
+}
+
+void PropagateRemoteDelete::startLegacyDelete(const QString &source, const QMap<QByteArray, QByteArray> &headers)
+{
+    _job = new DeleteJob(propagator()->account(), source, headers, this);
     _job->setSkipTrashbin(_item->_wantsSpecificActions == SyncFileItem::SynchronizationOptions::WantsPermanentDeletion);
     connect(_job.data(), &DeleteJob::finishedSignal, this, &PropagateRemoteDelete::slotDeleteJobFinished);
-    propagator()->_activeJobList.append(this);
     _job->start();
 }
 
 void PropagateRemoteDelete::abort(PropagatorJob::AbortType abortType)
 {
+    if (_queuedJob) {
+        _queuedJob->cancel();
+    }
     if (_job && _job->reply()) {
         _job->reply()->abort();
     }
@@ -88,21 +132,26 @@ void PropagateRemoteDelete::abort(PropagatorJob::AbortType abortType)
 
 void PropagateRemoteDelete::slotDeleteJobFinished()
 {
+    onDeleteJobFinished(_job);
+}
+
+void PropagateRemoteDelete::onDeleteJobFinished(AbstractNetworkJob *job)
+{
     propagator()->_activeJobList.removeOne(this);
 
-    ASSERT(_job);
+    ASSERT(job);
 
-    QNetworkReply::NetworkError err = _job->reply()->error();
-    const int httpStatus = _job->reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    QNetworkReply::NetworkError err = job->reply()->error();
+    const int httpStatus = job->reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     _item->_httpErrorCode = httpStatus;
-    _item->_responseTimeStamp = _job->responseTimestamp();
-    _item->_requestId = _job->requestId();
+    _item->_responseTimeStamp = job->responseTimestamp();
+    _item->_requestId = job->requestId();
 
     if (err != QNetworkReply::NoError && err != QNetworkReply::ContentNotFoundError) {
         SyncFileItem::Status status = classifyError(err, _item->_httpErrorCode,
             &propagator()->_anotherSyncNeeded);
 
-        done(status, _job->errorString(), errorCategoryFromNetworkError(err));
+        done(status, job->errorString(), errorCategoryFromNetworkError(err));
         return;
     }
 
@@ -115,19 +164,29 @@ void PropagateRemoteDelete::slotDeleteJobFinished()
         // If it is not the case, it might be because of a proxy or gateway intercepting the request, so we must
         // throw an error.
         done(SyncFileItem::NormalError,
-            tr("Wrong HTTP code returned by server. Expected 204, but received \"%1 %2\".")
-                .arg(_item->_httpErrorCode)
-                .arg(_job->reply()->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString()), ErrorCategory::GenericError);
+             tr("Wrong HTTP code returned by server. Expected 204, but received \"%1 %2\".")
+                 .arg(_item->_httpErrorCode)
+                 .arg(job->reply()->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString()),
+             ErrorCategory::GenericError);
         return;
     }
 
+    finalize();
+}
+
+void PropagateRemoteDelete::finalize()
+{
     if (!propagator()->_journal->deleteFileRecord(_item->_originalFile, _item->isDirectory())) {
         qCWarning(lcPropagateRemoteDelete) << "could not delete file from local DB" << _item->_originalFile;
         done(SyncFileItem::NormalError, tr("Could not delete file record %1 from local DB").arg(_item->_originalFile), ErrorCategory::GenericError);
         return;
     }
 
-    propagator()->_journal->commit("Remote Remove");
+    const auto committed = propagator()->_journal->tryCommit("Remote Remove");
+    if (_queuedJob && !_queuedJob->confirmJournalCommit(committed)) {
+        done(SyncFileItem::FatalError, tr("Error writing metadata to the database"), ErrorCategory::GenericError);
+        return;
+    }
 
     done(SyncFileItem::Success, {}, ErrorCategory::NoError);
 }

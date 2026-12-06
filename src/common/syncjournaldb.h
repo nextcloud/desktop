@@ -198,6 +198,7 @@ public:
      */
     void schedulePathForRemoteDiscovery(const QString &fileName) { schedulePathForRemoteDiscovery(fileName.toUtf8()); }
     void schedulePathForRemoteDiscovery(const QByteArray &fileName);
+    bool trySchedulePathForRemoteDiscovery(const QByteArray &fileName);
 
     /**
      * Wipe _etagStorageFilter. Also done implicitly on close().
@@ -215,6 +216,7 @@ public:
      * Commit will actually commit the transaction and create a new one.
      */
     void commit(const QString &context, bool startTrans = true);
+    bool tryCommit(const QString &context, bool startTrans = true);
     void commitIfNeededAndStartNewTransaction(const QString &context);
 
     /** Open the db if it isn't already.
@@ -411,9 +413,9 @@ private:
     [[nodiscard]] bool removeColumn(const QString &columnName);
     [[nodiscard]] bool hasDefaultValue(const QString &columnName);
     bool sqlFail(const QString &log, const SqlQuery &query);
-    void commitInternal(const QString &context, bool startTrans = true);
+    bool commitInternal(const QString &context, bool startTrans = true);
     void startTransaction();
-    void commitTransaction();
+    bool commitTransaction();
     QVector<QByteArray> tableColumns(const QByteArray &table);
     bool checkConnect();
 

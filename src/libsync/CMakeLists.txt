@@ -80,6 +80,7 @@ set(libsync_SRCS
     basepropagateremotedeleteencrypted.cpp
     deletejob.h
     deletejob.cpp
+    queueddavmutationjob.cpp
     progressdispatcher.h
     progressdispatcher.cpp
     propagatorjobs.h

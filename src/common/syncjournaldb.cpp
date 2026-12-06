@@ -274,17 +274,18 @@ void SyncJournalDb::startTransaction()
     }
 }
 
-void SyncJournalDb::commitTransaction()
+bool SyncJournalDb::commitTransaction()
 {
     if (_transaction == 1) {
         if (!_db.commit()) {
             qCWarning(lcDb) << "ERROR committing to the database:" << _db.error();
-            return;
+            return false;
         }
         _transaction = 0;
     } else {
         qCDebug(lcDb) << "No database Transaction to commit";
     }
+    return true;
 }
 
 bool SyncJournalDb::sqlFail(const QString &log, const SqlQuery &query)
@@ -2525,10 +2526,15 @@ void SyncJournalDb::avoidRenamesOnNextSync(const QByteArray &path)
 
 void SyncJournalDb::schedulePathForRemoteDiscovery(const QByteArray &fileName)
 {
+    trySchedulePathForRemoteDiscovery(fileName);
+}
+
+bool SyncJournalDb::trySchedulePathForRemoteDiscovery(const QByteArray &fileName)
+{
     QMutexLocker locker(&_mutex);
 
     if (!checkConnect()) {
-        return;
+        return false;
     }
 
     // Remove trailing slash
@@ -2545,12 +2551,14 @@ void SyncJournalDb::schedulePathForRemoteDiscovery(const QByteArray &fileName)
 
     if (!query.exec()) {
         sqlFail(QStringLiteral("schedulePathForRemoteDiscovery path: %1").arg(QString::fromUtf8(fileName)), query);
+        return false;
     }
 
     // Prevent future overwrite of the etags of this folder and all
     // parent folders for this sync
     argument.append('/');
     _etagStorageFilter.append(argument);
+    return true;
 }
 
 void SyncJournalDb::clearEtagStorageFilter()
@@ -3289,8 +3297,13 @@ SyncJournalDb::PinStateInterface SyncJournalDb::internalPinStates()
 
 void SyncJournalDb::commit(const QString &context, bool startTrans)
 {
+    tryCommit(context, startTrans);
+}
+
+bool SyncJournalDb::tryCommit(const QString &context, bool startTrans)
+{
     QMutexLocker lock(&_mutex);
-    commitInternal(context, startTrans);
+    return commitInternal(context, startTrans);
 }
 
 void SyncJournalDb::commitIfNeededAndStartNewTransaction(const QString &context)
@@ -3315,14 +3328,15 @@ bool SyncJournalDb::isOpen()
     return _db.isOpen();
 }
 
-void SyncJournalDb::commitInternal(const QString &context, bool startTrans)
+bool SyncJournalDb::commitInternal(const QString &context, bool startTrans)
 {
     qCDebug(lcDb) << "Transaction commit" << context << (startTrans ? "and starting new transaction" : "");
-    commitTransaction();
+    const auto committed = commitTransaction();
 
     if (startTrans) {
         startTransaction();
     }
+    return committed;
 }
 
 SyncJournalDb::~SyncJournalDb()
