@@ -75,6 +75,7 @@ static constexpr char clientPreviousVersionC[] = "clientPreviousVersion";
 static constexpr char fileProviderDomainsAppSandboxMigrationCompletedC[] = "fileProviderDomainsAppSandboxMigrationCompleted";
 static constexpr char macFileProviderModeEnabledC[] = "macFileProviderModeEnabled";
 static constexpr char fileProviderVfsEnforcedOffNotifiedC[] = "fileProviderVfsEnforcedOffNotified";
+static constexpr char foldersPausedByFocusC[] = "foldersPausedByFocus";
 static constexpr char fileProviderDomainUuidsGroupC[] = "FileProviderDomainUuids";
 static constexpr char fileProviderAccountIdsGroupC[] = "FileProviderAccountIds";
 
@@ -1626,6 +1627,23 @@ void ConfigFile::setFileProviderVfsEnforcedOffNotified(const bool notified)
 {
     QSettings settings(configFile(), QSettings::IniFormat);
     settings.setValue(fileProviderVfsEnforcedOffNotifiedC, notified);
+    settings.sync();
+}
+
+QStringList ConfigFile::foldersPausedByFocus() const
+{
+    QSettings settings(configFile(), QSettings::IniFormat);
+    return settings.value(foldersPausedByFocusC).toStringList();
+}
+
+void ConfigFile::setFoldersPausedByFocus(const QStringList &folderAliases)
+{
+    QSettings settings(configFile(), QSettings::IniFormat);
+    if (folderAliases.isEmpty()) {
+        settings.remove(foldersPausedByFocusC);
+    } else {
+        settings.setValue(foldersPausedByFocusC, folderAliases);
+    }
     settings.sync();
 }
 

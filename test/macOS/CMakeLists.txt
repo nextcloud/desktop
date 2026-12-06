@@ -11,6 +11,11 @@ nextcloud_add_test(MacSandboxUtility)
 # This test compares the login home directory with Qt's home path.
 set_property(TARGET MacSandboxUtilityTest PROPERTY TEST_LAUNCHER "")
 
+if(BUILD_MACOS_APP_INTENTS)
+    nextcloud_add_test(SyncIntents)
+    set_source_files_properties(testsyncintents.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
+endif()
+
 nextcloud_add_test(CocoaInitializerMacOS)
 nextcloud_add_test(MacQuitRequest)
 nextcloud_add_test(FinderSyncServiceBranding)

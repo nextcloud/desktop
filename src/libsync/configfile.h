@@ -346,6 +346,10 @@ public:
     [[nodiscard]] bool fileProviderVfsEnforcedOffNotified() const;
     void setFileProviderVfsEnforcedOffNotified(bool notified);
 
+    /// Aliases of the sync folders that a macOS Focus filter paused, to resume when the Focus ends.
+    [[nodiscard]] QStringList foldersPausedByFocus() const;
+    void setFoldersPausedByFocus(const QStringList &folderAliases);
+
     static constexpr char unbrandedAppName[] = "Nextcloud";
     static constexpr char legacyAppName[] = "Owncloud";
 
