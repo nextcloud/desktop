@@ -374,6 +374,7 @@ extension Enumerator {
                 depth: .targetAndDirectChildren,
                 recordVisit: false,
                 storedParentChecks: 1,
+                checkUnlistedSiblingMounts: false,
                 log: logger.log
             )
         }
