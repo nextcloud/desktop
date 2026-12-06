@@ -38,7 +38,7 @@ public extension Item {
         }
         var headers: [String: String]?
         if metadata.requiresSourceVerificationForMutation {
-            guard let etag = await verifySourceETag(at: remotePath, taskHandler: registerTask) else {
+            guard let etag = await verifySourceETag(at: remotePath, taskHandler: registerTask).etag else {
                 signalUploadReconciliation(for: domain)
                 return .retryableFailure(CocoaError(Task.isCancelled ? .userCancelled : .fileWriteUnknown))
             }
@@ -138,7 +138,7 @@ public extension Item {
         }
         var sourceETag = etagForConditionalWrite(verifiedSourceETag)
         if sourceETag == nil, current.requiresSourceVerificationForMutation {
-            sourceETag = await verifySourceETag(at: oldRemotePath, progress: progress, taskHandler: registerTask)
+            sourceETag = await verifySourceETag(at: oldRemotePath, progress: progress, taskHandler: registerTask).etag
             guard sourceETag != nil else {
                 signalUploadReconciliation(for: domain)
                 return (nil, Self.uploadVerificationRetryError(progress: progress))
@@ -256,15 +256,16 @@ public extension Item {
         at path: String,
         progress: Progress = Progress(),
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
-    ) async -> String? {
+    ) async -> (etag: String?, error: NKError) {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             let source = await readSourceFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
-            guard source.error == .success,
-                  let file = source.file,
+            guard source.error == .success else { return (nil, source.error) }
+            guard let file = source.file,
                   file.ocId == itemIdentifier.rawValue,
-                  !file.directory
-            else { return nil }
-            return etagForConditionalWrite(file.etag)
+                  !file.directory,
+                  let etag = etagForConditionalWrite(file.etag)
+            else { return (nil, .staleRemoteRead) }
+            return (etag, .success)
         }
     }
 
@@ -647,7 +648,7 @@ public extension Item {
 
         let needsFirstSyncVersion = hasUnknownBase && metadata.uploadRecovery == nil
         if !isConflictCopy, needsFirstSyncVersion || requiresSourceVerification {
-            guard let sourceVersion = await verifySourceETag(at: remotePath, progress: progress, taskHandler: registerTask) else {
+            guard let sourceVersion = await verifySourceETag(at: remotePath, progress: progress, taskHandler: registerTask).etag else {
                 dbManager.recordUploadFailure(
                     metadata,
                     errorDescription: verificationError.localizedDescription,
@@ -1348,7 +1349,7 @@ public extension Item {
                 var verifiedSourceETag: String?
                 if firstSyncUpload, !isFolder {
                     let sourcePath = modifiedItem.metadata.remotePath()
-                    guard let etag = await modifiedItem.verifySourceETag(at: sourcePath, progress: progress, taskHandler: { _ in }) else {
+                    guard let etag = await modifiedItem.verifySourceETag(at: sourcePath, progress: progress, taskHandler: { _ in }).etag else {
                         modifiedItem.signalUploadReconciliation(for: domain)
                         return (nil, Self.uploadVerificationRetryError(progress: progress))
                     }

@@ -1921,7 +1921,7 @@ public final class FilesDatabaseManager: Sendable {
     func discardPendingUploadWhileModifying(_ expected: SendableItemMetadata) throws {
         try write(durability: .full) { db in
             guard var item = try itemMetadata(ocId: expected.ocId, in: db),
-                  item.hasPendingUpload,
+                  item.retainsLocalUpload,
                   item.metadata == expected
             else { throw NSFileProviderError(.cannotSynchronize) }
             try item.updateChanges(db) {
