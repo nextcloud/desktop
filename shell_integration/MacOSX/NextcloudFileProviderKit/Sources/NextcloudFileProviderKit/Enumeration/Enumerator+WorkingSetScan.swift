@@ -116,12 +116,9 @@ extension Enumerator {
     /// Find the remote changes to the working set by walking the directory tree from the account
     /// root, persist them, and return them with the directory states to record.
     ///
-    /// The server bumps the etag of every ancestor when something changes below it, so one listing of
-    /// the root shows which top-level directories changed, and the walk descends only into directories
-    /// whose remote state (etag and permissions) differs from the state at which the scan last
-    /// reconciled them, and which hold a materialized item. Unchanged subtrees cost nothing; an idle
-    /// domain costs one request. Files are never read on their own, their parent's listing carries
-    /// their state.
+    /// Changes below a directory update its ancestors' ETags. The scan uses the ETag and permissions
+    /// from each parent listing to decide whether to descend into a materialized subtree.
+    /// A pending upload keeps its ancestors eligible for a complete listing even when those values match.
     ///
     /// The reconciled state is remembered per directory in `scannedRemoteState`, as the parent's
     /// listing reports it (the server rewrites a mount point's permissions there), and only for
@@ -154,10 +151,9 @@ extension Enumerator {
     /// directory did not change, because that reconstruction is gated on the materialised set and
     /// `syncTime`.
     ///
-    /// - Returns: The discovered creations and updates (combined into `updated`), the items that
-    ///   were marked deleted, whether the materialised items could not be read from the store at all,
-    ///   how many directories could not be listed and are left for the next pass, the states of the
-    ///   directories the pass reconciled, and the directories whose states are to be forgotten.
+    /// - Returns: The updates and deletions, whether the required metadata was unavailable, the number of failed
+    ///   listings, whether the budget stopped the pass, the directory states to record or forget,
+    ///   and the move prerequisites for delivery.
     ///
     func scanMaterialisedItemsForRemoteChanges() async -> (
         updated: [SendableItemMetadata],
@@ -317,14 +313,19 @@ extension Enumerator {
     }
 
     ///
-    /// List one directory, descend into the changed directories below it which hold something
-    /// materialized, and remember the directory's state when everything below it succeeded.
+    /// Reconcile a directory and the subtrees with tracked items or pending uploads.
     ///
     /// - Parameters:
-    ///   - remoteStateAsListed: The directory's state as its parent's listing reported it, the state
-    ///     the next pass compares against; `nil` for the root, which is listed on every pass.
-    /// - Returns: Whether this directory and every directory it descended into were listed.
-    ///
+    ///   - remotePath: The directory URL to list.
+    ///   - ocId: The directory ID expected at that URL.
+    ///   - metadata: Stored metadata used to validate the directory URL when available.
+    ///   - remoteStateAsListed: The state reported by the parent to record after successful reconciliation.
+    ///     Pass `nil` at the root, which is listed on every pass.
+    ///   - ancestorOcIds: Ancestors whose scan state may need to be forgotten after a failure.
+    ///   - startsChainBelowParent: Whether this directory is on the one chain allowed to continue past the budget.
+    ///   - readLimiter: The shared bound on concurrent listings for this pass.
+    ///   - state: The scan's coverage, changes, and directory states.
+    /// - Returns: Whether this directory and the subtrees visited below it were reconciled.
     private func listDirectory(
         at remotePath: String,
         ocId: String,
@@ -690,12 +691,19 @@ extension Enumerator {
         dbManager.addItemMetadata(alive)
     }
 
+    /// Order updates so a rename frees its name before File Provider receives the replacement.
+    ///
+    /// A batch can include conflict copies saved by an earlier listing. Ordinary updates wait for
+    /// pending conflict copies in the same directory that have no prerequisites of their own.
+    ///
+    /// - Parameters:
+    ///   - updates: Metadata in the preferred delivery order before applying dependencies.
+    ///   - predecessors: Item IDs that must be delivered before each dependent item ID.
+    /// - Returns: Updates in delivery order. If dependencies form a cycle, the remaining updates keep their input order.
     func orderUpdatesAfterMoves(
         _ updates: [SendableItemMetadata],
         after predecessors: [String: Set<String>]
     ) -> [SendableItemMetadata] {
-        // A complete read may have stored a conflict copy before the working set reports it.
-        // On replay there is no move plan, but the unreported copy still has to vacate its old name.
         let pendingCopies = updates.filter { $0.isPendingConflictCopy && predecessors[$0.ocId] == nil }
         guard !predecessors.isEmpty || !pendingCopies.isEmpty else { return updates }
         let copiesByFolder = Dictionary(grouping: pendingCopies, by: \.serverUrl)

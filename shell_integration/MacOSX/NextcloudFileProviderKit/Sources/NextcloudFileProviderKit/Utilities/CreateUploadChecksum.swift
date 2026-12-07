@@ -17,6 +17,13 @@ enum CreateUploadChecksum {
         return "SHA256:\(hex)"
     }
 
+    /// Read a file once to get its SHA-256 digest and the size of the same bytes.
+    ///
+    /// - Parameters:
+    ///   - url: The local file to read.
+    ///   - checkCancellation: A check that may throw before each read.
+    /// - Returns: The raw digest and the number of bytes hashed.
+    /// - Throws: A file error or an error from `checkCancellation`.
     static func digest(forFileAt url: URL, checkCancellation: () throws -> Void) throws -> (digest: Data, size: Int64) {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }

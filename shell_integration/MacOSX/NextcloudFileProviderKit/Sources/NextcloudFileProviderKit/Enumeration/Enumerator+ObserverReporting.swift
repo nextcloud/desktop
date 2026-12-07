@@ -10,21 +10,21 @@ import NextcloudKit
 /// when an item's parent identifier is not yet known locally.
 ///
 extension Enumerator {
+    /// Convert and report one page of items, or finish the enumeration with an error.
     ///
-    /// Report one page of items to the enumeration observer and finish on the given continuation page.
+    /// On the main actor, mark the supplied rows before reporting the page, including rows filtered
+    /// during conversion. Invalidation can suppress marks for matching rows because File Provider may
+    /// discard the page. A cancellation or parent mismatch expires the page, and a reported-state write
+    /// failure ends it with `cannotSynchronize`.
     ///
-    /// Callers paginate: each invocation passes a single page's worth of `itemMetadatas` together with the
-    /// already-encoded `nextPage` to continue from (`nil` ends the enumeration). Keeping each page under
-    /// the framework's per-page limit is the caller's responsibility — see ``effectiveBatchSize(suggested:)``.
-    ///
-    /// Right before the observer takes the page, every item of it is marked as reported, including the rows
-    /// the conversion leaves out on purpose, which are never handed over at all. A parent recovered for
-    /// the page is not marked: it is not a child of the enumerated container. When the mark cannot be
-    /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`. A page for
-    /// an invalidated enumerator may never be ingested, so it is handed over without marking the rows it
-    /// delivers in their stored state, also when the invalidation lands while the marks are written. Rows it
-    /// delivers in another state are still repaired, as the system may take the page all the same.
-    ///
+    /// - Parameters:
+    ///   - observer: The observer that receives the page and its completion.
+    ///   - nextPage: The encoded continuation, or `nil` at the end of the enumeration.
+    ///   - itemMetadatas: The metadata for one page within the framework's limit. See ``effectiveBatchSize(suggested:)``.
+    ///   - handleInvalidParent: Whether to try one recovery when conversion cannot identify a parent.
+    ///   - recoveredParentOcId: The ID of a recovered parent included in the page, which is excluded from the reported-state marks.
+    ///   - expectedParentIdentifier: The parent all converted items must have, or `nil` when any parent is allowed.
+    ///   - isCancelled: Whether this request has been cancelled or superseded.
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
         nextPage: NSFileProviderPage?,

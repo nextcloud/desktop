@@ -5,7 +5,20 @@
 import NextcloudKit
 
 extension Enumerator {
-    /// - Parameter listingStart: When the listing's first page was requested. No child is stamped earlier, so a clock set back since cannot make the last page take a returned child for one no page returned.
+    /// Persist a DAV page and return its children with the local state used for delivery.
+    ///
+    /// - Parameters:
+    ///   - files: The DAV entries, with the target directory first on page zero.
+    ///   - pageIndex: The zero-based index of the page.
+    ///   - cachedSince: When the server's cached listing began, if this page reuses it.
+    ///   - listingStart: When the first page was requested. Use it as the earliest stamp for returned children so a clock change cannot turn them into omissions.
+    ///   - dbManager: The metadata database for this account.
+    ///   - readStartedAt: When this request began, used to protect newer writes.
+    ///   - expectedDirectory: The stored directory ID and path to verify before writing the page.
+    ///   - isCancelled: Whether to abandon the page before committing its metadata.
+    ///   - noteDeferredChange: Called after a successful write if the page deferred a change to a complete listing.
+    ///   - log: The File Provider log.
+    /// - Returns: The stored children, or an error if the page could not be saved.
     static func handlePagedReadResults(
         files: [NKFile],
         pageIndex: Int,
@@ -75,9 +88,28 @@ extension Enumerator {
         return (metadatas, nil)
     }
 
-    /// With paginated requests, you do not have a way to know what has changed remotely when
-    /// handling the result of an individual PROPFIND request. When handling a paginated read this
-    /// therefore only returns the acquired metadatas.
+    /// Reconcile a depth-1 response against the metadata database.
+    ///
+    /// A complete listing derives item changes. A page can save its entries and flag deferred changes for a complete read.
+    ///
+    /// - Parameters:
+    ///   - serverUrl: The DAV URL requested for the directory.
+    ///   - account: The account that owns the requested URL.
+    ///   - dbManager: The metadata database for this account.
+    ///   - files: The DAV entries after filtering duplicate mounts.
+    ///   - pageIndex: The zero-based page index, or `nil` for a complete listing.
+    ///   - cachedSince: When the server's cached listing began, if this page reuses it.
+    ///   - listingStart: When the first page was requested, used as the earliest stamp for its children.
+    ///   - preserveDeletedTarget: Whether a folder fetch should keep a deleted target tombstoned until transfer completes.
+    ///   - recordVisit: Whether a complete listing records a File Provider visit.
+    ///   - listedWithoutStoredRow: Folder IDs that had no live record during duplicate-mount checking.
+    ///   - storedAtListingStart: The stored paths and their snapshot time, used to reject a listing older than a local move.
+    ///   - readStartedAt: When this request began, used to protect newer writes.
+    ///   - expectedDirectoryOcId: The directory ID to check before applying an item page or complete item listing.
+    ///   - persistDeletions: Whether a complete listing can mark omitted children deleted.
+    ///   - isCancelled: Whether to abandon the listing before committing its metadata.
+    ///   - log: The File Provider log.
+    /// - Returns: The item metadata, a complete change set or a page's deferred-change flag when available, and any read error.
     static func handleDepth1ReadFileOrFolder(
         serverUrl: String,
         account: Account,
@@ -221,7 +253,7 @@ extension Enumerator {
     }
 
     ///
-    /// A depth-1 listing with the local state stored after the write, in the server's order.
+    /// A depth-1 listing with local state read after reconciliation, preserving the listing's order.
     ///
     /// Keep the listed names and encryption state, with the local flags and transfer status from the store.
     /// An uploaded file with a pending edit also keeps its stored content version and upload bookkeeping.
@@ -229,7 +261,10 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:readStartedAt:log:)`` returns it.
+    /// - Parameters:
+    ///   - files: The complete listing returned by ``handleDepth1ReadFileOrFolder``, with its directory first.
+    ///   - dbManager: The metadata database from which to read local state.
+    /// - Returns: Metadata in listing order with eligible local state preserved.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -289,26 +324,32 @@ extension Enumerator {
         }
     }
 
-    /// READ THIS CAREFULLY.
+    /// Read a DAV path and reconcile the response with the metadata database.
     ///
-    /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.
-    /// Paginated reads is used by enumerateItems, non-paginated reads is used by enumerateChanges.
-    /// Pass the source row for stored URLs so a parser-normalized base can be checked against the row's account.
-    /// Pass the listing's start as `cachedSince` for a follow-up page the server can cut from the result set it cached for the first one: a row stored since then is newer than the page and stays as it is.
+    /// A page can defer a change to a complete listing. Item enumeration accounts for omissions
+    /// only after all pages of a consistent listing arrive.
     ///
-    /// Paginated reads WILL NOT HANDLE REMOVAL OF REMOTELY DELETED ITEMS FROM THE LOCAL DATABASE.
-    /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
-    /// This means that if you decide to use this method to implement change enumeration, you will
-    /// have to collect the full results of all the pages before proceeding with discovering what
-    /// has changed relative to the state of the local database -- manually! The item enumeration
-    /// does so by date once its last page is in; see `Enumerator.dropChildrenNotListed(since:)`.
-    ///
-    /// Non-paginated reads will update the database with all of the discovered files and folders
-    /// that have been found to be created, updated, and deleted. No extra work required.
-    ///
-    /// A listing which finds folders stored at another path reads up to `storedParentChecks` of their stored
-    /// parents at once to tell a move from a second mount; the working-set scan, which bounds its own listings,
-    /// reads them one at a time.
+    /// - Parameters:
+    ///   - serverUrl: The DAV URL to read within the account's permitted roots.
+    ///   - pageSettings: The optional server token, zero-based page index, and page size. `nil` requests an unpaged read.
+    ///   - cachedSince: When the server's cached listing began, if this page reuses it.
+    ///   - listingStart: When the first page was requested, used as the earliest stamp for its children.
+    ///   - account: The account that owns the requested URL.
+    ///   - sourceMetadata: The stored metadata whose account can validate a parser-normalized DAV URL.
+    ///   - remoteInterface: The interface used for DAV requests.
+    ///   - dbManager: The metadata database for this account.
+    ///   - domain: The File Provider domain for registering network tasks.
+    ///   - enumeratedItemIdentifier: The File Provider item used to register tasks when a domain is present.
+    ///   - expectedDirectoryOcId: The directory ID expected at the requested path, used to validate item listings.
+    ///   - fetchingDirectoryContents: Whether to keep a deleted directory tombstoned until its contents are downloaded.
+    ///   - depth: The requested WebDAV depth. A subtree read requires pagination.
+    ///   - taskHandler: Called with each network task created by this read.
+    ///   - isCancelled: Whether to abandon the read before reconciling its metadata.
+    ///   - recordVisit: Whether a complete listing records a File Provider visit.
+    ///   - storedParentChecks: The maximum number of concurrent checks of stored locations when distinguishing moved folders from duplicate mounts.
+    ///   - persistDeletions: Whether a complete listing can mark omitted children deleted.
+    ///   - log: The File Provider log.
+    /// - Returns: The reconciled metadata, available changes and pagination state, or an error.
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,

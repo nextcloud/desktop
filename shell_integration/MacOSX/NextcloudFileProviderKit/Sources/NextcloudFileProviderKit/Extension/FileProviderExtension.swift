@@ -533,6 +533,16 @@ import OSLog
         return progress
     }
 
+    /// Tell File Provider which location changes are still pending after a conflict copy uploads.
+    ///
+    /// - Parameters:
+    ///   - changedFields: The fields File Provider requested to modify.
+    ///   - requestedItem: The target filename and parent supplied by File Provider.
+    ///   - previousItem: The item before modification, used to identify a pending conflict copy.
+    ///   - modifiedItem: The resulting item with the location the upload confirmed.
+    ///   - error: The modification error, if any.
+    /// - Returns: Requested filename or parent changes that differ from the successful result. An
+    ///   empty set indicates that no conflict-copy location fields need to be reported as pending.
     static func pendingConflictCopyLocationFields(
         changedFields: NSFileProviderItemFields,
         requestedItem: NSFileProviderItem,

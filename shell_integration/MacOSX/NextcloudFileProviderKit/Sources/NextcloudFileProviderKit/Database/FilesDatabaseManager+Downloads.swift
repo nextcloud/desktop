@@ -92,9 +92,15 @@ extension FilesDatabaseManager {
         }
     }
 
-    /// Register `operation` as the item's download owner and mark the item as downloading.
-    /// For a folder child, first check `listedMetadata` from the parent listing against the current row.
-    /// A listed package member can be staged while its row is still marked deleted.
+    /// Register the current fetch and supersede an older download of the same item.
+    ///
+    /// A guarded fetch uses the confirmed server version and preserves the local upload state.
+    ///
+    /// - Parameters:
+    ///   - operation: The download and cancellation state to register for its item.
+    ///   - listedMetadata: The parent listing's metadata to check against the current record. Pass `nil` for a direct fetch.
+    ///   - allowsDeletedPackageMember: Whether a listed, soft-deleted package member can be staged for folder completion.
+    /// - Returns: The metadata to use for the fetch, or `nil` if the fetch cannot start.
     func beginDownload(
         _ operation: DownloadOperation,
         listedMetadata: SendableItemMetadata? = nil,
@@ -169,6 +175,10 @@ extension FilesDatabaseManager {
     }
 
     /// Check a staged download without publishing or releasing its ownership.
+    ///
+    /// - Parameter operation: The staged fetch that must still own the item.
+    /// - Throws: `.cannotSynchronize` if ownership or the required metadata changed,
+    ///   or a database read error.
     func validateDownload(_ operation: DownloadOperation) throws {
         try Self.downloadOperations.withLock { operations in
             guard let started = operations[storeIdentity]?[operation.ocId],
@@ -187,7 +197,17 @@ extension FilesDatabaseManager {
         }
     }
 
-    /// Publish the listed content and the folder's download state in one transaction.
+    /// Publish download metadata for a directory and its children in one transaction.
+    ///
+    /// Recheck ownership and metadata for every member before committing. A guarded fetch leaves
+    /// the upload record intact and waits for File Provider to confirm materialization.
+    ///
+    /// - Parameters:
+    ///   - operation: The fetch that owns the directory and supplies the cancellation state.
+    ///   - children: The staged descendant fetches included in the same completion.
+    ///   - metadatas: Metadata for the downloaded version of each item, keyed by file ID.
+    /// - Returns: The completed directory metadata.
+    /// - Throws: A File Provider error if an item changed or disappeared, a cancellation error, or a database error.
     @discardableResult
     func finishDirectoryDownload(
         _ operation: DownloadOperation,
@@ -296,7 +316,19 @@ extension FilesDatabaseManager {
         }
     }
 
-    /// Save and return current metadata only while this operation owns the item.
+    /// Publish or clean up an item download while the operation still owns the item.
+    ///
+    /// Successful completion checks the path and version against the start of the fetch. For a
+    /// guarded fetch, record the pending materialization and preserve the upload record.
+    ///
+    /// - Parameters:
+    ///   - operation: The fetch being completed or cleaned up.
+    ///   - status: The download status to save for an ordinary fetch.
+    ///   - downloaded: Whether to publish the downloaded content. Pass `false` for cleanup.
+    ///   - error: The error text to store for an ordinary fetch. `nil` clears it.
+    ///   - contentType: A file type detected during the fetch, applied on success when present.
+    /// - Returns: Current metadata for the item.
+    /// - Throws: A File Provider error for stale ownership, version, or location, or a cancellation or database error.
     @discardableResult
     func finishDownload(
         _ operation: DownloadOperation,

@@ -19,6 +19,9 @@ extension Enumerator {
     /// changes. A "no changed etags" reply finishes cleanly with no changes. A `nil` change set
     /// means the database write that derives the changes failed and is reported as an error.
     ///
+    /// - Parameters:
+    ///   - observer: Receives the ordered change batches or an enumeration error.
+    ///   - anchor: The incoming sync anchor used to resume a buffered batch or begin a new enumeration.
     func enumerateContainerChanges(
         for observer: NSFileProviderChangeObserver, anchor: NSFileProviderSyncAnchor
     ) {

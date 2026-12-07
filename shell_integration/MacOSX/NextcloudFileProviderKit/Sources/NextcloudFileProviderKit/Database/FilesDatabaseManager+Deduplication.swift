@@ -7,41 +7,22 @@ import GRDB
 import NextcloudKit
 
 extension FilesDatabaseManager {
+    /// Soft-delete eligible records that occupy the incoming item's address under another ID.
     ///
-    /// Soft-delete any other non-deleted rows at the same logical address as
-    /// `incoming` whose `ocId` differs.
-    ///
-    /// `ocId` is the primary key, so an upsert dedupes by `ocId` only. When
-    /// the server returns the same logical path with a fresh `ocId`
-    /// (restore-from-trash, another client recreating the item during
-    /// reconnect, an upload finalizer assigning a server-issued `ocId`), the
-    /// upsert inserts a second row beside the first. macOS can only represent
-    /// one sibling per logical name and renames the second with a `" 2"`
-    /// suffix when this surfaces in Finder.
-    ///
-    /// Call this inside the caller's transaction.
-    ///
-    /// Transfers and lock files of local origin are skipped: soft-deleting an
-    /// in-flight row would yank the file out from under a pending
-    /// `NSURLSession` task, and lock files of local origin must mirror the
-    /// existing exclusion in the materialised-deletions code path.
-    /// In-flight collisions are logged at `error` level for support
-    /// visibility.
+    /// Use the caller's write transaction to remove eligible duplicates before saving the incoming item.
+    /// Lock files of local origin and records involved in unfinished transfers are protected.
     ///
     /// - Parameters:
-    ///   - incoming: The metadata about to be persisted; its `(account,
-    ///     serverUrl, fileName)` defines the logical address used for the
-    ///     collision query, while its `ocId` is excluded from candidates so
-    ///     that the normal same-`ocId` upsert is unaffected.
-    ///   - db: The open database.
-    ///   - now: Timestamp stamped on every evicted row so the change
-    ///     surfaces through ``pendingWorkingSetChanges(since:)``.
-    ///   - preservingOcIds: Live occupants moving elsewhere in the same transaction.
-    ///   - rejectInFlightEvictions: Reject a listing if an in-flight occupant cannot be moved.
-    ///   - failedDownloadsReadStartedAt: A complete listing may replace a failed download older than its request.
-    ///
+    ///   - incoming: Metadata whose normalized path identifies the address to check. Its own ID is excluded.
+    ///   - db: The database connection inside the caller's write transaction.
+    ///   - now: The deletion timestamp used to report the change in working-set enumeration.
+    ///   - preservingOcIds: IDs of live occupants that will move elsewhere in the same transaction.
+    ///   - rejectInFlightEvictions: Whether a protected transfer at this address invalidates the listing.
+    ///   - failedDownloadsReadStartedAt: The start of a complete read that may replace a download already
+    ///     in a failed state at that time. Pass `nil` to keep failed downloads protected.
     /// - Returns: The `ocId` values of rows that were soft-deleted.
-    ///
+    /// - Throws: `NKError.staleRemoteRead` if the caller requested rejection of protected collisions,
+    ///   or a database error.
     @discardableResult
     func evictLogicalDuplicates(
         of incoming: any ItemMetadata,

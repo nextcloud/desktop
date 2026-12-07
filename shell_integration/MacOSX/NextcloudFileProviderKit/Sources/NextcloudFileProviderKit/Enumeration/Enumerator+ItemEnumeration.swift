@@ -52,16 +52,14 @@ extension Enumerator {
         completeEnumerationObserver(observer, nextPage: nextPage, itemMetadatas: pageItems)
     }
 
+    /// Report a directory's direct children, delivering pending conflict copies before their replacements.
     ///
-    /// Enumerate the direct children of a regular directory container by reading it from the server,
-    /// paginating when the server supports it.
+    /// Nextcloud 31 and later support server pagination. An older server supplies the complete
+    /// directory in one response, which can exceed the framework's page limit for very large directories.
     ///
-    /// - Note: On servers older than Nextcloud 31 the read is not server-paginated and all direct
-    ///   children are reported in one page. A single directory with more than ~100× the suggested page
-    ///   size of *direct* children could in theory still hit the framework's per-page limit there. This
-    ///   is left unhandled for now: the supported (Nextcloud 31+) path paginates, and the working-set
-    ///   item path — the realistic large-listing case — is paged in ``enumerateWorkingSetItems(for:startingAt:)``.
-    ///
+    /// - Parameters:
+    ///   - observer: Receives one page, its continuation, or an enumeration error.
+    ///   - page: File Provider's initial page or a continuation issued for this directory.
     func enumerateContainerItems(
         for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage
     ) {
@@ -440,6 +438,15 @@ extension Enumerator {
         NSFileProviderError(isCancelled || (error as? NKError) == .staleRemoteRead ? .pageExpired : .cannotSynchronize)
     }
 
+    /// Report local conflict-copy pages before the server children so replacements can take their old names.
+    ///
+    /// - Parameters:
+    ///   - observer: The observer that receives the page or its error.
+    ///   - ocId: The last conflict-copy ID already reported, or `nil` to start the prefix.
+    ///   - listingStartedAt: When the listing began, used to detect a live copy updated since then.
+    ///   - generation: The generation carried into the next page.
+    ///   - isCancelled: Whether this request has been cancelled or superseded.
+    /// - Returns: `true` if this method handles the observer, including on error. `false` lets the caller report the first server page.
     private func enumerateLocalConflictCopies(
         for observer: NSFileProviderEnumerationObserver,
         after ocId: String?,
@@ -473,14 +480,10 @@ extension Enumerator {
         return true
     }
 
+    /// Decode the server page or local conflict-copy continuation.
     ///
-    /// Decode the Nextcloud pagination cursor carried by an `NSFileProviderPage`.
-    ///
-    /// The framework's default initial pages are not valid Nextcloud pagination tokens, so they —
-    /// and any page that fails to decode — map to a fresh first-page cursor `(index: 0, total: nil,
-    /// page: nil, startedAt: nil, token: nil)`. A decoded continuation returns what it stored, the token
-    /// the server issued among it, alongside the original page.
-    ///
+    /// - Parameter page: The page token supplied by File Provider.
+    /// - Returns: The decoded listing state, or a fresh first-page cursor for an initial or undecodable page.
     private func paginationCursor(
         from page: NSFileProviderPage
     ) -> (

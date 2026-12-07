@@ -4,26 +4,17 @@
 import Foundation
 import NextcloudKit
 
-///
-/// The outcome of reading a remote path via ``Enumerator/readServerUrl(_:pageSettings:account:remoteInterface:dbManager:domain:enumeratedItemIdentifier:depth:log:)``.
-///
-/// Replaces the positional six-element tuple that callers used to destructure as
-/// `(_, _, _, _, _, error)`. Field access (`result.metadatas`, `result.error`, …) documents at
-/// each call site which parts of the read it actually consumes.
-///
+/// The outcome of reading a remote path via ``Enumerator/readServerUrl``.
 struct RemoteReadResult {
     ///
-    /// The items read from the server. For depth-1 reads the target directory is the first element.
-    /// `nil` when the read failed (see ``error``).
+    /// The metadata ready for the caller. An unpaged depth-1 listing starts with the target directory.
+    /// A paginated listing contains children only, and a failed read leaves this value `nil`.
     ///
     var metadatas: [SendableItemMetadata]?
 
     ///
-    /// What changed relative to the local database.
-    ///
-    /// `nil` for paginated reads — which only report the items discovered on the page and do not
-    /// diff against the database — and `nil` when the database write that derives the change set
-    /// failed. A failed depth-1 database update also sets ``error`` so callers can retain their sync point.
+    /// The changes derived from an unpaged read, or the deferred-change flag from a page.
+    /// A page with nothing deferred and a failed write both leave this value `nil`.
     ///
     var changes: ChangeSet?
 

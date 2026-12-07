@@ -534,7 +534,19 @@ public final class FilesDatabaseManager: Sendable {
         case metadataNotStored(SendableItemMetadata)
     }
 
-    /// Commit the accepted content version and transfer state for the attempt that sent the edit.
+    /// Commit the accepted version only if the upload attempt still owns the item.
+    /// A conflict copy receives its own server ID in the same transaction that retires its previous local record.
+    ///
+    /// - Parameters:
+    ///   - attempted: The metadata and session of the attempt that sent or verified the edit.
+    ///   - remotePath: The upload destination. Defaults to the path in the attempt snapshot.
+    ///   - uploadedOcId: The accepted server file ID. Required for a conflict copy.
+    ///   - verifiedRemotePath: The path where the uploaded bytes were verified. When supplied, the current item must still be there.
+    ///   - etag: The accepted content version. Required for a conflict copy.
+    ///   - modificationDate: The modification date of the uploaded content.
+    ///   - size: The size of the uploaded content in bytes.
+    /// - Returns: The stored metadata, with the server-assigned ID for a conflict copy.
+    /// - Throws: An error if the attempt, path, or server identity no longer matches or the write fails. For an ordinary upload, `UploadCompletionError.metadataNotStored` can carry the accepted version after a write failure.
     func recordSuccessfulUpload(
         _ attempted: SendableItemMetadata,
         remotePath: String? = nil,
@@ -771,6 +783,15 @@ public final class FilesDatabaseManager: Sendable {
         return relocated.metadata
     }
 
+    /// Reconcile a rejected upload after a fresh read identifies the same server file.
+    /// Follow its new path when it moved. A read at its old path can refresh the server version while preserving the rejected edit.
+    ///
+    /// - Parameters:
+    ///   - existing: The record awaiting reconciliation.
+    ///   - incoming: The metadata returned for the same file ID.
+    ///   - keepExistingDownloadState: Whether to preserve the downloaded flag when refreshing the same path.
+    ///   - readStartedAt: The start of the server read. The read must be at least as recent as the rejection.
+    /// - Returns: Failed-upload metadata for the confirmed location, or `nil` if the read cannot reconcile it.
     private func reconcileRejectedUpload(
         _ existing: ItemMetadataRecord,
         to incoming: SendableItemMetadata,
@@ -819,6 +840,22 @@ public final class FilesDatabaseManager: Sendable {
         return item.status == Status.normal.rawValue || (item.status == Status.uploadError.rawValue && item.uploaded)
     }
 
+    /// Derive the child updates for a complete read, keeping local transfer state until the listing can reconcile it.
+    ///
+    /// - Parameters:
+    ///   - existingMetadatas: Stored records in the listed directory.
+    ///   - updatedMetadatas: The listed children the merge plan can apply.
+    ///   - keepExistingDownloadState: Whether a refresh preserves the stored downloaded flag.
+    ///   - listedWithoutStoredRow: IDs absent during the mount check. A concurrent write may have placed them elsewhere.
+    ///   - presentStoredRecoveryMetadata: Whether the caller can report stored upload recovery metadata.
+    ///   - presentsPendingUploadVersions: Whether to also report the stored versions of pending uploads.
+    ///   - readStartedAt: When the server read started, used to detect newer transfers and writes.
+    ///   - storedListingItemIds: Accumulates IDs to report from the store in the listing.
+    ///   - movingOcIds: IDs whose moves the listing plan allows.
+    ///   - allowsDownloadRefresh: Whether a same-path listing may refresh an active download.
+    ///   - db: The connection in the caller's merge transaction.
+    /// - Returns: New and updated items, directories to relocate, and whether any remote changes were deferred.
+    /// - Throws: `NKError.staleRemoteRead` if a newer write makes a listed file unsafe to refresh, or a database error.
     private func processItemMetadatasToUpdate(
         existingMetadatas: [ItemMetadataRecord],
         updatedMetadatas: [SendableItemMetadata],
@@ -975,12 +1012,18 @@ public final class FilesDatabaseManager: Sendable {
         )
     }
 
-    /// ONLY HANDLES UPDATES FOR IMMEDIATE CHILDREN
-    /// (in case of directory renames/moves, the changes are recursed down)
+    /// Apply a complete listing of immediate children and return its changes.
     ///
-    /// Everything, including the renames of moved directories, happens in one transaction. The rows are server-derived, so the write is relaxed.
-    ///
-    /// - Parameter storedAtListingStart: When the listing was requested, and the remote path of every row then stored at the path read or directly below it, keyed by identifier. A listing which would move such a row that another write moved away since then writes nothing and returns `nil`, because it may be older than that write.
+    /// - Parameters:
+    ///   - account: The account whose directory was listed.
+    ///   - serverUrl: The listed directory URL.
+    ///   - updatedMetadatas: The directory and its listed children.
+    ///   - keepExistingDownloadState: Whether to preserve stored downloaded flags.
+    ///   - preserveDeletedTarget: Whether to keep a soft-deleted target pending directory download completion.
+    ///   - recordVisit: Whether to record the directory as visited.
+    ///   - listedWithoutStoredRow: Folder IDs absent from the store during mount checks.
+    ///   - storedAtListingStart: Stored paths and snapshot time used to detect moves that occurred during the read.
+    /// - Returns: The changes, or `nil` when reconciliation or its write fails.
     func depth1ReadUpdateItemMetadatas(
         account: String,
         serverUrl: String,
@@ -1009,6 +1052,23 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// Merge a complete directory listing in one transaction, protecting transfers and changes newer than the read.
+    ///
+    /// - Parameters:
+    ///   - account: The account whose directory is listed.
+    ///   - serverUrl: The URL of the listed directory.
+    ///   - updatedMetadatas: The server metadata, with the directory first and its direct children after it.
+    ///   - keepExistingDownloadState: Whether to preserve the stored downloaded flag when metadata changes.
+    ///   - preserveDeletedTarget: Keep a soft-deleted target deleted until a directory download succeeds. With `persistDeletions`, return listed versions for a directory download.
+    ///   - recordVisit: Record a directory visit when File Provider requested the listing.
+    ///   - listedWithoutStoredRow: IDs missing locally during mount checks. Keep an item at another path if a concurrent listing saved it there in the meantime.
+    ///   - storedAtListingStart: The earlier snapshot time and paths used to detect items moved by a concurrent write.
+    ///   - readStartedAt: When the server read started. Conflict recovery uses it to check the stored directory and pending upload are older than the listing.
+    ///   - persistDeletions: Save missing entries as soft-deleted. File Provider item enumeration leaves that decision to change enumeration.
+    ///   - confirmedFinderDirectory: The expected directory ID and path for a direct File Provider listing.
+    ///   - isCancelled: A cancellation check used before the merge and before committing.
+    /// - Returns: Metadata to report and the change set, including deferred changes. A directory download receives the listed versions used to fetch the files.
+    /// - Throws: `NKError.staleRemoteRead` if the listing cannot be applied safely, `CancellationError` on cancellation, or a database error.
     func reconcileDepth1Read(
         account: String,
         serverUrl: String,
@@ -1412,6 +1472,19 @@ public final class FilesDatabaseManager: Sendable {
         return metadata
     }
 
+    /// Plan moves and deferrals for a complete listing. At a verified collision, schedule the local
+    /// conflict-copy rename ahead of the replacement that takes its name.
+    ///
+    /// - Parameters:
+    ///   - listing: The complete server listing, including the directory metadata when available.
+    ///   - account: The account whose directory is listed.
+    ///   - serverUrl: The URL of the listed directory.
+    ///   - readStartedAt: When the server read started. A newer local write takes precedence over the listing.
+    ///   - fetchingDirectoryContents: Use the server's versions for a directory download and leave conflict recovery to enumeration.
+    ///   - presentsDownloadRenames: Allow item enumeration to report a same-directory rename after a failed download without moving the stored item when the old name is free.
+    ///   - db: The database connection for the transaction that will apply the plan.
+    /// - Returns: The planned moves, their ordering, and the items to defer or report under a conflict copy's local ID.
+    /// - Throws: `NKError.staleRemoteRead` when the listing contains conflicting identities or locations that cannot be safely reconciled, or a database error.
     private func planListingMerge(
         _ listing: [SendableItemMetadata],
         account: String,
@@ -1727,6 +1800,17 @@ public final class FilesDatabaseManager: Sendable {
         case versionConflict
     }
 
+    /// Save the upload session before sending content. A conflict-copy retry must verify a possible prior write before trying to create the copy again.
+    ///
+    /// - Parameters:
+    ///   - ocId: The item ID in the local database.
+    ///   - destinationURL: The upload destination to check against the item's current path.
+    ///   - baseVersion: The content version File Provider based the edit on.
+    ///   - allowsFirstSyncUpload: Allow File Provider's before-first-sync version for an item outside upload recovery.
+    ///   - replacingVerificationSession: The current verification session when sending another edit to an already accepted conflict copy.
+    ///   - conflictCopyAttempt: The verified remote digest and the digest of the newer local content. The verified digest must match one in the saved receipt.
+    /// - Returns: The metadata for the saved attempt or the existing verification session. Returns `nil` if the item is gone or the session cannot be replaced.
+    /// - Throws: An upload reconciliation error when the destination or base version is stale, or a database error.
     func beginContentUpload(
         ocId: String,
         destinationURL: String,
@@ -1784,7 +1868,14 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Mark the first destination write before allowing the request to leave the client.
+    /// Mark the conflict copy's create request as possibly sent before issuing it.
+    ///
+    /// - Parameters:
+    ///   - ocId: The conflict copy's current item ID.
+    ///   - stagingSession: The session that prepared the upload.
+    ///   - destinationURL: The destination URL of the create request.
+    /// - Returns: The saved session ID to use when recording the result.
+    /// - Throws: An error if the staging session or destination changed, or the database write fails.
     func markConflictCopyDestinationStarted(ocId: String, stagingSession: String, destinationURL: String) throws -> String {
         try write(durability: .full) { db in
             guard var item = try itemMetadata(ocId: ocId, in: db),
@@ -1856,7 +1947,17 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Keep a verification session when the server accepted the edit and its version is still unknown.
+    /// Save the current attempt's error and any state needed to reconcile it or verify a possible server write.
+    ///
+    /// - Parameters:
+    ///   - attempted: The metadata and session of the attempt that failed or needs verification.
+    ///   - errorDescription: The transfer error to store with the item.
+    ///   - staleLockToken: A lock token to clear if the record still holds it.
+    ///   - serverVersionConflict: The server has a newer version of the same item. Enumeration can refresh the server version while File Provider keeps the local edit.
+    ///   - verifiedRemotePath: The path checked on the server. When supplied, the item must still be there.
+    ///   - awaitingReconciliation: Defer the next ordinary upload until a directory listing reconciles the item.
+    ///   - recovery: The recovery state to save, including any receipt needed to verify a conflict copy.
+    /// - Returns: The stored metadata, or `nil` if the attempt or path changed or the write failed.
     @discardableResult
     func recordUploadFailure(
         _ attempted: SendableItemMetadata,
@@ -1944,7 +2045,15 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Reconcile a single server item against the current row in the same transaction as the write.
+    /// Reconcile a single server item against current metadata in the same transaction as the write, protecting pending transfers.
+    ///
+    /// - Parameters:
+    ///   - received: The metadata returned by the server.
+    ///   - readStartedAt: When the server read started. A newer local write takes precedence.
+    ///   - existingLocationOnly: Require a downloaded file at its current path and preserve any active download. Use this to refresh the server version of a rejected edit.
+    ///   - isCancelled: A cancellation check used before reconciliation and before committing a write.
+    /// - Returns: The reconciled metadata and changes. An ordinary lookup can return the result if caching fails and no upload is pending.
+    /// - Throws: `NKError.staleRemoteRead` if the read cannot be reconciled safely, `CancellationError` on cancellation, or a database error.
     func reconcileItemMetadataFromRemoteRead(
         _ received: SendableItemMetadata,
         readStartedAt: Date,
@@ -2112,10 +2221,17 @@ public final class FilesDatabaseManager: Sendable {
         } ?? false
     }
 
-    /// Stores a page and its optional target in one transaction, preserving local metadata.
-    /// Returns the metadata for the children after commit, or `nil` if the transaction fails.
+    /// Save one page in a transaction, preserving newer metadata and leaving conflicting paths to a complete listing.
     ///
-    /// `cachedSince` is when the server listed the result set the page is cut from. A child whose row was stored after it is newer than the page: the row stays as it is and is returned as stored, unless it is a tombstone, which is left out.
+    /// - Parameters:
+    ///   - target: The directory from the first page.
+    ///   - children: The server metadata for the children in this page.
+    ///   - cachedSince: When the server built the result set. Preserve local changes after this time when reading cached pages.
+    ///   - readStartedAt: When this page read began, used to check it against newer local writes.
+    ///   - expectedDirectory: The directory ID and path the page must still belong to.
+    ///   - isCancelled: A cancellation check used before saving the page and before committing.
+    ///   - noteDeferredChange: Called after committing a page that left changes for a complete listing.
+    /// - Returns: The child metadata to report, including any retained local items, or `nil` if the transaction did not commit.
     func persistPaginatedMetadata(
         target: SendableItemMetadata?,
         children: [SendableItemMetadata],
@@ -2195,7 +2311,18 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Preserves local pin, download and lock state, and visit state for child directories only.
+    /// Merge one paged entry with its stored record. Defer a path change that needs a complete listing.
+    ///
+    /// - Parameters:
+    ///   - metadata: The server entry to merge.
+    ///   - isTargetDirectory: Whether to use the target's listed visit state and keep permissions from its parent listing.
+    ///   - cachedSince: The start of the cached server listing. A newer stored record takes precedence.
+    ///   - readStartedAt: The start of the current request, used to check transfer and record freshness.
+    ///   - isClaimedConflictCopy: Checks whether a saved copy receipt claims an ID with no live record.
+    ///   - noteDeferredChange: Marks the page for a complete read when a transfer or receipt prevents the merge.
+    ///   - db: The connection in the caller's page write transaction.
+    /// - Returns: The item to report, possibly from the store, or `nil` if it must be omitted from the page.
+    /// - Throws: A database error or an error from the receipt lookup.
     private func addItemMetadataPreservingLocalState(
         _ metadata: SendableItemMetadata,
         isTargetDirectory: Bool = false,

@@ -16,6 +16,17 @@ public extension Item {
         return (try? fileHandle.read(upToCount: signature.count)) == signature
     }
 
+    /// Download a file. When a version is supplied, verify its file ID and ETag before sending a conditional GET.
+    ///
+    /// - Parameters:
+    ///   - remotePath: Server path of the file.
+    ///   - localPath: Temporary destination for the downloaded contents.
+    ///   - itemIdentifier: Expected File Provider item identifier, also used to register tasks.
+    ///   - domain: Domain used to register tasks, if available.
+    ///   - progress: Progress whose cancellation stops the transfer.
+    ///   - matchingETag: Strong ETag required for a guarded download, or `nil` for a regular download.
+    ///   - cancellation: Cancellation scope that owns the network requests.
+    /// - Returns: The transfer result, or a stale-read error if the source check or a download response cannot establish the expected version.
     private func downloadFileContents(
         remotePath: String,
         localPath: String,
@@ -84,9 +95,20 @@ public extension Item {
         return error
     }
 
-    /// Download the folder at `directoryRemotePath` and its descendants.
-    /// `requestedFolderIsPackage` classifies that folder using the database row read by `beginDownload`.
-    /// Inside packages, stage listed children whose rows are marked `deleted` for folder completion.
+    /// Stage a directory and its descendants for a single download completion. A package can include listed children whose local metadata is still marked deleted.
+    ///
+    /// - Parameters:
+    ///   - itemIdentifier: Identifier of the directory requested by File Provider.
+    ///   - directoryLocalPath: Temporary directory into which to write the contents.
+    ///   - rootMetadata: Directory metadata read when the download began.
+    ///   - requestedFolderIsPackage: Whether the requested directory is a package, based on the metadata read at the start.
+    ///   - domain: Domain used to register tasks, if available.
+    ///   - progress: Progress for the transfer and its cancellation.
+    ///   - operation: Download operation that owns the directory and the shared cancellation scope.
+    ///   - childOperations: Receives download operations for the caller to complete or clean up.
+    ///   - downloadedMetadatas: Receives the metadata used to publish completed downloads, keyed by item identifier.
+    /// - Returns: Server identifiers of downloaded files.
+    /// - Throws: An error if a listing or transfer fails, a staged item becomes stale, the transfer is canceled, or a local directory cannot be created.
     private func fetchDirectoryContents(
         itemIdentifier: NSFileProviderItemIdentifier,
         directoryLocalPath: String,
@@ -248,6 +270,13 @@ public extension Item {
         return downloadedFileOcIds
     }
 
+    /// Fetch contents for File Provider. A guarded fetch may return the server version while preserving a pending upload in the metadata database.
+    ///
+    /// - Parameters:
+    ///   - domain: Domain used to register tasks and refresh download actions, if available.
+    ///   - progress: Progress for the fetch and its cancellation.
+    ///   - dbManager: Metadata database that owns download state.
+    /// - Returns: A contents URL and the current item on success, or the error that prevented the fetch.
     func fetchContents(
         domain: NSFileProviderDomain? = nil,
         progress: Progress = .init(),

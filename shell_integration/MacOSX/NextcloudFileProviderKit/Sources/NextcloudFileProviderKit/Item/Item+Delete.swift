@@ -6,9 +6,15 @@ import Foundation
 import NextcloudKit
 
 public extension Item {
-    /// > Note: The trashing parameter does not affect whether the server will trash this or not.
-    /// That's out of our hands. Instead, this is used internally to properly handle the metadata
-    /// update automatically when we conduct a move of an item to the trash.
+    /// Delete the item. An explicit permanent delete can discard a pending conflict copy or a failed edit whose server path is confirmed missing.
+    ///
+    /// - Parameters:
+    ///   - trashing: Records the original item's move to trash in the metadata database. The server controls the outcome of its DELETE request.
+    ///   - options: File Provider deletion options, including whether to delete a directory recursively.
+    ///   - domain: Domain used to register tasks and signal reconciliation, if available.
+    ///   - ignoredFiles: Rules used to recognize local-only paths, if supplied.
+    ///   - dbManager: Metadata database that owns the item and pending upload state.
+    /// - Returns: `nil` when the deletion or local discard completes, or the error preventing it.
     func delete(
         trashing: Bool = false,
         options: NSFileProviderDeleteItemOptions = [.recursive],
