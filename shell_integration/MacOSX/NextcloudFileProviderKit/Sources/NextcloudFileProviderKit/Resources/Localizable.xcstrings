@@ -17,6 +17,78 @@
       "comment" : "Activity-view explanation when the remote copy of an item moved into an excluded folder could not be removed.",
       "extractionState" : "manual"
     },
+    "ItemFailure.FilenameCollision" : {
+      "comment" : "Activity-view explanation when an item could not be uploaded because of a name conflict on the server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An item with the same name already exists on the server."
+          }
+        }
+      }
+    },
+    "ItemFailure.Generic" : {
+      "comment" : "Activity-view explanation when synchronizing an item failed for a reason without a more specific message.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The item could not be synchronized."
+          }
+        }
+      }
+    },
+    "ItemFailure.LocalDiskFull" : {
+      "comment" : "Activity-view explanation when an upload failed because the local disk is full.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is not enough free disk space on this Mac."
+          }
+        }
+      }
+    },
+    "ItemFailure.NotAuthenticated" : {
+      "comment" : "Activity-view explanation when synchronizing an item failed because the server rejected the login.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server did not accept the account's credentials."
+          }
+        }
+      }
+    },
+    "ItemFailure.InsufficientQuota" : {
+      "comment" : "Activity-view explanation when an upload failed because the account's storage quota on the server is exhausted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is not enough free space on the server."
+          }
+        }
+      }
+    },
+    "ItemFailure.ServerUnreachable" : {
+      "comment" : "Activity-view explanation when synchronizing an item failed because the server was unreachable or timed out.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server could not be reached or did not respond in time."
+          }
+        }
+      }
+    },
     "Allow automatic freeing up space" : {
       "comment" : "Context menu item label.",
       "extractionState" : "manual",

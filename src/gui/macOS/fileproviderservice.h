@@ -147,6 +147,25 @@ Q_SIGNALS:
      */
     void insufficientQuotaSummary(const QString &domainIdentifier);
 
+    /**
+     * @brief Emitted when a file provider extension reports that creating, changing or deleting an item failed.
+     *
+     * A later report for the same item replaces the earlier one.
+     *
+     * @param domainIdentifier The file provider domain identifier for the affected account.
+     * @param itemIdentifier The file provider item identifier that keys the report.
+     * @param relativePath The path of the item relative to the file provider domain root.
+     * @param fileName The display name of the item.
+     * @param reason A localized, human-readable explanation of the failure. Already translated by the extension.
+     */
+    void
+    itemSyncFailed(const QString &domainIdentifier, const QString &itemIdentifier, const QString &relativePath, const QString &fileName, const QString &reason);
+
+    /**
+     * @brief Emitted when a file provider extension reports that an item reported by `itemSyncFailed` no longer fails.
+     */
+    void itemSyncFailureResolved(const QString &domainIdentifier, const QString &itemIdentifier);
+
 private:
     class MacImplementation;
     std::unique_ptr<MacImplementation> d;

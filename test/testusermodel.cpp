@@ -12,6 +12,11 @@
 #include "systray.h"
 #include "tray/usermodel.h"
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+#include "gui/macOS/fileprovider.h"
+#include "gui/macOS/fileproviderservice.h"
+#endif
+
 #include <QApplication>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -82,6 +87,116 @@ private Q_SLOTS:
         const auto alert = UserModel::instance()->data(modelIndex, UserModel::AccountAlertRole).toMap();
         QCOMPARE(alert.value(QStringLiteral("title")).toString(), QCoreApplication::translate("OCC::SyncStatusSummary", "Some files could not be synced!"));
     }
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void cleanup()
+    {
+        const auto account = _accountState->account();
+        Q_EMIT Mac::FileProvider::instance()->service()->syncStateChanged(account, SyncResult::Success);
+        account->setFileProviderDomainIdentifier({});
+    }
+
+    void fileProviderFailedItemIsListedOnce()
+    {
+        const auto model = failedItemModel();
+        const auto service = Mac::FileProvider::instance()->service();
+
+        Q_EMIT service->itemSyncFailed(u"other-domain"_s, u"item-a"_s, u"/Folder/a.txt"_s, u"a.txt"_s, reason());
+        QVERIFY(failedItemRows(model).isEmpty());
+
+        // Retries report the same failure again.
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/Folder/a.txt"_s, u"a.txt"_s, reason());
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/Folder/a.txt"_s, u"a.txt"_s, reason());
+        const auto rows = failedItemRows(model);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(model->data(rows.first(), ActivityListModel::ActionTextRole).toString(), u"“Folder/a.txt” was not synchronized"_s);
+        QCOMPARE(model->data(rows.first(), ActivityListModel::MessageRole).toString(), reason());
+        const auto alert = UserModel::instance()->data(UserModel::instance()->index(0), UserModel::AccountAlertRole).toMap();
+        QCOMPARE(alert.value(u"title"_s).toString(), QCoreApplication::translate("OCC::SyncStatusSummary", "Some files couldn't be synced!"));
+    }
+
+    void fileProviderFailedItemIsReplacedWhenItChanges()
+    {
+        const auto model = failedItemModel();
+        const auto service = Mac::FileProvider::instance()->service();
+
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/Folder/a.txt"_s, u"a.txt"_s, reason());
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/Moved/a.txt"_s, u"a.txt"_s, reason());
+
+        const auto rows = failedItemRows(model);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(model->data(rows.first(), ActivityListModel::ActionTextRole).toString(), u"“Moved/a.txt” was not synchronized"_s);
+    }
+
+    void fileProviderFailedItemIsRemovedWhenResolved()
+    {
+        const auto model = failedItemModel();
+        const auto service = Mac::FileProvider::instance()->service();
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/a.txt"_s, u"a.txt"_s, reason());
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-b"_s, u"/b.txt"_s, u"b.txt"_s, reason());
+
+        Q_EMIT service->itemSyncFailureResolved(u"other-domain"_s, u"item-a"_s);
+        QCOMPARE(failedItemRows(model).size(), 2);
+        Q_EMIT service->itemSyncFailureResolved(failedItemDomain(), u"item-a"_s);
+        const auto rows = failedItemRows(model);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(model->data(rows.first(), ActivityListModel::ActionTextRole).toString(), u"“b.txt” was not synchronized"_s);
+    }
+
+    void fileProviderFinishedRemovesFailedItems()
+    {
+        const auto model = failedItemModel();
+        const auto service = Mac::FileProvider::instance()->service();
+        Q_EMIT service->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/a.txt"_s, u"a.txt"_s, reason());
+
+        Q_EMIT service->syncStateChanged(_accountState->account(), SyncResult::Error);
+        QCOMPARE(failedItemRows(model).size(), 1);
+        // Also removes items whose resolution never arrived.
+        Q_EMIT service->syncStateChanged(_accountState->account(), SyncResult::Success);
+        QVERIFY(failedItemRows(model).isEmpty());
+    }
+
+    void quotaRetryKeepsFailedItems()
+    {
+        const auto model = failedItemModel();
+        Q_EMIT Mac::FileProvider::instance()->service()->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/a.txt"_s, u"a.txt"_s, reason());
+
+        model->removeFileProviderQuotaActivitiesForDomain(failedItemDomain());
+
+        QCOMPARE(failedItemRows(model).size(), 1);
+    }
+
+private:
+    static QString failedItemDomain()
+    {
+        return u"failed-item-domain"_s;
+    }
+
+    static QString reason()
+    {
+        return u"The server could not be reached or did not respond in time."_s;
+    }
+
+    /// The activity model of the test account, with the account using the File Provider domain the failed items are reported for.
+    [[nodiscard]] ActivityListModel *failedItemModel() const
+    {
+        _accountState->account()->setFileProviderDomainIdentifier(failedItemDomain());
+        const auto user = UserModel::instance()->findUserForAccount(_accountState);
+        return user ? user->getActivityModel() : nullptr;
+    }
+
+    static QModelIndexList failedItemRows(const ActivityListModel *model)
+    {
+        auto rows = QModelIndexList{};
+        for (auto row = 0; row < model->rowCount(); ++row) {
+            const auto index = model->index(row);
+            if (model->data(index, ActivityListModel::ActionTextRole).toString().endsWith(u"was not synchronized"_s)) {
+                rows.append(index);
+            }
+        }
+        return rows;
+    }
+#endif
 };
 
 QTEST_MAIN(TestUserModel)

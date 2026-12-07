@@ -42,6 +42,8 @@
 #include <QDateTime>
 #include <theme.h>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 // time span in milliseconds which has to be between two
@@ -54,6 +56,14 @@ constexpr qint64 expiredActivitiesCheckIntervalMsecs = 1000 * 60;
 constexpr qint64 activityDefaultExpirationTimeMsecs = 1000 * 60 * 10;
 constexpr auto debugCallNotificationEnvVar = "NEXTCLOUD_DEBUG_CALL_NOTIFICATION";
 constexpr auto debugCallNotificationAvatarEnvVar = "NEXTCLOUD_DEBUG_CALL_NOTIFICATION_AVATAR_URL";
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+// Negative like the other file provider entries, so it cannot collide with a server activity id.
+qint64 fileProviderFailedItemActivityId(const QString &domainIdentifier, const QString &itemIdentifier)
+{
+    return -static_cast<qint64>(qHashMulti(0, u"fp-failed-item"_s, domainIdentifier, itemIdentifier) >> 1) - 1;
+}
+#endif
 
 struct SyncStatusInfo {
     QUrl icon;
@@ -469,13 +479,18 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
     refreshAccountAlert();
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
-    connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::syncStateChanged,
-            this, [this](const OCC::AccountPtr &account, OCC::SyncResult::Status) {
-        if (account == _account->account()) {
-            updateSyncStatus();
-            refreshAccountAlert();
-        }
-    });
+    connect(Mac::FileProvider::instance()->service(),
+            &Mac::FileProviderService::syncStateChanged,
+            this,
+            [this](const OCC::AccountPtr &account, OCC::SyncResult::Status status) {
+                if (account == _account->account()) {
+                    if (status == SyncResult::Success) {
+                        removeFileProviderFailedItemActivities(QSet(_fileProviderFailedItemActivityIds));
+                    }
+                    updateSyncStatus();
+                    refreshAccountAlert();
+                }
+            });
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::itemExcludedFromSync,
             this, &User::slotFileProviderItemExcludedFromSync);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::insufficientQuotaForItem,
@@ -484,6 +499,8 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
             this, &User::slotFileProviderInsufficientQuotaSummary);
     connect(_activityModel, &ActivityListModel::fileProviderRetryUploadsRequested,
             this, &User::slotFileProviderRetryUploads);
+    connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::itemSyncFailed, this, &User::slotFileProviderItemSyncFailed);
+    connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::itemSyncFailureResolved, this, &User::slotFileProviderItemSyncFailureResolved);
 #endif
 }
 
@@ -912,6 +929,66 @@ void User::slotFileProviderRetryUploads(const QString &domainIdentifier)
             it.remove();
         }
     }
+}
+
+void User::slotFileProviderItemSyncFailed(const QString &domainIdentifier,
+                                          const QString &itemIdentifier,
+                                          const QString &relativePath,
+                                          const QString &fileName,
+                                          const QString &reason)
+{
+    const auto reportedAccount = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+    if (!reportedAccount || reportedAccount != _account) {
+        return;
+    }
+
+    auto activity = Activity{};
+    activity._type = Activity::SyncFileItemType;
+    activity._syncFileItemStatus = SyncFileItem::DetailError;
+    //: %1 is the item's path in the account's files, for example "Documents/report.pdf".
+    activity._subject = tr("“%1” was not synchronized").arg(relativePath.startsWith(u'/') ? relativePath.sliced(1) : relativePath);
+    activity._message = reason;
+    activity._file = fileName;
+    // No `_folder`: the quota retry removes every `DetailError` entry whose `_folder` is the domain.
+    activity._dateTime = QDateTime::currentDateTime();
+    // No expiry: the entry must stay while the item fails, and the extension reports when it stops failing.
+    activity._accName = _account->account()->displayName();
+    activity._id = fileProviderFailedItemActivityId(domainIdentifier, itemIdentifier);
+
+    // A retry can fail for another reason, or after the item moved, so a changed report replaces the entry.
+    const auto &errors = _activityModel->errorsList();
+    const auto isListedUnchanged = std::any_of(errors.cbegin(), errors.cend(), [&activity](const Activity &listed) {
+        return listed._type == activity._type && listed._id == activity._id && listed._subject == activity._subject && listed._message == activity._message;
+    });
+    if (isListedUnchanged) {
+        return;
+    }
+    removeFileProviderFailedItemActivities({activity._id});
+
+    _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
+    _fileProviderFailedItemActivityIds.insert(activity._id);
+}
+
+void User::slotFileProviderItemSyncFailureResolved(const QString &domainIdentifier, const QString &itemIdentifier)
+{
+    const auto reportedAccount = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+    if (!reportedAccount || reportedAccount != _account) {
+        return;
+    }
+
+    removeFileProviderFailedItemActivities({fileProviderFailedItemActivityId(domainIdentifier, itemIdentifier)});
+}
+
+void User::removeFileProviderFailedItemActivities(const QSet<qint64> &activityIds)
+{
+    auto listed = ActivityList{};
+    for (const auto &error : _activityModel->errorsList()) {
+        if (error._type == Activity::SyncFileItemType && activityIds.contains(error._id)) {
+            listed.append(error);
+        }
+    }
+    _activityModel->removeActivitiesFromActivityList(listed);
+    _fileProviderFailedItemActivityIds -= activityIds;
 }
 #endif
 

@@ -198,6 +198,18 @@ public Q_SLOTS:
     /// `signalEnumerator(for: .workingSet)` for the affected domain so the system retries
     /// previously refused uploads.
     void slotFileProviderRetryUploads(const QString &domainIdentifier);
+
+    /// List an item the file provider extension failed to create, change or delete, replacing an earlier entry for the same item.
+    /// Connected from `Mac::FileProviderService::itemSyncFailed`.
+    void slotFileProviderItemSyncFailed(const QString &domainIdentifier,
+                                        const QString &itemIdentifier,
+                                        const QString &relativePath,
+                                        const QString &fileName,
+                                        const QString &reason);
+
+    /// Remove the entry `slotFileProviderItemSyncFailed` added for the item.
+    /// Connected from `Mac::FileProviderService::itemSyncFailureResolved`.
+    void slotFileProviderItemSyncFailureResolved(const QString &domainIdentifier, const QString &itemIdentifier);
 #endif
 
 private Q_SLOTS:
@@ -230,6 +242,9 @@ private:
 
     bool notificationAlreadyShown(const qint64 notificationId);
     bool canShowNotification(const qint64 notificationId);
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void removeFileProviderFailedItemActivities(const QSet<qint64> &activityIds);
+#endif
 
     AccountStatePtr _account;
     bool _isCurrentUser;
@@ -262,6 +277,9 @@ private:
     /// timer tick (so once an entry naturally expires it can re-surface) and per-domain on
     /// "Retry all uploads" click.
     QSet<QString> _reportedQuotaItems;
+
+    /// Ids of the entries `slotFileProviderItemSyncFailed` added. `SYNC_FINISHED` removes them all, because no item fails then.
+    QSet<qint64> _fileProviderFailedItemActivityIds;
 #endif
     QMimeDatabase _mimeDb;
 

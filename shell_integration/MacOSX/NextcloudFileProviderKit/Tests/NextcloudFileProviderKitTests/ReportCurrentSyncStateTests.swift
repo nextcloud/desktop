@@ -3,6 +3,7 @@
 
 import FileProvider
 @testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
 import NextcloudFileProviderXPC
 import XCTest
 
@@ -15,12 +16,28 @@ import XCTest
 /// activity has not changed; an idle extension therefore reported nothing at all. `reportCurrentSyncState()`
 /// must instead always emit a report.
 final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
-    private func makeExtension() -> FileProviderExtension {
-        let domain = NSFileProviderDomain(
-            identifier: NSFileProviderDomainIdentifier("test-domain-10053"),
-            displayName: "Test"
-        )
-        return FileProviderExtension(domain: domain)
+    private let itemA = NSFileProviderItemIdentifier("item-a")
+    private let itemB = NSFileProviderItemIdentifier("item-b")
+    private let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-10053"), displayName: "Test")
+
+    /// An extension whose `lookUpItem` stands in for File Provider's lookup.
+    private func makeExtension(lookUpItem: @escaping @Sendable (NSFileProviderItemIdentifier) async throws -> Void = { _ in }) -> FileProviderExtension {
+        FileProviderExtension(domain: domain, ncKit: .shared, lookUpItem: lookUpItem)
+    }
+
+    /// An extension whose lookup reports `vanished` as gone.
+    private func makeExtension(vanished: Set<NSFileProviderItemIdentifier>) -> FileProviderExtension {
+        makeExtension { identifier in
+            if vanished.contains(identifier) {
+                throw NSFileProviderError(.noSuchItem)
+            }
+        }
+    }
+
+    private func complete(_ ext: FileProviderExtension, item: NSFileProviderItemIdentifier, error: Error?) {
+        let actionId = UUID()
+        ext.insertSyncAction(actionId)
+        ext.completeSyncAction(actionId, item: item, error: error) { ("/Folder/\(item.rawValue)", item.rawValue) }
     }
 
     /// The fresh-launch case from the bug report: no sync activity, so the resting state is "all good".
@@ -40,28 +57,233 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
             let ext = makeExtension()
             let proxy = SyncStatusCapturingAppProxy()
             ext.app = proxy
-            let actionId = UUID()
-            ext.insertSyncAction(actionId)
 
-            ext.completeSyncAction(actionId, error: error)
+            complete(ext, item: itemA, error: error)
 
             XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FINISHED"])
             XCTAssertTrue(ext.syncActions.isEmpty)
-            XCTAssertTrue(ext.errorActions.isEmpty)
+            XCTAssertTrue(ext.failedItems.isEmpty)
+            XCTAssertTrue(proxy.reportedFailures.isEmpty)
         }
     }
 
-    func testFailedActionReportsFailure() {
+    func testFailedActionReportsItemBeforeFailure() {
         let ext = makeExtension()
         let proxy = SyncStatusCapturingAppProxy()
         ext.app = proxy
-        let actionId = UUID()
-        ext.insertSyncAction(actionId)
 
-        ext.completeSyncAction(actionId, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
 
-        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FAILED"])
+        XCTAssertEqual(proxy.events, ["status:SYNC_STARTED", "failed:\(itemA.rawValue)", "status:SYNC_FAILED"])
         XCTAssertTrue(ext.syncActions.isEmpty)
+        XCTAssertEqual(proxy.reportedFailures, [
+            .init(
+                itemIdentifier: itemA.rawValue,
+                relativePath: "/Folder/item-a",
+                fileName: "item-a",
+                reason: ItemFailureReporter.reason(for: NSFileProviderError(.serverUnreachable))
+            )
+        ])
+    }
+
+    /// The red and green flip from https://github.com/nextcloud/desktop/issues/11102: other work finishing must not hide an item that still fails.
+    func testOtherItemSucceedingKeepsFailure() {
+        let ext = makeExtension()
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemB, error: nil)
+
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FAILED", "SYNC_STARTED", "SYNC_FAILED"])
+        XCTAssertEqual(Array(ext.failedItems.keys), [itemA])
+        XCTAssertTrue(proxy.resolvedItemIdentifiers.isEmpty)
+
+        complete(ext, item: itemA, error: nil)
+
+        XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FINISHED")
+        XCTAssertEqual(proxy.resolvedItemIdentifiers, [itemA.rawValue])
+        XCTAssertTrue(ext.failedItems.isEmpty)
+    }
+
+    /// An item that never reached the server is deleted without a `deleteItem` call, so only a lookup notices.
+    func testVanishedFailureIsForgotten() async {
+        let ext = makeExtension(vanished: [itemA])
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemB, error: NSFileProviderError(.serverUnreachable))
+
+        await ext.forgetVanishedFailures()
+
+        XCTAssertEqual(proxy.resolvedItemIdentifiers, [itemA.rawValue])
+        XCTAssertEqual(Array(ext.failedItems.keys), [itemB])
+        XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FAILED")
+
+        let last = makeExtension(vanished: [itemB])
+        last.app = proxy
+        complete(last, item: itemB, error: NSFileProviderError(.serverUnreachable))
+        await last.forgetVanishedFailures()
+
+        XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FINISHED")
+    }
+
+    /// Every failure signals the working set, so during an outage the requests overlap; each must not look up every failed item again.
+    func testOverlappingChecksLookUpOnce() async {
+        let lookups = LookupCounter()
+        let ext = makeExtension { _ in
+            await lookups.increment()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+
+        async let first: Void = ext.forgetVanishedFailures()
+        async let second: Void = ext.forgetVanishedFailures()
+        _ = await (first, second)
+        let overlapping = await lookups.count
+        await ext.forgetVanishedFailures()
+
+        XCTAssertEqual(overlapping, 1)
+        let afterwards = await lookups.count
+        XCTAssertEqual(afterwards, 2)
+    }
+
+    /// A failed change or deletion of an item the database knows is reported by its next attempt, and a pending deletion may have no user-visible URL.
+    func testKnownItemIsNotLookedUp() async throws {
+        // Both would count as vanished if looked up; only `itemB`, which has no metadata, is.
+        let ext = makeExtension(vanished: [itemA, itemB])
+        let account = Account(user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd")
+        let database = try FilesDatabaseManager(account: account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: domain.identifier, log: FileProviderLogMock())
+        database.addItemMetadata(SendableItemMetadata(ocId: itemA.rawValue, fileName: "item-a", account: account))
+        ext.dbManager = database
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemB, error: NSFileProviderError(.serverUnreachable))
+
+        await ext.forgetVanishedFailures()
+
+        XCTAssertEqual(Array(ext.failedItems.keys), [itemA])
+    }
+
+    /// "Sync now" reaches the extension as a request for the working set's enumerator, which starts the check.
+    func testWorkingSetRequestForgetsVanishedFailures() async {
+        let ext = makeExtension(vanished: [itemA])
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+
+        // Without an account the request is refused, but the check has started.
+        _ = try? ext.enumerator(for: .workingSet, request: NSFileProviderRequest())
+
+        for _ in 0 ..< 100 where !ext.actionsLock.withLock({ ext.failedItems.isEmpty }) {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(ext.actionsLock.withLock { ext.failedItems.isEmpty })
+    }
+
+    /// A failure recorded while the lookup ran comes from a newer attempt, which found the item.
+    func testFailureDuringLookupIsKept() async {
+        final class ExtensionBox: @unchecked Sendable {
+            weak var ext: FileProviderExtension?
+        }
+        let box = ExtensionBox()
+        let ext = makeExtension { [itemA] _ in
+            box.ext?.completeSyncAction(UUID(), item: itemA, error: NSFileProviderError(.filenameCollision)) { ("/Folder/item-a", "item-a") }
+            throw NSFileProviderError(.noSuchItem)
+        }
+        box.ext = ext
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+
+        await ext.forgetVanishedFailures()
+
+        XCTAssertEqual(ext.failedItems[itemA]?.reason, ItemFailureReporter.reason(for: NSFileProviderError(.filenameCollision)))
+        XCTAssertTrue(proxy.resolvedItemIdentifiers.isEmpty)
+    }
+
+    /// Any other lookup error, such as a domain that is not reachable right now, says nothing about the item.
+    func testFailedLookupKeepsFailure() async {
+        let ext = makeExtension { _ in
+            throw NSFileProviderError(.serverUnreachable)
+        }
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+
+        await ext.forgetVanishedFailures()
+
+        XCTAssertEqual(Array(ext.failedItems.keys), [itemA])
+    }
+
+    private actor LookupCounter {
+        private(set) var count = 0
+
+        func increment() {
+            count += 1
+        }
+    }
+
+    func testRetryFailingTheSameWayIsReportedOnce() {
+        let ext = makeExtension()
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        XCTAssertEqual(proxy.reportedFailures.count, 1)
+
+        complete(ext, item: itemA, error: NSFileProviderError(.filenameCollision))
+        XCTAssertEqual(proxy.reportedFailures.map(\.reason), [
+            ItemFailureReporter.reason(for: NSFileProviderError(.serverUnreachable)),
+            ItemFailureReporter.reason(for: NSFileProviderError(.filenameCollision))
+        ])
+    }
+
+    func testCancelledRetryKeepsFailure() {
+        let ext = makeExtension()
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemA, error: CocoaError(.userCancelled))
+
+        XCTAssertEqual(Array(ext.failedItems.keys), [itemA])
+        XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FAILED")
+        XCTAssertTrue(proxy.resolvedItemIdentifiers.isEmpty)
+    }
+
+    /// For `noSuchItem` the system deletes the item or creates it again under a new identifier, so the user has nothing to act on.
+    func testExcludedOrUnknownItemNoLongerFails() {
+        for code in [NSFileProviderError.Code.excludedFromSync, .noSuchItem] {
+            let ext = makeExtension()
+            let proxy = SyncStatusCapturingAppProxy()
+            ext.app = proxy
+
+            complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+            complete(ext, item: itemA, error: NSFileProviderError(code))
+
+            XCTAssertTrue(ext.failedItems.isEmpty)
+            XCTAssertEqual(proxy.resolvedItemIdentifiers, [itemA.rawValue])
+            XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FINISHED")
+        }
+    }
+
+    /// `InsufficientQuotaReporter`'s entries expire, and macOS does not retry the item by itself, so the item is listed like any other failure.
+    func testQuotaFailureIsListedUntilResolved() {
+        let ext = makeExtension()
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(ext, item: itemA, error: NSFileProviderError(.insufficientQuota))
+
+        XCTAssertEqual(proxy.reportedFailures.map(\.reason), [
+            ItemFailureReporter.reason(for: NSFileProviderError(.serverUnreachable)),
+            ItemFailureReporter.reason(for: NSFileProviderError(.insufficientQuota))
+        ])
+        XCTAssertTrue(proxy.resolvedItemIdentifiers.isEmpty)
+        XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FAILED")
+
+        complete(ext, item: itemA, error: nil)
+
+        XCTAssertEqual(proxy.resolvedItemIdentifiers, [itemA.rawValue])
+        XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FINISHED")
     }
 
     func testCancelledActionPreservesOtherActionsAndFailures() {
@@ -74,14 +296,14 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         ext.insertSyncAction(cancelledId)
         ext.insertSyncAction(runningId)
         ext.insertSyncAction(failedId)
-        ext.completeSyncAction(failedId, error: NSFileProviderError(.serverUnreachable))
+        ext.completeSyncAction(failedId, item: itemA, error: NSFileProviderError(.serverUnreachable)) { ("/item-a", "item-a") }
 
-        ext.completeSyncAction(cancelledId, error: CocoaError(.userCancelled))
+        ext.completeSyncAction(cancelledId, item: itemB, error: CocoaError(.userCancelled)) { ("/item-b", "item-b") }
 
         XCTAssertEqual(ext.syncActions, [runningId])
-        XCTAssertEqual(ext.errorActions, [failedId])
+        XCTAssertEqual(Array(ext.failedItems.keys), [itemA])
         XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED"])
-        ext.completeSyncAction(runningId, error: nil)
+        ext.completeSyncAction(runningId, item: itemB, error: nil) { ("/item-b", "item-b") }
         XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FAILED"])
     }
 
@@ -96,20 +318,23 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED"])
     }
 
-    func testReportsFailedWhenOnlyErrorsPending() {
+    /// An app that connects after the failure still learns which item fails.
+    func testReportsFailedItemsWhenOnlyFailuresPending() {
         let ext = makeExtension()
         let proxy = SyncStatusCapturingAppProxy()
         ext.app = proxy
-        ext.errorActions.insert(UUID())
+        ext.failedItems[itemA] = .init(relativePath: "/Folder/item-a", fileName: "item-a", reason: "Reason")
 
         ext.reportCurrentSyncState()
 
-        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_FAILED"])
+        XCTAssertEqual(proxy.reportedFailures, [.init(itemIdentifier: itemA.rawValue, relativePath: "/Folder/item-a", fileName: "item-a", reason: "Reason")])
+        XCTAssertEqual(proxy.events, ["failed:\(itemA.rawValue)", "status:SYNC_FAILED"])
     }
 
     /// A missing app proxy (main app not running) must be a silent no-op, never a crash.
     func testWithoutProxyDoesNotCrash() {
         let ext = makeExtension()
+        complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
         ext.reportCurrentSyncState()
     }
 }

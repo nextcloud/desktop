@@ -71,7 +71,14 @@ import OSLog
     lazy var ncKitBackground = NKBackground(nkCommonInstance: ncKit.nkCommonInstance)
 
     var syncActions = Set<UUID>()
-    var errorActions = Set<UUID>()
+    /// Items whose last create, modify or delete failed. An entry stays until the same item succeeds, is excluded or is deleted, so other work finishing in the meantime does not hide it.
+    ///
+    /// ``forgetVanishedFailures()`` drops items deleted without a ``deleteItem(identifier:baseVersion:options:request:completionHandler:)`` call.
+    var failedItems = [NSFileProviderItemIdentifier: ItemFailureReporter.Failure]()
+    /// Throws when File Provider cannot find the item. File Provider deletes an item that never reached the server without telling the extension.
+    private let lookUpItem: @Sendable (NSFileProviderItemIdentifier) async throws -> Void
+    /// Set while ``forgetVanishedFailures()`` runs, so working-set requests arriving meanwhile do not look up every failed item again.
+    private var isForgettingVanishedFailures = false
     var actionsLock = NSLock()
 
     // Serialization state for `setupDomainAccount(…)`. See the method for details.
@@ -123,6 +130,7 @@ import OSLog
         ncKit: NextcloudKit,
         databaseDirectory: URL? = nil,
         globalDefaults: UserDefaults = .standard,
+        lookUpItem: (@Sendable (NSFileProviderItemIdentifier) async throws -> Void)? = nil,
         makeDAVValidationSession: @escaping (NextcloudKit, Account, String) -> String = {
             $0.makeDAVValidationSession(account: $1, userAgent: $2)
         }
@@ -142,6 +150,12 @@ import OSLog
         log = FileProviderLog(fileProviderDomainIdentifier: domain.identifier)
         logger = FileProviderLogger(category: "FileProviderExtension", log: log)
         config = FileProviderDomainDefaults(identifier: domain.identifier, log: log, globalDefaults: globalDefaults)
+        self.lookUpItem = lookUpItem ?? { [manager] identifier in
+            guard let manager else {
+                return
+            }
+            _ = try await manager.getUserVisibleURL(for: identifier)
+        }
         logger.debug("Initializing with domain identifier.", [.domain: domain.identifier.rawValue])
 
         // Set up NextcloudKit.
@@ -168,42 +182,138 @@ import OSLog
     func insertSyncAction(_ actionId: UUID) {
         logger.debug("Inserting synchronization action.", [.item: actionId])
 
-        actionsLock.lock()
-        let oldActions = syncActions
-        syncActions.insert(actionId)
-        actionsLock.unlock()
-        updatedSyncStateReporting(oldActions: oldActions)
-    }
-
-    func insertErrorAction(_ actionId: UUID) {
-        logger.debug("Inserting error action.", [.item: actionId])
-
-        actionsLock.lock()
-        let oldActions = syncActions
-        syncActions.remove(actionId)
-        errorActions.insert(actionId)
-        actionsLock.unlock()
-        updatedSyncStateReporting(oldActions: oldActions)
+        actionsLock.withLock {
+            let oldActions = syncActions
+            syncActions.insert(actionId)
+            updatedSyncStateReporting(oldActions: oldActions)
+        }
     }
 
     func removeSyncAction(_ actionId: UUID) {
         logger.debug("Removing synchronization action.", [.item: actionId])
 
-        actionsLock.lock()
-        let oldActions = syncActions
-        syncActions.remove(actionId)
-        errorActions.remove(actionId)
-        actionsLock.unlock()
-        updatedSyncStateReporting(oldActions: oldActions)
+        actionsLock.withLock {
+            let oldActions = syncActions
+            syncActions.remove(actionId)
+            updatedSyncStateReporting(oldActions: oldActions)
+        }
     }
 
-    func completeSyncAction(_ actionId: UUID, error: Error?) {
-        if error == nil || (error as? CocoaError)?.code == .userCancelled {
+    ///
+    /// Ends a create, modify or delete action and records whether `item` still fails.
+    ///
+    /// A canceled action leaves the item's state as it was. An excluded item, or one the server does not know, no longer fails: for `noSuchItem` the system deletes the item or creates it again under a new identifier. `location` names the item in the activity view and is evaluated only for a failure.
+    ///
+    func completeSyncAction(_ actionId: UUID, item: NSFileProviderItemIdentifier, error: Error?, location: () -> (relativePath: String, fileName: String)) {
+        if let error, (error as? CocoaError)?.code == .userCancelled {
             removeSyncAction(actionId)
-        } else {
-            insertErrorAction(actionId)
+            return
+        }
+
+        var failure: ItemFailureReporter.Failure?
+        if let error, ![.excludedFromSync, .noSuchItem].contains((error as? NSFileProviderError)?.code) {
+            let (relativePath, fileName) = location()
+            failure = .init(relativePath: relativePath, fileName: fileName, reason: ItemFailureReporter.reason(for: error))
+        }
+
+        // Reporting under the lock keeps the app's view in the order the changes happened.
+        actionsLock.withLock {
+            let oldActions = syncActions
+            syncActions.remove(actionId)
+            let previous = if let failure {
+                failedItems.updateValue(failure, forKey: item)
+            } else {
+                failedItems.removeValue(forKey: item)
+            }
+
+            // Report the item before the state, so the app lists it by the time it shows the failure.
+            if previous != nil, failure == nil {
+                ItemFailureReporter.reportResolved(of: item, domainIdentifier: domain.identifier, appProxy: app)
+            }
+            if let failure, failure != previous {
+                ItemFailureReporter.report(failure, of: item, domainIdentifier: domain.identifier, appProxy: app)
+            }
+            updatedSyncStateReporting(oldActions: oldActions)
+        }
+
+        if error != nil {
             signalEnumerator(completionHandler: { _ in })
         }
+    }
+
+    ///
+    /// Forgets failed items File Provider no longer knows, so the app stops listing them and the state can turn back to finished.
+    ///
+    /// Only items the database does not know are looked up, such as new files that never reached the server. A failed change or deletion is reported by its next attempt, and a deleted item may have no user-visible URL while its deletion is still pending.
+    ///
+    func forgetVanishedFailures() async {
+        let checked: [NSFileProviderItemIdentifier: ItemFailureReporter.Failure]? = actionsLock.withLock {
+            guard !isForgettingVanishedFailures else {
+                return nil
+            }
+            isForgettingVanishedFailures = true
+            return failedItems
+        }
+        guard let checked else {
+            return
+        }
+        defer { actionsLock.withLock { isForgettingVanishedFailures = false } }
+        var vanished = Set<NSFileProviderItemIdentifier>()
+
+        for identifier in checked.keys where dbManager?.itemMetadata(ocId: identifier.rawValue) == nil {
+            do {
+                try await lookUpItem(identifier)
+            } catch {
+                let error = error as NSError
+                let isGone = error.domain == NSFileProviderErrorDomain && error.code == NSFileProviderError.Code.noSuchItem.rawValue
+                logger.info("Looked up failed item.", [.item: identifier, .error: error, .name: isGone ? "gone" : "kept"])
+                if isGone {
+                    vanished.insert(identifier)
+                }
+            }
+        }
+
+        guard !vanished.isEmpty else {
+            return
+        }
+
+        actionsLock.withLock {
+            // An item that failed again during the lookup is kept: that attempt found it.
+            let forgotten = vanished.filter { failedItems[$0] == checked[$0] }
+            for item in forgotten {
+                failedItems.removeValue(forKey: item)
+                ItemFailureReporter.reportResolved(of: item, domainIdentifier: domain.identifier, appProxy: app)
+            }
+            // While actions run, the state is synchronizing and the last one to finish reports the rest.
+            if !forgotten.isEmpty, syncActions.isEmpty {
+                app?.reportSyncStatus(failedItems.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED", forDomainIdentifier: domain.identifier.rawValue)
+            }
+        }
+    }
+
+    /// The location of an item named `fileName` in `parent`, for the activity view. Falls back to the name alone when the parent is unknown.
+    func failureLocation(ofItemNamed fileName: String, in parent: NSFileProviderItemIdentifier) -> (relativePath: String, fileName: String) {
+        guard parent != .rootContainer,
+              let parentMetadata = dbManager?.itemMetadata(ocId: parent.rawValue),
+              let parentPath = ncAccount?.filesRootRelativePath(for: parentMetadata.remotePath(), sourceMetadata: parentMetadata)
+        else {
+            return ("/" + fileName, fileName)
+        }
+        return ("/" + parentPath + "/" + fileName, fileName)
+    }
+
+    /// The location of a stored item, for the activity view. Falls back to the identifier when the database does not know the item.
+    func failureLocation(ofStoredItem identifier: NSFileProviderItemIdentifier) -> (relativePath: String, fileName: String) {
+        guard let metadata = dbManager?.itemMetadata(ocId: identifier.rawValue) else {
+            return ("/" + identifier.rawValue, identifier.rawValue)
+        }
+        return failureLocation(of: metadata)
+    }
+
+    /// The location of the item `metadata` describes, for the activity view.
+    func failureLocation(of metadata: SendableItemMetadata) -> (relativePath: String, fileName: String) {
+        let relativePath = ncAccount?.filesRootRelativePath(for: metadata.remotePath(), sourceMetadata: metadata) ?? metadata.fileName
+        return ("/" + relativePath, metadata.fileName)
     }
 
     /// File Provider waits for an explicit resolution signal after a mutation returns cannotSynchronize.
@@ -272,7 +382,7 @@ import OSLog
         guard requestedVersion == nil else {
             // TODO: Add proper support for file versioning
             logger.error("Can't return contents for a specific version as this is not supported.", [.item: itemIdentifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(
                 nil,
                 nil,
@@ -315,7 +425,7 @@ import OSLog
                 return (nil, nil, CocoaError(.userCancelled))
             }
             logger.error("Not fetching contents for item because account was never set up.", [.item: itemIdentifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             return (nil, nil, NSFileProviderError(.notAuthenticated))
         }
 
@@ -325,7 +435,7 @@ import OSLog
         }
         guard let dbManager else {
             logger.debug("Not fetching contents for item because database is unavailable.", [.item: itemIdentifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             return (nil, nil, NSFileProviderError(.notAuthenticated))
         }
 
@@ -346,7 +456,7 @@ import OSLog
                 return (nil, nil, CocoaError(.userCancelled))
             }
             logger.error("Could not resolve the item for content fetch.", [.item: itemIdentifier, .error: error])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             return (nil, nil, error)
         }
         guard !cancellation.isCancelled else {
@@ -380,23 +490,24 @@ import OSLog
         insertSyncAction(actionId)
         logger.debug("Received request to create item.", [.item: itemTemplate.itemIdentifier, .name: itemTemplate.filename])
 
+        // Waiting for the account is not a failure of the item: the system retries once the account is set up.
         guard let ncAccount else {
             logger.debug("Not creating item because account is not set up yet.", [.item: itemTemplate.itemIdentifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
         guard let ignoredFiles else {
             logger.debug("Not creating item because ignore list not set up yet.", [.item: itemTemplate.itemIdentifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
         guard let dbManager else {
             logger.debug("Not creating item because database is unavailable.", [.item: itemTemplate.itemIdentifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
@@ -420,10 +531,8 @@ import OSLog
                 log: log
             )
 
-            if let fileProviderError = error as? NSFileProviderError, fileProviderError.code == .excludedFromSync {
-                removeSyncAction(actionId)
-            } else {
-                completeSyncAction(actionId, error: error)
+            completeSyncAction(actionId, item: itemTemplate.itemIdentifier, error: error) {
+                failureLocation(ofItemNamed: itemTemplate.filename, in: itemTemplate.parentItemIdentifier)
             }
 
             logger.debug("Calling item creation completion handler.", [.item: item?.itemIdentifier, .name: item?.filename, .error: error])
@@ -467,21 +576,21 @@ import OSLog
 
         guard let ncAccount else {
             logger.debug("Not modifying item because account not set up yet.", [.item: identifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(item, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
         guard let ignoredFiles else {
             logger.debug("Not modifying item because ignore list not set up yet.", [.item: identifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(item, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
         guard let dbManager else {
             logger.debug("Not modifying item because the database is unavailable.")
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(item, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
@@ -501,7 +610,9 @@ import OSLog
                 )
             } catch {
                 logger.error("Could not resolve the item for modification.", [.item: identifier, .error: error])
-                insertErrorAction(actionId)
+                completeSyncAction(actionId, item: identifier, error: error) {
+                    failureLocation(ofItemNamed: item.filename, in: item.parentItemIdentifier)
+                }
                 completionHandler(item, [], false, error)
                 return
             }
@@ -520,7 +631,9 @@ import OSLog
                 appProxy: app
             )
 
-            completeSyncAction(actionId, error: error)
+            completeSyncAction(actionId, item: identifier, error: error) {
+                failureLocation(ofItemNamed: item.filename, in: item.parentItemIdentifier)
+            }
 
             let stillPendingFields = Self.pendingConflictCopyLocationFields(
                 changedFields: changedFields,
@@ -595,21 +708,21 @@ import OSLog
 
         guard let ncAccount else {
             logger.debug("Not deleting item because account is not set up yet.", [.item: identifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
         guard let ignoredFiles else {
             logger.debug("Not deleting item because ignore list not received.", [.item: identifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
         guard let dbManager else {
             logger.debug("Not deleting item because database unavailable.", [.item: identifier])
-            insertErrorAction(actionId)
+            removeSyncAction(actionId)
             completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
@@ -628,7 +741,9 @@ import OSLog
                 )
             } catch {
                 logger.error("Could not resolve the item for deletion.", [.item: identifier, .error: error])
-                insertErrorAction(actionId)
+                completeSyncAction(actionId, item: identifier, error: error) {
+                    failureLocation(ofStoredItem: identifier)
+                }
                 completionHandler(error)
                 return
             }
@@ -636,11 +751,9 @@ import OSLog
             logger.debug("Found item for identifier.", [.item: identifier, .name: item.filename])
             let error = await item.delete(domain: domain, ignoredFiles: ignoredFiles, dbManager: dbManager)
 
-            if error != nil {
-                insertErrorAction(actionId)
-                signalEnumerator(completionHandler: { _ in })
-            } else {
-                removeSyncAction(actionId)
+            // Deleting a lock file removes its metadata before unlocking, so the location comes from the resolved item.
+            completeSyncAction(actionId, item: identifier, error: error) {
+                failureLocation(of: item.metadata)
             }
 
             progress.completedUnitCount = 1
@@ -652,6 +765,11 @@ import OSLog
 
     public func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier, request _: NSFileProviderRequest) throws -> NSFileProviderEnumerator {
         logger.debug("System requested enumerator.", [.item: containerItemIdentifier])
+
+        // "Sync now" and the app's change polling signal the working set, so stale failures are checked then.
+        if containerItemIdentifier == .workingSet {
+            Task { await forgetVanishedFailures() }
+        }
 
         // Refusing here is what stops remote changes arriving: the app discovers them and signals the working set, but the signal carries no data and reaches this extension as a request for an enumerator, so declining it declines both the push and the polling path.
         //
@@ -1159,12 +1277,10 @@ import OSLog
         }
     }
 
+    /// Reports the state when actions started or drained since `oldActions`. Call with ``actionsLock`` held.
     func updatedSyncStateReporting(oldActions: Set<UUID>) {
-        actionsLock.lock()
-
         guard oldActions.isEmpty != syncActions.isEmpty else {
             logger.debug("Cancelling synchronization state report due to lack of state change.")
-            actionsLock.unlock()
             return
         }
 
@@ -1173,11 +1289,8 @@ import OSLog
         if oldActions.isEmpty, !syncActions.isEmpty {
             argument = "SYNC_STARTED"
         } else if !oldActions.isEmpty, syncActions.isEmpty {
-            argument = errorActions.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
-            errorActions = []
+            argument = failedItems.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
         }
-
-        actionsLock.unlock()
 
         guard let argument else {
             logger.error("State argument is nil.")
@@ -1189,7 +1302,7 @@ import OSLog
         app?.reportSyncStatus(argument, forDomainIdentifier: domain.identifier.rawValue)
     }
 
-    /// Reports the extension's current synchronization state to the app unconditionally.
+    /// Reports the extension's current synchronization state and failed items to the app unconditionally.
     ///
     /// Unlike ``updatedSyncStateReporting(oldActions:)``, which is edge-triggered and deliberately
     /// bails when sync activity has not changed, this always emits a report. The main app opens an
@@ -1199,13 +1312,15 @@ import OSLog
     /// https://github.com/nextcloud/desktop/issues/10053.
     func reportCurrentSyncState() {
         actionsLock.lock()
-        let syncing = !syncActions.isEmpty
-        let failed = !errorActions.isEmpty
-        actionsLock.unlock()
+        defer { actionsLock.unlock() }
 
-        let argument = if syncing {
+        for (item, failure) in failedItems {
+            ItemFailureReporter.report(failure, of: item, domainIdentifier: domain.identifier, appProxy: app)
+        }
+
+        let argument = if !syncActions.isEmpty {
             "SYNC_STARTED"
-        } else if failed {
+        } else if !failedItems.isEmpty {
             "SYNC_FAILED"
         } else {
             "SYNC_FINISHED"

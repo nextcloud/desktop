@@ -52,6 +52,9 @@ final class QuotaCapturingAppProxy: NSObject, AppProtocol {
     func reportInsufficientQuotaSummary(forDomainIdentifier domainIdentifier: String) {
         capturedSummaryDomains.append(domainIdentifier)
     }
+
+    func reportItemSyncFailed(_: String, relativePath _: String, fileName _: String, reason _: String, forDomainIdentifier _: String) {}
+    func reportItemSyncFailureResolved(_: String, forDomainIdentifier _: String) {}
 }
 
 final class ItemCreateTests: NextcloudFileProviderKitTestCase {

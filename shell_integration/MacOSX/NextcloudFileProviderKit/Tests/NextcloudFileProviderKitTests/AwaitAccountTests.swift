@@ -89,7 +89,7 @@ struct AwaitAccountTests {
             #expect(ext.ncAccount == nil)
             #expect(progress.cancellationHandler == nil)
             #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
-            #expect(ext.actionsLock.withLock { ext.syncActions.isEmpty && ext.errorActions.isEmpty })
+            #expect(ext.actionsLock.withLock { ext.syncActions.isEmpty && ext.failedItems.isEmpty })
         }
     }
 

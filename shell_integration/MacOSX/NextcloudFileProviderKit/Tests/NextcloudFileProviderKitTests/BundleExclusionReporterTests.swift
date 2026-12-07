@@ -76,6 +76,8 @@ final class ExclusionCapturingAppProxy: NSObject, AppProtocol {
     ) {}
 
     func reportInsufficientQuotaSummary(forDomainIdentifier _: String) {}
+    func reportItemSyncFailed(_: String, relativePath _: String, fileName _: String, reason _: String, forDomainIdentifier _: String) {}
+    func reportItemSyncFailureResolved(_: String, forDomainIdentifier _: String) {}
 }
 
 final class BundleExclusionReporterTests: XCTestCase {
