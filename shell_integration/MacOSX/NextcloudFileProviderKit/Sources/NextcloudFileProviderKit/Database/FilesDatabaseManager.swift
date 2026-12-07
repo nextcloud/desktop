@@ -1335,7 +1335,11 @@ public final class FilesDatabaseManager: Sendable {
             }
             listedMetadatas += storedChildren.values.map(\.metadata)
             var orderedListing = listedMetadatas
-            if !fetchingDirectoryContents, readTargetMetadata?.directory == true, plan.hasPendingUploads {
+            // A refreshed rejection can become a pending copy during this merge.
+            if !fetchingDirectoryContents,
+               readTargetMetadata?.directory == true,
+               plan.hasPendingUploads || !plan.conflictCopies.isEmpty
+            {
                 let listedOcIds = Set(listedMetadatas.map(\.ocId))
                 let localCopies = try ItemMetadataRecord
                     .filter(
