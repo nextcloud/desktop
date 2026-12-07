@@ -55,7 +55,9 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         let (stoppedRequests, stopEvents) = AsyncStream<URLRequest>.makeStream()
         MockHTTPURLProtocol.setHandlers(
             forHost: host,
-            start: { http in
+            start: { incoming in
+                // `yield` takes a `sending` value, which a closure parameter is not.
+                nonisolated(unsafe) let http = incoming
                 let request = http.request
                 guard request.httpMethod == "PROPFIND", let path = request.url?.path else {
                     requestEvents.yield(http)

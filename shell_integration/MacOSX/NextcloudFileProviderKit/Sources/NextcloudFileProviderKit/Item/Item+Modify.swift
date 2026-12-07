@@ -498,7 +498,7 @@ public extension Item {
                 size: completedSize
             )
             needsMetadataRefresh = confirmedETag == nil
-        } catch FilesDatabaseManager.UploadCompletionError.metadataNotStored(let accepted) {
+        } catch let FilesDatabaseManager.UploadCompletionError.metadataNotStored(accepted) {
             newMetadata = accepted
             needsMetadataRefresh = true
         } catch {
