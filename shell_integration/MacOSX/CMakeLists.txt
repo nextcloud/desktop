@@ -46,8 +46,24 @@ if(APPLE)
         list(APPEND OSX_XCODEBUILD_TARGET_ARGS -target FileProviderExt -target FileProviderUIExt)
     endif()
 
-    add_custom_target( mac_overlayplugin ALL
-        xcodebuild
+    # The xcodebuild invocation is a custom command with a stamp OUTPUT instead of an
+    # always-running custom target: ninja skips it entirely on warm builds where no input
+    # changed. A custom target re-runs on every ninja invocation, and craft runs ninja
+    # twice per build (build, then install), so each warm build paid the xcodebuild
+    # startup twice. The stamp lives in SYMROOT, so wiping SYMROOT also invalidates it.
+    set(OSX_XCODEBUILD_STAMP ${CMAKE_CURRENT_BINARY_DIR}/.mac_overlayplugin.stamp)
+
+    # Everything the Xcode project can reference, minus generated build output and
+    # per-user Xcode state (which changes on every Xcode open and would keep the stamp
+    # permanently stale). Editing a file always comes with a project.pbxproj edit, which
+    # is part of the glob, so newly added files are covered as well.
+    file(GLOB_RECURSE OSX_XCODEBUILD_INPUTS "${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/*")
+    list(FILTER OSX_XCODEBUILD_INPUTS EXCLUDE REGEX "(/\\.build/|/build/|/\\.swiftpm/|/xcuserdata/|\\.xcuserstate$|/DS_Store$)")
+    list(APPEND OSX_XCODEBUILD_INPUTS ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
+
+    add_custom_command(
+        OUTPUT ${OSX_XCODEBUILD_STAMP}
+        COMMAND xcodebuild
         ARCHS=${CMAKE_OSX_ARCHITECTURES}
         ONLY_ACTIVE_ARCH=NO
         -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
@@ -63,8 +79,12 @@ if(APPLE)
         "OC_APPLICATION_NAME=${APPLICATION_NAME}"
         "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
         "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
+        COMMAND ${CMAKE_COMMAND} -E touch ${OSX_XCODEBUILD_STAMP}
+        DEPENDS ${OSX_XCODEBUILD_INPUTS}
         COMMENT building macOS shell integration extensions
         VERBATIM)
+
+    add_custom_target(mac_overlayplugin ALL DEPENDS ${OSX_XCODEBUILD_STAMP})
 
     # Aliases for the per-extension target names, so references to them keep working.
     add_custom_target(mac_findersyncbroker DEPENDS mac_overlayplugin)
