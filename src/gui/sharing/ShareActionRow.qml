@@ -22,6 +22,8 @@ WizardItemDelegate {
 
     signal actionRequested
 
+    onClicked: root.actionRequested()
+
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
     contentItem: RowLayout {
         spacing: Style.standardSpacing
