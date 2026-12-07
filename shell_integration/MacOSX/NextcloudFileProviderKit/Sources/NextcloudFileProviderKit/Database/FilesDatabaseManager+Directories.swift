@@ -303,8 +303,11 @@ public extension FilesDatabaseManager {
     ///
     /// - Parameters:
     ///   - directoryServerUrl: The directory's full remote path.
+    ///   - account: The NextcloudKit account identifier that scopes the child lookup.
     ///   - listingStart: When the listing's first page was requested.
-    /// - Returns: The rows as they were before, or `nil` when the write fails.
+    ///   - expectedDirectoryOcId: The directory ID to validate at that path before changing its children.
+    ///   - isCancelled: Whether the listing has been cancelled or superseded.
+    /// - Returns: The previous state of the tombstoned rows, or `nil` if the listing is stale, cancelled, or the write fails.
     ///
     func deleteChildrenNotListed(
         of directoryServerUrl: String,
@@ -357,6 +360,11 @@ extension FilesDatabaseManager {
     /// The character between a parked directory's name and its identifier in its holding name, doubled when the directory was already deleted.
     static let holdingNameSeparator = "\u{1}"
 
+    /// Validate the directory identity before saving a listing or continuing a page.
+    ///
+    /// The account root is synthetic. For every other directory, the stored row must still match
+    /// the account and path. A read that verified the directory on the server can supply its start
+    /// time to accept a tombstone from before that read.
     func checkLiveListingDirectory(
         ocId: String,
         path: String,
@@ -371,6 +379,10 @@ extension FilesDatabaseManager {
         else { throw NKError.staleRemoteRead }
     }
 
+    /// Read a page of local conflict copies, ordered by file ID, to deliver before the server children.
+    ///
+    /// A live copy updated since the listing started can invalidate an earlier page that already
+    /// returned that ID. Check for those updates even when the caller asks for zero rows.
     func pendingConflictCopiesForEnumeration(
         of ocId: String,
         at path: String,
@@ -388,7 +400,6 @@ extension FilesDatabaseManager {
                     && columns.status == Status.uploadConflictCopy.rawValue
                     && columns.deleted == false
             )
-            // The same ID may already have reached Finder in a DAV page before it became a conflict copy.
             guard try copies.filter(ItemMetadataRecord.syncedAfter(listingStartedAt)).isEmpty(db) else {
                 throw NKError.staleRemoteRead
             }
