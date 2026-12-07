@@ -126,14 +126,28 @@ if(APPLE)
             set(DEBUG_ENTITLEMENTS "")
         endif()
         
+        # install(DIRECTORY) merges into an existing destination and keeps files that no
+        # longer exist in the source, so a bundle installed by a previous build would leak
+        # stale files into the app. Remove the destination bundle first so the installed
+        # bundle exactly mirrors the one in SYMROOT.
+        function(install_shell_integration_bundle source destination)
+            install(CODE "file(REMOVE_RECURSE \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/${destination}\")")
+            if(source MATCHES "/$")
+                # Trailing slash: install the bundle's contents into the destination wrapper.
+                install(DIRECTORY ${source} DESTINATION ${destination} USE_SOURCE_PERMISSIONS)
+            else()
+                get_filename_component(destination_dir "${destination}" DIRECTORY)
+                install(DIRECTORY ${source} DESTINATION ${destination_dir} USE_SOURCE_PERMISSIONS)
+            endif()
+        endfunction()
+
         set(OSX_PLUGINS_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION})
         set(OSX_PLUGINS_INSTALL_DIR ${OWNCLOUD_OSX_BUNDLE}/Contents/PlugIns)
 
         configure_file(FinderSyncExt.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/FinderSyncExt.entitlements)
 
-        install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/FinderSyncExt.appex
-            DESTINATION ${OSX_PLUGINS_INSTALL_DIR}
-            USE_SOURCE_PERMISSIONS)
+        install_shell_integration_bundle(${OSX_PLUGINS_BINARY_DIR}/FinderSyncExt.appex
+            ${OSX_PLUGINS_INSTALL_DIR}/FinderSyncExt.appex)
 
         # HACK: Launch Services expects there to be a Library folder within the FinderSyncExt.appex.
         install(DIRECTORY DESTINATION ${OSX_PLUGINS_INSTALL_DIR}/FinderSyncExt.appex/Contents/Library)
@@ -156,25 +170,22 @@ if(APPLE)
 
         configure_file(FinderSyncBroker.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/FinderSyncBroker.entitlements)
 
-        install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/${OSX_FINDERSYNC_BROKER_TARGET}.app/
-            DESTINATION ${OWNCLOUD_OSX_BUNDLE}/Contents/Library/LoginItems/${OSX_FINDERSYNC_BROKER_BUNDLE_ID}.app
-            USE_SOURCE_PERMISSIONS)
+        install_shell_integration_bundle(${OSX_PLUGINS_BINARY_DIR}/${OSX_FINDERSYNC_BROKER_TARGET}.app/
+            ${OWNCLOUD_OSX_BUNDLE}/Contents/Library/LoginItems/${OSX_FINDERSYNC_BROKER_BUNDLE_ID}.app)
 
         if (BUILD_FILE_PROVIDER_MODULE)
             configure_file(FileProviderExt.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/FileProviderExt.entitlements)
             configure_file(FileProviderUIExt.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/FileProviderUIExt.entitlements)
 
-            install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/FileProviderExt.appex
-                DESTINATION ${OSX_PLUGINS_INSTALL_DIR}
-                USE_SOURCE_PERMISSIONS)
+            install_shell_integration_bundle(${OSX_PLUGINS_BINARY_DIR}/FileProviderExt.appex
+                ${OSX_PLUGINS_INSTALL_DIR}/FileProviderExt.appex)
 
             install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION}/PackageFrameworks/RealmSwift.framework
                 DESTINATION ${OSX_PLUGINS_INSTALL_DIR}/FileProviderExt.appex/Contents/Frameworks
                 USE_SOURCE_PERMISSIONS)
 
-            install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/FileProviderUIExt.appex
-                DESTINATION ${OSX_PLUGINS_INSTALL_DIR}
-                USE_SOURCE_PERMISSIONS)
+            install_shell_integration_bundle(${OSX_PLUGINS_BINARY_DIR}/FileProviderUIExt.appex
+                ${OSX_PLUGINS_INSTALL_DIR}/FileProviderUIExt.appex)
 
             install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION}/PackageFrameworks/RealmSwift.framework
                 DESTINATION ${OSX_PLUGINS_INSTALL_DIR}/FileProviderUIExt.appex/Contents/Frameworks
