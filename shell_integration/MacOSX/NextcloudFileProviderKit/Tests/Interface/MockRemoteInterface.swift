@@ -685,6 +685,18 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
     public var uploadIdentifierOverride: String?
 
+    /// When set, every upload and assembly stores its contents in the mock tree and then returns this error, as when the response to a successful upload is lost.
+    public var uploadResponseError: NKError?
+
+    /// Files staged in the upload area and not yet assembled, by staging folder, with the destination they were staged for. Clearing an entry acts like the server removing an expired upload folder.
+    public var stagedUploads: [String: (data: Data, remotePath: String)] = [:]
+
+    /// Staging and assembly requests in their order, as `stage <remote path>` and `assemble <remote path>`.
+    public private(set) var stagingLog: [String] = []
+
+    /// When set, every assembly returns this error without placing the staged file.
+    public var assemblyError: NKError?
+
     /// When set, every delete call returns this error immediately without touching the mock tree.
     /// Use this to simulate an already-missing remote item.
     public var deleteError: NKError?
@@ -881,6 +893,29 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         return name
     }
 
+    /// The `412` a server answers when a request's `If-Match` or `If-None-Match: *` precondition does not hold for the item at its path. Like the Nextcloud server, it checks no etag for folders, so `If-Match` on a folder always fails.
+    static func preconditionFailure(_ options: NKRequestOptions, existingItem: MockRemoteItem?, enforcingIfMatch: Bool = true) -> NKError? {
+        let headers = options.customHeader ?? [:]
+        let currentETag = existingItem.map { "\"\($0.versionIdentifier)\"" }
+        let ifMatchHolds = !enforcingIfMatch || headers["If-Match"].map { currentETag?.utf8.elementsEqual($0.utf8) == true && existingItem?.directory == false } ?? true
+        let ifNoneMatchHolds = headers["If-None-Match"] != "*" || existingItem == nil
+
+        guard ifMatchHolds, ifNoneMatchHolds else {
+            return NKError(statusCode: 412, fallbackDescription: "Precondition failed.")
+        }
+
+        return nil
+    }
+
+    /// Like ``preconditionFailure(_:existingItem:)``, for an `If-Match` sent as the tagged `If` header of a chunked upload: the server answers `404` when the named file is gone.
+    static func taggedPreconditionFailure(_ options: NKRequestOptions, existingItem: MockRemoteItem?) -> NKError? {
+        if options.customHeader?["If-Match"] != nil, existingItem == nil {
+            return NKError(statusCode: 404, fallbackDescription: "The file named by the precondition does not exist.")
+        }
+
+        return preconditionFailure(options, existingItem: existingItem)
+    }
+
     public func setDelegate(_ delegate: any NextcloudKitDelegate) {
         self.delegate = delegate
     }
@@ -986,40 +1021,14 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         debugPrint("Parent is:", parent.remotePath)
 
         let existingItem = parent.children.first(where: { $0.remotePath == remotePath })
-        if options.customHeader?["If-None-Match"] == "*", existingItem != nil {
-            return (account.ncKitAccount, nil, nil, nil, 0, nil, NKError(statusCode: 412, fallbackDescription: "Precondition Failed"))
-        }
-        let existingETag = existingItem.map { "\"\($0.versionIdentifier)\"" }
-        if enforceUploadIfMatch,
-           let ifMatch = options.customHeader?["If-Match"],
-           existingETag?.utf8.elementsEqual(ifMatch.utf8) != true
-        {
-            return (account.ncKitAccount, nil, nil, nil, 0, nil, NKError(statusCode: 412, fallbackDescription: "Precondition Failed"))
+        if let failure = Self.preconditionFailure(options, existingItem: existingItem, enforcingIfMatch: enforceUploadIfMatch) {
+            return (account.ncKitAccount, nil, nil, nil, 0, nil, failure)
         }
 
-        var item: MockRemoteItem
-        if let existingItem {
-            item = existingItem
-            item.data = itemData
-            item.modificationDate = modificationDate ?? .init()
-            print("Updated item \(item.name)")
-        } else {
-            item = MockRemoteItem(
-                identifier: uploadIdentifierOverride ?? randomIdentifier(),
-                name: itemName,
-                remotePath: remotePath,
-                creationDate: creationDate ?? .init(),
-                modificationDate: modificationDate ?? .init(),
-                data: itemData,
-                account: account.ncKitAccount,
-                username: account.username,
-                userId: account.id,
-                serverUrl: account.serverUrl
-            )
+        let item = store(itemData, named: itemName, at: remotePath, in: parent, replacing: existingItem, newVersion: false, creationDate: creationDate, modificationDate: modificationDate, account: account)
 
-            parent.children.append(item)
-            item.parent = parent
-            print("Created item \(item.name)")
+        if let uploadResponseError {
+            return (account.ncKitAccount, nil, nil, nil, 0, nil, uploadResponseError)
         }
 
         if let uploadCommittedETag {
@@ -1046,6 +1055,127 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         let size = item.size
         await uploadCompletionHandler?()
         return (account.ncKitAccount, identifier, etag, responseDate, size, nil, .success)
+    }
+
+    /// Writes `data` over `existingItem`, which keeps its identifier and gets a new version if `newVersion` is set, or into a new item in `parent`.
+    private func store(_ data: Data, named name: String, at remotePath: String, in parent: MockRemoteItem, replacing existingItem: MockRemoteItem?, newVersion: Bool, creationDate: Date?, modificationDate: Date?, account: Account) -> MockRemoteItem {
+        if let existingItem {
+            existingItem.data = data
+            existingItem.modificationDate = modificationDate ?? .init()
+            if newVersion {
+                existingItem.versionIdentifier = UUID().uuidString
+            }
+            print("Updated item \(existingItem.name)")
+            return existingItem
+        }
+
+        let item = MockRemoteItem(
+            identifier: uploadIdentifierOverride ?? randomIdentifier(),
+            name: name,
+            remotePath: remotePath,
+            creationDate: creationDate ?? .init(),
+            modificationDate: modificationDate ?? .init(),
+            data: data,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+
+        parent.children.append(item)
+        item.parent = parent
+        print("Created item \(item.name)")
+        return item
+    }
+
+    public func stageChunkedUpload(
+        localPath: String,
+        remotePath: String,
+        remoteChunkStoreFolderName: String,
+        chunkSize _: Int,
+        remainingChunks _: [RemoteFileChunk],
+        account: Account,
+        options: NKRequestOptions,
+        log _: any FileProviderLogging,
+        chunkUploadStartHandler: @escaping ([RemoteFileChunk]) -> Void,
+        taskHandler: @escaping (URLSessionTask) -> Void,
+        progressHandler _: @escaping (Progress) -> Void,
+        chunkUploadCompleteHandler: @escaping (RemoteFileChunk) -> Void
+    ) async -> (chunksDirectory: URL?, error: NKError) {
+        uploadOperationCount += 1
+        stagingLog.append("stage " + remotePath)
+
+        if let uploadTask {
+            taskHandler(uploadTask)
+        }
+
+        if let uploadHandler {
+            await uploadHandler()
+
+            if Task.isCancelled {
+                return (nil, NKError(error: URLError(.cancelled)))
+            }
+        }
+
+        if let uploadError {
+            return (nil, uploadError)
+        }
+
+        let ifMatch = NKRequestOptions(customHeader: options.customHeader?.filter { $0.key == "If-Match" })
+
+        if let failure = Self.taggedPreconditionFailure(ifMatch, existingItem: item(remotePath: remotePath, account: account.ncKitAccount)) {
+            return (nil, failure)
+        }
+
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: localPath)) else {
+            return (nil, .urlError)
+        }
+
+        let chunk = RemoteFileChunk(fileName: "1", size: Int64(data.count), remoteChunkStoreFolderName: remoteChunkStoreFolderName)
+        chunkUploadStartHandler([chunk])
+        stagedUploads[remoteChunkStoreFolderName] = (data, remotePath)
+        chunkUploadCompleteHandler(chunk)
+        return (nil, .success)
+    }
+
+    public func assembleChunkedUpload(
+        remoteChunkStoreFolderName: String,
+        remotePath: String,
+        size _: Int64,
+        creationDate: Date?,
+        modificationDate: Date?,
+        account: Account,
+        options: NKRequestOptions,
+        taskHandler _: @escaping (URLSessionTask) -> Void
+    ) async -> (ocId: String?, etag: String?, error: NKError) {
+        stagingLog.append("assemble " + remotePath)
+
+        if let assemblyError {
+            return (nil, nil, assemblyError)
+        }
+
+        guard let staged = stagedUploads[remoteChunkStoreFolderName] else {
+            return (nil, nil, NKError(statusCode: 404, fallbackDescription: "No staged upload."))
+        }
+
+        guard let itemName = try? name(from: remotePath), let parent = parentItem(path: remotePath, account: account) else {
+            return (nil, nil, NKError(statusCode: 409, fallbackDescription: "The parent folder does not exist."))
+        }
+
+        let existingItem = parent.children.first { $0.remotePath == remotePath }
+
+        if let failure = Self.taggedPreconditionFailure(options, existingItem: existingItem) {
+            return (nil, nil, failure)
+        }
+
+        stagedUploads[remoteChunkStoreFolderName] = nil
+        let item = store(staged.data, named: itemName, at: remotePath, in: parent, replacing: existingItem, newVersion: true, creationDate: creationDate, modificationDate: modificationDate, account: account)
+
+        if let uploadResponseError {
+            return (nil, nil, uploadResponseError)
+        }
+
+        return (item.identifier, item.versionIdentifier, .success)
     }
 
     public func chunkedUpload(
@@ -1647,6 +1777,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
         if let ifMatch = lastDeleteIfMatchHeader, !ifMatch.utf8.elementsEqual("\"\(item.versionIdentifier)\"".utf8) {
             return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
+        }
+
+        if let failure = Self.preconditionFailure(options, existingItem: item) {
+            return (account.ncKitAccount, nil, failure)
         }
 
         let relativePath =

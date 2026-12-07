@@ -254,6 +254,41 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
     }
 
+    /// A deletion the server refuses for now, because another request holds the file, is retried by the system rather than held back until something else releases it.
+    func testDeleteRefusedByALockIsRetried() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        remoteInterface.deleteError = NKError(statusCode: 423, fallbackDescription: "Locked")
+        let remoteItem = MockRemoteItem(identifier: "locked-file", name: "locked.txt", remotePath: Self.account.davFilesUrl + "/locked.txt", account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        remoteItem.parent = rootItem
+        rootItem.children = [remoteItem]
+        let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(itemMetadata)
+        let item = Item(metadata: itemMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+
+        let error = await item.delete(dbManager: Self.dbManager) as NSError?
+
+        XCTAssertEqual(remoteInterface.lastDeleteRemotePath, Self.account.davFilesUrl + "/locked.txt")
+        XCTAssertEqual(error?.domain, NSCocoaErrorDomain)
+        XCTAssertEqual(error?.code, NSFileWriteUnknownError)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, false)
+    }
+
+    /// A bundle whose last transfer failed and which is gone on the server is deleted: its folder holds no local edit to keep, only the transfer of the bundle the user deleted.
+    func testDeleteBundleAfterFailedTransferGoneOnServerCompletes() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        var bundle = SendableItemMetadata(ocId: "failed-bundle", fileName: "test.key", account: Self.account)
+        bundle.directory = true
+        bundle.status = Status.uploadError.rawValue
+        bundle.uploaded = false
+        Self.dbManager.addItemMetadata(bundle)
+        let item = Item(metadata: bundle, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+
+        let error = await item.delete(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: bundle.ocId)?.deleted, true)
+    }
+
     func testDeleteTreatsMissingFolderAsSuccessAndMarksDescendantsDeleted() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         remoteInterface.enumerateErrorBySuffix = ["/already-deleted": NKError(statusCode: 404, fallbackDescription: "Not Found")]

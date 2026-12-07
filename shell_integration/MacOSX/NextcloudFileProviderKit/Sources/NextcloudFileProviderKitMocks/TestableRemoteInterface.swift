@@ -79,6 +79,36 @@ public struct TestableRemoteInterface: RemoteInterface, @unchecked Sendable {
         ("", nil, nil, .other(.invalidResponseError))
     }
 
+    public func stageChunkedUpload(
+        localPath _: String,
+        remotePath _: String,
+        remoteChunkStoreFolderName _: String,
+        chunkSize _: Int,
+        remainingChunks _: [RemoteFileChunk],
+        account _: Account,
+        options _: NKRequestOptions,
+        log _: any FileProviderLogging,
+        chunkUploadStartHandler _: @escaping ([RemoteFileChunk]) -> Void,
+        taskHandler _: @Sendable @escaping (URLSessionTask) -> Void,
+        progressHandler _: @escaping (Progress) -> Void,
+        chunkUploadCompleteHandler _: @escaping (RemoteFileChunk) -> Void
+    ) async -> (chunksDirectory: URL?, error: NKError) {
+        (nil, .invalidResponseError)
+    }
+
+    public func assembleChunkedUpload(
+        remoteChunkStoreFolderName _: String,
+        remotePath _: String,
+        size _: Int64,
+        creationDate _: Date?,
+        modificationDate _: Date?,
+        account _: Account,
+        options _: NKRequestOptions,
+        taskHandler _: @Sendable @escaping (URLSessionTask) -> Void
+    ) async -> (ocId: String?, etag: String?, error: NKError) {
+        (nil, nil, .invalidResponseError)
+    }
+
     public func removeLocalChunks(remoteChunkStoreFolderName _: String) throws {}
 
     public func move(

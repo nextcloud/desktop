@@ -237,10 +237,23 @@ final class NKErrorExtensionsTests: XCTestCase {
         )
 
         let locked = NKError(errorCode: 423, errorDescription: "")
-        XCTAssertEqual(
-            locked.fileProviderError?.code,
-            .cannotSynchronize,
-            "423 maps to generic cannotSynchronize, not a special branch"
-        )
+        XCTAssertEqual(locked.fileProviderError?.code, .cannotSynchronize, "423 maps to generic cannotSynchronize, not a special branch")
+    }
+
+    /// A lock or rate limiting end by themselves, so a request which failed with them gets an error the system retries for every kind of request, while a permanent refusal does not. A gateway failure counts as an unreachable server.
+    func testTransientRefusalsAreRetriedByTheSystem() {
+        for code in [423, 429] {
+            let error = NKError(errorCode: code, errorDescription: "").fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: NSFileProviderItemIdentifier("item")) as NSError?
+            XCTAssertEqual(error?.domain, NSCocoaErrorDomain, "\(code) is transient")
+            XCTAssertEqual(error?.code, NSFileWriteUnknownError, "\(code) is transient")
+        }
+
+        for code in [502, 504] {
+            let error = NKError(errorCode: code, errorDescription: "").fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: NSFileProviderItemIdentifier("item"))
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable, "\(code) is an unreachable server")
+        }
+
+        let forbidden = NKError(errorCode: 403, errorDescription: "").fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: NSFileProviderItemIdentifier("item"))
+        XCTAssertEqual((forbidden as? NSFileProviderError)?.code, .cannotSynchronize)
     }
 }

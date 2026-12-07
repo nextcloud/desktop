@@ -86,18 +86,23 @@ extension FilesDatabaseManager {
     /// - Returns: Whether the state was recorded.
     ///
     func recordEnumeratedDirectoryState(_ state: String, of directory: SendableItemMetadata) -> Bool {
-        write("Could not record which directory an item enumeration reconciled.", [.item: directory.ocId], durability: .relaxed) { db in
+        // The scan never lists a package or what lies inside it, so their visits are never reconciled and do not count.
+        let isPackageOrInsideOne = insidePackageTest(includingPackages: true)
+
+        return write("Could not record which directory an item enumeration reconciled.", [.item: directory.ocId], durability: .relaxed) { db in
             let serverUrl = directory.remotePath()
-            let holdsUnreconciledVisit = try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
-                        && ItemMetadataRecord.Columns.directory == true
-                        && ItemMetadataRecord.Columns.visitedDirectory == true
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.scannedRemoteStateColumn == nil
-                )
-                .limit(1)
-                .fetchCount(db) > 0
+            let unreconciledVisits = try Row.fetchCursor(db, ItemMetadataRecord.filter(
+                ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
+                    && ItemMetadataRecord.Columns.directory == true
+                    && ItemMetadataRecord.Columns.visitedDirectory == true
+                    && ItemMetadataRecord.Columns.deleted == false
+                    && ItemMetadataRecord.scannedRemoteStateColumn == nil
+            ))
+            var holdsUnreconciledVisit = false
+
+            while !holdsUnreconciledVisit, let row = try unreconciledVisits.next() {
+                holdsUnreconciledVisit = (ItemMetadataRecord.decode(row, logger: logger)?.metadata).map { !isPackageOrInsideOne($0) } ?? true
+            }
 
             guard !holdsUnreconciledVisit else {
                 return false

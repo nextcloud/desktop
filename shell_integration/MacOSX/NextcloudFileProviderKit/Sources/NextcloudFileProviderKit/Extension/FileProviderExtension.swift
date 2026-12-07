@@ -4,6 +4,7 @@
 @preconcurrency import FileProvider
 import NextcloudFileProviderXPC
 import NextcloudKit
+import os
 import OSLog
 
 ///
@@ -506,6 +507,8 @@ import OSLog
                 return
             }
 
+            let serverVersionKept = OSAllocatedUnfairLock(initialState: false)
+
             let (modifiedItem, error) = await existingItem.modify(
                 itemTarget: item,
                 baseVersion: baseVersion,
@@ -517,7 +520,8 @@ import OSLog
                 domain: domain,
                 progress: progress,
                 dbManager: dbManager,
-                appProxy: app
+                appProxy: app,
+                serverVersionKept: { serverVersionKept.withLock { $0 = true } }
             )
 
             completeSyncAction(actionId, error: error)
@@ -531,7 +535,7 @@ import OSLog
             )
             logger.debug("Calling item modification completion handler.", [.item: item.itemIdentifier, .name: item.filename, .error: error])
             await MainActor.run {
-                completionHandler(modifiedItem ?? item, stillPendingFields, false, error)
+                completionHandler(modifiedItem ?? item, stillPendingFields, serverVersionKept.withLock { $0 }, error)
                 Self.markReported(modifiedItem, error: error, dbManager: dbManager)
             }
             if error == nil,
@@ -798,10 +802,12 @@ import OSLog
             return
         }
 
+        let isInsidePackage = dbManager.insidePackageTest()
         let items = dbManager
             .itemMetadatas(account: ncAccount.ncKitAccount)
             .filter { metadata in
                 !metadata.deleted
+                    && !isInsidePackage(metadata)
                     && metadata.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
                     && metadata.ocId != NSFileProviderItemIdentifier.trashContainer.rawValue
             }

@@ -108,6 +108,11 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
 
             if evictionCandidates.contains(enumeratedIdentifier) {
                 evictionCandidates.remove(enumeratedIdentifier) // The enumerated item cannot be assumed as evicted any longer.
+
+                // A package is one item for the system, so a materialized one counts as downloaded like a file, also after a failed download cleared the flag.
+                if let candidate = metadataForMaterializedItemsByIdentifier[enumeratedIdentifier], candidate.directory, !candidate.downloaded, dbManager.isPackage(candidate) {
+                    materializationStates.append((ocId: candidate.ocId, downloaded: true, visitedDirectory: nil))
+                }
             } else {
                 stillMaterializedItems.insert(enumeratedIdentifier)
 
@@ -130,7 +135,7 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
                 logger.debug("Updating state for item to materialized.", [.item: enumeratedIdentifier, .name: metadata.fileName])
 
                 if metadata.directory {
-                    materializationStates.append((ocId: metadata.ocId, downloaded: nil, visitedDirectory: true))
+                    materializationStates.append((ocId: metadata.ocId, downloaded: dbManager.isPackage(metadata) ? true : nil, visitedDirectory: true))
                 } else {
                     materializationStates.append((ocId: metadata.ocId, downloaded: true, visitedDirectory: nil))
                 }
