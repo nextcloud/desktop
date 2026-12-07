@@ -60,7 +60,6 @@ Item {
             canDelete: true
             title: "Conversation"
             selected: true
-            pickerFont: Qt.font({ pixelSize: 14 })
             pickerHighlightedIndex: 1
             pickerWidth: 400
         }
@@ -572,6 +571,51 @@ Item {
             mouseClick(newConversationButton)
             compare(assistantTestSetup.controller.selectedChatConversationId, -1)
             compare(messageList.count, 0)
+        }
+
+        function test_dropdownHoverFollowsPointerBetweenRows() {
+            assistantTestSetup.controller.loadData()
+            assistantTestSetup.completeChatLoad(true)
+            const picker = findChild(createChatView(), "assistantConversationPicker")
+            mouseClick(picker)
+            tryCompare(picker.popup, "opened", true)
+            const list = findChild(picker, "assistantConversationDropdownList")
+            tryVerify(() => list.itemAtIndex(0) !== null && list.itemAtIndex(1) !== null)
+            const first = list.itemAtIndex(0)
+            const second = list.itemAtIndex(1)
+            const trash = findChild(second, "assistantDeleteConversationButton")
+            compare(second.height, Style.assistantConversationRowHeight)
+            compare(findChild(second, "assistantConversationTitle").font.pixelSize,
+                Style.assistantConversationFontPixelSize)
+            compare(trash.icon.width, Style.assistantConversationDeleteIconSize)
+            mouseMove(first, first.width / 2, first.height / 2)
+            tryCompare(trash, "opacity", 0)
+            mouseMove(second, second.width / 2, second.height / 2)
+            tryCompare(second, "pointerInside", true)
+            tryCompare(trash, "opacity", 1)
+            compare(second.background.color, Style.wizardSecondaryButtonBackground)
+            mouseMove(trash, trash.width / 2, trash.height / 2)
+            tryCompare(trash, "opacity", 1)
+            mouseMove(first, first.width / 2, first.height / 2)
+            tryCompare(trash, "opacity", 0)
+            mouseClick(first, first.width / 2, first.height / 2)
+            tryCompare(picker.popup, "visible", false)
+            tryCompare(assistantTestSetup.controller, "selectedChatConversationId", 42)
+            assistantTestSetup.completeConversationMessages()
+            tryCompare(picker, "enabled", true)
+            mouseClick(picker)
+            tryCompare(picker.popup, "opened", true)
+            list.forceLayout()
+            tryVerify(() => list.itemAtIndex(1) !== null)
+            const reopened = list.itemAtIndex(1)
+            const reopenedTrash = findChild(reopened, "assistantDeleteConversationButton")
+            mouseMove(reopened, reopened.width / 2, reopened.height / 2)
+            tryCompare(reopened, "pointerInside", true)
+            tryCompare(reopenedTrash, "opacity", 1)
+            mouseClick(reopenedTrash)
+            tryCompare(picker.popup, "visible", false)
+            tryCompare(createdObject, "conversationToDelete", 43)
+            compare(assistantTestSetup.deleteConversationCount, 0)
         }
 
         function test_conversationTrashAppearsOnHoverAndFocus() {

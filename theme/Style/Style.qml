@@ -187,6 +187,9 @@ QtObject {
     readonly property int assistantConversationPickerRightPadding: standardPrimaryButtonHeight
     readonly property int assistantControlFontPixelSize: pixelSize + 3
     readonly property int assistantPopupPadding: 4
+    readonly property int assistantConversationRowHeight: 32
+    readonly property int assistantConversationFontPixelSize: pixelSize + 1
+    readonly property int assistantConversationDeleteIconSize: 20
     readonly property int assistantConversationMaximumVisibleItems: 6
     readonly property int assistantExpandedIndicatorRotation: 180
     readonly property real assistantDisabledOpacity: 0.45

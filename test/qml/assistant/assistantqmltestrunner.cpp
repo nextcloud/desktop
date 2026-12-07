@@ -204,11 +204,19 @@ public:
         QTest::keyClick(window, static_cast<Qt::Key>(key), Qt::KeyboardModifiers(modifiers));
     }
 
-    Q_INVOKABLE void completeChatLoad()
+    Q_INVOKABLE void completeChatLoad(bool includeSecondConversation = false)
     {
         const auto requestGeneration = _client->lastTaskTypesGeneration;
         _client->deliverTaskTypes(requestGeneration, chatTaskTypesResponse());
-        _client->deliverChatConversations(requestGeneration, ocsResponse(QJsonArray{conversation()}));
+        using namespace Qt::StringLiterals;
+        auto conversations = QJsonArray{conversation()};
+        if (includeSecondConversation) {
+            auto second = conversation();
+            second.insert(u"id"_s, 43);
+            second.insert(u"title"_s, u"Second"_s);
+            conversations.append(second);
+        }
+        _client->deliverChatConversations(requestGeneration, ocsResponse(conversations));
     }
 
     Q_INVOKABLE void completeEmptyTaskTypes()
@@ -219,6 +227,11 @@ public:
     Q_INVOKABLE void selectConversationAndCompleteMessages()
     {
         _controller->selectChatConversation(42);
+        completeConversationMessages();
+    }
+
+    Q_INVOKABLE void completeConversationMessages()
+    {
         const auto requestGeneration = _client->lastChatMessagesGeneration;
         _client->deliverChatMessages(requestGeneration, ocsResponse(QJsonArray{message()}));
         _client->deliverChatSessionCheck(requestGeneration, ocsResponse(QJsonObject{}));

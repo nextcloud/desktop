@@ -17,17 +17,19 @@ ItemDelegate {
     required property double conversationId
     required property string title
     required property bool selected
-    required property font pickerFont
     required property int pickerHighlightedIndex
     required property real pickerWidth
     required property bool canDelete
+
+    property bool pointerInside: hovered || deleteButton.hovered
 
     signal deleteRequested(double conversationId, string title)
 
     width: ListView.view
         ? ListView.view.width
         : root.pickerWidth - Style.assistantPopupPadding * 2
-    height: Style.standardPrimaryButtonHeight
+    height: Style.assistantConversationRowHeight
+    verticalPadding: 0
     highlighted: root.pickerHighlightedIndex === root.index
     hoverEnabled: true
     Accessible.name: root.title
@@ -37,7 +39,7 @@ ItemDelegate {
 
         AssistantConversationTitle {
             fullTitle: root.title
-            font: root.pickerFont
+            font.pixelSize: Style.assistantConversationFontPixelSize
             color: root.selected
                 ? Style.wizardSelectedText
                 : Style.wizardPrimaryText
@@ -52,17 +54,18 @@ ItemDelegate {
             //: %1 is the title of the conversation to delete.
             readonly property string actionName: qsTr("Delete conversation \"%1\"").arg(root.title)
 
-            opacity: root.hovered || root.activeFocus || deleteButton.hovered || deleteButton.activeFocus ? 1 : 0
+            opacity: root.pointerInside || root.activeFocus || deleteButton.activeFocus ? 1 : 0
             enabled: root.canDelete
             hoverEnabled: true
             focusPolicy: Qt.StrongFocus
             Accessible.name: actionName
+            padding: 0
             icon.source: "qrc:/client/theme/delete.svg"
-            icon.width: Style.smallIconSize
-            icon.height: Style.smallIconSize
+            icon.width: Style.assistantConversationDeleteIconSize
+            icon.height: Style.assistantConversationDeleteIconSize
             icon.color: !deleteButton.enabled ? Style.wizardDisabledText
                 : root.selected && !deleteButton.down ? Style.wizardSelectedText : Style.wizardPrimaryText
-            Layout.preferredWidth: Style.standardPrimaryButtonHeight
+            Layout.preferredWidth: Style.assistantConversationRowHeight
             Layout.fillHeight: true
             onClicked: root.deleteRequested(root.conversationId, root.title)
 
@@ -82,9 +85,9 @@ ItemDelegate {
         radius: Style.mediumRoundedButtonRadius
         color: {
             if (root.selected) {
-                return Style.ncBlue
+                return root.pointerInside ? Qt.darker(Style.ncBlue) : Style.ncBlue
             }
-            if (root.highlighted) {
+            if (root.pointerInside || root.highlighted) {
                 return Style.wizardSecondaryButtonBackground
             }
             return Style.wizardFieldBackground
