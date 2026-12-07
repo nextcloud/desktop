@@ -21,6 +21,7 @@ jobs:
           fetch-depth: 2
       - name: Configure and compile
         run: |
+          export CMAKE_TEST_LAUNCHER="/bin/sh;$PWD/.github/scripts/run-linux-test.sh"
           mkdir build
           cd build
           cmake .. -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DQT_MAJOR_VERSION=6 -DQUICK_COMPILER=ON -DBUILD_UPDATER=ON -DBUILD_TESTING=1 -DCMAKE_CXX_FLAGS=-Werror -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
@@ -30,7 +31,7 @@ jobs:
           cd build
           useradd -m -s /bin/bash test
           chown -R test:test .
-          su -c 'xvfb-run ctest --output-on-failure' test
+          su -c 'ctest --output-on-failure --parallel 4' test
       - name: Analyze C++ code with clang-tidy
         run: |
           mkdir clang-tidy-result

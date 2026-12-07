@@ -130,14 +130,21 @@ jobs:
       - name: Run tests
         shell: pwsh
         run: |
-          function runTests() {
-              $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
+          $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
+          Set-Location -LiteralPath $buildFolder
 
-              cd $buildFolder
+          # Keep suites that share Windows settings, named pipes, or CFAPI registrations in the serial group.
+          $parallelTests = '^(AsyncOpTest|ChunkingNgTest|DatabaseErrorTest|PushNotificationsTest)$'
+          $testOptions = @('--output-on-failure', '--no-tests=error', '--timeout', '300')
+          $PSNativeCommandUseErrorActionPreference = $false
 
-              $binFolder = "$buildFolder\bin"
+          & ctest @testOptions --parallel 4 -R $parallelTests
+          $parallelExitCode = $LASTEXITCODE
 
-              & ctest --output-on-failure --timeout 300
+          & ctest @testOptions --parallel 1 -E $parallelTests
+          $serialExitCode = $LASTEXITCODE
+
+          if ($parallelExitCode -ne 0) {
+              exit $parallelExitCode
           }
-          
-          runTests
+          exit $serialExitCode

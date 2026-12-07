@@ -206,6 +206,13 @@ add_test(NAME ActivitiesWindowQmlTest
         -import "${CMAKE_SOURCE_DIR}/theme"
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activitieswindow/tst_activitieswindow.qml"
 )
+if(APPLE)
+    # Native window activation uses the runner's shared desktop.
+    set_tests_properties(ActivitiesWindowQmlTest PROPERTIES RUN_SERIAL TRUE)
+    if(TEST WindowShortcutFilterTest)
+        set_tests_properties(WindowShortcutFilterTest PROPERTIES RUN_SERIAL TRUE)
+    endif()
+endif()
 add_test(NAME ActivityFileMenuQmlTest
     COMMAND Qt6::qmltestrunner
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activityfilemenu/testactivityfilemenu.qml"
