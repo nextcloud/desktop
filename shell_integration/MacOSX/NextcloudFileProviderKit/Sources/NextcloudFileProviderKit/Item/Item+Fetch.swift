@@ -16,6 +16,17 @@ public extension Item {
         return (try? fileHandle.read(upToCount: signature.count)) == signature
     }
 
+    /// Download a file. When a version is supplied, verify its file ID and ETag before sending a conditional GET.
+    ///
+    /// - Parameters:
+    ///   - remotePath: Server path of the file.
+    ///   - localPath: Temporary destination for the downloaded contents.
+    ///   - itemIdentifier: Expected File Provider item identifier, also used to register tasks.
+    ///   - domain: Domain used to register tasks, if available.
+    ///   - progress: Progress whose cancellation stops the transfer.
+    ///   - matchingETag: Strong ETag required for a guarded download, or `nil` for a regular download.
+    ///   - cancellation: Cancellation scope that owns the network requests.
+    /// - Returns: The transfer result, or a stale-read error if the source check or a download response cannot establish the expected version.
     private func downloadFileContents(
         remotePath: String,
         localPath: String,
@@ -248,6 +259,13 @@ public extension Item {
         return downloadedFileOcIds
     }
 
+    /// Fetch contents for File Provider. A guarded fetch may return the server version while preserving a pending upload in the metadata database.
+    ///
+    /// - Parameters:
+    ///   - domain: Domain used to register tasks and refresh download actions, if available.
+    ///   - progress: Progress for the fetch and its cancellation.
+    ///   - dbManager: Metadata database that owns download state.
+    /// - Returns: A contents URL and the current item on success, or the error that prevented the fetch.
     func fetchContents(
         domain: NSFileProviderDomain? = nil,
         progress: Progress = .init(),

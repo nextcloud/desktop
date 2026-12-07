@@ -25,6 +25,8 @@ extension Enumerator {
     /// delivers in their stored state, also when the invalidation lands while the marks are written. Rows it
     /// delivers in another state are still repaired, as the system may take the page all the same.
     ///
+    /// - Parameter expectedParentIdentifier: The parent every reported item must have. A missing or different parent expires the page.
+    /// - Parameter isCancelled: Returns `true` when a cancelled or superseded request should finish with `.pageExpired`.
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
         nextPage: NSFileProviderPage?,
@@ -312,6 +314,9 @@ extension Enumerator {
         }
     }
 
+    /// Read the missing parent of the child named in the database error.
+    ///
+    /// - Parameter isCancelled: Returns `true` when the parent read should stop without updating the database.
     func attemptInvalidParentRecovery(
         error: NSError,
         itemMetadatas: [SendableItemMetadata],

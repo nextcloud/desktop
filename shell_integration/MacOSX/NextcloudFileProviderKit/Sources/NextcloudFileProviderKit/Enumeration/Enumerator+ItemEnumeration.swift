@@ -419,6 +419,7 @@ extension Enumerator {
         return try NSFileProviderPage(JSONEncoder().encode(cursor))
     }
 
+    /// Read a local conflict-copy page. The database rejects it if a live copy changed since `listingStartedAt`.
     private func localConflictCopies(after ocId: String, listingStartedAt: Date, limit: Int) async throws -> [SendableItemMetadata] {
         let directoryOcId = enumeratedItemIdentifier.rawValue
         let path = serverUrl
@@ -440,6 +441,15 @@ extension Enumerator {
         NSFileProviderError(isCancelled || (error as? NKError) == .staleRemoteRead ? .pageExpired : .cannotSynchronize)
     }
 
+    /// Report local conflict-copy pages before the server children so replacements can take their old names.
+    ///
+    /// - Parameters:
+    ///   - observer: The observer that receives the page or its error.
+    ///   - ocId: The last conflict-copy ID already reported, or `nil` to start the prefix.
+    ///   - listingStartedAt: When the listing began, used to detect a live copy updated since then.
+    ///   - generation: The generation carried into the next page.
+    ///   - isCancelled: Whether this request has been cancelled or superseded.
+    /// - Returns: `true` if this method handles the observer, including on error. `false` lets the caller report the first server page.
     private func enumerateLocalConflictCopies(
         for observer: NSFileProviderEnumerationObserver,
         after ocId: String?,
@@ -552,8 +562,8 @@ extension Enumerator {
     /// Forget the reconciled states of the ancestors of a directory visited for the first time, unless its own listing reconciled it.
     ///
     /// The visit brings the directory's subtree into the scope of the working-set scan, so an ancestor reconciled while the subtree was out of it no longer covers everything below. A listing which stops after its first page, as when the system does not ask for the next one, would otherwise leave the scan skipping the ancestors and never reading the rest.
-    /// Deferred pages also forget the directory itself so a complete listing can reconcile their conflicts.
     ///
+    /// - Parameter includingDirectory: Also forget the listed directory when a page leaves changes for a complete listing.
     private func forgetReconciledAncestors(includingDirectory: Bool = false) {
         guard !enumeratingSystemIdentifier, let directory = dbManager.itemMetadata(enumeratedItemIdentifier) else {
             return
@@ -667,7 +677,8 @@ extension Enumerator {
     ///
     /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
     ///
-    /// - Returns: Whether the stale children were tombstoned; `false` when the write failed.
+    /// - Parameter isCancelled: Returns `true` when the listing was cancelled or superseded and deletion must stop.
+    /// - Returns: Whether the stale children were tombstoned. Returns `false` if the write fails or is cancelled.
     private func dropChildrenNotListed(since listingStart: Date, isCancelled: @Sendable @escaping () -> Bool) -> Bool {
         guard let dropped = dbManager.deleteChildrenNotListed(
             of: serverUrl,

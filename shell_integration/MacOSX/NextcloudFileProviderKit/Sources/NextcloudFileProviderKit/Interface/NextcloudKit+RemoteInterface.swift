@@ -365,6 +365,9 @@ extension NextcloudKit: RemoteInterface {
         }
     }
 
+    /// - Parameters:
+    ///   - options: Request options, including any precondition for deleting the server item.
+    ///   - taskHandler: Receives the delete request's URL session task so the caller can cancel it.
     public func delete(
         remotePath: String,
         account: Account,

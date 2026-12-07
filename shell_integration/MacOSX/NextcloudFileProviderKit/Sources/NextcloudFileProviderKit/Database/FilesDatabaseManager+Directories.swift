@@ -296,19 +296,20 @@ public extension FilesDatabaseManager {
         } ?? nil
     }
 
+    /// Soft-delete eligible children absent from a complete paginated listing.
     ///
-    /// Tombstone the children of a directory which a complete paginated listing did not return.
-    ///
-    /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows. Every row a page writes carries a `syncTime` no earlier than the listing's first request, so a child stamped before it was in no page: the server no longer has it there. A row already marked deleted is returned and stamped again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row. Rows the server never confirmed, rows in transit and lock files of local origin are left alone, as the depth-1 write leaves them, and a directory is tombstoned alone, as there, so a folder the server moved keeps its contents for the listing which finds it at its new parent. Every tombstone is stamped with one time, so the working-set derivation finds the deletions by date.
+    /// When a page returns a child, its database record gets a sync time at or after the listing start.
+    /// Only children with an earlier sync time can be marked deleted.
+    /// Keep a deleted directory's descendants available for a later listing that finds it at its new path.
+    /// Report existing tombstones again until change delivery acknowledges them.
     ///
     /// - Parameters:
     ///   - directoryServerUrl: The directory's full remote path.
     ///   - account: The NextcloudKit account identifier that scopes the child lookup.
     ///   - listingStart: When the listing's first page was requested.
-    ///   - expectedDirectoryOcId: The directory ID to validate at that path before changing its children.
-    ///   - isCancelled: Whether the listing has been cancelled or superseded.
+    ///   - expectedDirectoryOcId: The directory ID to validate at that path. `nil` skips the identity check.
+    ///   - isCancelled: Reports whether to abandon the write because the listing was cancelled or superseded.
     /// - Returns: The previous state of the tombstoned rows, or `nil` if the listing is stale, cancelled, or the write fails.
-    ///
     func deleteChildrenNotListed(
         of directoryServerUrl: String,
         account: String,
@@ -365,6 +366,8 @@ extension FilesDatabaseManager {
     /// The account root is synthetic. For every other directory, the stored row must still match
     /// the account and path. A read that verified the directory on the server can supply its start
     /// time to accept a tombstone from before that read.
+    ///
+    /// - Parameter readStartedAt: Pass the start time only if the server confirmed the directory in this read. `nil` requires a live row.
     func checkLiveListingDirectory(
         ocId: String,
         path: String,
@@ -379,10 +382,14 @@ extension FilesDatabaseManager {
         else { throw NKError.staleRemoteRead }
     }
 
-    /// Read a page of local conflict copies, ordered by file ID, to deliver before the server children.
+    /// Read the next batch of local conflict copies for File Provider's paginated folder listing.
+    /// Report them before the DAV entries so a server item can take a conflict copy's old name.
     ///
     /// A live copy updated since the listing started can invalidate an earlier page that already
     /// returned that ID. Check for those updates even when the caller asks for zero rows.
+    ///
+    /// - Parameter lastCopyOcId: The last copy's `ocId` on the previous page. Sort by `ocId` so
+    ///   the next page starts after that copy. Use an empty string for the first page.
     func pendingConflictCopiesForEnumeration(
         of ocId: String,
         at path: String,

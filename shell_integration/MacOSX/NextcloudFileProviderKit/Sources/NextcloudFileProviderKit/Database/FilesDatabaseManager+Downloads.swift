@@ -36,6 +36,8 @@ extension FilesDatabaseManager {
         item.status == Status.normal.rawValue || item.status == Status.downloadError.rawValue
     }
 
+    /// A download can read the server's copy while a pending or failed local upload stays recorded.
+    /// In that case, require the same metadata, path, and ETag as at download start and no active modification.
     private func downloadMetadataIsCurrent(_ item: ItemMetadataRecord, for started: ActiveDownload) -> Bool {
         if let abandoned = started.abandonedUpload {
             return item.metadata == abandoned

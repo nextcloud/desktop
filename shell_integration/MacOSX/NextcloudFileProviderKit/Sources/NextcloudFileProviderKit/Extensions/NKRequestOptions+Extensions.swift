@@ -25,6 +25,7 @@ extension NKRequestOptions {
         )
     }
 
+    /// Replace all custom headers and keep the remaining request options.
     func withUploadHeaders(_ headers: [String: String]) -> NKRequestOptions {
         NKRequestOptions(
             endpoint: endpoint,

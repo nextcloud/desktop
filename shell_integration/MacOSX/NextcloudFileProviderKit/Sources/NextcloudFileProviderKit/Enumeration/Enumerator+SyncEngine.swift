@@ -5,7 +5,10 @@
 import NextcloudKit
 
 extension Enumerator {
-    /// - Parameter listingStart: When the listing's first page was requested. No child is stamped earlier, so a clock set back since cannot make the last page take a returned child for one no page returned.
+    /// - Parameter listingStart: When the first page was requested. Each returned child gets a sync time at or after this point, even if the clock goes backward.
+    /// - Parameter expectedDirectory: The directory ID and path the database must still hold before saving this page.
+    /// - Parameter isCancelled: Returns `true` when the page request has been cancelled or superseded and its write must stop.
+    /// - Parameter noteDeferredChange: Called after saving the page if any item needs a complete directory listing to apply its change.
     static func handlePagedReadResults(
         files: [NKFile],
         pageIndex: Int,
@@ -75,9 +78,12 @@ extension Enumerator {
         return (metadatas, nil)
     }
 
-    /// With paginated requests, you do not have a way to know what has changed remotely when
-    /// handling the result of an individual PROPFIND request. When handling a paginated read this
-    /// therefore only returns the acquired metadatas.
+    /// Save the items from a depth-1 read. A paginated read returns the items on the page and can
+    /// flag changes that need a complete listing.
+    ///
+    /// - Parameter expectedDirectoryOcId: The ID the database must still have at the listed path when saving a page or a complete item listing.
+    /// - Parameter persistDeletions: Whether a complete listing soft-deletes missing children. Pass `false` for item enumeration, which leaves deletion to change enumeration.
+    /// - Parameter isCancelled: Returns `true` when the read should stop before saving metadata.
     static func handleDepth1ReadFileOrFolder(
         serverUrl: String,
         account: Account,
@@ -229,7 +235,7 @@ extension Enumerator {
     ///
     /// The listing itself keeps the server's conversions, because a folder download compares the version it transferred against them.
     ///
-    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder(serverUrl:account:dbManager:files:pageIndex:cachedSince:listingStart:preserveDeletedTarget:recordVisit:listedWithoutStoredRow:storedAtListingStart:readStartedAt:log:)`` returns it.
+    /// - Parameter files: The listing, the directory read first, as ``handleDepth1ReadFileOrFolder`` returns it.
     ///
     static func storedRows(for files: [SendableItemMetadata], dbManager: FilesDatabaseManager) -> [SendableItemMetadata] {
         guard let directory = files.first, directory.directory else {
@@ -301,14 +307,17 @@ extension Enumerator {
     /// This means that if you decide to use this method to implement change enumeration, you will
     /// have to collect the full results of all the pages before proceeding with discovering what
     /// has changed relative to the state of the local database -- manually! The item enumeration
-    /// does so by date once its last page is in; see `Enumerator.dropChildrenNotListed(since:)`.
+    /// does so by date once its last page is in; see `dropChildrenNotListed(since:isCancelled:)`.
     ///
-    /// Non-paginated reads will update the database with all of the discovered files and folders
-    /// that have been found to be created, updated, and deleted. No extra work required.
+    /// Non-paginated reads will update the database with created and updated items. With
+    /// `persistDeletions` enabled, they also mark missing items deleted.
     ///
     /// A listing which finds folders stored at another path reads up to `storedParentChecks` of their stored
     /// parents at once to tell a move from a second mount; the working-set scan, which bounds its own listings,
     /// reads them one at a time.
+    ///
+    /// - Parameter fetchingDirectoryContents: Pass `true` for a folder download so a soft-deleted target stays deleted until the download succeeds.
+    /// - Parameter persistDeletions: Pass `false` for item enumeration to leave deletion of missing children to change enumeration.
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
@@ -674,6 +683,7 @@ extension Enumerator {
         return kept
     }
 
+    /// Accept exactly one result with a nonempty item ID and a matching account and path.
     private static func exactTargetMetadata(in files: [NKFile], at path: String, account: Account) -> SendableItemMetadata? {
         guard files.count == 1,
               let target = files.first?.toItemMetadata(),
@@ -684,6 +694,10 @@ extension Enumerator {
         return target
     }
 
+    /// Confirm the item at a path with a depth-zero DAV read without saving the result.
+    ///
+    /// - Parameter sourceMetadata: Allows the account to validate a stored URL whose path was normalized by the DAV parser.
+    /// - Returns: The verified item, the server error, or `.invalidData` when the URL or response cannot be verified.
     private static func readExactTarget(
         at path: String,
         sourceMetadata: SendableItemMetadata?,

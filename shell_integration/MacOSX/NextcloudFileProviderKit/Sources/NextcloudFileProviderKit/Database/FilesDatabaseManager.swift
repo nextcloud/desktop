@@ -19,7 +19,7 @@ public final class FilesDatabaseManager: Sendable {
         hasPendingUploads: Bool,
         withheldIncomingOcIds: Set<String>,
         discardedOriginalIds: Set<String>,
-        conflictCopyOwners: [String: String],
+        localCopyIdsByServerId: [String: String],
         conflictCopies: [SendableItemMetadata]
     )
 
@@ -361,6 +361,7 @@ public final class FilesDatabaseManager: Sendable {
         itemMetadata(ocId: identifier.rawValue)
     }
 
+    /// Look up metadata for a server operation, skipping deleted items and pending conflict copies.
     func itemMetadataForRemoteAction(_ identifier: NSFileProviderItemIdentifier) -> SendableItemMetadata? {
         guard let metadata = itemMetadata(identifier), metadata.allowsRemoteActions else { return nil }
         return metadata
@@ -550,6 +551,8 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Commit the accepted content version and transfer state for the attempt that sent the edit.
+    ///
+    /// - Parameter verifiedRemotePath: If supplied, the current row must still match the path verified on the server.
     func recordSuccessfulUpload(
         _ attempted: SendableItemMetadata,
         remotePath: String? = nil,
@@ -682,8 +685,9 @@ public final class FilesDatabaseManager: Sendable {
         return existing.uploadRecovery?.conflictNeedsRefresh != nil
     }
 
-    /// Rows of the listed directory which the listing no longer contains. A row already marked deleted is returned again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row.
     /// A different server item cannot take a name still held by a pending local upload.
+    ///
+    /// - Parameter includeDownloads: Also check for downloads and failed downloads when applying a partial listing.
     private func localTransferOccupyingLocation(
         of metadata: SendableItemMetadata,
         includeDownloads: Bool = false,
@@ -717,6 +721,11 @@ public final class FilesDatabaseManager: Sendable {
             .isEmpty(db)
     }
 
+    /// Rows of the listed directory which the listing no longer contains. A row already marked deleted is returned again, because its deletion stays to be reported until a delivered batch acknowledges it and removes the row.
+    ///
+    /// - Parameters:
+    ///   - readStartedAt: When the server read began. Keep conflict records saved after that time.
+    ///   - storedListingItemIds: Receives the IDs of those records so the listing can return their stored metadata.
     private func processItemMetadatasToDelete(
         existingMetadatas: [ItemMetadataRecord],
         updatedMetadatas: [SendableItemMetadata],
@@ -745,6 +754,10 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Follow a server rename so a failed upload can retry at the new address.
+    ///
+    /// - Parameters:
+    ///   - movingAcceptedConflictCopy: Follow the server file identified by the copy's receipt and keep that receipt for verification.
+    ///   - allowsAbandonedUpload: Treat an unfinished upload as failed after the listing has confirmed that the item moved.
     private func relocatedFailedUpload(
         _ existing: ItemMetadataRecord,
         to incoming: SendableItemMetadata,
@@ -786,6 +799,15 @@ public final class FilesDatabaseManager: Sendable {
         return relocated.metadata
     }
 
+    /// Reconcile a rejected upload after a fresh read identifies the same server file.
+    /// Follow its new path when it moved. A read at its old path can refresh the server version while preserving the rejected edit.
+    ///
+    /// - Parameters:
+    ///   - existing: The record awaiting reconciliation.
+    ///   - incoming: The metadata returned for the same file ID.
+    ///   - keepExistingDownloadState: Whether to preserve the downloaded flag when refreshing the same path.
+    ///   - readStartedAt: The start of the server read. The read must be at least as recent as the rejection.
+    /// - Returns: Failed-upload metadata for the confirmed location, or `nil` if the read cannot reconcile it.
     private func reconcileRejectedUpload(
         _ existing: ItemMetadataRecord,
         to incoming: SendableItemMetadata,
@@ -834,6 +856,22 @@ public final class FilesDatabaseManager: Sendable {
         return item.status == Status.normal.rawValue || (item.status == Status.uploadError.rawValue && item.uploaded)
     }
 
+    /// Derive the child updates for a complete read, keeping local transfer state until the listing can reconcile it.
+    ///
+    /// - Parameters:
+    ///   - existingMetadatas: Stored records in the listed directory.
+    ///   - updatedMetadatas: The listed children the merge plan can apply.
+    ///   - keepExistingDownloadState: Whether a refresh preserves the stored downloaded flag.
+    ///   - listedWithoutStoredRow: IDs absent during the mount check. A concurrent write may have placed them elsewhere.
+    ///   - presentStoredRecoveryMetadata: Whether the caller can report stored upload recovery metadata.
+    ///   - presentsPendingUploadVersions: Whether to also report the stored versions of pending uploads.
+    ///   - readStartedAt: When the server read started, used to detect newer transfers and writes.
+    ///   - storedListingItemIds: Accumulates IDs to report from the store in the listing.
+    ///   - movingOcIds: IDs whose moves the listing plan allows.
+    ///   - allowsDownloadRefresh: Whether a same-path listing may refresh an active download.
+    ///   - db: The connection in the caller's merge transaction.
+    /// - Returns: New and updated items, directories to relocate, and whether any remote changes were deferred.
+    /// - Throws: `NKError.staleRemoteRead` if a newer write makes a listed file unsafe to refresh, or a database error.
     private func processItemMetadatasToUpdate(
         existingMetadatas: [ItemMetadataRecord],
         updatedMetadatas: [SendableItemMetadata],
@@ -1024,6 +1062,23 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// Merge a complete directory listing in one transaction, protecting transfers and changes newer than the read.
+    ///
+    /// - Parameters:
+    ///   - account: The account whose directory is listed.
+    ///   - serverUrl: The URL of the listed directory.
+    ///   - updatedMetadatas: The server metadata, with the directory first and its direct children after it.
+    ///   - keepExistingDownloadState: Whether to preserve the stored downloaded flag when metadata changes.
+    ///   - preserveDeletedTarget: Keep a soft-deleted target deleted until a directory download succeeds. With `persistDeletions`, return listed versions for a directory download.
+    ///   - recordVisit: Record a directory visit when File Provider requested the listing.
+    ///   - listedWithoutStoredRow: IDs missing locally during mount checks. Keep an item at another path if a concurrent listing saved it there in the meantime.
+    ///   - storedAtListingStart: The earlier snapshot time and paths used to detect items moved by a concurrent write.
+    ///   - readStartedAt: When the server read started. Conflict recovery uses it to check the stored directory and pending upload are older than the listing.
+    ///   - persistDeletions: Save missing entries as soft-deleted. File Provider item enumeration leaves that decision to change enumeration.
+    ///   - confirmedFinderDirectory: The expected directory ID and path for a direct File Provider listing.
+    ///   - isCancelled: A cancellation check used before the merge and before committing.
+    /// - Returns: Metadata to report and the change set, including deferred changes. A directory download receives the listed versions used to fetch the files.
+    /// - Throws: `NKError.staleRemoteRead` if the listing cannot be applied safely, `CancellationError` on cancellation, or a database error.
     func reconcileDepth1Read(
         account: String,
         serverUrl: String,
@@ -1090,12 +1145,12 @@ public final class FilesDatabaseManager: Sendable {
                 presentsDownloadRenames: !persistDeletions,
                 in: db
             )
-            if fetchingDirectoryContents, updatedMetadatas.contains(where: { plan.conflictCopyOwners[$0.ocId] != nil }) {
+            if fetchingDirectoryContents, updatedMetadatas.contains(where: { plan.localCopyIdsByServerId[$0.ocId] != nil }) {
                 throw NKError.staleRemoteRead
             }
             let updatedMetadatas = updatedMetadatas
                 .filter { !plan.discardedOriginalIds.contains($0.ocId) }
-                .map { conflictCopyListingMetadata($0, owners: plan.conflictCopyOwners) }
+                .map { conflictCopyListingMetadata($0, localCopyIdsByServerId: plan.localCopyIdsByServerId) }
             let movingOcIds = plan.movingOcIds
 
             let readTargetMetadata = updatedMetadatas.first
@@ -1381,6 +1436,8 @@ public final class FilesDatabaseManager: Sendable {
             && account.filesRootRelativePath(for: item.remotePath(), sourceMetadata: item.metadata) != nil
     }
 
+    /// Return pending uploads under the account's Files root so the working-set scan can revisit their parent directories.
+    /// Return `nil` if the database read fails.
     func workingSetPendingUploads() -> [SendableItemMetadata]? {
         read("Could not read the pending working-set uploads.") { db in
             let columns = ItemMetadataRecord.Columns.self
@@ -1410,13 +1467,26 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Keep the synthetic item visible until the receipt's bytes are verified.
-    private func conflictCopyListingMetadata(_ received: SendableItemMetadata, owners: [String: String]) -> SendableItemMetadata {
-        guard !received.directory, let owner = owners[received.ocId] else { return received }
+    private func conflictCopyListingMetadata(_ received: SendableItemMetadata, localCopyIdsByServerId: [String: String]) -> SendableItemMetadata {
+        guard !received.directory, let localCopyId = localCopyIdsByServerId[received.ocId] else { return received }
         var metadata = received
-        metadata.ocId = owner
+        metadata.ocId = localCopyId
         return metadata
     }
 
+    /// Plan moves and deferrals for a complete listing. At a verified collision, schedule the local
+    /// conflict-copy rename ahead of the replacement that takes its name.
+    ///
+    /// - Parameters:
+    ///   - listing: The complete server listing, including the directory metadata when available.
+    ///   - account: The account whose directory is listed.
+    ///   - serverUrl: The URL of the listed directory.
+    ///   - readStartedAt: When the server read started. A newer local write takes precedence over the listing.
+    ///   - fetchingDirectoryContents: Use the server's versions for a directory download and leave conflict recovery to enumeration.
+    ///   - presentsDownloadRenames: Allow item enumeration to report a same-directory rename after a failed download without moving the stored item when the old name is free.
+    ///   - db: The database connection for the transaction that will apply the plan.
+    /// - Returns: The planned moves, their ordering, and the items to defer or report under a conflict copy's local ID.
+    /// - Throws: `NKError.staleRemoteRead` when the listing contains conflicting identities or locations that cannot be safely reconciled, or a database error.
     private func planListingMerge(
         _ listing: [SendableItemMetadata],
         account: String,
@@ -1439,19 +1509,19 @@ public final class FilesDatabaseManager: Sendable {
             )
             .fetchRecords(db, logger: logger)
         var existingById = try itemMetadatas(ocIds: listing.map(\.ocId), in: db)
-        let unownedFileIds = Set(listing.lazy.filter { !$0.directory && existingById[$0.ocId]?.deleted != false }.map(\.ocId))
-        let claimOwners = try conflictCopyOwners(account: account, for: unownedFileIds, in: db)
-        let claims = claimOwners.mapValues(\.ocId)
-        for owner in claimOwners.values {
-            existingById[owner.ocId] = owner
+        let serverIdsWithoutLiveRecords = Set(listing.lazy.filter { !$0.directory && existingById[$0.ocId]?.deleted != false }.map(\.ocId))
+        let pendingCopiesByServerId = try pendingConflictCopiesByServerId(account: account, for: serverIdsWithoutLiveRecords, in: db)
+        let localCopyIdsByServerId = pendingCopiesByServerId.mapValues(\.ocId)
+        for copy in pendingCopiesByServerId.values {
+            existingById[copy.ocId] = copy
         }
-        let observations = listing.map { conflictCopyListingMetadata($0, owners: claims) }
-        var ownersByPath = Dictionary(
+        let listingWithLocalCopyIds = listing.map { conflictCopyListingMetadata($0, localCopyIdsByServerId: localCopyIdsByServerId) }
+        var storedItemsByPath = Dictionary(
             siblings.map { ($0.remotePath().precomposedStringWithCanonicalMapping, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        var observedById: [String: SendableItemMetadata] = [:]
-        var observedPaths: [String: String] = [:]
+        var listedItemsById: [String: SendableItemMetadata] = [:]
+        var listedIdsByPath: [String: String] = [:]
         // The original ID belongs to the local copy until File Provider receives the new ID.
         var discardedOriginalIds = Set(listing.compactMap { incoming -> String? in
             guard let stored = existingById[incoming.ocId],
@@ -1462,16 +1532,16 @@ public final class FilesDatabaseManager: Sendable {
             return incoming.ocId
         })
         var withheld = Set<String>()
-        for (incoming, received) in zip(observations, listing) where !discardedOriginalIds.contains(received.ocId) {
-            if let previous = observedById[incoming.ocId], !previous.hasSameLocation(as: incoming) {
+        for (incoming, received) in zip(listingWithLocalCopyIds, listing) where !discardedOriginalIds.contains(received.ocId) {
+            if let previous = listedItemsById[incoming.ocId], !previous.hasSameLocation(as: incoming) {
                 throw NKError.staleRemoteRead
             }
             let path = incoming.remotePath().precomposedStringWithCanonicalMapping
-            if let occupant = observedPaths[path], occupant != incoming.ocId {
+            if let occupant = listedIdsByPath[path], occupant != incoming.ocId {
                 throw NKError.staleRemoteRead
             }
-            observedById[incoming.ocId] = incoming
-            observedPaths[path] = incoming.ocId
+            listedItemsById[incoming.ocId] = incoming
+            listedIdsByPath[path] = incoming.ocId
         }
 
         let canCreateConflictCopy: Bool
@@ -1498,33 +1568,33 @@ public final class FilesDatabaseManager: Sendable {
         var reservedNames = Set<String>()
         var copies: [String: SendableItemMetadata] = [:]
         var predecessors: [String: Set<String>] = [:]
-        for (incoming, received) in zip(observations, listing) {
+        for (incoming, received) in zip(listingWithLocalCopyIds, listing) {
             let path = incoming.remotePath().precomposedStringWithCanonicalMapping
-            guard let owner = ownersByPath[path] else { continue }
+            guard let storedAtPath = storedItemsByPath[path] else { continue }
             // A hidden original still occupies the server name it shares with its local copy.
-            let originalOccupiesCopyName = owner.isPendingConflictCopy && received.ocId == owner.ocId
-            let differentItem = incoming.ocId != owner.ocId && !discardedOriginalIds.contains(received.ocId)
+            let originalOccupiesCopyName = storedAtPath.isPendingConflictCopy && received.ocId == storedAtPath.ocId
+            let differentItem = incoming.ocId != storedAtPath.ocId && !discardedOriginalIds.contains(received.ocId)
             guard originalOccupiesCopyName || differentItem,
-                  owner.hasPendingUpload || owner.status == Status.uploadError.rawValue,
+                  storedAtPath.hasPendingUpload || storedAtPath.status == Status.uploadError.rawValue,
                   canCreateConflictCopy,
                   let readStartedAt,
                   incoming.serverUrl.precomposedStringWithCanonicalMapping == parentPath.precomposedStringWithCanonicalMapping,
                   !received.ocId.isEmpty,
-                  !owner.directory,
-                  !owner.isUpload,
-                  !hasActiveItemModification(ocId: owner.ocId),
-                  !isStaleConflictListing(for: owner, readStartedAt: readStartedAt),
-                  owner.syncTime <= readStartedAt,
-                  isWorkingSetUploadLocation(owner)
+                  !storedAtPath.directory,
+                  !storedAtPath.isUpload,
+                  !hasActiveItemModification(ocId: storedAtPath.ocId),
+                  !isStaleConflictListing(for: storedAtPath, readStartedAt: readStartedAt),
+                  storedAtPath.syncTime <= readStartedAt,
+                  isWorkingSetUploadLocation(storedAtPath)
             else { continue }
 
             if reservedNames.isEmpty {
                 reservedNames = Set((siblings.map(\.fileName) + children.map(\.fileName)).map(Self.conflictNameKey))
             }
-            let name = Self.conflictCopyName(owner.fileName, reserving: reservedNames)
+            let name = Self.conflictCopyName(storedAtPath.fileName, reserving: reservedNames)
             reservedNames.insert(Self.conflictNameKey(name))
-            var copy = owner
-            copy.updateLocation(serverUrl: owner.serverUrl, fileName: name)
+            var copy = storedAtPath
+            copy.updateLocation(serverUrl: storedAtPath.serverUrl, fileName: name)
             copy.fileNameView = name
             copy.name = name
             copy.lock = false
@@ -1533,17 +1603,17 @@ public final class FilesDatabaseManager: Sendable {
             copy.status = Status.uploadConflictCopy.rawValue
             copy.uploaded = false
             copy.syncTime = Date()
-            copies[owner.ocId] = copy.metadata
+            copies[storedAtPath.ocId] = copy.metadata
             if differentItem {
-                predecessors[incoming.ocId, default: []].insert(owner.ocId)
+                predecessors[incoming.ocId, default: []].insert(storedAtPath.ocId)
             }
-            if observedById.removeValue(forKey: owner.ocId) != nil {
-                discardedOriginalIds.insert(owner.ocId)
+            if listedItemsById.removeValue(forKey: storedAtPath.ocId) != nil {
+                discardedOriginalIds.insert(storedAtPath.ocId)
             }
         }
 
         var moves = Set(copies.keys)
-        for (ocId, incoming) in observedById where !withheld.contains(ocId) {
+        for (ocId, incoming) in listedItemsById where !withheld.contains(ocId) {
             guard let existing = existingById[ocId], existing.account == account else { continue }
             let failedBeforeListing = canMoveFailedDownload(existing, readStartedAt: readStartedAt)
             if existing.deleted {
@@ -1555,7 +1625,7 @@ public final class FilesDatabaseManager: Sendable {
             }
             guard !existing.hasSameLocation(as: incoming) else { continue }
             let previousPath = existing.remotePath().precomposedStringWithCanonicalMapping
-            ownersByPath[previousPath] = existing
+            storedItemsByPath[previousPath] = existing
             if isStaleConflictListing(for: existing, readStartedAt: readStartedAt) {
                 continue
             }
@@ -1589,7 +1659,7 @@ public final class FilesDatabaseManager: Sendable {
             } else {
                 if failedBeforeListing {
                     let sameFolder = existing.serverUrl == incoming.serverUrl
-                    let oldNameStillFree = observedPaths[previousPath] == nil
+                    let oldNameStillFree = listedIdsByPath[previousPath] == nil
                     if sameFolder, fetchingDirectoryContents || (presentsDownloadRenames && oldNameStillFree) {
                         continue
                     }
@@ -1603,30 +1673,30 @@ public final class FilesDatabaseManager: Sendable {
             }
         }
 
-        for (ocId, incoming) in observedById where !withheld.contains(ocId) {
+        for (ocId, incoming) in listedItemsById where !withheld.contains(ocId) {
             let path = incoming.remotePath().precomposedStringWithCanonicalMapping
-            let owner = try ownersByPath[path] ?? (target?.ocId == ocId ? itemMetadata(account: account, locatedAtRemoteUrl: path, in: db) : nil)
-            guard let owner, owner.ocId != ocId, !owner.deleted, owner.account == account else { continue }
-            if moves.contains(owner.ocId) {
-                predecessors[ocId, default: []].insert(owner.ocId)
+            let storedAtPath = try storedItemsByPath[path] ?? (target?.ocId == ocId ? itemMetadata(account: account, locatedAtRemoteUrl: path, in: db) : nil)
+            guard let storedAtPath, storedAtPath.ocId != ocId, !storedAtPath.deleted, storedAtPath.account == account else { continue }
+            if moves.contains(storedAtPath.ocId) {
+                predecessors[ocId, default: []].insert(storedAtPath.ocId)
                 continue
             }
-            let protectsDescendant = try owner.directory && containsPendingUpload(below: path, account: account, in: db)
-            if owner.hasPendingUpload || owner.status == Status.uploadError.rawValue || protectsDescendant {
+            let protectsDescendant = try storedAtPath.directory && containsPendingUpload(below: path, account: account, in: db)
+            if storedAtPath.hasPendingUpload || storedAtPath.status == Status.uploadError.rawValue || protectsDescendant {
                 if target?.ocId == ocId {
                     throw NKError.staleRemoteRead
                 }
                 withheld.insert(ocId)
-            } else if withheld.contains(owner.ocId) || !owner.directory || !incoming.directory {
-                if owner.status != Status.normal.rawValue {
-                    guard !fetchingDirectoryContents, canMoveFailedDownload(owner, readStartedAt: readStartedAt) else {
+            } else if withheld.contains(storedAtPath.ocId) || !storedAtPath.directory || !incoming.directory {
+                if storedAtPath.status != Status.normal.rawValue {
+                    guard !fetchingDirectoryContents, canMoveFailedDownload(storedAtPath, readStartedAt: readStartedAt) else {
                         throw NKError.staleRemoteRead
                     }
                 }
             }
         }
 
-        // A withheld move still owns its old address. Leave its dependents alone until it can move.
+        // An item whose move was deferred still occupies its old path. Defer items that need that path.
         var pending = Array(withheld.subtracting(copies.keys))
         while let id = pending.popLast() {
             moves.remove(id)
@@ -1644,25 +1714,27 @@ public final class FilesDatabaseManager: Sendable {
             parentHasPendingUploads,
             withheld,
             discardedOriginalIds,
-            claims,
+            localCopyIdsByServerId,
             copies.values.filter { moves.contains($0.ocId) }
         )
     }
 
-    private func conflictCopyOwners(account: String, for unownedFileIds: Set<String>, in db: Database) throws -> [String: ItemMetadataRecord] {
-        guard !unownedFileIds.isEmpty else { return [:] }
+    /// Find local copies whose upload receipts identify the listed server files. Skip IDs claimed by more than one copy.
+    private func pendingConflictCopiesByServerId(account: String, for serverIdsWithoutLiveRecords: Set<String>, in db: Database) throws -> [String: ItemMetadataRecord] {
+        guard !serverIdsWithoutLiveRecords.isEmpty else { return [:] }
         let copies = try conflictCopyReceiptCandidates(account: account, in: db)
-        let claims = copies.compactMap { copy -> (acceptedOcId: String, owner: ItemMetadataRecord)? in
-            guard let acceptedOcId = copy.uploadRecovery?.conflictCopyReceipt?.ocId, unownedFileIds.contains(acceptedOcId) else { return nil }
+        let receiptMatches = copies.compactMap { copy -> (acceptedOcId: String, copy: ItemMetadataRecord)? in
+            guard let acceptedOcId = copy.uploadRecovery?.conflictCopyReceipt?.ocId, serverIdsWithoutLiveRecords.contains(acceptedOcId) else { return nil }
             return (acceptedOcId, copy)
         }
-        return Dictionary(grouping: claims, by: \.acceptedOcId).compactMapValues { $0.count == 1 ? $0.first?.owner : nil }
+        return Dictionary(grouping: receiptMatches, by: \.acceptedOcId).compactMapValues { $0.count == 1 ? $0.first?.copy : nil }
     }
 
     private static func conflictNameKey(_ name: String) -> String {
         name.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
     }
 
+    /// Choose a name that fits the 255-byte filename limit and avoids both stored and listed sibling names.
     private static func conflictCopyName(_ original: String, reserving occupied: Set<String>) -> String {
         let parts = original as NSString
         let fileExtension = parts.pathExtension
@@ -1727,6 +1799,17 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
+    /// Save the upload session before sending content. A conflict-copy retry must verify a possible prior write before trying to create the copy again.
+    ///
+    /// - Parameters:
+    ///   - ocId: The item ID in the local database.
+    ///   - destinationURL: The upload destination to check against the item's current path.
+    ///   - baseVersion: The content version File Provider based the edit on.
+    ///   - allowsFirstSyncUpload: Allow File Provider's before-first-sync version for an item outside upload recovery.
+    ///   - replacingVerificationSession: The current verification session when sending another edit to an already accepted conflict copy.
+    ///   - conflictCopyAttempt: The verified remote digest and the digest of the newer local content. The verified digest must match one in the saved receipt.
+    /// - Returns: The metadata for the saved attempt or the existing verification session. Returns `nil` if the item is gone or the session cannot be replaced.
+    /// - Throws: An upload reconciliation error when the destination or base version is stale, or a database error.
     func beginContentUpload(
         ocId: String,
         destinationURL: String,
@@ -1785,6 +1868,8 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Mark the first destination write before allowing the request to leave the client.
+    ///
+    /// - Returns: The new upload session ID to use when recording the result.
     func markConflictCopyDestinationStarted(ocId: String, stagingSession: String, destinationURL: String) throws -> String {
         try write(durability: .full) { db in
             guard var item = try itemMetadata(ocId: ocId, in: db),
@@ -1800,6 +1885,9 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// Check the edit's base version before moving or renaming its server file so a rejected upload leaves the source in place.
+    ///
+    /// - Parameter allowsFirstSyncUpload: Allow File Provider's before-first-sync version for an item outside upload recovery.
     func checkMoveBeforeContentUpload(
         _ metadata: SendableItemMetadata,
         baseVersion: Data,
@@ -1823,6 +1911,7 @@ public final class FilesDatabaseManager: Sendable {
             || account.matchesDAVResponsePath(item.remotePath(), to: path, sourceMetadata: item)
     }
 
+    /// Check the destination and the edit's base version. Recovery after a conflict requires a fresh server version.
     private func validateContentUpload(
         _ item: ItemMetadataRecord,
         at destinationURL: String,
@@ -1857,6 +1946,12 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Keep a verification session when the server accepted the edit and its version is still unknown.
+    ///
+    /// - Parameters:
+    ///   - verifiedRemotePath: When supplied, record the failure only if the row still identifies the verified path.
+    ///   - awaitingReconciliation: Require a fresh listing before retrying an ordinary upload whose identity or version is uncertain.
+    ///   - recovery: The information needed to retry or verify the upload. `nil` clears the session.
+    /// - Returns: The updated metadata, or `nil` if the attempt no longer applies or the write fails.
     @discardableResult
     func recordUploadFailure(
         _ attempted: SendableItemMetadata,
@@ -1900,6 +1995,7 @@ public final class FilesDatabaseManager: Sendable {
         } ?? nil
     }
 
+    /// Clear the upload state and retain a tombstone until File Provider receives the deletion.
     private static func retirePendingUpload(_ item: inout ItemMetadataRecord, at date: Date) {
         // If the original was moved, its next listing can restore its own metadata and content state.
         item.deleted = true
@@ -1912,6 +2008,7 @@ public final class FilesDatabaseManager: Sendable {
         item.syncTime = date
     }
 
+    /// Check whether the database records the receipt's server file at another path so a retry won't recreate the copy at its old path.
     func conflictCopyWasPublishedAtAnotherPath(_ pending: SendableItemMetadata) -> Bool {
         guard pending.isPendingConflictCopy,
               let acceptedId = pending.uploadRecovery?.conflictCopyReceipt?.ocId,
@@ -1922,6 +2019,7 @@ public final class FilesDatabaseManager: Sendable {
         return !existing.hasSameLocation(as: pending)
     }
 
+    /// Mark the pending upload as deleted while holding the item reservation. The row must still match `expected`.
     func discardPendingUploadWhileModifying(_ expected: SendableItemMetadata) throws {
         try write(durability: .full) { db in
             guard var item = try itemMetadata(ocId: expected.ocId, in: db),
@@ -1945,6 +2043,8 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Reconcile a single server item against the current row in the same transaction as the write.
+    ///
+    /// - Parameter existingLocationOnly: Refresh only a downloaded file at its stored path, if its transfer state permits it.
     func reconcileItemMetadataFromRemoteRead(
         _ received: SendableItemMetadata,
         readStartedAt: Date,
@@ -2116,6 +2216,11 @@ public final class FilesDatabaseManager: Sendable {
     /// Returns the metadata for the children after commit, or `nil` if the transaction fails.
     ///
     /// `cachedSince` is when the server listed the result set the page is cut from. A child whose row was stored after it is newer than the page: the row stays as it is and is returned as stored, unless it is a tombstone, which is left out.
+    ///
+    /// - Parameters:
+    ///   - expectedDirectory: The directory ID and path that must still match before applying the page.
+    ///   - isCancelled: Check before writing and before committing the page.
+    ///   - noteDeferredChange: Called once after commit if the page left a change for a complete listing.
     func persistPaginatedMetadata(
         target: SendableItemMetadata?,
         children: [SendableItemMetadata],
@@ -2196,6 +2301,10 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Preserves local pin, download and lock state, and visit state for child directories only.
+    ///
+    /// - Parameters:
+    ///   - isClaimedConflictCopy: Checks whether a local copy's upload receipt already identifies this server item.
+    ///   - noteDeferredChange: Records that this item needs a complete listing to reconcile.
     private func addItemMetadataPreservingLocalState(
         _ metadata: SendableItemMetadata,
         isTargetDirectory: Bool = false,

@@ -121,7 +121,8 @@ extension Enumerator {
     /// whose remote state (etag and permissions) differs from the state at which the scan last
     /// reconciled them, and which hold a materialized item. Unchanged subtrees cost nothing; an idle
     /// domain costs one request. Files are never read on their own, their parent's listing carries
-    /// their state.
+    /// their state. A pending upload makes the scan list its ancestors even when their remote state
+    /// matches the previous pass, so a complete listing can reconcile the upload.
     ///
     /// The reconciled state is remembered per directory in `scannedRemoteState`, as the parent's
     /// listing reports it (the server rewrites a mount point's permissions there), and only for
@@ -155,9 +156,10 @@ extension Enumerator {
     /// `syncTime`.
     ///
     /// - Returns: The discovered creations and updates (combined into `updated`), the items that
-    ///   were marked deleted, whether the materialised items could not be read from the store at all,
-    ///   how many directories could not be listed and are left for the next pass, the states of the
-    ///   directories the pass reconciled, and the directories whose states are to be forgotten.
+    ///   were marked deleted, whether any required database rows could not be read, how many
+    ///   directories could not be listed, whether the pass stopped at its listing budget, and which
+    ///   directory states to record or forget. For each item ID, `predecessors` lists the item IDs
+    ///   to report first so File Provider sees the move or conflict-copy rename that frees the destination.
     ///
     func scanMaterialisedItemsForRemoteChanges() async -> (
         updated: [SendableItemMetadata],
@@ -690,6 +692,15 @@ extension Enumerator {
         dbManager.addItemMetadata(alive)
     }
 
+    /// Order updates so a rename frees its name before File Provider receives the replacement.
+    ///
+    /// A batch can include conflict copies saved by an earlier listing. Ordinary updates wait for
+    /// pending conflict copies in the same directory that have no prerequisites of their own.
+    ///
+    /// - Parameters:
+    ///   - updates: Metadata in the preferred delivery order before applying dependencies.
+    ///   - predecessors: Item IDs that must be delivered before each dependent item ID.
+    /// - Returns: Updates in delivery order. If dependencies form a cycle, the remaining updates keep their input order.
     func orderUpdatesAfterMoves(
         _ updates: [SendableItemMetadata],
         after predecessors: [String: Set<String>]

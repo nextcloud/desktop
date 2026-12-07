@@ -3,16 +3,32 @@
 
 import Foundation
 
-/// Durable state for an edited upload. The last session field identifies the current attempt.
+/// Saved in the item's database `session` field so upload retries can resume safely after an error or restart.
 enum UploadRecovery: Sendable {
+    /// A new conflict copy is being prepared. An interrupted upload can start again while this state is saved,
+    /// because the client clears it before sending any request that could create the copy at its destination.
     case conflictCopyStaging
+
+    /// A write to the conflict copy may have reached the server. Check the copy before completing the upload
+    /// or sending another edit.
+    ///
+    /// `ocId` is the server-assigned file ID of the copy. `digest` is the SHA-256 checksum of the last
+    /// accepted or verified contents. `attemptedDigest` is saved before sending a newer edit, so a retry
+    /// can also recognise those contents if the response was lost.
+    /// Automatic verification requires both `ocId` and `digest`. If both are missing, the user must
+    /// save their edits in a local folder that isn't synced and check whether the server already has a copy.
     case conflictCopyVerification(digest: String?, ocId: String?, attemptedDigest: String? = nil)
+
+    /// An edit was rejected because the original file changed on the server. With `needsRefresh` set,
+    /// wait for a fresh listing of the same file. Once cleared, retry only when File Provider supplies
+    /// the refreshed content version as the base for the edit.
     case conflict(needsRefresh: Bool)
 
     private static let conflictCopyVerificationPrefix = "verify-conflict-copy"
     private static let conflictCopyStagingPrefix = "stage-conflict-copy"
     private static let conflictPrefix = "guard-upload"
 
+    /// Decode saved upload recovery state. Ordinary upload sessions and unrecognised formats return `nil`.
     init?(session: String?) {
         guard let session else { return nil }
         let fields = session.split(separator: ":", omittingEmptySubsequences: false)
@@ -37,6 +53,7 @@ enum UploadRecovery: Sendable {
         }
     }
 
+    /// Encode the recovery state with a fresh identifier to distinguish it from earlier upload attempts.
     func makeSessionIdentifier() -> String {
         let fields: [String] = switch self {
             case .conflictCopyStaging:

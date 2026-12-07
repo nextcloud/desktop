@@ -30,6 +30,9 @@ public extension Item {
         )
     }
 
+    /// Delete an item after the caller has reserved it with `beginItemModification`.
+    /// A move to the trash already owns that reservation through `modify()`.
+    /// For a standalone delete, call `delete()` to acquire and release it.
     internal func deleteWhileModifying(
         trashing: Bool,
         options: NSFileProviderDeleteItemOptions = [.recursive],

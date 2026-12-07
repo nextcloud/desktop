@@ -81,6 +81,18 @@ public extension Item {
         return .success
     }
 
+    /// Move or rename the item without overwriting the destination. Verify the source before moving a file with an unresolved local edit.
+    ///
+    /// - Parameters:
+    ///   - newFileName: Name at the destination.
+    ///   - newParentItemIdentifier: File Provider identifier of the destination parent.
+    ///   - newParentItemRemotePath: Server path of the destination parent.
+    ///   - verifiedSourceETag: Strong ETag from an earlier verification of the source, if available.
+    ///   - contentOptions: File Provider options for a content edit requested with the move.
+    ///   - domain: Domain used to register tasks and signal reconciliation, if available.
+    ///   - progress: Progress whose cancellation is checked during source verification and move recovery.
+    ///   - dbManager: Metadata database that records the move.
+    /// - Returns: The resulting item on success or an error if the move could not be completed.
     func move(
         newFileName: String,
         newParentItemIdentifier: NSFileProviderItemIdentifier,
@@ -108,6 +120,8 @@ public extension Item {
         )
     }
 
+    /// The caller must already hold the item reservation from `beginItemModification`.
+    /// This lets `modify()` keep the reservation across the move and any following content upload.
     private func moveWhileModifying(
         newFileName: String,
         newParentItemIdentifier: NSFileProviderItemIdentifier,
@@ -252,6 +266,13 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
+    /// Check that the path still identifies this file before using its ETag in a conditional request.
+    ///
+    /// - Parameters:
+    ///   - path: Server path to verify.
+    ///   - progress: Progress whose cancellation stops the lookup.
+    ///   - taskHandler: Callback for the lookup's network task.
+    /// - Returns: A strong ETag and success, the lookup error, or a stale-read error when the response cannot identify the expected file and version.
     internal func verifySourceETag(
         at path: String,
         progress: Progress = Progress(),
@@ -269,6 +290,13 @@ public extension Item {
         }
     }
 
+    /// Request fresh DAV metadata for one path. Accept a server-normalized path only when it matches the account and requested path.
+    ///
+    /// - Parameters:
+    ///   - path: Server path of the entry to read.
+    ///   - cancellation: Cancellation scope that owns the lookup.
+    ///   - taskHandler: Callback for the lookup's network task.
+    /// - Returns: The matching DAV entry and the request result. A successful request can return no usable entry.
     internal func readSourceFile(
         at path: String,
         cancellation: NetworkOperationCancellation,
@@ -395,6 +423,7 @@ public extension Item {
         CocoaError(progress.isCancelled || Task.isCancelled ? .userCancelled : .fileWriteUnknown)
     }
 
+    /// Ask File Provider to enumerate working-set changes so a later retry can use fresh metadata.
     internal func signalUploadReconciliation(for domain: NSFileProviderDomain?) {
         if let domain, let manager = NSFileProviderManager(for: domain) {
             Task {
@@ -413,6 +442,8 @@ public extension Item {
     }
 
     /// Bind the uploaded bytes to an ETag without assigning a concurrent server edit to this upload.
+    ///
+    /// - Parameter expectedOcId: Server file ID to verify. For a conflict copy, use the ID assigned by the server.
     private func verifyUploadedContents(
         at remotePath: String,
         expectedOcId: String,
@@ -478,6 +509,7 @@ public extension Item {
         ])
     }
 
+    /// Ask File Provider to retry while a listing is pending or report a conflict when the edit's base version cannot be used.
     private func uploadReconciliationError(
         _ error: FilesDatabaseManager.UploadReconciliationError,
         options: NSFileProviderModifyItemOptions,
@@ -498,6 +530,7 @@ public extension Item {
         return false
     }
 
+    /// After a version conflict, require File Provider to supply the content version from refreshed metadata.
     private static func hasRefreshedUploadBase(_ version: NSFileProviderItemVersion, metadata: SendableItemMetadata) -> Bool {
         guard let needsRefresh = metadata.uploadRecovery?.conflictNeedsRefresh else { return true }
         guard !needsRefresh,
@@ -507,6 +540,21 @@ public extension Item {
         return version.contentVersion == Data((metadata.fileProviderContentVersion ?? etag).utf8)
     }
 
+    /// Use a conditional write for a local edit. A pending conflict copy starts with a create-only write, and a retry verifies any saved receipt before proceeding.
+    ///
+    /// - Parameters:
+    ///   - newContents: File Provider URL containing the local edit.
+    ///   - itemTarget: Item whose timestamps should be applied to the upload.
+    ///   - remotePath: Server path at which the edit should be applied.
+    ///   - baseVersion: Version File Provider used as the base for the edit.
+    ///   - fallbackVersion: Stored content version or ETag used when the base content version is empty.
+    ///   - options: File Provider options for handling version conflicts.
+    ///   - forcedChunkSize: Optional override of the chunk size and upload threshold.
+    ///   - domain: Domain used to register tasks, report quota errors and signal reconciliation, if available.
+    ///   - progress: Progress for the upload and its cancellation.
+    ///   - dbManager: Metadata database that owns the upload session.
+    ///   - appProxy: Optional app connection for reporting quota errors.
+    /// - Returns: The updated item when the upload is accepted, or an error when it fails or needs verification.
     private func modifyContents(
         contents newContents: URL?,
         itemTarget: NSFileProviderItem,
@@ -823,6 +871,7 @@ public extension Item {
             return (nil, error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier))
         }
 
+        // Save any available server file ID and local checksum so a retry can verify the copy before writing again.
         func persistAcceptedConflictCopy() -> SendableItemMetadata? {
             let digest = localDigest ?? (try? Self.uploadDigest(at: newContents, isCancelled: { false }).digest)
             return dbManager.recordUploadFailure(
@@ -952,6 +1001,23 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
+    /// Apply the fields File Provider changed. A retry of an unresolved edit uses the current server location for any location field File Provider did not change.
+    ///
+    /// - Parameters:
+    ///   - itemTarget: Item with the requested properties.
+    ///   - baseVersion: Version File Provider used as the base for the changes.
+    ///   - changedFields: Fields File Provider asks to modify.
+    ///   - newContents: URL of the replacement contents for a content edit.
+    ///   - options: File Provider options for the modification.
+    ///   - request: File Provider request forwarded to handlers for excluded files.
+    ///   - ignoredFiles: Rules used to detect excluded paths, if supplied.
+    ///   - domain: Domain used to register tasks, signal reconciliation and report sync issues, if available.
+    ///   - forcedChunkSize: Optional override of the chunk size and upload threshold.
+    ///   - progress: Progress for the modification and its cancellation.
+    ///   - dbManager: Metadata database that owns the item and transfer state.
+    ///   - appProxy: Optional app connection for reporting sync issues.
+    ///   - exclusionMarkerWriter: Optional writer returning whether the exclusion marker was stored. Defaults to the metadata database.
+    /// - Returns: The resulting item and any error. A local item may accompany an exclusion error.
     func modify(
         itemTarget: NSFileProviderItem,
         baseVersion: NSFileProviderItemVersion = NSFileProviderItemVersion(),
