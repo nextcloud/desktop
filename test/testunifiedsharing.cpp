@@ -1977,6 +1977,118 @@ class TestUnifiedSharing : public QObject
         QVERIFY(requestPaths.at(2).endsWith("/api/v1/share/share-1"_L1));
     }
 
+    void sharingControllerReportsMissingFileWhenAttachingSourceFails()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        auto requestPaths = QStringList{};
+        fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            const auto path = request.url().path();
+            requestPaths.append(path);
+
+            auto statusCode = 200;
+            auto message = "OK"_L1;
+            if (path.endsWith("/api/v1/share"_L1)) {
+                statusCode = 201;
+            } else if (path.endsWith("/source"_L1)) {
+                statusCode = 404;
+                message = "Error wrong path, file/folder does not exist"_L1;
+            } else if (path.endsWith("/api/v1/share/share-1"_L1)) {
+                statusCode = 204;
+            }
+
+            const auto response = QString{R"json({
+                "ocs": {
+                    "meta": {
+                        "status": "%1",
+                        "statuscode": %2,
+                        "message": "%3"
+                    },
+                    "data": {
+                        "id": "share-1",
+                        "state": "draft"
+                    }
+                }
+            })json"}
+                                      .arg(statusCode >= 400 ? "failure"_L1 : "ok"_L1)
+                                      .arg(statusCode)
+                                      .arg(message)
+                                      .toUtf8();
+            return new FakePayloadReply{operation, request, response, this};
+        });
+
+        SharingController controller;
+        controller.setAccount(fakeFolder.account());
+        QSignalSpy sharesChangedSpy{&controller, &SharingController::sharesChanged};
+
+        controller.createShareForRecipient("42"_L1, "user"_L1, "alice"_L1);
+
+        QTRY_COMPARE(requestPaths.size(), 3);
+        QVERIFY(!controller.creatingShare());
+        QCOMPARE(controller.shareCreationError(),
+                 "This file or folder no longer exists on the server. It may have been deleted or moved."_L1);
+        QVERIFY(controller.shares().isEmpty());
+        QVERIFY(sharesChangedSpy.isEmpty());
+        QVERIFY(requestPaths.at(0).endsWith("/api/v1/share"_L1));
+        QVERIFY(requestPaths.at(1).endsWith("/api/v1/share/share-1/source"_L1));
+        QVERIFY(requestPaths.at(2).endsWith("/api/v1/share/share-1"_L1));
+    }
+
+    void sharingControllerReportsServerProblemWhenAttachingSourceFails()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        auto requestPaths = QStringList{};
+        fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            const auto path = request.url().path();
+            requestPaths.append(path);
+
+            auto statusCode = 200;
+            auto message = "OK"_L1;
+            if (path.endsWith("/api/v1/share"_L1)) {
+                statusCode = 201;
+            } else if (path.endsWith("/source"_L1)) {
+                statusCode = 500;
+                message = "Internal Server Error"_L1;
+            } else if (path.endsWith("/api/v1/share/share-1"_L1)) {
+                statusCode = 204;
+            }
+
+            const auto response = QString{R"json({
+                "ocs": {
+                    "meta": {
+                        "status": "%1",
+                        "statuscode": %2,
+                        "message": "%3"
+                    },
+                    "data": {
+                        "id": "share-1",
+                        "state": "draft"
+                    }
+                }
+            })json"}
+                                      .arg(statusCode >= 400 ? "failure"_L1 : "ok"_L1)
+                                      .arg(statusCode)
+                                      .arg(message)
+                                      .toUtf8();
+            return new FakePayloadReply{operation, request, response, this};
+        });
+
+        SharingController controller;
+        controller.setAccount(fakeFolder.account());
+        QSignalSpy sharesChangedSpy{&controller, &SharingController::sharesChanged};
+
+        controller.createShareForRecipient("42"_L1, "user"_L1, "alice"_L1);
+
+        QTRY_COMPARE(requestPaths.size(), 3);
+        QVERIFY(!controller.creatingShare());
+        QCOMPARE(controller.shareCreationError(),
+                 "The server ran into a problem while sharing. Please try again later. If the problem continues, contact your server administrator."_L1);
+        QVERIFY(controller.shares().isEmpty());
+        QVERIFY(sharesChangedSpy.isEmpty());
+        QVERIFY(requestPaths.at(0).endsWith("/api/v1/share"_L1));
+        QVERIFY(requestPaths.at(1).endsWith("/api/v1/share/share-1/source"_L1));
+        QVERIFY(requestPaths.at(2).endsWith("/api/v1/share/share-1"_L1));
+    }
+
     void operationSpecificStatusCodesAreEnforced()
     {
         FakeFolder fakeFolder{{}, {}, {}, false};
