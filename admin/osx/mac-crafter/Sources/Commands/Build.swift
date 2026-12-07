@@ -424,21 +424,18 @@ struct Build: AsyncParsableCommand {
 
             let dSYMDestination = buildURL.appendingPathComponent("\(appName).app.dSYM")
 
-            Log.info("Copying main dSYM bundle to \"\(dSYMDestination.path)\"...")
+            if try Self.copyDSYMIfChanged(from: dSYM, to: dSYMDestination) {
+                Log.info("Copied main dSYM bundle to \"\(dSYMDestination.path)\"")
 
-            if fm.fileExists(atPath: dSYMDestination.path) {
-                Log.info("Removing already existing main dSYM bundle at \"\(dSYMDestination.path)\"...")
-                try fm.removeItem(at: dSYMDestination)
+                // KDE Craft's __internalPostInstallHandleSymbols() packs each
+                // library's complete .dSYM bundle as a subdirectory under
+                // Contents/Resources/DWARF/ instead of placing the bare DWARF binary
+                // there.  Flatten it back to the standard layout so that Spotlight
+                // can extract UUIDs and LLDB can resolve breakpoints.
+                try flattenDSYMBundle(at: dSYMDestination)
+            } else {
+                Log.info("Main dSYM bundle at \"\(dSYMDestination.path)\" is up to date, skipping copy")
             }
-
-            try fm.copyItem(at: dSYM, to: dSYMDestination)
-
-            // KDE Craft's __internalPostInstallHandleSymbols() packs each
-            // library's complete .dSYM bundle as a subdirectory under
-            // Contents/Resources/DWARF/ instead of placing the bare DWARF binary
-            // there.  Flatten it back to the standard layout so that Spotlight
-            // can extract UUIDs and LLDB can resolve breakpoints.
-            try flattenDSYMBundle(at: dSYMDestination)
 
             Log.info("Copying extension dSYM bundles to \"\(buildURL.path)\"...")
 
@@ -460,13 +457,9 @@ struct Build: AsyncParsableCommand {
             for dSYM in dSYMBundles {
                 let destination = buildURL.appendingPathComponent(dSYM.lastPathComponent)
 
-                if fm.fileExists(atPath: destination.path) {
-                    Log.info("Removing already existing extension dSYM bundle at \"\(destination.path)\"...")
-                    try fm.removeItem(at: destination)
+                if try Self.copyDSYMIfChanged(from: dSYM, to: destination) {
+                    Log.info("Copied \(dSYM.path) to \(destination.path)")
                 }
-
-                try fm.copyItem(at: dSYM, to: destination)
-                Log.info("Copied \(dSYM.path) to \(destination.path)")
             }
 
             if dSYMBundles.isEmpty {
@@ -607,6 +600,32 @@ struct Build: AsyncParsableCommand {
     /// Foo.app.dSYM/Contents/Resources/DWARF/Foo          ← bare binary
     /// Foo.app.dSYM/Contents/Resources/DWARF/libBar.dylib ← bare binary
     /// ```
+    /// Copies a dSYM bundle to `destination`, skipping the copy when the destination already
+    /// mirrors the source. The source digest is kept in a stamp file next to the destination;
+    /// a dSYM only changes when its binary is relinked, so warm builds skip the copy even
+    /// though Craft hands the source bundle a fresh modification date on every build.
+    ///
+    /// - Returns: `true` when a copy was made, `false` when it was skipped.
+    static func copyDSYMIfChanged(from source: URL, to destination: URL) throws -> Bool {
+        let fm = FileManager.default
+        let stamp = URL(fileURLWithPath: destination.path + ".sha256")
+        let digest = try SignedFileCache.subtreeDigest(of: source)
+
+        if fm.fileExists(atPath: destination.path),
+           let stored = try? String(contentsOf: stamp, encoding: .utf8),
+           stored == digest {
+            return false
+        }
+
+        if fm.fileExists(atPath: destination.path) {
+            try fm.removeItem(at: destination)
+        }
+
+        try fm.copyItem(at: source, to: destination)
+        try? digest.write(to: stamp, atomically: true, encoding: .utf8)
+        return true
+    }
+
     private func flattenDSYMBundle(at bundle: URL) throws {
         let fm = FileManager.default
 

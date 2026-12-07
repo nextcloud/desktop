@@ -114,12 +114,28 @@ actor SignedFileCache {
     }
 
     ///
+    /// SHA-256 hex digest of everything below `url`, relative to `url` itself. `_CodeSignature`
+    /// directories are excluded, matching what `codesign` itself seals.
+    ///
+    static func subtreeDigest(of url: URL) throws -> String {
+        var memo: [String: [UInt8]] = [:]
+        var hasher = SHA256()
+        hasher.update(data: try subtreeHash(of: url, relativeTo: nil, memo: &memo))
+
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    ///
     /// Hash of everything below `url`, relative to `base`. Subtree hashes are memoized per path,
     /// so hashing the app bundle does not re-read every nested framework that was already hashed
     /// on its own.
     ///
     private func subtreeHash(of url: URL, relativeTo base: URL?) throws -> [UInt8] {
-        if let memoized = hashMemo[url.path] {
+        try Self.subtreeHash(of: url, relativeTo: base, memo: &hashMemo)
+    }
+
+    private static func subtreeHash(of url: URL, relativeTo base: URL?, memo: inout [String: [UInt8]]) throws -> [UInt8] {
+        if let memoized = memo[url.path] {
             return memoized
         }
 
@@ -145,7 +161,7 @@ actor SignedFileCache {
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
             for child in children {
-                hasher.update(data: try subtreeHash(of: child, relativeTo: base ?? url))
+                hasher.update(data: try subtreeHash(of: child, relativeTo: base ?? url, memo: &memo))
             }
         } else {
             hasher.update(data: Data("file".utf8))
@@ -159,12 +175,12 @@ actor SignedFileCache {
         }
 
         let digest = Array(hasher.finalize())
-        hashMemo[url.path] = digest
+        memo[url.path] = digest
 
         return digest
     }
 
-    private func relativePath(of url: URL, base: URL?) -> String {
+    private static func relativePath(of url: URL, base: URL?) -> String {
         if let base {
             return String(url.path.dropFirst(base.path.count + 1))
         }
