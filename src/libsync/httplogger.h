@@ -19,7 +19,7 @@ namespace HttpLogger {
         return request.attribute(MetadataOnlyAttribute).toBool();
     }
 
-    QString requestLogContext(const QNetworkReply &reply);
+    QString OWNCLOUDSYNC_EXPORT requestLogContext(const QNetworkReply &reply);
 
     void OWNCLOUDSYNC_EXPORT logRequest(QNetworkReply *reply, QNetworkAccessManager::Operation operation, QIODevice *device);
 

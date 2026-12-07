@@ -18,7 +18,7 @@
 #include <memory>
 #include <vector>
 
-#include "accessmanager.h"
+#include "creds/webflowcredentials.h"
 #include "gui/sharing/addrecipientjob.h"
 #include "gui/sharing/addsourcejob.h"
 #include "gui/sharing/createsharejob.h"
@@ -46,6 +46,7 @@
 #include "gui/sharing/unifiedsharelistmodel.h"
 #include "gui/sharing/unifiedsharingrequest.h"
 #include "gui/sharing/updatesharejob.h"
+#include "httplogger.h"
 #include "syncenginetestutils.h"
 
 using namespace OCC;
@@ -2240,6 +2241,13 @@ class TestUnifiedSharing : public QObject
 
     }
 
+    void requestLogContextOmitsUrlUserInfo()
+    {
+        const auto request = QNetworkRequest{QUrl{u"https://fixture-user:fixture-value@example.invalid/status.php"_s}};
+        const auto reply = FakeErrorReply{QNetworkAccessManager::GetOperation, request, nullptr, 500};
+        QCOMPARE(HttpLogger::requestLogContext(reply), u"https://example.invalid/status.php"_s);
+    }
+
     void transportLogsOnlyShareRequestMetadata_data()
     {
         QTest::addColumn<int>("httpStatus");
@@ -2277,13 +2285,13 @@ class TestUnifiedSharing : public QObject
         connect(&server, &QTcpServer::pendingConnectionAvailable, &server, acceptConnection);
 
         auto account = Account::create();
-        const auto manager = new AccessManager{&server};
-        account->setCredentials(new FakeCredentials{manager});
+        account->setCredentials(new WebFlowCredentials);
+        const auto manager = account->networkAccessManager();
         account->setUrl(QUrl{u"http://127.0.0.1:%1"_s.arg(server.serverPort())});
         manager->setProxy(QNetworkProxy{QNetworkProxy::NoProxy});
 
         const auto logger = Logger::instance();
-        const auto logRules = QSet<QString>{u"sync.httplogger.info=true"_s};
+        const auto logRules = QSet<QString>{u"sync.httplogger.info=true"_s, u"nextcloud.gui.sharing.share.debug=true"_s};
         logger->addLogRule(logRules);
         const auto restoreLogRules = qScopeGuard([&] {
             logger->removeLogRule(logRules);
@@ -2296,6 +2304,8 @@ class TestUnifiedSharing : public QObject
                 QByteArrayView{"nextcloud.sync.accessmanager"},
                 QByteArrayView{"nextcloud.sync.networkjob"},
                 QByteArrayView{"nextcloud.gui.sharing.ocs"},
+                QByteArrayView{"nextcloud.gui.sharing.share"},
+                QByteArrayView{"nextcloud.sync.credentials.webflow"},
             };
             const auto category = QByteArrayView{context.category};
             if (std::ranges::find(categories, category) != categories.end()) {
@@ -2328,7 +2338,9 @@ class TestUnifiedSharing : public QObject
             const auto document = sharesFetched.constFirst().constFirst().value<QJsonDocument>();
             const auto shares = document.object().value("ocs"_L1).toObject().value("data"_L1).toArray();
             QCOMPARE(shares.size(), 1);
-            QCOMPARE(shares.at(0).toObject().value("id"_L1).toString(), "fixture-share-result"_L1);
+            const auto shareData = QJsonObject{{"data"_L1, shares.at(0)}};
+            const auto share = Share::fromJson(QJsonDocument{QJsonObject{{"ocs"_L1, shareData}}}, account);
+            QCOMPARE(share->id(), "fixture-share-result"_L1);
         } else {
             QVERIFY(sharesFetched.isEmpty());
             QCOMPARE(networkError.size(), 1);

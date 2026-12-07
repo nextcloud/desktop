@@ -96,7 +96,7 @@ QString HttpLogger::requestLogContext(const QNetworkReply &reply)
     if (isMetadataOnly(request)) {
         return u"request ID %1"_s.arg(QString::fromLatin1(request.rawHeader(XRequestId())));
     }
-    return reply.url().toString();
+    return reply.url().toDisplayString(QUrl::RemoveUserInfo);
 }
 
 void HttpLogger::logRequest(QNetworkReply *reply, QNetworkAccessManager::Operation operation, QIODevice *device)
