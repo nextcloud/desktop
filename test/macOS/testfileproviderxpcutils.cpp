@@ -167,9 +167,12 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 @property (nonatomic, strong) NSURL *visibleUrl;
 @property (nonatomic, assign) NSUInteger disconnectCount;
 @property (nonatomic, assign) NSUInteger reconnectCount;
-@property (nonatomic, assign) NSUInteger signalCount;
+// Atomic: `retryFailedItems` signals from a background queue while the test reads on the main thread.
+@property (atomic, assign) NSUInteger signalCount;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *resolvedErrorCodes;
+@property (nonatomic, strong) NSMutableArray<void (^)(NSError *)> *pendingResolutions;
 @property (nonatomic, assign) NSUInteger visibleUrlCount;
-@property (nonatomic, copy) NSString *lastItemIdentifier;
+@property (atomic, copy) NSString *lastItemIdentifier;
 @property (nonatomic, copy) NSString *lastDisconnectionReason;
 - (void)replyToServiceRequest;
 - (void)finishRequestOrDefer:(void (^)(NSError *))completionHandler;
@@ -268,10 +271,21 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
     [self finishRequestOrDefer:completionHandler];
 }
 
+- (void)signalErrorResolved:(NSError *)error completionHandler:(void (^)(NSError *))completionHandler
+{
+    [self.resolvedErrorCodes addObject:@(error.code)];
+    if (!self.pendingResolutions) {
+        [self finishRequestOrDefer:completionHandler];
+        return;
+    }
+    [self.pendingResolutions addObject:[completionHandler copy]];
+}
+
 - (void)signalEnumeratorForContainerItemIdentifier:(NSFileProviderItemIdentifier)identifier completionHandler:(void (^)(NSError *))completionHandler
 {
-    ++_signalCount;
+    // The identifier first: a reader that sees the new count must also see it.
     self.lastItemIdentifier = identifier;
+    self.signalCount = self.signalCount + 1;
     [self finishRequestOrDefer:completionHandler];
 }
 
@@ -703,6 +717,31 @@ private Q_SLOTS:
         if (manager.disconnectCount) {
             QVERIFY([manager.lastDisconnectionReason isEqualToString:@"Test disconnection"]);
         }
+    }
+
+    void retrySignalsWorkingSetAfterResolvingHeldBackErrors()
+    {
+        installDomainLookupMocks();
+        const auto manager = installRegisteredDomain();
+        manager.resolvedErrorCodes = [[NSMutableArray alloc] init];
+        manager.pendingResolutions = [[NSMutableArray alloc] init];
+        const auto owner = std::make_unique<OCC::Mac::FileProviderDomainManager>();
+
+        owner->retryFailedItems(u"registered-domain"_s);
+
+        QCOMPARE(manager.resolvedErrorCodes.count, NSUInteger{3});
+        auto codes = QSet<NSInteger>{};
+        for (NSNumber *const code in manager.resolvedErrorCodes) {
+            codes.insert(code.integerValue);
+        }
+        QCOMPARE(codes, (QSet<NSInteger>{NSFileProviderErrorNotAuthenticated, NSFileProviderErrorInsufficientQuota, NSFileProviderErrorServerUnreachable}));
+        manager.pendingResolutions[0](nil);
+        manager.pendingResolutions[1]([NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorNoSuchItem userInfo:nil]);
+        QTest::qWait(100);
+        QCOMPARE(manager.signalCount, NSUInteger{0});
+        manager.pendingResolutions[2](nil);
+        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
+        QVERIFY([manager.lastItemIdentifier isEqualToString:NSFileProviderWorkingSetContainerItemIdentifier]);
     }
 
     void additionRequiresConfirmedDiscoveryAndReusesUnconfirmedIdentifier()

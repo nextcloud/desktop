@@ -104,17 +104,15 @@ public:
     void openFileViewerForDomainIdentifier(const QString &domainIdentifier) const;
 
     /**
-     * @brief Tell the system that the previously-returned `NSFileProviderError.insufficientQuota` error no longer applies and signal an enumeration of the working set so the system retries refused uploads.
+     * @brief Tell the system that the errors it holds failed items back for no longer apply, then signal an enumeration of the working set so it retries them.
      *
-     * Implements the documented contract of
-     * `NSFileProviderManager.signalErrorResolved(_:completionHandler:)` followed by
-     * `signalEnumerator(for: .workingSet)`. Called from `User::slotFileProviderRetryUploads`
-     * when the user clicks the "Retry all uploads" button on the per-folder summary entry
-     * surfaced for nextcloud/desktop#9598.
+     * Resolves `notAuthenticated`, `insufficientQuota` and `serverUnreachable`, the errors
+     * `NSFileProviderManager.signalErrorResolved(_:completionHandler:)` is documented for. Items
+     * that failed with another error wait for the system's own retry.
      *
      * @param domainIdentifier The identifier of the affected file provider domain.
      */
-    void clearInsufficientQuotaErrorAndEnumerate(const QString &domainIdentifier) const;
+    void retryFailedItems(const QString &domainIdentifier) const;
 
 public Q_SLOTS:
     /**

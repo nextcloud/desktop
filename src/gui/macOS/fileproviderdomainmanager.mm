@@ -571,7 +571,7 @@ void FileProviderDomainManager::openFileViewerForDomainIdentifier(const QString 
     [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:url.toNSString()]]];
 }
 
-void FileProviderDomainManager::clearInsufficientQuotaErrorAndEnumerate(const QString &domainIdentifier) const
+void FileProviderDomainManager::retryFailedItems(const QString &domainIdentifier) const
 {
     if (!d || domainIdentifier.isEmpty()) {
         return;
@@ -589,7 +589,7 @@ void FileProviderDomainManager::clearInsufficientQuotaErrorAndEnumerate(const QS
     if (!targetDomain) {
         qCWarning(lcMacFileProviderDomainManager) << "No file provider domain found with identifier"
                                                   << domainIdentifier
-                                                  << "— cannot clear insufficient-quota error.";
+                                                  << "— cannot retry failed items.";
         return;
     }
 
@@ -598,38 +598,41 @@ void FileProviderDomainManager::clearInsufficientQuotaErrorAndEnumerate(const QS
     if (!manager) {
         qCWarning(lcMacFileProviderDomainManager) << "No NSFileProviderManager for domain"
                                                   << domainIdentifier
-                                                  << "— cannot clear insufficient-quota error.";
+                                                  << "— cannot retry failed items.";
         return;
     }
 
-    NSError * const insufficientQuotaError = [NSError errorWithDomain:NSFileProviderErrorDomain
-                                                                 code:NSFileProviderErrorInsufficientQuota
-                                                             userInfo:nil];
-
-    qCInfo(lcMacFileProviderDomainManager) << "Clearing insufficient-quota error and signalling working-set enumerator for domain"
+    qCInfo(lcMacFileProviderDomainManager) << "Resolving retryable errors and signaling working-set enumerator for domain"
                                            << domainIdentifier;
 
-    // Per Apple's documentation for `signalErrorResolved(_:completionHandler:)`, calling it
-    // tells the system that the previously-returned error no longer applies; the system may
-    // then retry the failed operation. Signalling the working set enumerator afterwards
-    // nudges the system to actually re-evaluate pending non-uploaded items, mirroring the
-    // pattern already used for `.notAuthenticated` in `FileProviderExtension.swift`.
-    [manager signalErrorResolved:insufficientQuotaError completionHandler:^(NSError * const resolveError) {
-        if (resolveError) {
-            qCWarning(lcMacFileProviderDomainManager) << "Failed to clear insufficient-quota error for domain"
-                                                      << domainIdentifier
-                                                      << ":" << QString::fromNSString(resolveError.localizedDescription);
-        }
-        
+    // Resolving an error the system holds no item back for does nothing, so all of them are resolved.
+    // The working-set signal waits for every resolution, mirroring the `.notAuthenticated` pattern in `FileProviderExtension.swift`.
+    // Blocks capture a reference as a reference, and they run after this returns.
+    const auto domain = domainIdentifier;
+    const auto resolutions = dispatch_group_create();
+    for (const auto code : {NSFileProviderErrorNotAuthenticated, NSFileProviderErrorInsufficientQuota, NSFileProviderErrorServerUnreachable}) {
+        dispatch_group_enter(resolutions);
+        [manager signalErrorResolved:[NSError errorWithDomain:NSFileProviderErrorDomain code:code userInfo:nil]
+                   completionHandler:^(NSError * const resolveError) {
+            if (resolveError) {
+                qCWarning(lcMacFileProviderDomainManager) << "Failed to resolve file provider error" << code << "for domain"
+                                                          << domain
+                                                          << ":" << QString::fromNSString(resolveError.localizedDescription);
+            }
+            dispatch_group_leave(resolutions);
+        }];
+    }
+
+    dispatch_group_notify(resolutions, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [manager signalEnumeratorForContainerItemIdentifier:NSFileProviderWorkingSetContainerItemIdentifier
                                           completionHandler:^(NSError * const enumerateError) {
             if (enumerateError) {
                 qCWarning(lcMacFileProviderDomainManager) << "Failed to signal working-set enumerator for domain"
-                                                          << domainIdentifier
+                                                          << domain
                                                           << ":" << QString::fromNSString(enumerateError.localizedDescription);
             }
         }];
-    }];
+    });
 }
 
 void FileProviderDomainManager::slotHandleFileIdsChanged(const OCC::Account * const account, const QList<qint64> &fileIds)

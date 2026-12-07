@@ -898,11 +898,9 @@ void User::slotFileProviderRetryUploads(const QString &domainIdentifier)
 {
     qCInfo(lcActivity) << "User requested retry of file provider uploads for domain" << domainIdentifier;
 
-    // Ask the system to drop the cached `.insufficientQuota` error against affected items
-    // and re-enumerate the working set so retries kick in. Per Apple's documentation for
-    // `signalErrorResolved(_:completionHandler:)`, this is the correct way to clear a
-    // previously-returned error before requesting a re-evaluation.
-    Mac::FileProvider::instance()->domainManager()->clearInsufficientQuotaErrorAndEnumerate(domainIdentifier);
+    // Ask the system to drop the cached `.insufficientQuota` error, and the other errors it holds
+    // failed items back for, then re-enumerate the working set so retries kick in.
+    Mac::FileProvider::instance()->domainManager()->retryFailedItems(domainIdentifier);
 
     // Re-arm dedupe so the next quota event for this domain produces a fresh summary entry
     // and fresh per-item entries (one per affected file, not one per retry).
@@ -1857,11 +1855,11 @@ void User::forceSyncNow() const
         const auto fileProvider = Mac::FileProvider::instance();
         if (fileProvider && fileProvider->domainManager()) {
             // No classic Folder exists for this account — it is managed by the macOS File
-            // Provider Extension. Per Apple's documented pattern, on-demand sync is requested
-            // by signalling the working-set enumerator; the OS then drives the extension's
+            // Provider Extension. Resolving the errors the system holds failed items back for
+            // makes it retry them, and the working-set signal that follows drives the extension's
             // `enumerator(for: .workingSet)` → `enumerateChanges()` flow, which performs the
-            // actual remote reconciliation. See nextcloud/desktop#9909.
-            fileProvider->domainManager()->signalEnumeratorChanged(_account->account().data());
+            // actual remote reconciliation. See nextcloud/desktop#9909 and #11102.
+            fileProvider->domainManager()->retryFailedItems(_account->account()->fileProviderDomainIdentifier());
             return;
         }
     }
