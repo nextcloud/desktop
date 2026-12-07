@@ -136,7 +136,7 @@ QString OCC::HydrationJob::errorString() const
     return _errorString;
 }
 
-void OCC::HydrationJob::start()
+bool OCC::HydrationJob::start()
 {
     Q_ASSERT(_account);
     Q_ASSERT(_journal);
@@ -153,9 +153,6 @@ void OCC::HydrationJob::start()
         if (!listenResult) {
             qCCritical(lcHydration) << "Couldn't get server to listen" << serverName
                                     << _localPath << _folderPath;
-            if (!_isCancelled) {
-                emitFinished(Error);
-            }
             return nullptr;
         }
         qCInfo(lcHydration) << "Server ready, waiting for connections" << serverName
@@ -165,23 +162,25 @@ void OCC::HydrationJob::start()
 
     // Start cancellation server
     _signalServer = startServer(_requestId + ":cancellation");
-    Q_ASSERT(_signalServer);
     if (!_signalServer) {
-        return;
+        return false;
     }
     connect(_signalServer, &QLocalServer::newConnection, this, &HydrationJob::onCancellationServerNewConnection);
 
     // Start transfer data server
     _transferDataServer = startServer(_requestId);
-    Q_ASSERT(_transferDataServer);
     if (!_transferDataServer) {
-        return;
+        return false;
     }
     connect(_transferDataServer, &QLocalServer::newConnection, this, &HydrationJob::onNewConnection);
+    return true;
 }
 
 void OCC::HydrationJob::cancel()
 {
+    if (_isCancelled || _finished) {
+        return;
+    }
     _isCancelled = true;
     if (_job) {
         _job->cancel();
@@ -200,6 +199,10 @@ void OCC::HydrationJob::cancel()
 
 void OCC::HydrationJob::emitFinished(Status status)
 {
+    if (_finished) {
+        return;
+    }
+    _finished = true;
     _status = status;
     if (_signalSocket) {
         _signalSocket->close();
@@ -241,8 +244,13 @@ void OCC::HydrationJob::onNewConnection()
     }
 }
 
-void OCC::HydrationJob::finalize(OCC::VfsCfApi *vfs)
+void OCC::HydrationJob::finalize()
 {
+    // CFAPI tracks delivered ranges and requests the outstanding ranges on retry.
+    // Another read of this placeholder may already have completed successfully.
+    if (_isCancelled || _status != Success) {
+        return;
+    }
     // Mark the file as hydrated in the sync journal
     SyncJournalFileRecord record;
     if (!_journal->getFileRecord(_folderPath, &record)) {
@@ -256,25 +264,7 @@ void OCC::HydrationJob::finalize(OCC::VfsCfApi *vfs)
         return;
     }
 
-    if (_isCancelled) {
-        // Remove placeholder file because there might be already pumped
-        // some data into it
-        QFile::remove(_localPath + _folderPath);
-        // Create a new placeholder file
-        const auto item = SyncFileItem::fromSyncJournalFileRecord(record);
-        vfs->createPlaceholder(*item);
-        return;
-    }
-
-    switch(_status) {
-    case Success:
-        record._type = ItemTypeFile;
-        break;
-    case Error:
-    case Cancelled:
-        record._type = CSyncEnums::ItemTypeVirtualFile;
-        break;
-    };
+    record._type = ItemTypeFile;
 
     // store the actual size of a file that has been decrypted as we will need its actual size when dehydrating it if requested
     record._fileSize = FileSystem::getSize(localPath() + folderPath());
@@ -318,6 +308,7 @@ void OCC::HydrationJob::slotFetchMetadataJobFinished(int statusCode, const QStri
             return;
         }
     }
+    emitFinished(Error);
 }
 
 void OCC::HydrationJob::onGetFinished()

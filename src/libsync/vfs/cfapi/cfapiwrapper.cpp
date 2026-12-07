@@ -89,8 +89,22 @@ OCC::PinState cfPinStateToPinState(CF_PIN_STATE state)
     }
 }
 
+CF_REQUEST_KEY hydrationRequestKey(const CF_CALLBACK_INFO *info)
+{
+    if (info->StructSize < FIELD_OFFSET(CF_CALLBACK_INFO, RequestKey) + sizeof(info->RequestKey)) {
+        return {};
+    }
+    return info->RequestKey;
+}
+
+QString hydrationRequestPrefix(const CF_CALLBACK_INFO *info)
+{
+    return QString::number(info->TransferKey.QuadPart, 16) + '-' + QString::number(hydrationRequestKey(info).QuadPart, 16) + '-';
+}
+
 void cfApiSendTransferInfo(const CF_CONNECTION_KEY &connectionKey,
                            const CF_TRANSFER_KEY &transferKey,
+                           const CF_REQUEST_KEY &requestKey,
                            NTSTATUS status,
                            void *buffer,
                            qint64 offset,
@@ -104,6 +118,7 @@ void cfApiSendTransferInfo(const CF_CONNECTION_KEY &connectionKey,
     opInfo.Type = CF_OPERATION_TYPE_TRANSFER_DATA;
     opInfo.ConnectionKey = connectionKey;
     opInfo.TransferKey = transferKey;
+    opInfo.RequestKey = requestKey;
     opParams.ParamSize = CF_SIZE_OF_OP_PARAM(TransferData);
     opParams.TransferData.CompletionStatus = status;
     opParams.TransferData.Buffer = buffer;
@@ -230,6 +245,7 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     const auto sendTransferError = [=] {
         cfApiSendTransferInfo(callbackInfo->ConnectionKey,
                               callbackInfo->TransferKey,
+                              hydrationRequestKey(callbackInfo),
                               STATUS_UNSUCCESSFUL,
                               nullptr,
                               callbackParameters->FetchData.RequiredFileOffset.QuadPart,
@@ -240,6 +256,7 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     const auto sendTransferInfo = [=](QByteArray &data, qint64 offset) {
         cfApiSendTransferInfo(callbackInfo->ConnectionKey,
                               callbackInfo->TransferKey,
+                              hydrationRequestKey(callbackInfo),
                               STATUS_SUCCESS,
                               data.data(),
                               offset,
@@ -250,7 +267,8 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     auto vfs = reinterpret_cast<OCC::VfsCfApi *>(callbackInfo->CallbackContext);
     Q_ASSERT(vfs->metaObject()->className() == QByteArrayLiteral("OCC::VfsCfApi"));
     const auto path = QString(QString::fromWCharArray(callbackInfo->VolumeDosName) + QString::fromWCharArray(callbackInfo->NormalizedPath));
-    const auto requestId = QString::number(callbackInfo->TransferKey.QuadPart, 16);
+    // TransferKey identifies a file. Concurrent reads must not share Qt signals or sockets.
+    const auto requestId = hydrationRequestPrefix(callbackInfo) + QUuid::createUuid().toString(QUuid::Id128);
 
     if (!callbackInfo->ProcessInfo) {
         qCCritical(lcCfApiWrapper) << "Callback parameters did not contain required process info required for the implicit hydration check, aborting" << path
@@ -272,15 +290,22 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     // the hydration request finishes before the connections were set up.
     // The data transfer wouldn't start at all in this case otherwise.
     bool hydrationRequestResult = false;
+    bool finished = false;
     QEventLoop loop;
-    QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestReady, &loop, [&](const QString &id) {
+    QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestFinished, &loop, [&](const QString &id) {
+        if (requestId == id) {
+            finished = true;
+            loop.quit();
+        }
+    });
+    const auto readyConnection = QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestReady, &loop, [&](const QString &id) {
         if (requestId == id) {
             hydrationRequestResult = true;
             qCDebug(lcCfApiWrapper) << "Hydration request ready for" << path << requestId;
             loop.quit();
         }
     });
-    QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestFailed, &loop, [&](const QString &id) {
+    const auto failedConnection = QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestFailed, &loop, [&](const QString &id) {
         if (requestId == id) {
             hydrationRequestResult = false;
             qCWarning(lcCfApiWrapper) << "Hydration request failed for" << path << requestId;
@@ -308,7 +333,8 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     // Block and wait for vfs to signal back the hydration is ready
     qCDebug(lcCfApiWrapper) << "Starting event loop 1";
     loop.exec();
-    QObject::disconnect(vfs, nullptr, &loop, nullptr); // Ensure we properly cancel hydration on server errors
+    QObject::disconnect(readyConnection);
+    QObject::disconnect(failedConnection);
 
     qCInfo(lcCfApiWrapper) << "VFS replied for hydration of" << path << requestId << "status was:" << hydrationRequestResult;
     if (!hydrationRequestResult) {
@@ -317,12 +343,24 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
         return;
     }
 
+    const auto abortRequest = [&] {
+        QMetaObject::invokeMethod(vfs, [vfs, requestId, path] {
+            vfs->cancelHydration(requestId, path);
+            vfs->finalizeHydrationJob(requestId);
+        }, Qt::QueuedConnection);
+        sendTransferError();
+    };
+    if (finished) {
+        abortRequest();
+        return;
+    }
+
     QLocalSocket socket;
     socket.connectToServer(requestId);
     const auto connectResult = socket.waitForConnected();
     if (!connectResult) {
         qCWarning(lcCfApiWrapper) << "Couldn't connect the socket" << requestId << socket.error() << socket.errorString();
-        sendTransferError();
+        abortRequest();
         return;
     }
 
@@ -332,7 +370,7 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     const auto cancellationSocketConnectResult = signalSocket.waitForConnected();
     if (!cancellationSocketConnectResult) {
         qCWarning(lcCfApiWrapper) << "Couldn't connect the socket" << signalSocketName << signalSocket.error() << signalSocket.errorString();
-        sendTransferError();
+        abortRequest();
         return;
     }
 
@@ -380,15 +418,13 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
         alignAndSendData(receivedData);
     });
 
-    QObject::connect(vfs, &OCC::VfsCfApi::hydrationRequestFinished, &loop, [&](const QString &id) {
-        qDebug(lcCfApiWrapper) << "Hydration finished for request" << id;
-        if (requestId == id) {
-            loop.quit();
-        }
-    });
-
     qCDebug(lcCfApiWrapper) << "Starting event loop 2";
-    loop.exec();
+    if (!finished) {
+        loop.exec();
+    }
+    if (!hydrationRequestCancelled && socket.bytesAvailable() > 0) {
+        alignAndSendData(socket.readAll());
+    }
 
     if (!hydrationRequestCancelled && !protrudingData.isEmpty()) {
         qDebug(lcCfApiWrapper) << "Send remaining protruding data. Size:" << protrudingData.size();
@@ -465,8 +501,13 @@ updatePlaceholderState(const QString &path, const OCC::SyncFileItem &item, const
     return OCC::Vfs::ConvertToPlaceholderResult::Ok;
 }
 
-void CALLBACK cfApiCancelFetchData(const CF_CALLBACK_INFO *callbackInfo, const CF_CALLBACK_PARAMETERS * /*callbackParameters*/)
+void CALLBACK cfApiCancelFetchData(const CF_CALLBACK_INFO *callbackInfo, const CF_CALLBACK_PARAMETERS *callbackParameters)
 {
+    if (!OCC::CfApiWrapper::canCancelWholeHydration(hydrationRequestKey(callbackInfo).QuadPart, callbackInfo->FileSize.QuadPart,
+            callbackParameters->Cancel.FetchData.FileOffset.QuadPart, callbackParameters->Cancel.FetchData.Length.QuadPart)) {
+        return;
+    }
+
     const auto path = QString(QString::fromWCharArray(callbackInfo->VolumeDosName) + QString::fromWCharArray(callbackInfo->NormalizedPath));
 
     qCInfo(lcCfApiWrapper) << "Cancel fetch data of" << path;
@@ -479,7 +520,7 @@ void CALLBACK cfApiCancelFetchData(const CF_CALLBACK_INFO *callbackInfo, const C
 
     auto vfs = reinterpret_cast<OCC::VfsCfApi *>(callbackInfo->CallbackContext);
     Q_ASSERT(vfs->metaObject()->className() == QByteArrayLiteral("OCC::VfsCfApi"));
-    const auto requestId = QString::number(callbackInfo->TransferKey.QuadPart, 16);
+    const auto requestId = hydrationRequestPrefix(callbackInfo);
 
     const auto invokeResult = QMetaObject::invokeMethod(
         vfs,
