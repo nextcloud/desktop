@@ -28,23 +28,6 @@ if(APPLE)
     # COMPILER_INDEX_STORE_ENABLE has to be forced off so the Realm package builds: the scheme
     # exports its index store settings but not INDEX_DATA_STORE_DIR, so clang gets a valueless
     # -index-store-path that eats realm-core's include path ('realm/array.hpp' not found).
-    add_custom_target( mac_overlayplugin ALL
-        xcodebuild
-        ARCHS=${CMAKE_OSX_ARCHITECTURES}
-        ONLY_ACTIVE_ARCH=NO
-        -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
-        -target FinderSyncExt
-        -configuration ${XCODE_TARGET_CONFIGURATION}
-        "SYMROOT=${CMAKE_CURRENT_BINARY_DIR}"
-        "COMPILER_INDEX_STORE_ENABLE=NO"
-        "MARKETING_VERSION=${MIRALL_VERSION}"
-        "CURRENT_PROJECT_VERSION=${MIRALL_VERSION_BUILD}"
-        "OC_OEM_SHARE_ICNS=${OC_OEM_SHARE_ICNS}"
-        "OC_APPLICATION_NAME=${APPLICATION_NAME}"
-        "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
-        "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
-        COMMENT building Mac Overlay icons
-        VERBATIM)
 
     # The login item that vends the FinderSync XPC endpoint.
     #
@@ -52,71 +35,46 @@ if(APPLE)
     # PRODUCT_NAME, the last component of the bundle identifier assembled below.
     set(OSX_FINDERSYNC_BROKER_TARGET "FinderSyncBroker")
 
-    add_custom_target( mac_findersyncbroker ALL
+    # All extension targets are built in a single xcodebuild invocation. Every additional
+    # invocation pays several seconds of startup, package resolution and target graph setup
+    # even when nothing changed, and separate invocations driving the same .xcodeproj with the
+    # same SYMROOT race on the shared build database, which is why they were serialized
+    # artificially before.
+    set(OSX_XCODEBUILD_TARGET_ARGS -target FinderSyncExt -target ${OSX_FINDERSYNC_BROKER_TARGET})
+
+    if (BUILD_FILE_PROVIDER_MODULE)
+        list(APPEND OSX_XCODEBUILD_TARGET_ARGS -target FileProviderExt -target FileProviderUIExt)
+    endif()
+
+    add_custom_target( mac_overlayplugin ALL
         xcodebuild
         ARCHS=${CMAKE_OSX_ARCHITECTURES}
         ONLY_ACTIVE_ARCH=NO
         -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
-        -target ${OSX_FINDERSYNC_BROKER_TARGET}
+        ${OSX_XCODEBUILD_TARGET_ARGS}
         -configuration ${XCODE_TARGET_CONFIGURATION}
         "SYMROOT=${CMAKE_CURRENT_BINARY_DIR}"
         "COMPILER_INDEX_STORE_ENABLE=NO"
         "MARKETING_VERSION=${MIRALL_VERSION}"
         "CURRENT_PROJECT_VERSION=${MIRALL_VERSION_BUILD}"
+        "OC_OEM_SHARE_ICNS=${OC_OEM_SHARE_ICNS}"
+        "OC_APPLICATION_EXECUTABLE_NAME=${APPLICATION_EXECUTABLE}"
+        "OC_APPLICATION_VENDOR=${APPLICATION_VENDOR}"
         "OC_APPLICATION_NAME=${APPLICATION_NAME}"
         "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
         "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
-        COMMENT building macOS FinderSync broker login item
+        COMMENT building macOS shell integration extensions
         VERBATIM)
 
+    # Aliases for the per-extension target names, so references to them keep working.
+    add_custom_target(mac_findersyncbroker DEPENDS mac_overlayplugin)
+
     if (BUILD_FILE_PROVIDER_MODULE)
-        add_custom_target( mac_fileproviderplugin ALL
-            xcodebuild
-            ARCHS=${CMAKE_OSX_ARCHITECTURES}
-            ONLY_ACTIVE_ARCH=NO
-            -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
-            -target FileProviderExt 
-            -configuration ${XCODE_TARGET_CONFIGURATION}
-            "SYMROOT=${CMAKE_CURRENT_BINARY_DIR}"
-            "COMPILER_INDEX_STORE_ENABLE=NO"
-            "MARKETING_VERSION=${MIRALL_VERSION}"
-            "CURRENT_PROJECT_VERSION=${MIRALL_VERSION_BUILD}"
-            "OC_APPLICATION_EXECUTABLE_NAME=${APPLICATION_EXECUTABLE}"
-            "OC_APPLICATION_VENDOR=${APPLICATION_VENDOR}"
-            "OC_APPLICATION_NAME=${APPLICATION_NAME}"
-            "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
-            "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
-            COMMENT building macOS File Provider extension
-            VERBATIM)
-
-        add_custom_target( mac_fileprovideruiplugin ALL
-            xcodebuild
-            ARCHS=${CMAKE_OSX_ARCHITECTURES}
-            ONLY_ACTIVE_ARCH=NO
-            -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
-            -target FileProviderUIExt
-            -configuration ${XCODE_TARGET_CONFIGURATION}
-            "SYMROOT=${CMAKE_CURRENT_BINARY_DIR}"
-            "COMPILER_INDEX_STORE_ENABLE=NO"
-            "MARKETING_VERSION=${MIRALL_VERSION}"
-            "CURRENT_PROJECT_VERSION=${MIRALL_VERSION_BUILD}"
-            "OC_APPLICATION_EXECUTABLE_NAME=${APPLICATION_EXECUTABLE}"
-            "OC_APPLICATION_VENDOR=${APPLICATION_VENDOR}"
-            "OC_APPLICATION_NAME=${APPLICATION_NAME}"
-            "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
-            "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
-            DEPENDS mac_fileproviderplugin
-            COMMENT building macOS File Provider UI extension
-            VERBATIM)
-
-        add_dependencies(mac_overlayplugin mac_fileproviderplugin mac_fileprovideruiplugin nextcloud) # for the ownCloud.icns to be generated
-    else()
-        add_dependencies(mac_overlayplugin nextcloud) # for the ownCloud.icns to be generated
+        add_custom_target(mac_fileproviderplugin DEPENDS mac_overlayplugin)
+        add_custom_target(mac_fileprovideruiplugin DEPENDS mac_overlayplugin)
     endif()
 
-    # Serialize against the other xcodebuild targets: they all drive the same .xcodeproj with
-    # the same SYMROOT, and concurrent invocations race on the shared build database.
-    add_dependencies(mac_findersyncbroker mac_overlayplugin)
+    add_dependencies(mac_overlayplugin nextcloud) # for the ownCloud.icns to be generated
 
     if (BUILD_OWNCLOUD_OSX_BUNDLE)
         # Set debug entitlements conditionally based on build type
