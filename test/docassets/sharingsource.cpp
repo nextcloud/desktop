@@ -26,12 +26,12 @@ QVariantMap sharingSourceProperties(const QJsonDocument &response, QString *erro
             const auto source = value.toObject();
             const auto fileId = source.value(QStringLiteral("value")).toString();
             const auto name = source.value(QStringLiteral("display_name")).toString();
-            if (source.value(QStringLiteral("class")).toString() == Gui::Sharing::SourceTypeClasses::node && !fileId.isEmpty() && !name.isEmpty()) {
+            if (source.value(QStringLiteral("class")).toString() == Gui::Sharing::SourceTypeClasses::node && !fileId.isEmpty() && name == u"Nextcloud.png") {
                 return {{QStringLiteral("fileId"), fileId}, {QStringLiteral("shortLocalPath"), name}};
             }
         }
     }
-    *error = QStringLiteral("No existing file share was found in the first 100 server shares. Create a file share on the test account and retry.");
+    *error = QStringLiteral("Share Nextcloud.png in the account root with a user or group and create a public link. File missing from the first 100 shares.");
     return {};
 }
 }

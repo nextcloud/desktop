@@ -14,6 +14,7 @@
 #include "setup.h"
 #include "sharing/sharingconstants.h"
 #include "sharingsource.h"
+#include "theme.h"
 
 #include <QApplication>
 #include <QDir>
@@ -36,6 +37,40 @@ class TestCapture : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void englishConfiguration_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::newRow("system default") << QString{};
+        QTest::newRow("explicit German") << QString::fromUtf8("de_DE");
+    }
+
+    void englishConfiguration()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(QString, language);
+        QTemporaryDir source;
+        QTemporaryDir destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        const auto name = Theme::instance()->configFileName();
+        QVERIFY(!copyEnglishConfiguration(source.path(), destination.path()));
+        auto original = QSettings(source.filePath(name), QSettings::IniFormat);
+        original.setValue("Accounts/0/url"_L1, u"https://cloud.example.com"_s);
+        original.setValue("Accounts/removed/version"_L1, 1);
+        original.setValue("Accounts/0/user"_L1, u"alex"_s);
+        if (!language.isEmpty()) {
+            original.setValue("language"_L1, language);
+        }
+        original.sync();
+        QVERIFY(copyEnglishConfiguration(source.path(), destination.path()));
+        const auto capture = QSettings(destination.filePath(name), QSettings::IniFormat);
+        QVERIFY(!capture.contains("Accounts/removed/version"_L1));
+        QVERIFY(original.contains("Accounts/removed/version"_L1));
+        QCOMPARE(capture.value("language"_L1).toString(), u"en"_s);
+        QCOMPARE(capture.value("Accounts/0/user"_L1).toString(), u"alex"_s);
+        QCOMPARE(original.value("language"_L1).toString(), language);
+        QVERIFY(!copyEnglishConfiguration(source.path(), destination.path()));
+    }
+
     void unsupportedAssistantDoesNotFailExport()
     {
         QTemporaryDir directory;
@@ -61,7 +96,7 @@ private Q_SLOTS:
         const auto source = QJsonObject{
             {QStringLiteral("class"), QString(Gui::Sharing::SourceTypeClasses::node)},
             {QStringLiteral("value"), QStringLiteral("42")},
-            {QStringLiteral("display_name"), QStringLiteral("Existing shared document.pdf")},
+            {QStringLiteral("display_name"), QStringLiteral("Nextcloud.png")},
         };
         const auto share = QJsonObject{{QStringLiteral("id"), QStringLiteral("share-1")}, {QStringLiteral("sources"), QJsonArray{source}}};
         const auto response = QJsonDocument(QJsonObject{
@@ -71,12 +106,16 @@ private Q_SLOTS:
         const auto properties = sharingSourceProperties(response, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QCOMPARE(properties.value(QStringLiteral("fileId")).toString(), QStringLiteral("42"));
-        QCOMPARE(properties.value(QStringLiteral("shortLocalPath")).toString(), QStringLiteral("Existing shared document.pdf"));
+        QCOMPARE(properties.value(QStringLiteral("shortLocalPath")).toString(), QStringLiteral("Nextcloud.png"));
         QVERIFY(!properties.contains(QStringLiteral("localPath")));
         QVERIFY(sharingSourceProperties(QJsonDocument(QJsonObject{}), &error).isEmpty());
         QVERIFY(error.contains(QStringLiteral("invalid")));
         auto malformedShare = share;
         auto malformedSource = source;
+        malformedSource.insert(QStringLiteral("display_name"), QStringLiteral("Other.png"));
+        malformedShare.insert(QStringLiteral("sources"), QJsonArray{malformedSource});
+        QVERIFY(sharingSourceProperties(QJsonDocument(QJsonObject{{QStringLiteral("ocs"), QJsonObject{{QStringLiteral("data"), QJsonArray{malformedShare}}}}}), &error).isEmpty());
+        malformedSource = source;
         malformedSource.remove(QStringLiteral("value"));
         malformedShare.insert(QStringLiteral("sources"), QJsonArray{malformedSource});
         const auto missingFileId = QJsonDocument(QJsonObject{
@@ -138,6 +177,13 @@ private Q_SLOTS:
         QString error;
         QVERIFY(!liveProfileFromConfig(path, &error));
         QSettings settings(path, QSettings::IniFormat);
+        using namespace Qt::StringLiterals;
+        settings.setValue("Accounts/removed/dav_user"_L1, u"former"_s);
+        settings.setValue("Accounts/unused/Folders/1/localPath"_L1, u"/tmp/unused"_s);
+        settings.sync();
+        QVERIFY(!liveProfileFromConfig(path, &error));
+        QVERIFY(error.contains("exactly one"_L1));
+
         settings.setValue(QStringLiteral("Accounts/test/url"), QStringLiteral("https://cloud.example.com"));
         settings.setValue(QStringLiteral("Accounts/test/dav_user"), QStringLiteral("documentation"));
         settings.sync();
@@ -146,6 +192,7 @@ private Q_SLOTS:
         QCOMPARE(profile->serverUrl, QUrl(QStringLiteral("https://cloud.example.com")));
         QCOMPARE(profile->user, QStringLiteral("documentation"));
         QCOMPARE(profile->directory, directory.path());
+        QCOMPARE(profile->searchTerm, u"Nextcloud"_s);
 
         settings.setValue(QStringLiteral("Accounts/test/url"), QStringLiteral("file:///tmp/test"));
         settings.sync();
@@ -165,7 +212,7 @@ private Q_SLOTS:
         const auto profile = LiveProfile{QStringLiteral("/tmp/profile"),
                                          QUrl(QStringLiteral("https://cloud.example.com/nextcloud/")),
                                          QStringLiteral("documentation"),
-                                         QStringLiteral("Project"),
+                                         QStringLiteral("Nextcloud"),
                                          {}};
         QString error;
         QVERIFY(accountMatchesProfile(account.data(), profile, &error));

@@ -20,7 +20,7 @@ for ensuring it is the intended test account.
 
 The tool locates the configuration in the NextcloudDev preferences directory,
 including the macOS application container. It refuses ambiguous duplicate
-profiles. It does not provision another account or copy credentials.
+profiles. It does not provision another account or export Keychain credentials.
 
 Assets are always exported by the script to a new
 `~/Downloads/Nextcloud-doc-assets-<UTC time>-<UUID>` folder. Completed assets
@@ -52,12 +52,11 @@ The catalogue in `test/docassets/catalogue.cpp` covers wizard states, Settings,
 Activities, Search, Sharing, User Status, and Assistant. Wizard states use local
 fixtures. Account screens open the production windows with the saved account.
 
-For Sharing, the capture reads the first page of existing server shares (up to
-100), selects a file source, and opens the production sharing window using its
-server file ID and display name. No local file or classic sync folder is needed.
-The server must support unified sharing and have an existing file share.
+For Sharing, enable unified sharing and use `Nextcloud.png` in the account root. Share it with a user or group and create a public link.
+The exporter checks the first 100 shares. Details shows the recipient share and
+Advanced shows the public link. Failed captures produce a terminal warning.
 The capture does not create or edit shares. Search uses the term
-`Project`. The account needs representative activities and enabled Search,
+`Nextcloud`. The account needs representative activities and enabled Search,
 User Status features. Assistant is captured only when enabled for the account;
 otherwise it is reported as skipped and does not fail the export.
 Missing data is reported for the affected
@@ -69,10 +68,12 @@ outside the catalogue.
 
 ## Runtime behavior
 
-Account captures start the real application with the existing NextcloudDev
-profile. Normal startup, configuration writes, account requests, synchronization,
-and platform integration can therefore occur. This is reuse of the dev client
-profile, not an isolated disposable profile. Use a test account.
+Each account capture starts the real application with a temporary copy of the
+NextcloudDev configuration. The copy selects English regardless of the saved
+or system language. Server content and user data retain their original language.
+The worker removes the copy on normal exit. It still uses the real Keychain,
+sync folders and server account, so synchronization and platform integration
+can occur. Use a test account.
 
 The normal client must be stopped because the macOS single instance socket
 is shared. Capture workers block physical input and external HTTP/HTTPS URL

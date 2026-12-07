@@ -5,9 +5,12 @@
 
 #include "setup.h"
 #include "configfile.h"
+#include "liveprofile.h"
 #include "theme.h"
 #include "tray/usermodel.h"
 #include "wizard/accountwizardcontroller.h"
+#include <QDir>
+#include <QFile>
 #include <QLocale>
 #include <QQmlEngine>
 #include <QQuickStyle>
@@ -18,6 +21,29 @@
 
 namespace OCC::DocAssets
 {
+bool copyEnglishConfiguration(const QString &sourceDirectory, const QString &destinationDirectory)
+{
+    using namespace Qt::StringLiterals;
+    const auto name = Theme::instance()->configFileName();
+    const auto destination = QDir(destinationDirectory).filePath(name);
+    if (!QFile::copy(QDir(sourceDirectory).filePath(name), destination)) {
+        return false;
+    }
+    auto settings = QSettings(destination, QSettings::IniFormat);
+    settings.setValue("language"_L1, u"en"_s);
+    // AccountManager can stay inside a rejected group when restoring the next account.
+    settings.beginGroup("Accounts"_L1);
+    const auto groups = settings.childGroups();
+    for (const auto &group : groups) {
+        if (!hasAccountUrl(settings, group)) {
+            settings.remove(group);
+        }
+    }
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
 bool prepareEnvironment(const QString &configurationDirectory)
 {
     if (!ConfigFile::setConfDir(configurationDirectory)) {

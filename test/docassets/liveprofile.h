@@ -9,6 +9,8 @@
 #include <QUrl>
 #include <optional>
 
+class QSettings;
+
 namespace OCC
 {
 class Account;
@@ -24,6 +26,7 @@ struct LiveProfile {
     QString sharePath;
 };
 
+[[nodiscard]] bool hasAccountUrl(const QSettings &accounts, const QString &group);
 [[nodiscard]] std::optional<LiveProfile> savedDevProfile(QString *error);
 [[nodiscard]] std::optional<LiveProfile> liveProfileFromConfig(const QString &configPath, QString *error);
 [[nodiscard]] bool accountMatchesProfile(const Account *account, const LiveProfile &profile, QString *error);

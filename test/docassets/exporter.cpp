@@ -87,12 +87,14 @@ bool exportCatalogue(const QString &executable, const QString &output, const QSt
         }
     });
     QStringList failures;
+    QStringList failedScenarios;
     for (const auto &scenario : scenarios) {
         qCInfo(lcExport).noquote() << "Capturing" << scenario;
         const auto recordFailure = [&](const QString &message) {
             failures.append(message);
+            failedScenarios.append(scenario);
             QFile::remove(staging.filePath(captureFilename(scenario)));
-            qCWarning(lcExport).noquote() << message;
+            qCWarning(lcExport).noquote() << "WARNING:" << message;
         };
         QProcess worker;
         worker.setProcessChannelMode(QProcess::MergedChannels);
@@ -117,7 +119,7 @@ bool exportCatalogue(const QString &executable, const QString &output, const QSt
         drain();
         if (worker.exitStatus() == QProcess::NormalExit && worker.exitCode() == captureSkippedExitCode && scenario == QStringLiteral("assistant-chat")) {
             filenames.remove(captureFilename(scenario));
-            qCInfo(lcExport).noquote() << "Skipped assistant-chat: Assistant is not available for this account.";
+            qCInfo(lcExport).noquote() << "WARNING: Skipped assistant-chat: Assistant is not available for this account.";
             continue;
         }
         if (worker.exitStatus() != QProcess::NormalExit || worker.exitCode() != 0) {
@@ -137,6 +139,14 @@ bool exportCatalogue(const QString &executable, const QString &output, const QSt
     }
     if (!failures.isEmpty()) {
         *error = failures.join(u'\n');
+        if (!failedScenarios.isEmpty()) {
+            using namespace Qt::StringLiterals;
+            *error += u"\nWARNING: Failed captures: "_s + failedScenarios.join(u", "_s);
+            if (!failedScenarios.filter(u"sharing-"_s).isEmpty()) {
+                *error += u"\nWARNING: Check unified sharing and Nextcloud.png in the account root. "_s
+                + u"It needs an active user or group share and a public link."_s;
+            }
+        }
         return false;
     }
     const auto entries = QDir(staging.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);

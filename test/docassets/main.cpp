@@ -74,15 +74,17 @@ int main(int argc, char **argv)
             qCritical().noquote() << error;
             return 2;
         }
-        if (!OCC::ConfigFile::setConfDir(profile->directory)) {
-            qCritical() << "Cannot select the NextcloudDev profile";
+        QTemporaryDir configuration;
+        if (!configuration.isValid() || !copyEnglishConfiguration(profile->directory, configuration.path())
+            || !OCC::ConfigFile::setConfDir(configuration.path())) {
+            qCritical() << "Cannot prepare the English capture profile";
             return 1;
         }
         QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile->directory);
-        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, profile->directory);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, configuration.path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, configuration.path());
         qputenv("QML_DISABLE_DISK_CACHE", "1");
-        qputenv("QT_SHADER_CACHE_PATH", profile->directory.toUtf8());
+        qputenv("QT_SHADER_CACHE_PATH", configuration.path().toUtf8());
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
         auto surfaceFormat = QSurfaceFormat::defaultFormat();
         surfaceFormat.setOption(QSurfaceFormat::ResetNotification);
@@ -91,7 +93,7 @@ int main(int argc, char **argv)
         QQuickStyle::setStyle(QStringLiteral("macOS"));
         auto executable = QFile::encodeName(normalizedArguments.first());
         auto confdirOption = QByteArrayLiteral("--confdir");
-        auto profilePath = QFile::encodeName(profile->directory);
+        auto profilePath = QFile::encodeName(configuration.path());
         auto applicationArguments = std::vector<char *>{executable.data(), confdirOption.data(), profilePath.data(), nullptr};
         auto applicationArgumentCount = static_cast<int>(applicationArguments.size() - 1);
         OCC::Application application(applicationArgumentCount, applicationArguments.data());

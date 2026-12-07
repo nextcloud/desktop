@@ -10,6 +10,7 @@
 #include "theme.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSettings>
 
@@ -26,6 +27,12 @@ QString normalizedServer(const QUrl &url)
 }
 }
 
+bool hasAccountUrl(const QSettings &accounts, const QString &group)
+{
+    using namespace Qt::StringLiterals;
+    return accounts.value(group + u"/url"_s).isValid();
+}
+
 std::optional<LiveProfile> liveProfileFromConfig(const QString &configPath, QString *error)
 {
     error->clear();
@@ -33,11 +40,30 @@ std::optional<LiveProfile> liveProfileFromConfig(const QString &configPath, QStr
         *error = QStringLiteral("No NextcloudDev account configuration found. Sign in to the test server in NextcloudDev first.");
         return std::nullopt;
     }
-    QSettings settings(configPath, QSettings::IniFormat);
-    settings.beginGroup(QStringLiteral("Accounts"));
-    const auto accounts = settings.childGroups();
+    using namespace Qt::StringLiterals;
+    auto file = QFile(configPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = u"Cannot read the NextcloudDev configuration: %1"_s.arg(file.errorString());
+        return std::nullopt;
+    }
+    file.close();
+    auto settings = QSettings(configPath, QSettings::IniFormat);
+    settings.beginGroup("Accounts"_L1);
+    const auto groups = settings.childGroups();
+    if (settings.status() != QSettings::NoError) {
+        *error = u"Cannot load the NextcloudDev account settings."_s;
+        return std::nullopt;
+    }
+    auto accounts = QStringList{};
+    for (const auto &group : groups) {
+        if (hasAccountUrl(settings, group)) {
+            accounts.append(group);
+        }
+    }
     if (accounts.size() != 1) {
-        *error = QStringLiteral("NextcloudDev must have exactly one configured test account for capture.");
+        *error = u"NextcloudDev must have exactly one configured test account for capture. Found %1 account(s) in %2 groups."_s
+                     .arg(accounts.size())
+                     .arg(groups.size());
         return std::nullopt;
     }
     settings.beginGroup(accounts.constFirst());
@@ -45,7 +71,7 @@ std::optional<LiveProfile> liveProfileFromConfig(const QString &configPath, QStr
         QFileInfo(configPath).absolutePath(),
         settings.value(QStringLiteral("url")).toUrl(),
         settings.value(QStringLiteral("dav_user"), settings.value(QStringLiteral("user"))).toString(),
-        QStringLiteral("Project"),
+        QStringLiteral("Nextcloud"),
         {},
     };
     if (!profile.serverUrl.isValid() || profile.serverUrl.host().isEmpty()

@@ -8,6 +8,7 @@
 
 namespace OCC::DocAssets
 {
+bool copyEnglishConfiguration(const QString &sourceDirectory, const QString &destinationDirectory);
 bool prepareEnvironment(const QString &configurationDirectory);
 void registerWizardTypes();
 }

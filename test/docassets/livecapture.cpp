@@ -14,6 +14,7 @@
 #include "ignorelisteditor.h"
 #include "liveprofile.h"
 #include "owncloudgui.h"
+#include "userstatusselectormodel.h"
 #include "search/unifiedsearchresultslistmodel.h"
 #include "settingsdialog.h"
 #include "sharing/getsharesjob.h"
@@ -272,6 +273,7 @@ bool prepareSharing(const AccountPtr &account, const QString &scenario, QQuickWi
     if (properties.isEmpty()) {
         return false;
     }
+    using namespace Qt::StringLiterals;
     properties.insert(QStringLiteral("account"), QVariant::fromValue(account));
     // Use the same component and tray engine as Systray, supplying the server's
     // file ID and display name rather than resolving a local sync journal.
@@ -301,10 +303,23 @@ bool prepareSharing(const AccountPtr &account, const QString &scenario, QQuickWi
         return false;
     }
     if (scenario != QStringLiteral("sharing-overview")) {
-        auto *share = controller->shares().constFirst();
+        const auto advanced = scenario == "sharing-advanced-settings"_L1;
+        Gui::Sharing::Share *share = nullptr;
+        const auto shares = controller->shares();
+        for (auto *candidate : shares) {
+            if (candidate && candidate->state() == Gui::Sharing::Share::State::Active && !candidate->recipients().isEmpty()
+                && candidate->isPublicLink() == advanced) {
+                share = candidate;
+                break;
+            }
+        }
+        if (!share) {
+            *error = advanced ? u"Create an active public link for Nextcloud.png."_s : u"Share Nextcloud.png with a user or group."_s;
+            return false;
+        }
         window->setProperty("selectedShare", QVariant::fromValue(share));
         window->setProperty("hasSelectedShare", true);
-        if (scenario == QStringLiteral("sharing-advanced-settings")) {
+        if (advanced) {
             window->setProperty("advancedSettingsVisible", true);
         }
     }
@@ -408,6 +423,12 @@ bool captureLiveScenario(Application &application,
             }
         }
     } else if (scenario == QStringLiteral("user-status")) {
+        using namespace Qt::StringLiterals;
+        const auto users = UserModel::instance();
+        if (!waitUntil([&] { return users->isUserConnected(userIndex) && users->data(users->index(userIndex), UserModel::ServerHasUserStatusRole).toBool(); }, timeoutMs)) {
+            *error = u"User Status is unavailable. Check the connection and user_status capability."_s;
+            return false;
+        }
         Systray::instance()->showUserStatusWindow(userIndex);
         if (!waitUntil(
                 [&] {
@@ -417,7 +438,9 @@ bool captureLiveScenario(Application &application,
                     return target && target->property("statusLoaded").toBool();
                 },
                 timeoutMs)) {
-            *error = QStringLiteral("The production User Status window did not finish loading");
+            const auto model = target ? target->findChild<UserStatusSelectorModel *>() : nullptr;
+            *error = !target ? u"User Status window did not open."_s
+                : model && !model->errorMessage().isEmpty() ? model->errorMessage() : u"User Status request did not finish."_s;
             return false;
         }
     } else if (scenario == QStringLiteral("assistant-chat")) {
