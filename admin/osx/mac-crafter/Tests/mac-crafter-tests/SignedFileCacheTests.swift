@@ -180,4 +180,19 @@ struct SignedFileCacheTests {
         #expect(FileManager.default.fileExists(atPath: cacheDirectory.appendingPathComponent(usedKey).path))
         #expect(FileManager.default.fileExists(atPath: cacheDirectory.appendingPathComponent(staleKey).path) == false)
     }
+
+    @Test
+    func cacheKeyOfSymlinkDependsOnLinkTargetNotFileContent() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let target = try makeItem("lib.35.0.50.dylib", contents: "binary", in: root)
+        let link = root.appendingPathComponent("lib.dylib")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "lib.35.0.50.dylib")
+
+        let key1 = try await makeCache().cacheKey(for: link, codeSignIdentity: identity, entitlements: nil)
+
+        try "changed".write(to: target, atomically: true, encoding: .utf8)
+        let key2 = try await makeCache().cacheKey(for: link, codeSignIdentity: identity, entitlements: nil)
+
+        #expect(key1 == key2)
+    }
 }

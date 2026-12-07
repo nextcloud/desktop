@@ -46,4 +46,22 @@ struct SignerCommandTests {
         #expect(command.contains("--entitlements=\"/build/macosx.entitlements\""))
         #expect(command.contains("--preserve-metadata") == false)
     }
+
+    @Test
+    func signSkipsSymlinkLocations() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let target = root.appendingPathComponent("lib.35.0.50.dylib")
+        try "binary".write(to: target, atomically: true, encoding: .utf8)
+
+        let link = root.appendingPathComponent("lib.dylib")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "lib.35.0.50.dylib")
+
+        // Signing a link must not touch the target: codesign would follow the link and
+        // re-sign the target under a different path, changing its bytes and cache key.
+        await Signer.sign(at: link, with: "Apple Development: Iva Horn (U949586L5B)", entitlements: nil)
+
+        #expect(try String(contentsOf: target, encoding: .utf8) == "binary")
+    }
 }

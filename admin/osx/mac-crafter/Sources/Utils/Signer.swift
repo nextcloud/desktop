@@ -440,6 +440,13 @@ enum Signer: Signing {
     }
 
     static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?, cache: SignedFileCache? = nil) async {
+        // codesign follows symlinks, so signing a link path would re-sign (and change) the
+        // target before its own turn, making the target's cache key unstable. The target is
+        // signed when its own path is processed; the outer bundle seal covers the link itself.
+        if (try? location.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+            return
+        }
+
         var key: String?
 
         if let cache {
