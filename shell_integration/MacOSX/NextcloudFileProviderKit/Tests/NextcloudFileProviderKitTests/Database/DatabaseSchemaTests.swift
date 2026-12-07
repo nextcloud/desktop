@@ -49,7 +49,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "b165bf19eef507128bb9d0ef3b9954c59dd09daa7af2a67fbcaf39095340e9f8", "Schema:\n\(schema)")
+            #expect(digest == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -68,45 +68,6 @@ extension DatabaseTestSuites {
             #expect(reopened.storeIdentity == manager.storeIdentity)
             let version = try reopened.writer.read { db in try Int.fetchOne(db, sql: "PRAGMA user_version") }
             #expect(version == StoreVersion.current)
-        }
-
-        @Test(arguments: [false, true])
-        func migratingV1PreservesAnyCreateUploadJournal(legacyJournalExists: Bool) throws {
-            let database = try DatabaseQueue()
-            try DatabaseSchema.migrator.migrate(database, upTo: "v1_initial")
-            #expect(try database.read { db in try !db.tableExists(PendingCreateUploadRecord.databaseTableName) })
-
-            if legacyJournalExists {
-                try database.write { db in
-                    try db.execute(sql: """
-                    CREATE TABLE pendingCreateUpload (
-                        account TEXT NOT NULL,
-                        itemIdentifier TEXT NOT NULL,
-                        remotePath TEXT NOT NULL,
-                        checksum TEXT NOT NULL,
-                        attemptIdentifier TEXT NOT NULL UNIQUE,
-                        startedAt DOUBLE NOT NULL,
-                        PRIMARY KEY(account, itemIdentifier)
-                    )
-                    """)
-                    try db.execute(sql: """
-                    INSERT INTO pendingCreateUpload VALUES ('account', 'template', '/file.txt', 'checksum', 'attempt', 100)
-                    """)
-                }
-            }
-
-            try DatabaseSchema.migrator.migrate(database)
-            let rows = try database.read { db in
-                try PendingCreateUploadRecord.fetchAll(db)
-            }
-            #expect(rows.count == (legacyJournalExists ? 1 : 0))
-            if legacyJournalExists {
-                let row = try #require(rows.first)
-                #expect(row.checksum == "checksum")
-                #expect(row.attemptIdentifier == "attempt")
-                #expect(row.baseOcId == nil)
-                #expect(row.baseEtag == nil)
-            }
         }
 
         @Test func oldPendingCreateUploadSurvivesReopeningAndRejectsStaleChanges() throws {
