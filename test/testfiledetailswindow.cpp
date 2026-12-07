@@ -1,0 +1,491 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "configfile.h"
+#include "gui/accountmanager.h"
+#include "gui/activity/sortedactivitylistmodel.h"
+#include "gui/activity/syncstatussummary.h"
+#include "gui/fileactivitylistmodel.h"
+#include "gui/filedetails/datefieldbackend.h"
+#include "gui/filedetails/filedetails.h"
+#include "gui/filedetails/shareemodel.h"
+#include "gui/filedetails/sharemodel.h"
+#include "gui/filedetails/sortedsharemodel.h"
+#include "gui/folderman.h"
+#include "gui/systray.h"
+#include "gui/tray/usermodel.h"
+#include "syncengine.h"
+#include "syncenginetestutils.h"
+#include "syncfilestatustracker.h"
+#include "testhelper.h"
+#include "theme.h"
+
+#include <QGuiApplication>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrlQuery>
+
+using namespace OCC;
+using namespace Qt::StringLiterals;
+
+constexpr auto notFoundStatusCode = 404;
+constexpr auto imageLoadingStatus = 2; // QQuickImageBase::Loading
+
+namespace
+{
+const auto reportPath = u"Documents/report.pdf"_s;
+
+/** @brief Finds the item named @p objectName among the visual descendants of @p item. */
+QQuickItem *findItem(QQuickItem *item, const QString &objectName)
+{
+    const auto childItems = item->childItems();
+    for (const auto child : childItems) {
+        if (child->objectName() == objectName) {
+            return child;
+        }
+        if (const auto found = findItem(child, objectName)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/** @brief Creates the local report file, answers every server request with an error and returns a guard that closes all windows and folders.
+ *
+ * The guard waits for the header images to finish loading first, so that no image provider thread outlives the test.
+ */
+auto setUpReportFolder(FakeFolder &fakeFolder)
+{
+    fakeFolder.localModifier().mkdir(u"Documents"_s);
+    fakeFolder.localModifier().insert(reportPath);
+
+    // The window loads activities, shares and previews in the background; no server responses are needed here.
+    fakeFolder.setServerOverride([&fakeFolder](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+        return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+    });
+
+    return qScopeGuard([] {
+        const auto windows = QGuiApplication::topLevelWindows();
+        for (const auto window : windows) {
+            if (const auto quickWindow = qobject_cast<QQuickWindow *>(window)) {
+                for (const auto &imageName : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
+                    if (const auto image = findItem(quickWindow->contentItem(), imageName)) {
+                        const auto finishedLoading = QTest::qWaitFor([image] {
+                            return image->property("status").toInt() != imageLoadingStatus;
+                        });
+                        if (!finishedLoading) {
+                            qWarning() << imageName << "is still loading while its window closes";
+                        }
+                    }
+                }
+            }
+            window->close();
+        }
+        FolderMan::instance()->unloadAndDeleteAllFolders();
+    });
+}
+
+/** @brief Adds a paused sync folder for @p fakeFolder whose journal knows @p relativePath with the numeric file ID 42. */
+Folder *addPausedFolderWithRecord(FakeFolder &fakeFolder, const QString &relativePath, const ItemType type)
+{
+    const auto folder = FolderMan::instance()->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+    if (!folder) {
+        return nullptr;
+    }
+    folder->setSyncPaused(true);
+
+    auto record = SyncJournalFileRecord{};
+    record._path = relativePath.toUtf8();
+    record._fileId = "42oc123xyz987e"_ba;
+    record._inode = 1;
+    record._modtime = QDateTime::currentSecsSinceEpoch();
+    record._type = type;
+    record._etag = "etag"_ba;
+    return folder->journalDb()->setFileRecord(record) ? folder : nullptr;
+}
+
+/** @brief Returns the visible file details window for @p localPath, or nullptr. */
+QQuickWindow *visibleFileDetailsWindow(const QString &localPath)
+{
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (const auto window : windows) {
+        if (window->isVisible() && window->property("localPath").toString() == localPath) {
+            return qobject_cast<QQuickWindow *>(window);
+        }
+    }
+    return nullptr;
+}
+}
+
+class TestFileDetailsWindow : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(_configDir.isValid());
+        ConfigFile::setConfDir(_configDir.path());
+
+        Q_INIT_RESOURCE(resources);
+        Q_INIT_RESOURCE(theme);
+        qmlRegisterType<FileActivityListModel>("com.nextcloud.desktopclient", 1, 0, "FileActivityListModel");
+        qmlRegisterType<Quick::DateFieldBackend>("com.nextcloud.desktopclient", 1, 0, "DateFieldBackend");
+        qmlRegisterType<FileDetails>("com.nextcloud.desktopclient", 1, 0, "FileDetails");
+        qmlRegisterType<ShareModel>("com.nextcloud.desktopclient", 1, 0, "ShareModel");
+        qmlRegisterType<ShareeModel>("com.nextcloud.desktopclient", 1, 0, "ShareeModel");
+        qmlRegisterType<SortedShareModel>("com.nextcloud.desktopclient", 1, 0, "SortedShareModel");
+        qmlRegisterType<SortedActivityListModel>("com.nextcloud.desktopclient", 1, 0, "SortedActivityListModel");
+        qmlRegisterType<SyncStatusSummary>("com.nextcloud.desktopclient", 1, 0, "SyncStatusSummary");
+        qmlRegisterSingletonInstance("com.nextcloud.desktopclient", 1, 0, "UserModel", UserModel::instance());
+        qmlRegisterSingletonInstance("com.nextcloud.desktopclient", 1, 0, "Theme", Theme::instance());
+        qmlRegisterSingletonInstance("com.nextcloud.desktopclient", 1, 0, "Systray", Systray::instance());
+
+        Systray::instance()->createTrayEngine();
+        QVERIFY(Systray::instance()->trayEngine());
+    }
+
+    void providerMetadataWithoutLocalFile()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        FileDetails details;
+        QSignalSpy changed(&details, &FileDetails::fileChanged);
+        auto item = QVariantMap{
+            {u"localPath"_s, QString(fakeFolder.localPath() + u"online-only.pdf"_s)},
+            {u"remotePath"_s, u"/Team/online-only.pdf"_s},
+            {u"fileId"_s, u"4294967297"_s},
+            {u"directory"_s, u"false"_s},
+            {u"size"_s, u"1234"_s},
+            {u"modified"_s, QDateTime::currentSecsSinceEpoch()},
+            {u"status"_s, u"synced"_s},
+            {u"lockOwner"_s, u"Alice"_s},
+            {u"lockExpiry"_s, QDateTime::currentSecsSinceEpoch() + 3600},
+        };
+        details.setProviderItem(nullptr, item);
+        details.setProviderItem(state, {});
+        QCOMPARE(changed.count(), 0);
+
+        details.setProviderItem(state, item);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(details.name(), u"online-only.pdf"_s);
+        QCOMPARE(details.syncStatusString(), u"Synced"_s);
+        QVERIFY(details.lockExpireString().contains(u"Alice"_s));
+        QVERIFY(!details.isFolder());
+        QCOMPARE(details.thumbnailUrl(), u"image://tray-image-provider/file-preview/%1/4294967297"_s.arg(state->account()->id()));
+
+        item.remove(u"lockExpiry"_s);
+        item.insert(u"directory"_s, u"true"_s);
+        item.insert(u"status"_s, u"syncing"_s);
+        details.setProviderItem(state, item);
+        QVERIFY(details.isFolder());
+        QVERIFY(details.thumbnailUrl().isEmpty());
+        QVERIFY(details.lockExpireString().isEmpty());
+        QCOMPARE(details.syncStatusString(), u"Syncing"_s);
+
+        item.remove(u"fileId"_s);
+        item.insert(u"directory"_s, u"false"_s);
+        item.insert(u"status"_s, u"error"_s);
+        details.setProviderItem(state, item);
+        QVERIFY(details.thumbnailUrl().isEmpty());
+        QCOMPARE(details.syncStatusString(), u"Sync error"_s);
+
+        item.remove(u"status"_s);
+        details.setProviderItem(state, item);
+        QVERIFY(details.syncStatusString().isEmpty());
+    }
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void providerSharingOpensCombinedWindowWithoutSyncFolder()
+    {
+        FakeFolder fakeFolder{FileInfo { }};
+        const auto manager = AccountManager::instance();
+        const auto domain = u"test-provider-domain"_s;
+        fakeFolder.account()->setFileProviderDomainIdentifier(domain);
+        fakeFolder.account()->setCapabilities({{ u"files_sharing"_s, QVariantMap { { u"api_enabled"_s, true } } }});
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        const auto localPath = QString(fakeFolder.localPath() + u"online-only.pdf"_s);
+        const auto item = QVariantMap{
+            {u"localPath"_s, localPath},
+            {u"remotePath"_s, u"/Team/online-only.pdf"_s},
+            {u"fileId"_s, u"4294967297"_s},
+            {u"directory"_s, u"false"_s},
+            {u"size"_s, u"1234"_s},
+            {u"modified"_s, QDateTime::currentSecsSinceEpoch()},
+            {u"status"_s, u"synced"_s},
+        };
+        const auto tray = Systray::instance();
+        tray->slotShowFileProviderLegacySharingDialog(item, u"missing"_s);
+        QVERIFY(!visibleFileDetailsWindow(localPath));
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        const auto window = visibleFileDetailsWindow(localPath);
+        QVERIFY(window);
+        QVERIFY(window->title().contains(u"online-only.pdf"_s));
+        const auto content = window->contentItem();
+        const auto sharing = findItem(content, u"fileDetailsSharingTab"_s);
+        const auto activity = findItem(content, u"fileDetailsActivityTab"_s);
+        QVERIFY(sharing && activity);
+        QVERIFY(sharing->property("checked").toBool());
+        const auto thumbnail = findItem(content, u"fileDetailsThumbnailImage"_s);
+        QVERIFY(thumbnail);
+        QVERIFY(thumbnail->property("source").toUrl().path().endsWith(u"/4294967297"_s));
+        QVERIFY(QMetaObject::invokeMethod(activity, "clicked"));
+        QVERIFY(activity->property("checked").toBool());
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        QCOMPARE(visibleFileDetailsWindow(localPath), window);
+        QVERIFY(sharing->property("checked").toBool());
+
+        auto replacement = item;
+        replacement.insert(u"fileId"_s, u"43"_s);
+        tray->slotShowFileProviderLegacySharingDialog(replacement, domain);
+        const auto updated = visibleFileDetailsWindow(localPath);
+        QVERIFY(updated && updated != window);
+        const auto newThumbnail = findItem(updated->contentItem(), u"fileDetailsThumbnailImage"_s);
+        QVERIFY(newThumbnail);
+        QVERIFY(newThumbnail->property("source").toUrl().path().endsWith(u"/43"_s));
+    }
+#endif
+
+    void providerActivityUsesServerFileId()
+    {
+        QUrl activityRequest;
+        FakeFolder fakeFolder{FileInfo{}};
+        fakeFolder.account()->setCapabilities({{u"activity"_s, QVariantMap{}}});
+        fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            if (request.url().path().endsWith(u"/activity/filter"_s)) {
+                activityRequest = request.url();
+            }
+            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+        });
+        FileActivityListModel model;
+        model.setAccountState(&fakeFolder.accountState());
+        QVERIFY(model.setProperty("providerFileId", u"invalid"_s));
+        QVERIFY(activityRequest.isEmpty());
+        QVERIFY(model.setProperty("providerFileId", u"4294967297"_s));
+        QTRY_VERIFY(!activityRequest.isEmpty());
+        const auto query = QUrlQuery(activityRequest);
+        QCOMPARE(query.queryItemValue(u"object_type"_s), u"files"_s);
+        QCOMPARE(query.queryItemValue(u"object_id"_s), u"4294967297"_s);
+    }
+
+    void titleNamesTheFile()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
+        Systray::instance()->createFileActivityDialog(localPath);
+
+        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        QVERIFY(fileDetailsWindow);
+        QCOMPARE(fileDetailsWindow->title(), u"File details of report.pdf · %1"_s.arg(Theme::instance()->appNameGUI()));
+    }
+
+    void thumbnailUrlRequestsServerPreview()
+    {
+        QUrl previewUrl;
+        FakeFolder otherFolder{FileInfo{}};
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto otherState = manager->addAccount(otherFolder.account());
+        const auto ownerState = manager->addAccount(fakeFolder.account());
+        const auto removeAccounts = qScopeGuard([&] {
+            manager->removeAccountState(ownerState);
+            manager->removeAccountState(otherState);
+        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+        const auto accountUrl = fakeFolder.account()->url();
+        QCOMPARE(otherFolder.account()->url(), accountUrl);
+
+        fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            if (request.url().path().endsWith(u"/core/preview"_s)) {
+                previewUrl = request.url();
+            }
+            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+        });
+        Systray::instance()->createFileActivityDialog(fakeFolder.localPath() + reportPath);
+        QTRY_VERIFY(!previewUrl.isEmpty());
+        QCOMPARE(previewUrl.host(), accountUrl.host());
+        QCOMPARE(previewUrl.path(), accountUrl.path() + u"/index.php/core/preview"_s);
+        const auto query = QUrlQuery(previewUrl);
+        QCOMPARE(query.queryItemValue(u"fileId"_s), u"42"_s);
+        QCOMPARE(query.queryItemValue(u"x"_s), u"256"_s);
+        QCOMPARE(query.queryItemValue(u"y"_s), u"256"_s);
+        QCOMPARE(query.queryItemValue(u"a"_s), u"true"_s);
+    }
+
+    void thumbnailUrlIsEmptyAfterTheFolderWasRemoved()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(fakeFolder.localPath() + reportPath);
+        QVERIFY(!fileDetails.thumbnailUrl().isEmpty());
+
+        FolderMan::instance()->unloadAndDeleteAllFolders();
+        QVERIFY(fileDetails.thumbnailUrl().isEmpty());
+    }
+
+    void thumbnailUrlIsEmptyWithoutServerPreview()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, u"Documents"_s, ItemTypeDirectory));
+        fakeFolder.localModifier().insert(u"Documents/unsynced.txt"_s);
+
+        FileDetails folderDetails;
+        folderDetails.setLocalPath(fakeFolder.localPath() + u"Documents"_s);
+        QVERIFY(folderDetails.thumbnailUrl().isEmpty());
+        QVERIFY(!folderDetails.iconUrl().isEmpty());
+
+        FileDetails unsyncedFileDetails;
+        unsyncedFileDetails.setLocalPath(fakeFolder.localPath() + u"Documents/unsynced.txt"_s);
+        QVERIFY(unsyncedFileDetails.thumbnailUrl().isEmpty());
+        QVERIFY(!unsyncedFileDetails.iconUrl().isEmpty());
+    }
+
+    void syncStatusFollowsTheFileStatusTracker()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        const auto folder = addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile);
+        QVERIFY(folder);
+
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(localPath);
+        QCOMPARE(fileDetails.syncStatusString(), u"Synced"_s);
+
+        QSignalSpy syncStatusChangedSpy(&fileDetails, &FileDetails::syncStatusChanged);
+        auto &fileStatusTracker = folder->syncEngine().syncFileStatusTracker();
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(fakeFolder.localPath() + u"Documents"_s, SyncFileStatus(SyncFileStatus::StatusSync));
+        QCOMPARE(syncStatusChangedSpy.count(), 0);
+        QCOMPARE(fileDetails.syncStatusString(), u"Synced"_s);
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusSync));
+        QCOMPARE(syncStatusChangedSpy.count(), 1);
+        QCOMPARE(fileDetails.syncStatusString(), u"Syncing"_s);
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusError));
+        QCOMPARE(syncStatusChangedSpy.count(), 2);
+        QCOMPARE(fileDetails.syncStatusString(), u"Sync error"_s);
+
+        Q_EMIT fileStatusTracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusNone));
+        QCOMPARE(syncStatusChangedSpy.count(), 3);
+        QVERIFY(fileDetails.syncStatusString().isEmpty());
+    }
+
+    void viewSwitchShowsActivityAndSharing()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
+        Systray::instance()->createFileActivityDialog(localPath);
+        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        QVERIFY(fileDetailsWindow);
+
+        const auto contentItem = fileDetailsWindow->contentItem();
+        const auto swipeView = findItem(contentItem, u"fileDetailsSwipeView"_s);
+        const auto activityTab = findItem(contentItem, u"fileDetailsActivityTab"_s);
+        const auto sharingTab = findItem(contentItem, u"fileDetailsSharingTab"_s);
+        QVERIFY(swipeView);
+        QVERIFY(activityTab);
+        QVERIFY(sharingTab);
+
+        QCOMPARE(activityTab->property("text").toString(), u"Activity"_s);
+        QCOMPARE(sharingTab->property("text").toString(), u"Sharing"_s);
+        QVERIFY(sharingTab->property("visible").toBool());
+
+        QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
+        QVERIFY(activityTab->property("checked").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(sharingTab, "clicked"));
+        QCOMPARE(swipeView->property("currentIndex").toInt(), 1);
+        QVERIFY(sharingTab->property("checked").toBool());
+        QVERIFY(!activityTab->property("checked").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(activityTab, "clicked"));
+        QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
+        QVERIFY(activityTab->property("checked").toBool());
+        QVERIFY(!sharingTab->property("checked").toBool());
+    }
+
+    void headerFallsBackToFileIconAndFollowsPalette()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
+
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
+        Systray::instance()->createFileActivityDialog(localPath);
+        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        QVERIFY(fileDetailsWindow);
+
+        FileDetails fileDetails;
+        fileDetails.setLocalPath(localPath);
+
+        const auto contentItem = fileDetailsWindow->contentItem();
+        const auto thumbnailImage = findItem(contentItem, u"fileDetailsThumbnailImage"_s);
+        const auto iconImage = findItem(contentItem, u"fileDetailsIconImage"_s);
+        QVERIFY(thumbnailImage);
+        QVERIFY(iconImage);
+        QCOMPARE(thumbnailImage->property("source").toUrl().toString(), fileDetails.thumbnailUrl());
+        QCOMPARE(iconImage->property("source").toUrl().toString(), fileDetails.iconUrl());
+
+        // The server returns 404 for the preview.
+        QTRY_VERIFY(thumbnailImage->property("status").toInt() != imageLoadingStatus);
+        QCOMPARE(thumbnailImage->property("implicitWidth").toReal(), 0.0);
+        QVERIFY(iconImage->property("visible").toBool());
+        QVERIFY(!thumbnailImage->property("visible").toBool());
+
+        const auto page = findItem(contentItem, u"fileDetailsPage"_s);
+        QVERIFY(page);
+#ifdef Q_OS_MACOS
+        QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::ExpandedClientAreaHint));
+        QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::NoTitleBarBackgroundHint));
+        constexpr auto expectedBackgroundRole = QPalette::Window;
+#else
+        constexpr auto expectedBackgroundRole = QPalette::Base;
+#endif
+        QCOMPARE(page->property("backgroundColor").value<QColor>(), fileDetailsWindow->property("palette").value<QPalette>().color(expectedBackgroundRole));
+    }
+
+private:
+    QTemporaryDir _configDir;
+};
+
+QTEST_MAIN(TestFileDetailsWindow)
+#include "testfiledetailswindow.moc"

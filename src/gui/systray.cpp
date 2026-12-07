@@ -23,6 +23,7 @@
 
 #ifdef Q_OS_MACOS
 #include "foregroundbackground_interface.h"
+#include "nativetitlebar_mac.h"
 #endif
 
 #include <QCursor>
@@ -102,6 +103,18 @@ void configureMacOSExpandedQuickWindow(QQuickWindow *window)
 
     auto *dragHandle = new QuickWindowDragHandle(window);
     window->installEventFilter(dragHandle);
+}
+
+void configureSharingTitleBar(QQuickWindow *window)
+{
+    if (QGuiApplication::platformName() != "cocoa"_L1) {
+        return;
+    }
+    const auto applyStyle = [window] {
+        styleNativeTitleBar(window, /*hideTitleText=*/false);
+    };
+    QObject::connect(window, &QQuickWindow::colorChanged, window, applyStyle);
+    applyStyle();
 }
 #endif
 }
@@ -780,6 +793,7 @@ bool Systray::raiseFileDetailDialogs(QVector<QQuickWindow *> &dialogs, const QSt
         return false;
     }
 
+    auto raised = false;
     auto it = dialogs.begin();
     while (it != dialogs.end()) {
         const auto dialog = *it;
@@ -790,21 +804,19 @@ bool Systray::raiseFileDetailDialogs(QVector<QQuickWindow *> &dialogs, const QSt
             nullDialog = true;
         }
 
-        if (!nullDialog && (localPath.isEmpty() || dialog->property("localPath").toString() == localPath)) {
+        if (nullDialog) {
+            it = dialogs.erase(it);
+            continue;
+        }
+        if (localPath.isEmpty() || dialog->property("localPath").toString() == localPath) {
             dialog->show();
             dialog->raise();
             dialog->requestActivate();
-
-            ++it;
-            continue;
+            raised = true;
         }
-
-        it = dialogs.erase(it);
-        continue;
+        ++it;
     }
-
-    // If it is empty then we have raised no dialogs, so return false (and vice-versa)
-    return !dialogs.empty();
+    return raised;
 }
 
 bool Systray::opensUnifiedSharingDialog(const FileDetailsPage page, const bool unifiedSharingAvailable, const QString &fileId)
@@ -858,12 +870,20 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
                              << "because no server file ID was available; falling back to the existing file details view";
     }
 
-    const QVariantMap initialProperties{
-        {"accountState", QVariant::fromValue(folder->accountState())},
-        {"localPath", localPath},
-    };
+    showFileDetailsWindow(folder->accountState(), localPath, page);
+}
 
-    QQmlComponent fileDetailsDialog(trayEngine(), QStringLiteral("qrc:/qml/src/gui/filedetails/FileDetailsWindow.qml"));
+void Systray::showFileDetailsWindow(AccountState *const accountState, const QString &localPath, const FileDetailsPage page, const QVariantMap &providerItem)
+{
+    auto initialProperties = QVariantMap{
+        {u"accountState"_s, QVariant::fromValue(accountState)},
+        {u"localPath"_s, localPath},
+    };
+    if (!providerItem.isEmpty()) {
+        initialProperties.insert(u"providerItem"_s, providerItem);
+    }
+
+    QQmlComponent fileDetailsDialog(trayEngine(), u"qrc:/qml/src/gui/filedetails/FileDetailsWindow.qml"_s);
 
     if (!fileDetailsDialog.isError()) {
         const auto createdDialog = fileDetailsDialog.createWithInitialProperties(initialProperties);
@@ -874,10 +894,16 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
             return;
         }
 
+        if (!providerItem.isEmpty()) {
+            dialog->setProperty("providerSnapshot", providerItem);
+        }
         _fileDetailDialogs.append(dialog);
         Utility::rememberWindowGeometry(dialog, u"FileDetailsWindow"_s);
 
         dialog->show();
+#ifdef Q_OS_MACOS
+        configureSharingTitleBar(dialog);
+#endif
         dialog->raise();
         dialog->requestActivate();
         Q_EMIT showFileDetailsPage(localPath, page);
@@ -918,12 +944,11 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
 
     _unifiedSharingDialogs.append(dialog);
 
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(dialog);
-#endif
-
     Utility::rememberWindowGeometry(dialog, u"ShareDialog"_s);
     dialog->show();
+#ifdef Q_OS_MACOS
+    configureSharingTitleBar(dialog);
+#endif
     dialog->raise();
     dialog->requestActivate();
 }
@@ -948,6 +973,30 @@ void Systray::showFileActionsDialog(const QString &localPath)
 void Systray::slotShowFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)
 {
     createFileProviderFileActionsDialog(fileId, localPath, remoteItemPath, fileProviderDomainIdentifier);
+}
+
+void Systray::slotShowFileProviderLegacySharingDialog(const QVariantMap &item, const QString &domainIdentifier)
+{
+    const auto state = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+    const auto localPath = item.value(u"localPath"_s).toString();
+    const auto remotePath = item.value(u"remotePath"_s).toString();
+    if (!_trayEngine || !state || !state->account() || !state->account()->capabilities().shareAPI() || !QDir::isAbsolutePath(localPath)
+        || !remotePath.startsWith(u'/') || remotePath.size() < 2 || QDir::cleanPath(remotePath) != remotePath || item.value(u"fileId"_s).toLongLong() <= 0) {
+        qCWarning(lcSystray) << "Cannot open File Provider sharing for domain" << domainIdentifier;
+        return;
+    }
+    // A replacement at the same Finder path can have a different server identity.
+    for (const auto dialog : std::as_const(_fileDetailDialogs)) {
+        if (dialog && dialog->property("localPath").toString() == localPath
+            && (dialog->property("accountState").value<AccountState *>() != state.data() || dialog->property("providerSnapshot").toMap() != item)) {
+            dialog->close();
+        }
+    }
+    if (raiseFileDetailDialogs(_fileDetailDialogs, localPath)) {
+        Q_EMIT showFileDetailsPage(localPath, FileDetailsPage::Sharing);
+        return;
+    }
+    showFileDetailsWindow(state.data(), localPath, FileDetailsPage::Sharing, item);
 }
 
 void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier)

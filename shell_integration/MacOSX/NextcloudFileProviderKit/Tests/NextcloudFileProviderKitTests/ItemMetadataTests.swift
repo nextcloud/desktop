@@ -1,11 +1,99 @@
 //  SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
 import Testing
 
 struct ItemMetadataTests {
+    @Test(arguments: ["__fp/fs/docID(401817)", "42oc"])
+    func sharingResolvesFinderIdentifier(rawIdentifier: String) async throws {
+        let selection = NSFileProviderItemIdentifier(rawIdentifier)
+        let domain = NSFileProviderDomainIdentifier("test-domain")
+        let url = URL(fileURLWithPath: "/Cloud/Team/A & B")
+        let providerID = NSFileProviderItemIdentifier("42oc")
+        let (path, identifier) = try await selection.resolveForSharing(
+            in: domain,
+            visibleURL: { selected in
+                #expect(selected == selection)
+                return url
+            },
+            identifierForURL: { visibleURL in
+                #expect(visibleURL == url)
+                return (providerID, domain)
+            }
+        )
+        #expect(identifier == providerID)
+        #expect(path == url)
+    }
+
+    @Test
+    func sharingRejectsAnotherDomain() async {
+        let selection = NSFileProviderItemIdentifier("__fp/fs/docID(401817)")
+        do {
+            _ = try await selection.resolveForSharing(
+                in: NSFileProviderDomainIdentifier("first"),
+                visibleURL: { _ in URL(fileURLWithPath: "/Cloud/file") },
+                identifierForURL: { _ in (NSFileProviderItemIdentifier("42oc"), NSFileProviderDomainIdentifier("second")) }
+            )
+            Issue.record("Unexpectedly accepted an item from another domain")
+        } catch {
+            #expect((error as NSError).code == NSFileProviderError.noSuchItem.rawValue)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func finderSharingRoutesOnlyToTheRequestedDialog(directory: Bool) throws {
+        let account = Account(user: "sam", id: "sam", serverUrl: "https://example.com/cloud", password: "")
+        var metadata = SendableItemMetadata.rawRow(ocId: "42oc")
+        metadata.account = account.ncKitAccount
+        metadata.fileId = "42"
+        metadata.fileName = "A & B"
+        metadata.serverUrl = account.davFilesUrl + "/Team"
+        metadata.directory = directory
+        metadata.permissions = "R"
+        metadata.uploaded = true
+        metadata.downloaded = false
+        let app = SyncStatusCapturingAppProxy()
+
+        func route(unified: Bool) throws {
+            try FileProviderExtension.routeSharing(
+                metadata, account: account, localPath: "/Cloud/A & B",
+                domainIdentifier: "domain", unified: unified, app: app
+            )
+        }
+
+        try route(unified: true)
+        #expect(app.unifiedFileIds == ["42"])
+        #expect(app.legacyItems.isEmpty)
+        try route(unified: false)
+        let result = try #require(app.legacyItems.first)
+        #expect(result["remotePath"] == "/Team/A & B")
+        #expect(result["fileId"] == "42")
+        #expect(result["directory"] == String(directory))
+        #expect(result["status"] == "synced")
+        metadata.status = Status.uploadError.rawValue
+        try route(unified: false)
+        #expect(app.legacyItems.last?["status"] == "error")
+        metadata.e2eEncrypted = true
+        #expect(throws: CocoaError.self) { try route(unified: false) }
+        metadata.e2eEncrypted = false
+        metadata.fileId = "42oc"
+        #expect(throws: NSFileProviderError.self) { try route(unified: true) }
+        metadata.fileId = "42"
+        metadata.serverUrl = account.trashUrl
+        #expect(throws: CocoaError.self) { try route(unified: false) }
+        metadata.serverUrl = account.davFilesUrl
+        metadata.permissions = ""
+        #expect(throws: CocoaError.self) { try route(unified: true) }
+        metadata.permissions = "R"
+        metadata.account = "another-account"
+        #expect(throws: NSFileProviderError.self) { try route(unified: false) }
+        #expect(app.unifiedFileIds == ["42"])
+        #expect(app.legacyItems.count == 2)
+    }
+
     @Test(arguments: [false, true])
     func remoteMergePreservesLocalStateAcrossMoves(storedValue: Bool) {
         var existing = SendableItemMetadata.rawRow(ocId: "existing")
