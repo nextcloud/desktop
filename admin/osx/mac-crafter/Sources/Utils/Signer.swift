@@ -403,13 +403,22 @@ enum Signer: Signing {
     ///     - location: The top-level item to sign. Might be a bundle or file.
     ///     - codeSignIdentity: The common name of the certificate available in the keychain to use for signing.
     ///
-    static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?) async {
-        Log.info("Signing: \(location.path)")
-
+    ///
+    /// The `codesign` invocation for a component. Development identities ("Apple Development …")
+    /// get no `--timestamp`: a timestamp is only needed for notarization, and each one costs a
+    /// network round-trip to the timestamp server on every signing call.
+    ///
+    static func signCommand(for location: URL, codeSignIdentity: String, entitlements: URL?) -> String {
         var commandComponents = [
             "codesign",
-            "\"\(location.path)\"",
-            "--timestamp",
+            "\"\(location.path)\""
+        ]
+
+        if codeSignIdentity.starts(with: "Apple Development") == false {
+            commandComponents.append("--timestamp")
+        }
+
+        commandComponents += [
             "--verbose=4",
             "--force",
             "--options=runtime",
@@ -417,12 +426,17 @@ enum Signer: Signing {
         ]
 
         if let entitlements {
-            commandComponents.append(" --entitlements=\"\(entitlements.path)\"")
+            commandComponents.append("--entitlements=\"\(entitlements.path)\"")
         } else {
             commandComponents.append("--preserve-metadata=entitlements")
         }
 
-        let command = commandComponents.joined(separator: " ")
-        await shell(command)
+        return commandComponents.joined(separator: " ")
+    }
+
+    static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?) async {
+        Log.info("Signing: \(location.path)")
+
+        await shell(Self.signCommand(for: location, codeSignIdentity: codeSignIdentity, entitlements: entitlements))
     }
 }
