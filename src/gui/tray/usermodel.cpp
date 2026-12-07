@@ -790,12 +790,13 @@ void User::slotFileProviderItemExcludedFromSync(const QString &domainIdentifier,
     activity._id = -static_cast<int>(qHash(QStringLiteral("bundle-excluded:") + relativePath + fileName));
 
     _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
+    showDesktopNotification(activity._subject, reason, activity._id);
 
     if (!_expiredActivitiesCheckTimer.isActive()) {
         _expiredActivitiesCheckTimer.start(expiredActivitiesCheckIntervalMsecs);
     }
 
-    qCInfo(lcActivity) << "Surfaced bundle-exclusion in activity view for" << fileName << "in domain" << domainIdentifier;
+    qCInfo(lcActivity) << "Surfaced item exclusion in activity view and notification for" << fileName << "in domain" << domainIdentifier;
 }
 
 void User::slotFileProviderInsufficientQuotaForItem(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, qint64 fileBytes, qint64 availableBytes)
