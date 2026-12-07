@@ -260,7 +260,13 @@ public:
         reply.insert(u"role"_s, u"assistant"_s);
         reply.insert(u"content"_s, u"A long response.\n\n"_s.repeated(100));
         const auto generation = _client->lastChatMessagesGeneration;
-        _client->deliverChatMessages(generation, ocsResponse(QJsonArray{reply}));
+        auto history = QJsonArray{reply};
+        for (auto id = 2; id <= 40; ++id) {
+            auto question = message();
+            question.insert(u"id"_s, id);
+            history.append(question);
+        }
+        _client->deliverChatMessages(generation, ocsResponse(history));
         _client->deliverChatSessionCheck(generation, ocsResponse(QJsonObject{}));
     }
 

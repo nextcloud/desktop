@@ -23,7 +23,6 @@ Item {
     readonly property var displayedAttachments: root.assistantController.chatAttachments(root.messageText, root.attachments)
     readonly property bool isAssistantMessage: root.messageRole !== "user"
 
-    width: ListView.view ? ListView.view.width : 0
     implicitHeight: messageBubble.implicitHeight
 
     Rectangle {

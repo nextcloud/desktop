@@ -385,7 +385,17 @@ Item {
             compare(scrollbarPosition.x + scrollbar.width, list.width)
             compare(scrollbarPosition.y, list.topPadding)
             const inputPosition = input.mapToItem(window.contentItem, 0, 0)
-            viewport.positionViewAtBeginning()
+            tryCompare(viewport, "atYEnd", true)
+            viewport.contentY = 0
+            verify(waitForRendering(viewport))
+            const totalHeight = viewport.contentHeight
+            const thumbSize = scrollbar.size
+            for (const fraction of [0.5, 1, 0]) {
+                viewport.contentY = fraction * (totalHeight - viewport.height)
+                verify(waitForRendering(viewport))
+                compare(viewport.contentHeight, totalHeight)
+                compare(scrollbar.size, thumbSize)
+            }
             const start = viewport.contentY
             scrollbar.increase()
             tryVerify(() => viewport.contentY > start)
@@ -403,7 +413,8 @@ Item {
             tryVerify(() => viewport.contentHeight > viewport.height)
             verify(waitForRendering(viewport))
             list.forceLayout()
-            viewport.positionViewAtBeginning()
+            tryCompare(viewport, "atYEnd", true)
+            viewport.contentY = 0
             verify(waitForRendering(viewport))
             tryVerify(() => list.itemAtIndex(0) !== null)
             const message = findChild(list.itemAtIndex(0), "assistantMessageText")
