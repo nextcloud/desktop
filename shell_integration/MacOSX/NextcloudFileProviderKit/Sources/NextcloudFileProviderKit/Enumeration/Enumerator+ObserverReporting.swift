@@ -191,6 +191,8 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager
     ) {
+        let updated = dbManager.atStoredLocations(updated)
+
         // Per-item trace so a debug archive can reconstruct exactly which items each batch carried.
         for metadata in updated {
             logger.debug("Reporting updated item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
