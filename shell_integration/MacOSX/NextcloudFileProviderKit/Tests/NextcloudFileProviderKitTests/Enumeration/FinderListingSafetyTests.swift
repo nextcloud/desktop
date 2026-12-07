@@ -114,6 +114,40 @@ struct FinderListingSafetyTests {
         }
     }
 
+    @Test func anUnpagedListingReportsTheConflictCopyBeforeTheReplacementOfARefreshedRejectedEdit() async throws {
+        let folder = add("folder", "folder", to: root, directory: true)
+        let original = add("original", "document.txt", to: folder)
+        manager.addItemMetadata(folder.toItemMetadata(account: account))
+        var pending = original.toItemMetadata(account: account)
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        pending.downloaded = true
+        pending.uploaded = false
+        manager.addItemMetadata(pending)
+        try #require(manager.markReported([pending]))
+
+        let refreshed = await Enumerator.readServerUrl(
+            folder.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        try #require(refreshed.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.identifier))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.uploaded)
+
+        folder.removeChild(original)
+        let replacement = add("replacement", original.name, to: folder)
+        let enumerator = try makeEnumerator(for: .init(folder.identifier))
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItems()
+
+        #expect(observer.page == nil)
+        #expect(observer.items.map(\.itemIdentifier.rawValue) == [original.identifier, replacement.identifier])
+        #expect(observer.items.map(\.filename) == ["document (conflicted copy).txt", replacement.name])
+    }
+
     @Test func aLocalConflictCopyPageExpiresAfterItsFolderMoves() async throws {
         let folder = add("folder", "folder", to: root, directory: true)
         let file = add("file", "document.txt", to: folder)
