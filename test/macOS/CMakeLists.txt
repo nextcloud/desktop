@@ -8,6 +8,8 @@ nextcloud_add_test(FinderSyncBrokerIdentity)
 nextcloud_add_test(FinderSyncPathNormalization)
 nextcloud_add_test(SystraySyncControlMacOS)
 nextcloud_add_test(MacSandboxUtility)
+# This test compares the login home directory with Qt's home path.
+set_property(TARGET MacSandboxUtilityTest PROPERTY TEST_LAUNCHER "")
 
 nextcloud_add_test(CocoaInitializerMacOS)
 nextcloud_add_test(MacQuitRequest)

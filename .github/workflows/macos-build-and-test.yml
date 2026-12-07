@@ -45,10 +45,6 @@ jobs:
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
 
-      - name: Install Homebrew dependencies
-        run: |
-          brew install homebrew/cask/inkscape
-
       - name: Download Craft directories
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -62,6 +58,7 @@ jobs:
 
       - name: Build nextcloud-client
         run: |
+          export CMAKE_TEST_LAUNCHER="/bin/sh;$PWD/.github/scripts/run-macos-test.sh"
           python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --options nextcloud-client.srcDir=${{ github.workspace }} --options nextcloud-client.buildFileProviderModule=${{ inputs.buildFileProviderModule }} nextcloud-client
 
       # tar keeps the symbolic links and executable permissions that a zipped artifact would lose
@@ -103,4 +100,4 @@ jobs:
       - name: Run tests
         run: |
           cd ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}/build/nextcloud-client/work/build
-          ctest --output-on-failure --output-junit testResult.xml
+          ctest --output-on-failure --output-junit testResult.xml --parallel 4

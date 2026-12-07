@@ -1868,20 +1868,20 @@ Această acțiune va opri orice sincronizare aflată în desfășurare.</transla
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="437"/>
-        <location filename="../src/gui/advancedsettings.cpp" line="420"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="424"/>
         <source>Create Debug Archive</source>
         <translation>Creează o arhivă de depanare</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="274"/>
-        <location filename="../src/gui/advancedsettings.cpp" line="234"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="238"/>
         <location filename="../src/gui/settingsdialog.cpp" line="188"/>
         <source>Advanced</source>
         <extracomment>Name of the Advanced settings feature.</extracomment>
         <translation>Avansat</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="428"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="432"/>
         <source>Zip Archives</source>
         <translation>Arhive ZIP</translation>
     </message>
@@ -1896,12 +1896,12 @@ Această acțiune va opri orice sincronizare aflată în desfășurare.</transla
         <translation>Locația selectată nu a putut fi accesată. Încearcă din nou sau alege altă locație.</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="441"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="445"/>
         <source>Debug Archive Created</source>
         <translation>Arhiva de depanare a fost creată</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="442"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="446"/>
         <source>Redact information deemed sensitive before sharing! Debug archive created at %1</source>
         <translation>Elimină informațiile sensibile înainte de a o partaja! Arhiva de depanare a fost creată la %1</translation>
     </message>
@@ -4349,12 +4349,12 @@ Revenirea la o versiune anterioară nu este posibilă imediat: trecerea de la st
 <context>
     <name>OCC::LogBrowser</name>
     <message>
-        <location filename="../src/gui/logbrowser.cpp" line="36"/>
+        <location filename="../src/gui/logbrowser.cpp" line="38"/>
         <source>Log Output</source>
         <translation>Jurnal</translation>
     </message>
     <message>
-        <location filename="../src/gui/logbrowser.cpp" line="42"/>
+        <location filename="../src/gui/logbrowser.cpp" line="44"/>
         <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
 Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
 If enabled, logs will be written to %1</source>
@@ -4363,7 +4363,7 @@ Deoarece fișierele jurnal pot deveni mari, clientul va începe unul nou la fiec
 Dacă este activat, jurnalele vor fi scrise în %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/logbrowser.cpp" line="56"/>
+        <location filename="../src/gui/logbrowser.cpp" line="58"/>
         <source>Enable logging to temporary folder</source>
         <translation>Activează jurnalizarea în dosarul temporar</translation>
     </message>
@@ -4375,7 +4375,13 @@ Note that using any logging command line options will override this setting.</so
 Folosirea oricărei opțiuni de jurnalizare din linia de comandă va suprascrie această setare.</translation>
     </message>
     <message>
-        <location filename="../src/gui/logbrowser.cpp" line="69"/>
+        <location filename="../src/gui/logbrowser.cpp" line="73"/>
+        <source>This setting persists across client restarts.
+A log file or directory specified on the command line overrides this setting.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="80"/>
         <source>Open folder</source>
         <translation>Deschide dosarul</translation>
     </message>
@@ -4383,15 +4389,14 @@ Folosirea oricărei opțiuni de jurnalizare din linia de comandă va suprascrie 
 <context>
     <name>OCC::Logger</name>
     <message>
-        <location filename="../src/libsync/logger.cpp" line="382"/>
-        <location filename="../src/libsync/logger.cpp" line="416"/>
+        <location filename="../src/libsync/logger.cpp" line="443"/>
         <source>Error</source>
         <translation>Eroare</translation>
     </message>
     <message>
-        <location filename="../src/libsync/logger.cpp" line="383"/>
-        <location filename="../src/libsync/logger.cpp" line="417"/>
+        <location filename="../src/libsync/logger.cpp" line="440"/>
         <source>&lt;nobr&gt;File &quot;%1&quot;&lt;br/&gt;cannot be opened for writing.&lt;br/&gt;&lt;br/&gt;The log output &lt;b&gt;cannot&lt;/b&gt; be saved!&lt;/nobr&gt;</source>
+        <extracomment>%1 is the path of the log file the client could not open.</extracomment>
         <translation>&lt;nobr&gt;Fișierul &quot;%1&quot;&lt;br/&gt;nu poate fi deschis pentru scriere. &lt;br/&gt;&lt;br/&gt;Jurnalul &lt;b&gt;nu poate&lt;/b&gt; fi salvat!&lt;/nobr&gt;</translation>
     </message>
 </context>
@@ -4674,6 +4679,11 @@ Folosirea oricărei opțiuni de jurnalizare din linia de comandă va suprascrie 
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
+        <source>The filesystem for %1 does not support extended attributes.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support xattributes.</source>
         <translation>Sistemul de fișiere pentru %1 nu acceptă atribute extinse (xattr).</translation>
     </message>
@@ -4731,215 +4741,215 @@ Folosirea oricărei opțiuni de jurnalizare din linia de comandă va suprascrie 
         <translation>Linkurile simbolice nu sunt acceptate la sincronizare.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="412"/>
+        <location filename="../src/libsync/discovery.cpp" line="417"/>
         <source>File is locked by another application.</source>
         <translation>Fișierul este blocat de altă aplicație.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="415"/>
+        <location filename="../src/libsync/discovery.cpp" line="420"/>
         <source>File is listed on the ignore list.</source>
         <translation>Fișierul se află pe lista de ignorare.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="419"/>
+        <location filename="../src/libsync/discovery.cpp" line="424"/>
         <source>File names ending with a period are not supported on this file system.</source>
         <translation>Numele de fișiere care se termină cu punct nu sunt acceptate pe acest sistem de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="431"/>
+        <location filename="../src/libsync/discovery.cpp" line="436"/>
         <source>Folder names containing the character &quot;%1&quot; are not supported on this file system.</source>
         <comment>%1: the invalid character</comment>
         <translation>Numele de dosare care conțin caracterul „%1” nu sunt acceptate pe acest sistem de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="432"/>
+        <location filename="../src/libsync/discovery.cpp" line="437"/>
         <source>File names containing the character &quot;%1&quot; are not supported on this file system.</source>
         <comment>%1: the invalid character</comment>
         <translation>Numele de fișiere care conțin caracterul „%1” nu sunt acceptate pe acest sistem de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="435"/>
+        <location filename="../src/libsync/discovery.cpp" line="440"/>
         <source>Folder name contains at least one invalid character</source>
         <translation>Numele dosarului conține cel puțin un caracter nepermis</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="436"/>
+        <location filename="../src/libsync/discovery.cpp" line="441"/>
         <source>File name contains at least one invalid character</source>
         <translation>Numele fișierului conține cel puțin un caracter nepermis</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="439"/>
+        <location filename="../src/libsync/discovery.cpp" line="444"/>
         <source>Folder name is a reserved name on this file system.</source>
         <translation>Numele dosarului este un nume rezervat pe acest sistem de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="440"/>
+        <location filename="../src/libsync/discovery.cpp" line="445"/>
         <source>File name is a reserved name on this file system.</source>
         <translation>Numele fișierului este un nume rezervat pe acest sistem de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="446"/>
+        <location filename="../src/libsync/discovery.cpp" line="451"/>
         <source>Filename contains trailing spaces.</source>
         <translation>Numele fișierului conține spații la sfârșit.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="449"/>
-        <location filename="../src/libsync/discovery.cpp" line="456"/>
-        <location filename="../src/libsync/discovery.cpp" line="463"/>
-        <location filename="../src/libsync/discovery.cpp" line="505"/>
+        <location filename="../src/libsync/discovery.cpp" line="454"/>
+        <location filename="../src/libsync/discovery.cpp" line="461"/>
+        <location filename="../src/libsync/discovery.cpp" line="468"/>
+        <location filename="../src/libsync/discovery.cpp" line="510"/>
         <source>Cannot be renamed or uploaded.</source>
         <translation>Nu poate fi redenumit sau încărcat.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="453"/>
+        <location filename="../src/libsync/discovery.cpp" line="458"/>
         <source>Filename contains leading spaces.</source>
         <translation>Numele fișierului conține spații la început.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="460"/>
+        <location filename="../src/libsync/discovery.cpp" line="465"/>
         <source>Filename contains leading and trailing spaces.</source>
         <translation>Numele fișierului conține spații la început și la sfârșit.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="467"/>
+        <location filename="../src/libsync/discovery.cpp" line="472"/>
         <source>Filename is too long.</source>
         <translation>Numele fișierului este prea lung.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="471"/>
+        <location filename="../src/libsync/discovery.cpp" line="476"/>
         <source>File/Folder is ignored because it&apos;s hidden.</source>
         <translation>Fișierul/dosarul este ignorat deoarece este ascuns.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="474"/>
+        <location filename="../src/libsync/discovery.cpp" line="479"/>
         <source>Stat failed.</source>
         <translation>Interogarea stat a eșuat.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="477"/>
+        <location filename="../src/libsync/discovery.cpp" line="482"/>
         <source>Conflict: Server version downloaded, local copy renamed and not uploaded.</source>
         <translation>Conflict: versiunea de pe server a fost descărcată, copia locală a fost redenumită și nu a fost încărcată.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="481"/>
+        <location filename="../src/libsync/discovery.cpp" line="486"/>
         <source>Case Clash Conflict: Server file downloaded and renamed to avoid clash.</source>
         <translation>Conflict de majuscule/minuscule: fișierul de pe server a fost descărcat și redenumit pentru a evita conflictul.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="485"/>
+        <location filename="../src/libsync/discovery.cpp" line="490"/>
         <source>The filename cannot be encoded on your file system.</source>
         <translation>Numele fișierului nu poate fi codificat pe sistemul tău de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
+        <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is blacklisted on the server.</source>
         <translation>Numele fișierului este pe lista de blocare a serverului.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="491"/>
+        <location filename="../src/libsync/discovery.cpp" line="496"/>
         <source>Reason: the entire filename is forbidden.</source>
         <translation>Motiv: întregul nume de fișier este interzis.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="494"/>
+        <location filename="../src/libsync/discovery.cpp" line="499"/>
         <source>Reason: the filename has a forbidden base name (filename start).</source>
         <translation>Motiv: numele fișierului are un nume de bază interzis (începutul numelui).</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="497"/>
+        <location filename="../src/libsync/discovery.cpp" line="502"/>
         <source>Reason: the file has a forbidden extension (.%1).</source>
         <translation>Motiv: fișierul are o extensie interzisă (.%1).</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="500"/>
+        <location filename="../src/libsync/discovery.cpp" line="505"/>
         <source>Reason: the filename contains a forbidden character (%1).</source>
         <translation>Motiv: numele fișierului conține un caracter interzis (%1).</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="656"/>
+        <location filename="../src/libsync/discovery.cpp" line="661"/>
         <source>File has extension reserved for virtual files.</source>
         <translation>Fișierul are o extensie rezervată pentru fișierele virtuale.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="859"/>
+        <location filename="../src/libsync/discovery.cpp" line="864"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Dosarul nu este accesibil pe server.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="860"/>
+        <location filename="../src/libsync/discovery.cpp" line="865"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Fișierul nu este accesibil pe server.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1321"/>
+        <location filename="../src/libsync/discovery.cpp" line="1326"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>Nu se poate sincroniza din cauza unei ore de modificare nevalide</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1337"/>
+        <location filename="../src/libsync/discovery.cpp" line="1342"/>
         <source>Upload of %1 exceeds %2 of space left in personal files.</source>
         <translation>Încărcarea %1 depășește spațiul de %2 rămas în fișierele personale.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1340"/>
+        <location filename="../src/libsync/discovery.cpp" line="1345"/>
         <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
         <translation>Încărcarea %1 depășește spațiul de %2 rămas în dosarul %3.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1356"/>
+        <location filename="../src/libsync/discovery.cpp" line="1361"/>
         <source>Could not upload file, because it is open in &quot;%1&quot;.</source>
         <translation>Fișierul nu a putut fi încărcat deoarece este deschis în „%1”.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1392"/>
+        <location filename="../src/libsync/discovery.cpp" line="1397"/>
         <source>Could not read local file. It will be checked again on a later sync.</source>
         <translation>Fișierul local nu a putut fi citit. Va fi verificat din nou la o sincronizare ulterioară.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1421"/>
+        <location filename="../src/libsync/discovery.cpp" line="1426"/>
         <source>Error while deleting file record %1 from the database</source>
         <translation>Eroare la ștergerea înregistrării fișierului %1 din baza de date</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1730"/>
-        <location filename="../src/libsync/discovery.cpp" line="2253"/>
+        <location filename="../src/libsync/discovery.cpp" line="1735"/>
+        <location filename="../src/libsync/discovery.cpp" line="2250"/>
         <source>Moved to invalid target, restoring</source>
         <translation>Mutat într-o destinație nevalidă, se restaurează</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2100"/>
+        <location filename="../src/libsync/discovery.cpp" line="2101"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
         <translation>Elementul criptat nu poate fi modificat deoarece certificatul selectat nu este valid.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
+        <location filename="../src/libsync/discovery.cpp" line="2167"/>
         <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
         <translation>Ignorat din cauza listei de blocare „Alege ce să sincronizezi”</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2204"/>
+        <location filename="../src/libsync/discovery.cpp" line="2201"/>
         <source>Not allowed because you don&apos;t have permission to add subfolders to that folder</source>
         <translation>Nepermis deoarece nu ai permisiunea de a adăuga subdosare în acel dosar</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2213"/>
+        <location filename="../src/libsync/discovery.cpp" line="2210"/>
         <source>Not allowed because you don&apos;t have permission to add files in that folder</source>
         <translation>Nepermis deoarece nu ai permisiunea de a adăuga fișiere în acel dosar</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2230"/>
+        <location filename="../src/libsync/discovery.cpp" line="2227"/>
         <source>Not allowed to upload this file because it is read-only on the server, restoring</source>
         <translation>Nu este permisă încărcarea acestui fișier deoarece este doar pentru citire pe server; se restaurează</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2267"/>
+        <location filename="../src/libsync/discovery.cpp" line="2264"/>
         <source>Not allowed to remove, restoring</source>
         <translation>Eliminarea nu este permisă; se restaurează</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2440"/>
+        <location filename="../src/libsync/discovery.cpp" line="2437"/>
         <source>Error while reading the database</source>
         <translation>Eroare la citirea bazei de date</translation>
     </message>
@@ -5510,15 +5520,15 @@ Folosirea oricărei opțiuni de jurnalizare din linia de comandă va suprascrie 
         <translation>General</translation>
     </message>
     <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="186"/>
-        <source>Advanced</source>
-        <translation>Avansat</translation>
-    </message>
-    <message>
         <location filename="../src/gui/settingsdialog.cpp" line="190"/>
         <source>Info</source>
         <extracomment>Name of the Info settings page.</extracomment>
         <translation>Informații</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/settingsdialog.cpp" line="186"/>
+        <source>Advanced</source>
+        <translation>Avansat</translation>
     </message>
     <message>
         <location filename="../src/gui/settingsdialog.cpp" line="383"/>
@@ -7071,14 +7081,14 @@ Serverul a răspuns cu eroarea: %2</translation>
         <translation>Dosar nou</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="148"/>
-        <location filename="../src/gui/advancedsettings.cpp" line="195"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="152"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="199"/>
         <source>Failed to create debug archive</source>
         <translation>Crearea arhivei de depanare a eșuat</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="149"/>
-        <location filename="../src/gui/advancedsettings.cpp" line="196"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="153"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="200"/>
         <source>Could not create debug archive in selected location!</source>
         <translation>Arhiva de depanare nu a putut fi creată în locația selectată!</translation>
     </message>
@@ -7639,6 +7649,12 @@ Serverul a răspuns cu eroarea: %2</translation>
         <source>New share</source>
         <extracomment>&quot;Share&quot; is a noun referring to a newly created share.</extracomment>
         <translation>Partajare nouă</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
+        <source>Link copied to clipboard</source>
+        <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>

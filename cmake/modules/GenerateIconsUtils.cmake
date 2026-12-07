@@ -5,56 +5,44 @@
 # list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
 include(ECMAddAppIcon)
 
-find_program(SVG_CONVERTER
-  NAMES inkscape inkscape.exe rsvg-convert
-  REQUIRED
-  HINTS "C:\\Program Files\\Inkscape\\bin" "/usr/bin" ENV SVG_CONVERTER_DIR)
-# REQUIRED keyword is only supported on CMake 3.18 and above
-if (NOT SVG_CONVERTER)
-  message(FATAL_ERROR "Could not find a suitable svg converter. Set SVG_CONVERTER_DIR to the path of either the inkscape or rsvg-convert executable.")
-endif()
+# Adds a build step that renders <svg_path> to the square PNG file <png_path> of <size> pixels.
+# A brand may provide a PNG file with the file name of <png_path> next to the SVG file, or in the optional directory
+# <provided_dir>, which is then copied instead.
+function(add_png_from_svg svg_path size png_path)
+  get_filename_component(png_dir "${png_path}" DIRECTORY)
+  get_filename_component(png_name "${png_path}" NAME)
+  get_filename_component(provided_dir "${svg_path}" DIRECTORY)
 
-function(generate_sized_png_from_svg icon_path size)
-  set(options)
-  set(oneValueArgs OUTPUT_ICON_NAME OUTPUT_ICON_FULL_NAME_WLE OUTPUT_ICON_PATH)
-  set(multiValueArgs)
+  if (ARGC GREATER 3)
+    set(provided_dir "${ARGV3}")
+  endif()
 
-  cmake_parse_arguments(ARG "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+  set(provided_png "${provided_dir}/${png_name}")
 
-  get_filename_component(icon_name_dir ${icon_path} DIRECTORY)
-  get_filename_component(icon_name_wle ${icon_path} NAME_WLE)
-
-  if (ARG_OUTPUT_ICON_NAME)
-    set(icon_name_wle ${ARG_OUTPUT_ICON_NAME})
-  endif ()
-
-  if (ARG_OUTPUT_ICON_PATH)
-    set(icon_name_dir ${ARG_OUTPUT_ICON_PATH})
-  endif ()
-
-  set(output_icon_full_name_wle "${size}-${icon_name_wle}")
-
-  if (ARG_OUTPUT_ICON_FULL_NAME_WLE)
-    set(output_icon_full_name_wle ${ARG_OUTPUT_ICON_FULL_NAME_WLE})
-  endif ()
-
-  if (EXISTS "${icon_name_dir}/${output_icon_full_name_wle}.png")
+  if (EXISTS "${provided_png}")
+    add_custom_command(OUTPUT "${png_path}"
+      COMMAND "${CMAKE_COMMAND}" -E copy "${provided_png}" "${png_path}"
+      DEPENDS "${provided_png}"
+      VERBATIM)
     return()
   endif()
 
-  set(icon_output_name "${output_icon_full_name_wle}.png")
-  message(STATUS "Generate ${icon_output_name}")
-  execute_process(COMMAND
-    "${SVG_CONVERTER}" -w ${size} -h ${size} "${icon_path}" -o "${icon_output_name}"
-    WORKING_DIRECTORY "${icon_name_dir}"
-    RESULT_VARIABLE
-    SVG_CONVERTER_SIDEBAR_ERROR
-    OUTPUT_QUIET
-    ERROR_QUIET)
+  set(svg_to_png_command $<TARGET_FILE:svgtopng>)
 
-  if (SVG_CONVERTER_SIDEBAR_ERROR)
-    message(FATAL_ERROR
-      "${SVG_CONVERTER} could not generate icon: ${SVG_CONVERTER_SIDEBAR_ERROR}")
-  else()
+  if (CMAKE_CROSSCOMPILING)
+    # Empty unless the cross build runs the tool through an emulator.
+    set(svg_to_png_command ${CMAKE_CROSSCOMPILING_EMULATOR} ${svg_to_png_command})
   endif()
+
+  if (CMAKE_HOST_WIN32)
+    # Windows has no run path: the tool finds the Qt libraries through PATH only.
+    set(svg_to_png_command "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" ${svg_to_png_command})
+  endif()
+
+  # Makefile generators do not create the directory of an output file.
+  add_custom_command(OUTPUT "${png_path}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${png_dir}"
+    COMMAND ${svg_to_png_command} ${size} "${svg_path}" "${png_path}"
+    DEPENDS "${svg_path}" svgtopng
+    VERBATIM)
 endfunction()

@@ -99,19 +99,6 @@ jobs:
             ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
           key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
 
-      #- name: Cache Install inkscape
-      #  id: cache-install-inkscape
-      #  uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      #  with:
-      #    path: C:\Program Files\inkscape
-      #    key: ${{ runner.os }}-cache-install-inkscape
-
-      - name: Install inkscape
-      #  if: steps.cache-install-inkscape.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          choco install inkscape
-
       - name: Setup PATH
         shell: pwsh
         run: |
@@ -130,14 +117,21 @@ jobs:
       - name: Run tests
         shell: pwsh
         run: |
-          function runTests() {
-              $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
+          $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
+          Set-Location -LiteralPath $buildFolder
 
-              cd $buildFolder
+          # Keep suites that share Windows settings, named pipes, or CFAPI registrations in the serial group.
+          $parallelTests = '^(AsyncOpTest|ChunkingNgTest|DatabaseErrorTest|PushNotificationsTest)$'
+          $testOptions = @('--output-on-failure', '--no-tests=error', '--timeout', '300')
+          $PSNativeCommandUseErrorActionPreference = $false
 
-              $binFolder = "$buildFolder\bin"
+          & ctest @testOptions --parallel 4 -R $parallelTests
+          $parallelExitCode = $LASTEXITCODE
 
-              & ctest --output-on-failure --timeout 300
+          & ctest @testOptions --parallel 1 -E $parallelTests
+          $serialExitCode = $LASTEXITCODE
+
+          if ($parallelExitCode -ne 0) {
+              exit $parallelExitCode
           }
-          
-          runTests
+          exit $serialExitCode

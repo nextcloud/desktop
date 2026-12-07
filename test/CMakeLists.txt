@@ -10,7 +10,7 @@ set(CMAKE_AUTOMOC TRUE)
 
 find_package(Qt${QT_VERSION_MAJOR}Core5Compat ${REQUIRED_QT_VERSION} CONFIG QUIET)
 find_package(Qt${QT_VERSION_MAJOR} OPTIONAL_COMPONENTS HttpServer CONFIG QUIET)
-find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS QuickTest)
+find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS QuickTest Svg)
 
 add_library(testutils
   STATIC
@@ -121,6 +121,16 @@ nextcloud_add_test(IconUtils)
 nextcloud_add_test(CustomStateIcons)
 target_compile_definitions(CustomStateIconsTest PRIVATE NEXTCLOUD_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(CustomStateIconsTest PRIVATE Qt::Gui)
+nextcloud_add_test(IconRasterization)
+target_compile_definitions(IconRasterizationTest PRIVATE NEXTCLOUD_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(IconRasterizationTest PRIVATE Qt::Gui Qt::Svg)
+nextcloud_add_test(SvgToPng)
+target_compile_definitions(SvgToPngTest PRIVATE SVGTOPNG_EXECUTABLE="$<TARGET_FILE:svgtopng>")
+add_dependencies(SvgToPngTest svgtopng)
+add_test(NAME AddPngFromSvgTest
+    COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/addpngfromsvg" "${CMAKE_CURRENT_BINARY_DIR}/addpngfromsvg"
+        --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options "-DNEXTCLOUD_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 nextcloud_add_test(NotificationSoundPlayer)
 nextcloud_add_test(SetUserStatusDialog)
 nextcloud_add_test(TrayAccountMenuPolicy)
@@ -205,6 +215,13 @@ add_test(NAME ActivitiesWindowQmlTest
         -import "${CMAKE_SOURCE_DIR}/theme"
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activitieswindow/tst_activitieswindow.qml"
 )
+if(APPLE)
+    # Native window activation uses the runner's shared desktop.
+    set_tests_properties(ActivitiesWindowQmlTest PROPERTIES RUN_SERIAL TRUE)
+    if(TEST WindowShortcutFilterTest)
+        set_tests_properties(WindowShortcutFilterTest PROPERTIES RUN_SERIAL TRUE)
+    endif()
+endif()
 add_test(NAME ActivityFileMenuQmlTest
     COMMAND Qt6::qmltestrunner
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activityfilemenu/testactivityfilemenu.qml"
@@ -316,6 +333,7 @@ if(NOT BUILD_FILE_PROVIDER_MODULE)
     nextcloud_add_test(AccountSettings)
 endif()
 
+nextcloud_add_test(NetworkInformation)
 nextcloud_add_test(NetworkSettings)
 nextcloud_add_test(UpdateChannel)
 nextcloud_add_test(FileActionsModel)
