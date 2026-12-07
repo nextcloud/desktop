@@ -32,6 +32,8 @@ public class MockRemoteItem: Equatable {
     public var versionIdentifierAsListedByParent: String?
     /// The mount type the server reports, `""` for the user's own storage.
     public var mountType = ""
+    /// The content type the server lists, if it differs from the default of the item's kind.
+    public var contentType: String?
     public var size: Int64 {
         Int64(data?.count ?? 0)
     }
@@ -200,6 +202,7 @@ public class MockRemoteItem: Equatable {
         file.directory = isRoot ? false : directory
         file.permissions = asListedByParent ? permissionsAsListedByParent ?? permissions : permissions
         file.mountType = mountType
+        file.contentType = contentType ?? file.contentType
         file.etag = asListedByParent ? versionIdentifierAsListedByParent ?? versionIdentifier : versionIdentifier
         file.ocId = identifier
         file.fileId = identifier.replacingOccurrences(of: trashedItemIdSuffix, with: "")
@@ -249,7 +252,7 @@ public class MockRemoteItem: Equatable {
             ocId: identifier,
             account: account.ncKitAccount,
             classFile: directory ? NKTypeClassFile.directory.rawValue : "",
-            contentType: directory ? UTType.folder.identifier : "",
+            contentType: contentType ?? (directory ? UTType.folder.identifier : ""),
             creationDate: creationDate, // Use provided or fallback to default
             date: modificationDate, // Use provided or fallback to default
             directory: directory,

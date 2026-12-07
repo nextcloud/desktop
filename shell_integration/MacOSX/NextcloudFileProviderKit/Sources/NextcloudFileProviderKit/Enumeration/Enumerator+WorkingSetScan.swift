@@ -417,7 +417,8 @@ extension Enumerator {
             (state.coveredBefore[$0.element.ocId] ?? 0, $0.offset) < (state.coveredBefore[$1.element.ocId] ?? 0, $1.offset)
         }.map(\.element)
 
-        for child in children where child.directory && !isLockFileName(child.fileName) {
+        // A package changes as a whole in this listing, and what lies inside it is no item of the system, so the scan does not look into it.
+        for child in children where child.directory && !isLockFileName(child.fileName) && !dbManager.isPackage(child) {
             let childPath = child.remotePath()
             let canonicalChildPath = childPath.precomposedStringWithCanonicalMapping
             let remoteState = FilesDatabaseManager.scanRemoteState(of: child)

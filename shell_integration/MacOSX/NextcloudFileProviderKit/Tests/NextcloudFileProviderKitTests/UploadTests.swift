@@ -18,10 +18,12 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         setUpDatabase(Self.dbManager)
     }
 
+    /// - Parameter stagedFileSize: The size the upload area reports for `.file` of an existing staging folder, the sum of its chunks.
     private func makeChunkUploadHTTP(
         observeStoppingChunk: String? = nil,
         observeUploadFolderLookup: Bool = false,
-        destinationLookupStatus: Int? = nil
+        destinationLookupStatus: Int? = nil,
+        stagedFileSize: Int64? = nil
     ) throws -> (
         account: Account,
         kit: NextcloudKit,
@@ -64,10 +66,15 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
 
                 let respondsToUploadFolder = !observeUploadFolderLookup && path.hasPrefix("/remote.php/dav/uploads/")
                 if path == parentPath || respondsToUploadFolder {
+                    let prop = if let stagedFileSize, path.hasSuffix("/.file") {
+                        "<d:resourcetype/><d:getcontentlength>\(stagedFileSize)</d:getcontentlength>"
+                    } else {
+                        "<d:resourcetype><d:collection/></d:resourcetype><d:quota-available-bytes>1024</d:quota-available-bytes>"
+                    }
                     let listing = """
                     <d:multistatus xmlns:d="DAV:">
                       <d:response><d:href>\(path)/</d:href><d:propstat>
-                        <d:prop><d:resourcetype><d:collection/></d:resourcetype><d:quota-available-bytes>1024</d:quota-available-bytes></d:prop>
+                        <d:prop>\(prop)</d:prop>
                         <d:status>HTTP/1.1 200 OK</d:status>
                       </d:propstat></d:response>
                     </d:multistatus>
@@ -103,6 +110,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         modificationDate: Date,
         creatingNewFile: Bool = false,
         progress: Progress = .init(),
+        options: NKRequestOptions = .init(queue: .global(qos: .utility)),
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in }
     ) -> Task<(
         ocId: String?,
@@ -124,6 +132,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
                 dbManager: dbManager,
                 progress: progress,
                 modificationDate: modificationDate,
+                options: options,
                 creatingNewFile: creatingNewFile,
                 log: FileProviderLogMock(),
                 taskHandler: taskHandler
@@ -1248,6 +1257,227 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(
             Int(lastUploadedChunk.size), data.count - ((lastUploadedChunkNameInt - 1) * chunkSize)
         )
+    }
+
+    /// Runs a chunked upload with `header` as its only custom header, and returns the chunk and assembly requests after answering the assembly with `moveStatus`.
+    private func chunkedUploadRequests(withHeader header: [String: String], moveStatus: Int) async throws -> (chunks: [URLRequest], move: URLRequest, destination: URL, result: NKError) {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP(destinationLookupStatus: 404)
+        defer { cleanup() }
+        let data = Data(repeating: 1, count: 8)
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try data.write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let itemIdentifier = UUID().uuidString
+        let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let uploadId = chunkUploadIdentifier(forItemWithIdentifier: itemIdentifier, fileSize: Int64(data.count), modificationDate: modificationDate)
+        defer { try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId) }
+        let destination = try XCTUnwrap(URL(string: account.davFilesUrl + "/file.txt"))
+        let upload = startChunkUpload(
+            fileURL: fileURL,
+            destination: destination,
+            kit: kit,
+            account: account,
+            itemIdentifier: itemIdentifier,
+            modificationDate: modificationDate,
+            options: NKRequestOptions(customHeader: header, queue: .global(qos: .utility))
+        )
+        defer { upload.cancel() }
+
+        var chunks: [URLRequest] = []
+
+        for name in ["1", "2", "3"] {
+            let chunk = try await nextUploadRequest(from: requests, method: "PUT", name: name)
+            chunks.append(chunk.request)
+            chunk.respond(status: 201)
+        }
+
+        let move = try await nextUploadRequest(from: requests, method: "MOVE", name: ".file")
+        move.respond(status: moveStatus)
+        let result = try await testTaskValue(of: upload)
+        return (chunks, move.request, destination, result.failure?.underlyingError ?? .success)
+    }
+
+    /// A chunked upload of a new file refuses to replace an existing one through the assembly's `Overwrite: F`, and sends no `If-None-Match` with the chunks.
+    func testChunkedCreateDoesNotOverwrite() async throws {
+        let (chunks, move, _, result) = try await chunkedUploadRequests(withHeader: ["If-None-Match": "*"], moveStatus: 412)
+
+        for request in chunks + [move] {
+            XCTAssertNil(request.value(forHTTPHeaderField: "If-None-Match"))
+        }
+
+        XCTAssertEqual(move.value(forHTTPHeaderField: "Overwrite"), "F")
+        XCTAssertTrue(result.isPreconditionFailedError)
+    }
+
+    /// Stages a file with `header` as its only custom header and assembles it, answering the assembly with `moveStatus` and `moveHeaders`, and returns the requests and results.
+    private func stagedUploadRequests(withHeader header: [String: String], moveStatus: Int, moveHeaders: [String: String] = [:]) async throws -> (staging: [URLRequest], move: URLRequest, destination: URL, folder: String, staged: NKError, placed: (ocId: String?, etag: String?, error: NKError)) {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP()
+        defer { cleanup() }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data(repeating: 1, count: 8).write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let itemIdentifier = UUID().uuidString
+        let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let uploadId = chunkUploadIdentifier(forItemWithIdentifier: itemIdentifier, fileSize: 8, modificationDate: modificationDate, staged: true)
+        defer { try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId) }
+        let destination = try XCTUnwrap(URL(string: account.davFilesUrl + "/file.txt"))
+        let options = NKRequestOptions(customHeader: header, queue: .global(qos: .utility))
+        let dbManager = Self.dbManager
+        let staging = Task.detached { @Sendable in
+            await NextcloudFileProviderKit.stageUpload(fileLocatedAt: fileURL.path, toRemotePath: destination.absoluteString, usingRemoteInterface: kit, withAccount: account, inChunksSized: 3, forItemWithIdentifier: itemIdentifier, dbManager: dbManager, modificationDate: modificationDate, options: options, log: FileProviderLogMock())
+        }
+        defer { staging.cancel() }
+
+        let folder = try await nextUploadRequest(from: requests, method: "MKCOL", name: uploadId)
+        folder.respond(status: 201)
+        var stagingRequests = [folder.request]
+
+        for name in ["1", "2", "3"] {
+            let chunk = try await nextUploadRequest(from: requests, method: "PUT", name: name)
+            stagingRequests.append(chunk.request)
+            chunk.respond(status: 201)
+        }
+
+        let staged = try await testTaskValue(of: staging)
+        XCTAssertEqual(staged.remoteChunkStoreFolderName, staged.error == .success ? uploadId : nil)
+
+        let assembly = Task.detached { @Sendable in
+            await kit.assembleChunkedUpload(remoteChunkStoreFolderName: uploadId, remotePath: destination.absoluteString, size: 8, creationDate: nil, modificationDate: modificationDate, account: account, options: options, taskHandler: { _ in })
+        }
+        defer { assembly.cancel() }
+
+        let move = try await nextUploadRequest(from: requests, method: "MOVE", name: ".file")
+        move.respond(status: moveStatus, headers: moveHeaders)
+        let placed = try await testTaskValue(of: assembly)
+        return (stagingRequests, move.request, destination, uploadId, staged.error, placed)
+    }
+
+    /// A staged overwrite sends its chunks to the upload area and checks the destination's etag with every request. Only the assembly names the destination and places the file, and its response gives the new identity.
+    func testStagedOverwriteChecksDestinationAndPlacesOnAssembly() async throws {
+        let (staging, move, destination, folder, staged, placed) = try await stagedUploadRequests(withHeader: ["If-Match": "\"etag-1\""], moveStatus: 204, moveHeaders: ["OC-ETag": "\"etag-2\"", "OC-FileId": "00000123ocid"])
+        let expectedIf = "<\(destination.absoluteString)> ([\"etag-1\"])"
+
+        XCTAssertEqual(staged, .success)
+        XCTAssertEqual(staging.first?.url?.path, "/remote.php/dav/uploads/id/" + folder)
+
+        for request in staging + [move] {
+            XCTAssertTrue(request.url?.path.hasPrefix("/remote.php/dav/uploads/id/" + folder) == true)
+            XCTAssertNil(request.value(forHTTPHeaderField: "If-Match"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If"), expectedIf)
+        }
+
+        // Staging names no destination, whose folder may not exist yet.
+        for request in staging {
+            XCTAssertNil(request.value(forHTTPHeaderField: "Destination"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "OC-Total-Length"))
+        }
+
+        assertDestination(move.value(forHTTPHeaderField: "Destination").flatMap { URL(string: $0) }, matches: destination)
+        XCTAssertEqual(move.value(forHTTPHeaderField: "OC-Total-Length"), "8")
+        XCTAssertEqual(move.value(forHTTPHeaderField: "Overwrite"), "T")
+        XCTAssertEqual(move.value(forHTTPHeaderField: "X-OC-MTime"), "1700000000.0")
+        XCTAssertEqual(placed.error, .success)
+        XCTAssertEqual(placed.etag, "etag-2")
+        XCTAssertEqual(placed.ocId, "00000123ocid")
+    }
+
+    /// A staged new file sends no `If-None-Match`, which the server would check against the upload area, and its assembly refuses to replace a file which appeared meanwhile.
+    func testStagedCreateDoesNotOverwrite() async throws {
+        let (staging, move, _, _, staged, placed) = try await stagedUploadRequests(withHeader: ["If-None-Match": "*"], moveStatus: 412)
+
+        XCTAssertEqual(staged, .success)
+
+        for request in staging + [move] {
+            XCTAssertNil(request.value(forHTTPHeaderField: "If-None-Match"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "If"))
+        }
+
+        XCTAssertEqual(move.value(forHTTPHeaderField: "Overwrite"), "F")
+        XCTAssertTrue(placed.error.isPreconditionFailedError)
+        XCTAssertNil(placed.etag)
+    }
+
+    /// Stages an 8 byte file in chunks of 3 into an upload folder which already exists, and reports that `.file` there holds `stagedFileSize` bytes.
+    private func stageIntoExistingFolder(stagedFileSize: Int64) async throws -> (requests: AsyncStream<MockHTTPURLProtocol>, result: (remoteChunkStoreFolderName: String?, error: NKError), uploadId: String, cleanup: @Sendable () -> Void) {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP(stagedFileSize: stagedFileSize)
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data(repeating: 1, count: 8).write(to: fileURL)
+        let itemIdentifier = UUID().uuidString
+        let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let uploadId = chunkUploadIdentifier(forItemWithIdentifier: itemIdentifier, fileSize: 8, modificationDate: modificationDate, staged: true)
+        let destination = try XCTUnwrap(URL(string: account.davFilesUrl + "/file.txt"))
+        let dbManager = Self.dbManager
+        let staging = Task.detached { @Sendable in
+            await NextcloudFileProviderKit.stageUpload(fileLocatedAt: fileURL.path, toRemotePath: destination.absoluteString, usingRemoteInterface: kit, withAccount: account, inChunksSized: 3, forItemWithIdentifier: itemIdentifier, dbManager: dbManager, modificationDate: modificationDate, options: NKRequestOptions(customHeader: ["If-Match": "\"etag-1\""], queue: .global(qos: .utility)), log: FileProviderLogMock())
+        }
+
+        let folder = try await nextUploadRequest(from: requests, method: "MKCOL", name: uploadId)
+        folder.respond(status: 405)
+
+        if stagedFileSize != 8 {
+            // Chunks which do not add up to the file are removed with their folder before the file is staged again.
+            let removal = try await nextUploadRequest(from: requests, method: "DELETE", name: uploadId)
+            removal.respond(status: 204)
+            let newFolder = try await nextUploadRequest(from: requests, method: "MKCOL", name: uploadId)
+            newFolder.respond(status: 201)
+
+            for name in ["1", "2", "3"] {
+                let chunk = try await nextUploadRequest(from: requests, method: "PUT", name: name)
+                chunk.respond(status: 201)
+            }
+        }
+
+        let result = try await testTaskValue(of: staging)
+        try? FileManager.default.removeItem(at: fileURL)
+        try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId)
+        return (requests, result, uploadId, cleanup)
+    }
+
+    /// Two versions written within one second get separate staging folders, so complete chunks of the older one are never placed for the newer one, and a staged upload never shares its folder with a chunked upload of the same file.
+    func testStagedUploadIdentifierTellsVersionsWithinOneSecondApart() {
+        let first = Date(timeIntervalSince1970: 1_700_000_000.1)
+        let second = Date(timeIntervalSince1970: 1_700_000_000.2)
+
+        XCTAssertNotEqual(chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: first, staged: true), chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: second, staged: true))
+        XCTAssertEqual(chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: first, staged: true), chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: first, staged: true))
+        XCTAssertNotEqual(chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: first, staged: true), chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: first))
+        XCTAssertTrue(chunkUploadIdentifier(forItemWithIdentifier: "item", fileSize: 8, modificationDate: first, staged: true).hasPrefix(chunkUploadIdentifierPrefix(forItemWithIdentifier: "item")))
+    }
+
+    /// A retry after a refused assembly finds all chunks of the earlier attempt in the upload area and sends none of them again.
+    func testStagingReusesTheCompleteChunksOfAnEarlierAttempt() async throws {
+        let (_, result, uploadId, cleanup) = try await stageIntoExistingFolder(stagedFileSize: 8)
+        defer { cleanup() }
+
+        XCTAssertEqual(result.error, .success)
+        XCTAssertEqual(result.remoteChunkStoreFolderName, uploadId)
+    }
+
+    /// An upload folder whose chunks do not add up to the file, as after a change of the chunk size, starts over, so an incomplete or mixed earlier attempt is never assembled.
+    func testStagingUploadsAgainWhenTheEarlierAttemptIsIncomplete() async throws {
+        let (_, result, uploadId, cleanup) = try await stageIntoExistingFolder(stagedFileSize: 6)
+        defer { cleanup() }
+
+        XCTAssertEqual(result.error, .success)
+        XCTAssertEqual(result.remoteChunkStoreFolderName, uploadId)
+    }
+
+    /// A delete passes its precondition on to the server.
+    func testDeleteSendsPrecondition() async throws {
+        let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP()
+        defer { cleanup() }
+        let target = account.davFilesUrl + "/file.txt"
+        let deletion = Task.detached { @Sendable in
+            await kit.delete(remotePath: target, account: account, options: NKRequestOptions(customHeader: ["If-Match": "\"etag-1\""], queue: .global(qos: .utility)))
+        }
+        defer { deletion.cancel() }
+
+        let request = try await nextUploadRequest(from: requests, method: "DELETE", name: "file.txt")
+        XCTAssertEqual(request.request.value(forHTTPHeaderField: "If-Match"), "\"etag-1\"")
+        request.respond(status: 412)
+
+        let result = try await testTaskValue(of: deletion)
+        XCTAssertTrue(result.error.isPreconditionFailedError)
     }
 
     func testSharedCapabilitiesLookupOmitsUploadPrecondition() async throws {

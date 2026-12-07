@@ -108,6 +108,33 @@ from the chunked-transfer path. Bookkeeping is cleared only after local file
 removal succeeds. If directory removal fails, the rows and metadata association
 remain available for a later cleanup attempt.
 
+## Staged uploads
+
+`stageUpload()` follows the same identity, resume, and cleanup rules, but calls
+`RemoteInterface.stageChunkedUpload()`, which uploads every chunk to the
+server's upload area and stops before the assembly. A staged file always goes
+through the upload area, however small. The destination stays unchanged until
+the caller places the file with `RemoteInterface.assembleChunkedUpload()`.
+That call sends the write precondition with the assembly `MOVE` and returns the
+file's identifier and new etag from the response.
+
+The staging requests name no destination. With a `Destination` header, the
+server requires the destination's folder to exist while the chunks arrive, and
+chunking v2 writes into an existing destination before the assembly. Staged
+uploads therefore always use chunking v1.
+
+A completed staging counts as a successful upload: its local directory and
+chunk rows are removed. A staging folder that is never assembled stays in the
+server's upload area until the server removes it, by default after 24 hours.
+When the same contents are staged again, as after an assembly the server
+refused for now, and that folder still holds chunks adding up to the file's
+size, they are assembled without being uploaded again.
+
+Bundle transfers stage all new and changed files of a bundle before they place
+any of them. A refusal or an interruption while the bytes travel therefore
+leaves the server copy of the bundle unchanged. When the server has already
+removed a staging folder, the transfer uploads that file again in place.
+
 ## Item deletion
 
 An item deletion records the affected file identifiers before deleting their

@@ -38,7 +38,7 @@ public extension Item {
         guard error == .success || error.isNotFoundError else {
             logger.error("Could not delete the remote item for an excluded destination.", [.item: itemIdentifier, .url: remotePath, .error: error])
 
-            if error == .urlError || error.isCouldntConnectError {
+            if error == .urlError || error.isCouldntConnectError || error.isTransientRefusalError {
                 return .retryableServerFailure
             }
 
@@ -452,6 +452,11 @@ public extension Item {
 
             // Moving should be done before uploading and should catch collisions already, but,
             // it is painless to check here too just in case
+            // With a lock of this client, the server answers a refused write with 423 as well. The token was cleared above, so a retry would only be refused again.
+            if error.isLockedError, metadata.lockToken != nil {
+                return (nil, NSFileProviderError(.cannotSynchronize))
+            }
+
             return await (nil, error.fileProviderError(handlingCollisionAgainstItemInRemotePath: remotePath, dbManager: dbManager, remoteInterface: remoteInterface, log: logger.log))
         }
 
@@ -542,7 +547,8 @@ public extension Item {
         progress: Progress = .init(),
         dbManager: FilesDatabaseManager,
         appProxy: (any AppProtocol)? = nil,
-        exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil
+        exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
+        serverVersionKept: (@Sendable () -> Void)? = nil
     ) async -> (Item?, Error?) {
         let changesRemoteItem = !changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])
         if changesRemoteItem, !dbManager.beginItemModification(ocId: itemIdentifier.rawValue) {
@@ -560,25 +566,37 @@ public extension Item {
         // refactors later on. Just use modifiedItem
         var modifiedItem = self
 
-        // Bundle/package modifications never reach the server in this build (see Item.create).
-        // We still see them on this code path for items that are already on disk locally — e.g.
-        // a previously-synced bundle that the user just edited. Refuse the modification, route
-        // through `modifyUnuploaded` (which returns `NSFileProviderError(.excludedFromSync)`),
-        // and surface the situation in the activity view.
-        // Tracked at https://github.com/nextcloud/desktop/issues/9827.
-        // A package on the ignore list that keeps its name and folder is excluded here too, but without the warning, because a rename or move may take it off the list.
-
         let sourceRelativePath = account.filesRootRelativePath(for: modifiedItem.metadata.remotePath())
         let sourceIsExcluded = sourceRelativePath.map { ignoredFiles?.isExcluded($0) ?? false } ?? false
 
-        if isBundleOrPackage {
-            logger.info("Refusing to sync modification of bundle/package — feature not supported.", [.name: filename])
+        // Bundles and packages are folders that the system presents as atomic files, so a change anywhere inside one arrives as a contents change of the whole bundle.
+        // The system's view of the item decides as well as the stored one, because a package type can be known to only one of them.
+        let isBundle = metadata.directory && (isBundleOrPackage || itemTarget.isBundleOrPackage)
+        let bundleContentsChanged = isBundle && changedFields.contains(.contents) && newContents != nil
+        var bundleEntries: [BundleEntry]?
+        var unsupportedEntry: String?
+
+        if bundleContentsChanged, let newContents {
+            do {
+                (bundleEntries, unsupportedEntry) = try await Self.bundleEntries(at: newContents, account: account, remoteInterface: remoteInterface)
+            } catch let error as NSFileProviderError {
+                return (nil, error)
+            } catch {
+                logger.error("Could not list the contents of a bundle or package.", [.item: itemIdentifier, .name: filename, .error: error])
+                return (nil, NSFileProviderError(.cannotSynchronize))
+            }
+        }
+
+        // A synchronized bundle which gained an entry that cannot be synchronized is excluded from now on, and its server copy stays as it is.
+        // A package on the ignore list that keeps its name and folder is excluded too, but without the warning, because a rename or move may take it off the list.
+        if let unsupportedEntry {
+            logger.info("Refusing to sync modification of bundle or package because of an entry which cannot be synchronized.", [.name: filename, .url: unsupportedEntry])
 
             let staysExcluded = sourceIsExcluded && changedFields.isDisjoint(with: [.filename, .parentItemIdentifier])
 
             if let domain, !staysExcluded {
                 let relativePath = (metadata.serverUrl + "/" + metadata.fileName).replacingOccurrences(of: account.davFilesUrl, with: "")
-                ItemExclusionReporter.report(relativePath: relativePath, fileName: filename, domainIdentifier: domain.identifier, appProxy: appProxy, log: logger.log)
+                ItemExclusionReporter.report(relativePath: relativePath, fileName: filename, reason: .bundleGainedUnsupportedEntry(unsupportedEntry), domainIdentifier: domain.identifier, appProxy: appProxy, log: logger.log)
             }
 
             guard let modifiedIgnored = await modifyUnuploaded(itemTarget: itemTarget, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager) else {
@@ -594,7 +612,8 @@ public extension Item {
             return (modifiedIgnored, NSFileProviderError(.excludedFromSync))
         }
 
-        guard metadata.classFile != "lock", !isLockFileName(metadata.fileName) else {
+        // A bundle is never an Office lock file, even when its name looks like one.
+        guard isBundle || (metadata.classFile != "lock" && !isLockFileName(metadata.fileName)) else {
             return await modifiedItem.modifyLockFile(
                 itemTarget: itemTarget,
                 baseVersion: baseVersion,
@@ -652,8 +671,6 @@ public extension Item {
         let destinationFilename = retryingFailedUpload && !changedFields.contains(.filename)
             ? modifiedItem.filename : itemTarget.filename
         let isFolder = modifiedItem.contentType.conforms(to: .directory)
-        // Bundles/packages were short-circuited at the top of this function, so anything that
-        // makes it this far as a folder is a regular directory.
 
         if options.contains(.mayAlreadyExist) {
             // TODO: This needs to be properly handled with a check in the db
@@ -889,6 +906,23 @@ public extension Item {
 
                 modifiedItem = renameModifiedItem
             }
+        }
+
+        if let bundleEntries, let newContents, newParentItemIdentifier != .trashContainer {
+            return await modifiedItem.modifyBundleContents(
+                bundleEntries,
+                from: newContents,
+                remotePath: newServerUrlFileName,
+                parentRemotePath: newParentItemRemoteUrl,
+                baseVersion: baseVersion,
+                options: options,
+                domain: domain,
+                forcedChunkSize: forcedChunkSize,
+                progress: progress,
+                dbManager: dbManager,
+                appProxy: appProxy,
+                serverVersionKept: serverVersionKept
+            )
         }
 
         guard !isFolder else {

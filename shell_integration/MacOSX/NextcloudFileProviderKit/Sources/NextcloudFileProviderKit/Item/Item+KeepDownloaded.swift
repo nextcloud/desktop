@@ -65,7 +65,10 @@ public extension Item {
 
         // `childItems` matches on `serverUrl.starts(with:)`, so a single call
         // returns every descendant at any depth — no manual recursion needed.
-        for child in dbManager.childItems(directoryMetadata: metadata) {
+        // A package keeps its contents as one item, so what lies inside it is no item to pin.
+        let isInsidePackage = dbManager.insidePackageTest()
+
+        for child in dbManager.childItems(directoryMetadata: metadata) where !isInsidePackage(child) {
             do {
                 _ = try dbManager.set(keepDownloaded: keepDownloaded, for: child)
             } catch {
@@ -254,6 +257,7 @@ public extension Item {
     /// item, so it must succeed there.
     ///
     private func enumerateSubtreeBreadthFirst(domain: NSFileProviderDomain) async throws {
+        let isInsidePackage = dbManager.insidePackageTest()
         var remoteDirectories = [metadata]
         var isTopLevel = true
 
@@ -295,7 +299,7 @@ public extension Item {
                 metadatas.removeFirst()
             }
 
-            for child in metadatas where child.directory {
+            for child in metadatas where child.directory && !isInsidePackage(child) {
                 remoteDirectories.append(child)
             }
         }

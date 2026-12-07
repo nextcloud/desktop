@@ -1251,6 +1251,108 @@ public final class FilesDatabaseManager: Sendable {
         } ?? false
     }
 
+    /// One entry of a bundle as this client last wrote or downloaded it: the server etag, and the local size and modification date the file had then.
+    typealias BundleSyncBaseEntry = (etag: String, directory: Bool, size: Int64, modificationDate: Double)
+
+    /// The `size` of a bundle's own base row when its entries are trusted.
+    static let bundleBaseTrusted: Int64 = 0
+
+    /// The `size` of a bundle's own base row while its entries come from a download which the local bundle has not yet shown to hold.
+    static let bundleBaseUnconfirmedDownload: Int64 = 1
+
+    /// The `size` of a bundle's own base row while the download requested after a conflict has not arrived.
+    static let bundleBaseAwaitingDownloadAfterConflict: Int64 = 2
+
+    /// The `size` of a bundle's own base row while the download requested after a second conflict on an unconfirmed download has not arrived. That download is trusted, so that saves which rewrite every file end the conflicts.
+    static let bundleBaseAwaitingDownloadAfterRepeatedConflict: Int64 = 3
+
+    /// A local size or date which is unknown, so that the entry is uploaded again.
+    static let bundleBaseUnknownLocalValue: Int64 = -1
+
+    /// Returns the entries of a bundle as this client last wrote or downloaded them, keyed by NFC path relative to the bundle, or `nil` when the database cannot be read.
+    ///
+    /// An empty result means this client never transferred the bundle. The bundle itself is the entry with the empty path.
+    func bundleSyncBase(ocId: String) -> [String: BundleSyncBaseEntry]? {
+        read("Could not read the synchronized entries of a bundle.", [.item: ocId]) { db in
+            try BundleSyncBaseRecord
+                .filter(Column("ocId") == ocId)
+                .fetchAll(db)
+                .reduce(into: [:]) { $0[$1.path] = ($1.etag, $1.directory, $1.size, $1.modificationDate) }
+        }
+    }
+
+    /// Whether a folder with synchronized entries is still named as a bundle or package, as its type reported to the system says. Renamed to anything else, it is a folder of items for the system.
+    private static func keepsPackageName(_ metadata: SendableItemMetadata) -> Bool {
+        Item.isBundleOrPackage(contentType: Item.contentType(for: metadata), filename: Item.filename(for: metadata))
+    }
+
+    /// A test whether a row lies inside a bundle or package which this client transfers as one unit.
+    ///
+    /// The system knows such a bundle as one item, so what lies inside it is no item of the system. A bundle counts once it has synchronized entries, which this client records when it creates, changes or downloads the bundle as one unit, and while its name still declares a bundle or package. A folder the system synchronizes item by item has none, even when an app declaring its type as a package is installed later, so its contents stay items of the system.
+    ///
+    /// - Parameter includingPackages: Whether the test also holds for the bundle or package itself.
+    func insidePackageTest(includingPackages: Bool = false) -> @Sendable (SendableItemMetadata) -> Bool {
+        let rootPaths: [String] = read("Could not read the bundles transferred as one unit.") { db in
+            let ocIds = try BundleSyncBaseRecord.select(Column("ocId"), as: String.self).distinct().fetchAll(db)
+
+            return try ItemMetadataRecord
+                .filter(ocIds.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.Columns.deleted == false)
+                .fetchRecords(db, logger: logger)
+                .map(\.metadata)
+                .filter(Self.keepsPackageName)
+                .map { $0.remotePath() + "/" }
+        } ?? []
+
+        return { metadata in
+            let path = (includingPackages ? metadata.remotePath() : metadata.serverUrl) + "/"
+            return rootPaths.contains { path.hasPrefix($0) }
+        }
+    }
+
+    /// Whether the folder is a bundle or package which this client transfers as one unit, so the system knows it as one item, like ``insidePackageTest()``.
+    func isPackage(_ metadata: SendableItemMetadata) -> Bool {
+        metadata.directory && Self.keepsPackageName(metadata) && read("Could not look up a bundle transferred as one unit.", [.item: metadata.ocId]) { db in
+            try !BundleSyncBaseRecord.filter(Column("ocId") == metadata.ocId).isEmpty(db)
+        } ?? false
+    }
+
+    /// Records one entry of a bundle after this client wrote it to the server.
+    ///
+    /// - Parameter durability: ``WriteDurability/relaxed`` for entries inside the bundle, because a lost row only makes the next modification of the bundle a conflict.
+    @discardableResult
+    func setBundleSyncBaseEntry(ocId: String, path: String, entry: BundleSyncBaseEntry, durability: WriteDurability = .relaxed) -> Bool {
+        write("Could not record a synchronized bundle entry.", [.item: ocId, .name: path], durability: durability) { db in
+            try BundleSyncBaseRecord(ocId: ocId, path: path, etag: entry.etag, directory: entry.directory, size: entry.size, modificationDate: entry.modificationDate).upsert(db)
+            return true
+        } ?? false
+    }
+
+    /// Removes the entry at `path` of a bundle and every entry below it, after this client deleted them on the server.
+    @discardableResult
+    func removeBundleSyncBaseEntries(ocId: String, path: String) -> Bool {
+        write("Could not remove synchronized bundle entries.", [.item: ocId, .name: path], durability: .relaxed) { db in
+            // "0" follows "/" in byte order, so the range holds exactly the paths below `path`.
+            try BundleSyncBaseRecord
+                .filter(Column("ocId") == ocId && (Column("path") == path || (Column("path") > path + "/" && Column("path") < path + "0")))
+                .deleteAll(db)
+            return true
+        } ?? false
+    }
+
+    /// Replaces all entries of a bundle, after this client downloaded the whole bundle.
+    @discardableResult
+    func replaceBundleSyncBase(ocId: String, entries: [String: BundleSyncBaseEntry]) -> Bool {
+        write("Could not record a downloaded bundle.", [.item: ocId]) { db in
+            try BundleSyncBaseRecord.filter(Column("ocId") == ocId).deleteAll(db)
+
+            for (path, entry) in entries {
+                try BundleSyncBaseRecord(ocId: ocId, path: path, etag: entry.etag, directory: entry.directory, size: entry.size, modificationDate: entry.modificationDate).insert(db)
+            }
+
+            return true
+        } ?? false
+    }
+
     /// Stores a page and its optional target in one transaction, preserving local metadata.
     /// Returns the metadata for the children after commit, or `nil` if the transaction fails.
     ///
@@ -1432,6 +1534,7 @@ public final class FilesDatabaseManager: Sendable {
             try ItemMetadataRecord
                 .filter(key: ocId)
                 .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true))
+            try BundleSyncBaseRecord.filter(Column("ocId") == ocId).deleteAll(db)
             logger.debug("Marked item as deleted.", [.item: ocId])
             return true
         } ?? false

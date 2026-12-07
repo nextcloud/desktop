@@ -85,6 +85,7 @@ final class BundleExclusionReporterTests: XCTestCase {
         ItemExclusionReporter.report(
             relativePath: "/Inbox/PluginKit Monitor.app",
             fileName: "PluginKit Monitor.app",
+            reason: .bundleWithUnsupportedEntry("Contents/MacOS/Tool"),
             domainIdentifier: NSFileProviderDomainIdentifier("test-domain"),
             appProxy: proxy,
             log: FileProviderLogMock()
@@ -95,7 +96,7 @@ final class BundleExclusionReporterTests: XCTestCase {
         XCTAssertEqual(capture?.relativePath, "/Inbox/PluginKit Monitor.app")
         XCTAssertEqual(capture?.fileName, "PluginKit Monitor.app")
         XCTAssertEqual(capture?.domainIdentifier, "test-domain")
-        XCTAssertFalse(capture?.reason.isEmpty ?? true, "Reason text must not be empty.")
+        XCTAssertEqual(capture?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Contents/MacOS/Tool")))
     }
 
     func testReportWithoutProxyDropsSilently() {
@@ -103,6 +104,7 @@ final class BundleExclusionReporterTests: XCTestCase {
         ItemExclusionReporter.report(
             relativePath: "/Inbox/foo.app",
             fileName: "foo.app",
+            reason: .bundleWithUnsupportedEntry("Contents/MacOS/Tool"),
             domainIdentifier: NSFileProviderDomainIdentifier("test-domain"),
             appProxy: nil,
             log: FileProviderLogMock()
@@ -110,7 +112,11 @@ final class BundleExclusionReporterTests: XCTestCase {
     }
 
     func testReasonTextIsNonEmpty() {
-        XCTAssertFalse(ItemExclusionReporter.reasonText().isEmpty)
+        XCTAssertTrue(ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Contents/MacOS/Tool")).contains("Contents/MacOS/Tool"))
+        // A control character is written out, so the reason stays on one line.
+        XCTAssertTrue(ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Icon\r")).contains("Icon\\r"))
+        XCTAssertFalse(ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Icon\r")).contains("\r"))
+        XCTAssertNotEqual(ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("x")), ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("x")))
     }
 
     func testReportUsesExcludedDestinationReason() {

@@ -671,6 +671,44 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(inDb.etag, transit.etag)
     }
 
+    /// An item in upload state, which no longer counts as uploaded, keeps its row through a listing of its folder for both the running and the failed upload.
+    func testUploadingItemIsNotUpdatedByListing() throws {
+        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+
+        var parent = SendableItemMetadata(ocId: "upload-parent", fileName: "Parent", account: account)
+        parent.directory = true
+        Self.dbManager.addItemMetadata(parent)
+
+        for status in [Status.uploading, Status.uploadError] {
+            var uploading = SendableItemMetadata(ocId: "upload-\(status.rawValue)", fileName: "upload-\(status.rawValue).key", account: account)
+            uploading.serverUrl = parent.serverUrl + "/" + parent.fileName
+            uploading.directory = true
+            uploading.uploaded = false
+            uploading.status = status.rawValue
+            uploading.etag = "old-etag"
+            Self.dbManager.addItemMetadata(uploading)
+
+            var incoming = uploading
+            incoming.uploaded = true
+            incoming.status = Status.normal.rawValue
+            incoming.etag = "new-etag"
+
+            // The listed folder comes first, so the item in upload state is processed as one of its children.
+            let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+                account: account.ncKitAccount,
+                serverUrl: uploading.serverUrl,
+                updatedMetadatas: [parent, incoming],
+                keepExistingDownloadState: true
+            )
+
+            XCTAssertEqual(result?.created.isEmpty, true)
+            XCTAssertEqual(result?.updated.isEmpty, true)
+            let inDb = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: uploading.ocId))
+            XCTAssertEqual(inDb.status, status.rawValue)
+            XCTAssertEqual(inDb.etag, "old-etag")
+        }
+    }
+
     func testTransitItemIsDeleted() {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 

@@ -60,6 +60,29 @@ remote reads failed. Only a scan which could not read the pending local
 changes keeps the incoming anchor, so they are derived again on the next
 signal.
 
+## Packages
+
+The system knows a bundle or package which this client transfers as one unit as
+one item. The database still holds a row for each file and folder inside it,
+because transferring the package and removing it need them. These rows never
+reach the system as items: enumerations, ancestor refreshes, evictions, and
+pins leave them out, and the working-set scan does not read the folders inside
+the package. A change inside the package reaches the system as a new version of
+the package itself. The changed rows inside it are reported as deletions, so an
+item the system knew before it was moved into the package on the server does
+not remain at its old place. For an item the system does not know, the deletion
+has no effect. "Remove download" applies to the package as one item, and the
+folder action "Remove downloaded items" evicts the packages below the folder
+like files.
+
+A bundle counts as transferred as one unit once it has synchronized entries,
+which this client records when it creates, changes, or downloads the bundle as
+one unit (see <doc:MetadataDatabase>), and while its name still declares a
+bundle or package. Renamed to anything else, it is a folder of items for the
+system again. A folder the system synchronizes item by item has no entries. It stays a folder of items even when an app which declares its
+name extension as a package type is installed later, because the system keeps
+treating it that way.
+
 ## Deriving and storing changes
 
 The working-set and regular-directory scans update local metadata while they

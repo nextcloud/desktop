@@ -236,7 +236,7 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                                 throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
                             }
 
-                            if item.metadata.directory {
+                            if item.metadata.directory, !dbManager.isPackage(item.metadata) {
                                 // "Remove downloaded items" on a folder or the root: evict each
                                 // evictable (downloaded, non-pinned) descendant file individually.
                                 // This leaves individually-pinned descendants materialized —
@@ -248,7 +248,7 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                                     try await manager.evictItem(identifier: descendant)
                                 }
                             } else {
-                                // "Remove download" on a single file. Clear keep-downloaded first so
+                                // "Remove download" on a single file or package. Clear keep-downloaded first so
                                 // contentPolicy changes from `.downloadEagerlyAndKeepDownloaded` back
                                 // to `.inherited`; `set(keepDownloaded:)` awaits the framework's
                                 // acknowledgement, so the policy refresh has propagated by the time it

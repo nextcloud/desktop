@@ -22,7 +22,8 @@ enum DatabaseSchema {
         ChangeDeliverySessionRecord.databaseTableName,
         ChangeDeliveryItemRecord.databaseTableName,
         StoreIdentityRecord.databaseTableName,
-        PendingCreateUploadRecord.databaseTableName
+        PendingCreateUploadRecord.databaseTableName,
+        BundleSyncBaseRecord.databaseTableName
     ]
 
     static var migrator: DatabaseMigrator {
@@ -228,6 +229,18 @@ enum DatabaseSchema {
             try db.alter(table: PendingCreateUploadRecord.databaseTableName) { table in
                 table.add(column: "baseOcId", .text)
                 table.add(column: "baseEtag", .text)
+            }
+        }
+
+        migrator.registerMigration("v3_bundleSyncBase") { db in
+            try db.create(table: BundleSyncBaseRecord.databaseTableName, options: [.withoutRowID]) { table in
+                table.column("ocId", .text).notNull()
+                table.column("path", .text).notNull()
+                table.column("etag", .text).notNull()
+                table.column("directory", .boolean).notNull()
+                table.column("size", .integer).notNull()
+                table.column("modificationDate", .real).notNull()
+                table.primaryKey(["ocId", "path"])
             }
         }
 

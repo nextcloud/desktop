@@ -71,6 +71,42 @@ public protocol RemoteInterface: Sendable {
         failure: UploadFailure?
     )
 
+    ///
+    /// Uploads a file in chunks to the server's upload area without placing it at `remotePath`, which stays as it is until ``assembleChunkedUpload(remoteChunkStoreFolderName:remotePath:size:creationDate:modificationDate:account:options:taskHandler:)`` places the file.
+    ///
+    /// An `If-Match` precondition in `options` is checked against the file at `remotePath` with every request. `If-None-Match` applies to the assembly only.
+    ///
+    func stageChunkedUpload(
+        localPath: String,
+        remotePath: String,
+        remoteChunkStoreFolderName: String,
+        chunkSize: Int,
+        remainingChunks: [RemoteFileChunk],
+        account: Account,
+        options: NKRequestOptions,
+        log: any FileProviderLogging,
+        chunkUploadStartHandler: @escaping (_ filesChunk: [RemoteFileChunk]) -> Void,
+        taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void,
+        progressHandler: @escaping (Progress) -> Void,
+        chunkUploadCompleteHandler: @escaping (_ fileChunk: RemoteFileChunk) -> Void
+    ) async -> (chunksDirectory: URL?, error: NKError)
+
+    ///
+    /// Places a file staged by ``stageChunkedUpload(localPath:remotePath:remoteChunkStoreFolderName:chunkSize:remainingChunks:account:options:log:chunkUploadStartHandler:taskHandler:progressHandler:chunkUploadCompleteHandler:)`` at `remotePath` in one request.
+    ///
+    /// A replaced file keeps its identifier, and the server keeps its previous contents as a version. `If-Match` and `If-None-Match: *` in `options` apply to the file at `remotePath`.
+    ///
+    func assembleChunkedUpload(
+        remoteChunkStoreFolderName: String,
+        remotePath: String,
+        size: Int64,
+        creationDate: Date?,
+        modificationDate: Date?,
+        account: Account,
+        options: NKRequestOptions,
+        taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
+    ) async -> (ocId: String?, etag: String?, error: NKError)
+
     func removeLocalChunks(remoteChunkStoreFolderName: String) throws
 
     func move(

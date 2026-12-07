@@ -6,6 +6,7 @@ import Alamofire
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
+import os
 import TestInterface
 import UniformTypeIdentifiers
 import XCTest
@@ -1196,6 +1197,163 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    /// A completely downloaded package records every entry with the etag of the listing it came from, as the base of its next modification.
+    func testPackageFetchRecordsBundleBase() async throws {
+        let (item, remoteInterface, directory) = makePackageFetchItem()
+        let nested = makeDirectoryChild(of: directory)
+        for child in directory.children {
+            child.versionIdentifier = "etag-" + child.name
+        }
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (_, _, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        let base = try XCTUnwrap(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue))
+        XCTAssertEqual(Set(base.keys), ["", "first.txt", "second.txt", "third.txt", nested.name, nested.name + "/nested.txt"])
+        XCTAssertEqual(base["first.txt"]?.etag, "etag-first.txt")
+        XCTAssertEqual(base["first.txt"]?.size, Int64("first.txt".utf8.count))
+        XCTAssertEqual(base[nested.name]?.directory, true)
+        XCTAssertFalse(base[""]?.etag.isEmpty ?? true)
+        XCTAssertEqual(base[""]?.size, FilesDatabaseManager.bundleBaseTrusted)
+    }
+
+    /// After an ordinary download, a change that rewrites every file of the package is uploaded without a conflict.
+    func testPackageFetchThenRewriteOfEveryFileIsUploaded() async throws {
+        let (item, remoteInterface, directory) = makePackageFetchItem()
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (url, fetchedItem, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        let localUrl = try XCTUnwrap(url)
+        for child in directory.children {
+            try Data("rewritten".utf8).write(to: localUrl.appendingPathComponent(child.name))
+        }
+        let packageItem = try XCTUnwrap(fetchedItem)
+
+        let (_, modifyError) = await packageItem.modify(itemTarget: packageItem, changedFields: [.contents], contents: localUrl, dbManager: Self.dbManager)
+
+        XCTAssertNil(modifyError)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, directory.children.count)
+        XCTAssertFalse(rootItem.children.contains { $0.name.contains("conflicted copy") })
+    }
+
+    /// A download requested after a second conflict on an unconfirmed download is trusted, which ends a chain of conflicts.
+    func testPackageFetchAfterRepeatedConflictIsTrusted() async {
+        let (item, remoteInterface, _) = makePackageFetchItem()
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+        Self.dbManager.setBundleSyncBaseEntry(ocId: item.itemIdentifier.rawValue, path: "", entry: ("earlier-version", true, FilesDatabaseManager.bundleBaseAwaitingDownloadAfterRepeatedConflict, 0))
+
+        let (_, _, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?[""]?.size, FilesDatabaseManager.bundleBaseTrusted)
+    }
+
+    /// A download requested after a conflict stays unconfirmed, so a local bundle which does not hold it is a conflict.
+    func testPackageFetchAfterConflictIsUnconfirmed() async throws {
+        let (item, remoteInterface, directory) = makePackageFetchItem()
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+        Self.dbManager.setBundleSyncBaseEntry(ocId: item.itemIdentifier.rawValue, path: "", entry: ("earlier-version", true, FilesDatabaseManager.bundleBaseAwaitingDownloadAfterConflict, 0))
+
+        let (url, fetchedItem, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?[""]?.size, FilesDatabaseManager.bundleBaseUnconfirmedDownload)
+        let localUrl = try XCTUnwrap(url)
+        for child in directory.children {
+            try Data("older".utf8).write(to: localUrl.appendingPathComponent(child.name))
+        }
+        let packageItem = try XCTUnwrap(fetchedItem)
+
+        let (_, modifyError) = await packageItem.modify(itemTarget: packageItem, changedFields: [.contents], contents: localUrl, dbManager: Self.dbManager)
+
+        XCTAssertNil(modifyError)
+        XCTAssertTrue(rootItem.children.contains { $0.name.contains("conflicted copy") })
+        XCTAssertEqual(directory.children.first?.data, Data(directory.children.first?.name.utf8 ?? "".utf8))
+    }
+
+    /// After a package download, changing one member uploads only that member.
+    func testPackageFetchThenSingleChangeUploadsOnlyThatFile() async throws {
+        let (item, remoteInterface, directory) = makePackageFetchItem()
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (url, fetchedItem, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        let localUrl = try XCTUnwrap(url)
+        try Data("changed".utf8).write(to: localUrl.appendingPathComponent("first.txt"))
+        let packageItem = try XCTUnwrap(fetchedItem)
+
+        let (_, modifyError) = await packageItem.modify(itemTarget: packageItem, changedFields: [.contents], contents: localUrl, dbManager: Self.dbManager)
+
+        XCTAssertNil(modifyError)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(directory.children.first { $0.name == "first.txt" }?.data, Data("changed".utf8))
+    }
+
+    /// A package which changes on the server during its download records no entries, so its next modification keeps both versions, but its own row, so it still counts as one unit.
+    func testPackageChangedDuringFetchRecordsNoEntries() async {
+        let (item, remoteInterface, directory) = makePackageFetchItem()
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+        let packageName = directory.name
+        remoteInterface.downloadCompletionHandler = {
+            remoteInterface.rootItem?.children.first { $0.name == packageName }?.versionIdentifier = "changed-during-download"
+        }
+
+        let (_, _, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?.keys.sorted(), [""])
+    }
+
+    /// A check of the package which races a newer write of its row is read again instead of being taken for a change of the package.
+    func testPackageFetchRecordsEntriesWhenItsCheckRacesANewerWrite() async {
+        let (item, remoteInterface, directory) = makePackageFetchItem()
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+        let dbManager = Self.dbManager
+        let packageIdentifier = directory.identifier
+        let packagePath = directory.remotePath
+        let downloaded = OSAllocatedUnfairLock(initialState: false)
+        let checkInFlight = OSAllocatedUnfairLock(initialState: false)
+        let racedReads = OSAllocatedUnfairLock(initialState: 0)
+        remoteInterface.downloadCompletionHandler = {
+            downloaded.withLock { $0 = true }
+        }
+        remoteInterface.enumerateCallHandler = { remotePath, depth, _, _, _, _, _, _ in
+            let readsPackageAlone = depth == .target && remotePath == packagePath
+            checkInFlight.withLock { $0 = readsPackageAlone && downloaded.withLock { $0 } }
+        }
+        remoteInterface.enumerateHandler = {
+            // Another write stores the package's row while the check after the download is in flight.
+            guard checkInFlight.withLock({ $0 }), racedReads.withLock({ $0 }) == 0, var stored = dbManager.itemMetadata(ocId: packageIdentifier) else {
+                return
+            }
+
+            racedReads.withLock { $0 += 1 }
+            stored.syncTime = Date()
+            dbManager.addItemMetadata(stored)
+        }
+
+        let (_, _, error) = await item.fetchContents(dbManager: dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(racedReads.withLock { $0 }, 1)
+        XCTAssertGreaterThan(dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?.count ?? 0, 1, "The package's entries are recorded.")
+    }
+
+    /// A plain folder download records no bundle base.
+    func testFolderFetchRecordsNoBundleBase() async {
+        let (item, remoteInterface, _) = makeFetchItem(directory: true)
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (_, _, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?.isEmpty, true)
+    }
+
     func testPackageFetchRestoresDeletedDirectoryAndItsDescendants() async throws {
         let (item, remoteInterface, directory) = makePackageFetchItem()
         let deletedDirectory = makeDirectoryChild(of: directory)
@@ -1259,10 +1417,10 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager
         )
-        let (modified, modificationError) = await package.modify(
+        let (modified, modificationError) = try await package.modify(
             itemTarget: package,
             changedFields: [.contents],
-            contents: nil,
+            contents: LocalBundleFixture.make(named: directory.name, withSymbolicLink: true),
             dbManager: Self.dbManager
         )
         XCTAssertNotNil(modified)

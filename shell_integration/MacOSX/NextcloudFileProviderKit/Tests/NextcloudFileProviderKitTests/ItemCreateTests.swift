@@ -1510,83 +1510,330 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(parentDbItem.uploaded)
     }
 
-    /// Verify that bundles are refused at the file provider boundary with `.excludedFromSync`
-    /// and that nothing is uploaded to the (mock) server. Replaces the previous
-    /// `testCreateBundle` test, which validated the now-removed recursive-mirror code path.
-    /// See https://github.com/nextcloud/desktop/issues/9827.
-    func testCreateBundleIsExcluded() async {
-        let keynoteBundleFilename = "test.key"
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+    private func bundleTemplate(named name: String, contentType: UTType = .package, remoteInterface: RemoteInterface) -> Item {
+        var metadata = SendableItemMetadata(ocId: "\(name)-template-id", fileName: name, account: Self.account)
+        metadata.directory = true
+        metadata.serverUrl = Self.account.davFilesUrl
+        metadata.classFile = NKTypeClassFile.directory.rawValue
+        metadata.contentType = contentType.identifier
 
-        var bundleItemMetadata = SendableItemMetadata(
-            ocId: "keynotebundleid", fileName: keynoteBundleFilename, account: Self.account
-        )
-        bundleItemMetadata.directory = true
-        bundleItemMetadata.serverUrl = Self.account.davFilesUrl
-        bundleItemMetadata.classFile = NKTypeClassFile.directory.rawValue
-        bundleItemMetadata.contentType = UTType.bundle.identifier
-
-        let bundleItemTemplate = Item(
-            metadata: bundleItemMetadata,
-            parentItemIdentifier: .rootContainer,
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: Self.dbManager
-        )
-
-        let (item, error) = await Item.create(
-            basedOn: bundleItemTemplate,
-            contents: nil,
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            progress: Progress(),
-            dbManager: Self.dbManager,
-            log: FileProviderLogMock()
-        )
-
-        // The exclusion path returns a placeholder item plus the system-recognised exclusion error.
-        XCTAssertNotNil(item)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-
-        // Nothing should have reached the (mock) server.
-        XCTAssertNil(rootItem.children.first { $0.name == keynoteBundleFilename })
+        return Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
     }
 
-    /// Same expectation for `.app` (`com.apple.application-bundle`) — historically the most
-    /// problematic bundle type for our recursive-mirror approach because of internal symlinks.
-    func testCreateDotAppIsExcluded() async {
-        let appFilename = "Test.app"
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-
-        var appMetadata = SendableItemMetadata(
-            ocId: "test-app-id", fileName: appFilename, account: Self.account
-        )
-        appMetadata.directory = true
-        appMetadata.serverUrl = Self.account.davFilesUrl
-        appMetadata.classFile = NKTypeClassFile.directory.rawValue
-        appMetadata.contentType = UTType.applicationBundle.identifier
-
-        let appItemTemplate = Item(
-            metadata: appMetadata,
-            parentItemIdentifier: .rootContainer,
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: Self.dbManager
-        )
-
-        let (item, error) = await Item.create(
-            basedOn: appItemTemplate,
-            contents: nil,
+    private func createBundle(_ template: Item, contents: URL, remoteInterface: RemoteInterface, appProxy: (any AppProtocol)? = nil) async -> (Item?, Error?) {
+        await Item.create(
+            basedOn: template,
+            contents: contents,
+            domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-bundle"), displayName: "test"),
             account: Self.account,
             remoteInterface: remoteInterface,
             progress: Progress(),
             dbManager: Self.dbManager,
+            appProxy: appProxy,
             log: FileProviderLogMock()
         )
+    }
+
+    /// A bundle without symbolic links is created on the server as a folder tree, and every entry is recorded as the base of the next modification.
+    func testCreateBundleUploadsContents() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        let (item, error) = await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+
+        XCTAssertNil(error)
+        let createdItem = try XCTUnwrap(item)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "test.key" })
+        XCTAssertTrue(remoteBundle.directory)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("image".utf8))
+        XCTAssertEqual(Set(Self.dbManager.bundleSyncBase(ocId: createdItem.itemIdentifier.rawValue)?.keys ?? [:].keys), ["", "Index.zip", "Data", "Data/image.png"])
+        XCTAssertTrue(proxy.captured.isEmpty)
+    }
+
+    /// A bundle with a symbolic link is excluded, nothing reaches the server, and the user is told why.
+    func testCreateBundleWithSymbolicLinkIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let bundleUrl = try LocalBundleFixture.make(named: "Test.app", withSymbolicLink: true)
+
+        let (item, error) = await createBundle(bundleTemplate(named: "Test.app", contentType: .applicationBundle, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
 
         XCTAssertNotNil(item)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertNil(rootItem.children.first { $0.name == appFilename })
+        XCTAssertTrue(rootItem.children.isEmpty)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(proxy.captured.map(\.fileName), ["Test.app"])
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Current")))
+    }
+
+    /// A new bundle never merges into a folder of the same name that this client did not create, so nothing in that folder is overwritten.
+    func testCreateBundleDoesNotMergeIntoForeignFolder() async throws {
+        let foreignFolder = MockRemoteItem(identifier: "foreign-folder", name: "test.key", remotePath: Self.account.davFilesUrl + "/test.key", directory: true, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        let foreignFile = MockRemoteItem(identifier: "foreign-file", name: "Index.zip", remotePath: foreignFolder.remotePath + "/Index.zip", data: Data("theirs".utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        foreignFolder.parent = rootItem
+        foreignFile.parent = foreignFolder
+        foreignFolder.children = [foreignFile]
+        rootItem.children = [foreignFolder]
+        Self.dbManager.addItemMetadata(foreignFolder.toItemMetadata(account: Self.account))
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        let (item, error) = await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(item)
+        XCTAssertEqual((error as NSError?)?.domain, NSFileProviderErrorDomain)
+        XCTAssertEqual((error as NSError?)?.code, NSFileProviderError.filenameCollision.rawValue)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(foreignFolder.children.map(\.name), ["Index.zip"])
+        XCTAssertEqual(foreignFile.data, Data("theirs".utf8))
+    }
+
+    /// A create interrupted after the bundle folder exists resumes in that folder on the next attempt instead of creating a renamed duplicate.
+    func testCreateBundleResumesInterruptedAttempt() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let template = bundleTemplate(named: "test.key", remoteInterface: remoteInterface)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        let (_, firstError) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+        XCTAssertNotNil(firstError)
+        XCTAssertEqual(rootItem.children.map(\.name), ["test.key"])
+
+        remoteInterface.uploadError = nil
+        let (item, error) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertNotNil(item)
+        XCTAssertEqual(rootItem.children.map(\.name), ["test.key"])
+        let remoteBundle = try XCTUnwrap(rootItem.children.first)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("image".utf8))
+    }
+
+    /// A bundle with an executable file is excluded like one with a symbolic link, because the server keeps no file modes.
+    func testCreateBundleWithExecutableIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let bundleUrl = try LocalBundleFixture.make(named: "Tool.app", withExecutable: true)
+
+        let (_, error) = await createBundle(bundleTemplate(named: "Tool.app", contentType: .applicationBundle, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertTrue(rootItem.children.isEmpty)
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("run.sh")))
+    }
+
+    /// A bundle which the system creates without contents, such as a `.framework`, would lose its symbolic links item by item, so it stays on this Mac and the user is told.
+    func testCreateBundleWithoutContentsIsExcluded() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+
+        let (_, error) = await Item.create(
+            basedOn: bundleTemplate(named: "Vendor.framework", contentType: .framework, remoteInterface: remoteInterface),
+            contents: nil,
+            domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-bundle"), displayName: "test"),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            progress: Progress(),
+            dbManager: Self.dbManager,
+            appProxy: proxy,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertTrue(rootItem.children.isEmpty)
+        XCTAssertEqual(proxy.captured.map(\.fileName), ["Vendor.framework"])
+    }
+
+    /// The row of an interrupted create whose folder was deleted on the server is retired when the create starts over, so no later retry resumes into it.
+    func testCreateBundleRetiresRowOfDeletedPartialFolder() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let template = bundleTemplate(named: "test.key", remoteInterface: remoteInterface)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+        remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        _ = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+        remoteInterface.uploadError = nil
+        let staleOcId = try XCTUnwrap(rootItem.children.first { $0.name == "test.key" }).identifier
+        rootItem.children.removeAll { $0.name == "test.key" }
+
+        let (item, error) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertNotEqual(item?.itemIdentifier.rawValue, staleOcId)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: staleOcId)?.deleted, true)
+    }
+
+    /// A create interrupted after its upload, whose folder row is back in normal state, still resumes, because only a completed create records a version.
+    func testCreateBundleResumesFromRowInNormalState() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let template = bundleTemplate(named: "test.key", remoteInterface: remoteInterface)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+        remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        _ = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+        remoteInterface.uploadError = nil
+        let folderOcId = try XCTUnwrap(rootItem.children.first { $0.name == "test.key" }).identifier
+        var row = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: folderOcId))
+        row.status = Status.normal.rawValue
+        row.uploaded = true
+        Self.dbManager.addItemMetadata(row)
+
+        let (item, error) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(item?.itemIdentifier.rawValue, folderOcId)
+        XCTAssertEqual(rootItem.children.filter { $0.name.hasSuffix(".key") }.count, 1)
+    }
+
+    /// A bundle this client synchronized before is never resumed into by a new bundle of the same name: the collision is returned.
+    func testCreateBundleDoesNotResumeIntoSynchronizedBundle() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let existing = MockRemoteItem(identifier: "synced-bundle", name: "test.key", remotePath: Self.account.davFilesUrl + "/test.key", directory: true, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        existing.parent = rootItem
+        rootItem.children = [existing]
+        Self.dbManager.addItemMetadata(existing.toItemMetadata(account: Self.account))
+        Self.dbManager.replaceBundleSyncBase(ocId: "synced-bundle", entries: ["": ("synced-version", true, 0, 0)])
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        let (item, error) = await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(item)
+        XCTAssertEqual((error as NSError?)?.code, NSFileProviderError.filenameCollision.rawValue)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertTrue(existing.children.isEmpty)
+    }
+
+    /// An upload whose response was lost is recognized when the create resumes, instead of being taken for someone else's file.
+    func testCreateBundleResumesAfterLostUploadResponse() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let template = bundleTemplate(named: "test.key", remoteInterface: remoteInterface)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        remoteInterface.uploadResponseError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        let (_, firstError) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+        XCTAssertNotNil(firstError)
+
+        remoteInterface.uploadResponseError = nil
+        // The same size and a date within a second of the lost upload, but other bytes.
+        let image = bundleUrl.appendingPathComponent("Data/image.png")
+        let date = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: image.path)[.modificationDate] as? Date)
+        try Data("IMAGE".utf8).write(to: image)
+        try FileManager.default.setAttributes([.modificationDate: date.addingTimeInterval(0.5)], ofItemAtPath: image.path)
+        let (item, error) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertNotNil(item)
+        XCTAssertEqual(rootItem.children.filter { $0.name.hasSuffix(".key") }.map(\.name), ["test.key"])
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "test.key" })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("IMAGE".utf8))
+    }
+
+    /// A resumed create is checked against the quota for its remaining files only, because the files already uploaded count against the quota.
+    func testCreateBundleResumeChecksQuotaForRemainingFilesOnly() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let template = bundleTemplate(named: "test.key", remoteInterface: remoteInterface)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+        remoteInterface.uploadHandler = {
+            if remoteInterface.uploadOperationCount > 1 {
+                remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+            }
+        }
+        let (_, firstError) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+        XCTAssertNotNil(firstError)
+
+        remoteInterface.uploadHandler = nil
+        remoteInterface.uploadError = nil
+        // Room for the remaining `Index.zip` only, not for the whole bundle.
+        rootItem.quotaAvailableBytes = 6
+        try XCTUnwrap(rootItem.children.first { $0.name == "test.key" }).quotaAvailableBytes = 6
+        let (item, error) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertNotNil(item)
+    }
+
+    /// A create that resumes removes what its interrupted attempt wrote and the local bundle no longer holds.
+    func testCreateBundleResumeRemovesEntriesDroppedLocally() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: MockRemoteItem.rootTrashItem(account: Self.account))
+        let template = bundleTemplate(named: "test.key", remoteInterface: remoteInterface)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        remoteInterface.uploadHandler = {
+            // The connection fails after the first file, `Data/image.png`, is on the server.
+            if remoteInterface.uploadOperationCount > 1 {
+                remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+            }
+        }
+        let (_, firstError) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+        XCTAssertNotNil(firstError)
+
+        remoteInterface.uploadHandler = nil
+        remoteInterface.uploadError = nil
+        try FileManager.default.removeItem(at: bundleUrl.appendingPathComponent("Data/image.png"))
+        let (item, error) = await createBundle(template, contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertNotNil(item)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "test.key" })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.map(\.name), [])
+    }
+
+    /// A file someone else writes into the folder of a bundle being created is a collision, and the bundle is not recorded as synchronized.
+    func testCreateBundleWithForeignWriteDuringTransferIsCollision() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+        let account = Self.account
+        remoteInterface.uploadHandler = {
+            guard let folder = remoteInterface.rootItem?.children.first(where: { $0.name == "test.key" }), !folder.children.contains(where: { $0.name == "theirs.txt" }) else {
+                return
+            }
+
+            let theirs = MockRemoteItem(identifier: "theirs-id", name: "theirs.txt", remotePath: folder.remotePath + "/theirs.txt", data: Data("theirs".utf8), account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl)
+            theirs.parent = folder
+            folder.children.append(theirs)
+        }
+
+        let (item, error) = await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(item)
+        XCTAssertEqual((error as NSError?)?.code, NSFileProviderError.filenameCollision.rawValue)
+        XCTAssertTrue(try XCTUnwrap(rootItem.children.first { $0.name == "test.key" }).children.contains { $0.name == "theirs.txt" })
+    }
+
+    /// A deleted row at the path of a new bundle is never resumed into.
+    func testCreateBundleDoesNotResumeIntoDeletedRow() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let existing = MockRemoteItem(identifier: "deleted-bundle", name: "test.key", remotePath: Self.account.davFilesUrl + "/test.key", directory: true, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        existing.parent = rootItem
+        rootItem.children = [existing]
+        var metadata = existing.toItemMetadata(account: Self.account)
+        metadata.status = Status.uploadError.rawValue
+        metadata.deleted = true
+        Self.dbManager.addItemMetadata(metadata)
+        Self.dbManager.setBundleSyncBaseEntry(ocId: "deleted-bundle", path: "", entry: ("", true, 0, 0))
+
+        let (item, error) = try await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: LocalBundleFixture.make(named: "test.key"), remoteInterface: remoteInterface)
+
+        XCTAssertNil(item)
+        XCTAssertEqual((error as NSError?)?.code, NSFileProviderError.filenameCollision.rawValue)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+    }
+
+    /// A bundle larger than the available quota is refused before its folder is created.
+    func testCreateBundleOverQuotaCreatesNothing() async throws {
+        rootItem.quotaAvailableBytes = 3
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = QuotaCapturingAppProxy()
+
+        let (item, error) = try await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: LocalBundleFixture.make(named: "test.key"), remoteInterface: remoteInterface, appProxy: proxy)
+
+        XCTAssertNil(item)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .insufficientQuota)
+        XCTAssertTrue(rootItem.children.isEmpty)
+        XCTAssertEqual(proxy.capturedItems.map(\.fileName), ["test.key"])
     }
 
     /// A package on the ignore list, such as Keka's temporary `.kextraction` output, is excluded
@@ -1601,20 +1848,6 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertNil(rootItem.children.first { $0.name == filename })
         XCTAssertTrue(proxy.captured.isEmpty)
-    }
-
-    /// A package that is not on the ignore list still produces the bundle warning.
-    func testCreateBundleNotOnIgnoreListReportsExclusion() async {
-        let proxy = ExclusionCapturingAppProxy()
-        let filename = "Presentation.key"
-
-        let (item, error) = await createWithIgnoreList(named: filename, isPackageFolder: true, appProxy: proxy)
-
-        XCTAssertNotNil(item)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertNil(rootItem.children.first { $0.name == filename })
-        XCTAssertEqual(proxy.captured.map(\.fileName), [filename])
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
     }
 
     /// An ignored plain file whose extension makes it count as a package, and whose name looks like an Office lock file, is excluded rather than handled as a lock file.
