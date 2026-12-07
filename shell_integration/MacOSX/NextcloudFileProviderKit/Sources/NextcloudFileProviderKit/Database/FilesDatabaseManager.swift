@@ -552,6 +552,8 @@ public final class FilesDatabaseManager: Sendable {
         remotePath: String? = nil,
         uploadedOcId: String?,
         verifiedRemotePath: String? = nil,
+        publishedConflictCopy: SendableItemMetadata? = nil,
+        publishedConflictCopyParent: NSFileProviderItemIdentifier? = nil,
         etag: String?,
         modificationDate: Date,
         size: Int64
@@ -581,6 +583,40 @@ public final class FilesDatabaseManager: Sendable {
                     }
                 } else if let uploadedOcId, !uploadedOcId.isEmpty, uploadedOcId != current.ocId {
                     throw UploadReconciliationError.awaitingListing
+                }
+                if let publishedConflictCopy {
+                    guard current.isPendingConflictCopy,
+                          current.uploadRecovery?.conflictCopyReceipt?.ocId == publishedConflictCopy.ocId,
+                          current.remotePath().utf8.elementsEqual(attempted.remotePath().utf8),
+                          let publishedConflictCopyParent,
+                          let verifiedRemotePath,
+                          let etag,
+                          let existing = try itemMetadata(ocId: publishedConflictCopy.ocId, in: db),
+                          !existing.deleted,
+                          !existing.directory,
+                          existing.status == Status.normal.rawValue,
+                          existing.uploaded,
+                          existing.account == current.account,
+                          existing.remotePath().utf8.elementsEqual(verifiedRemotePath.utf8),
+                          let cachedETag = etagForConditionalWrite(existing.etag),
+                          cachedETag.utf8.elementsEqual(etag.utf8)
+                    else { throw CocoaError(.fileWriteUnknown) }
+                    if publishedConflictCopyParent == .rootContainer {
+                        guard existing.serverUrl.utf8.elementsEqual(account.davFilesUrl.utf8)
+                            || account.matchesDAVResponsePath(existing.serverUrl, to: account.davFilesUrl, sourceMetadata: existing)
+                        else { throw CocoaError(.fileWriteUnknown) }
+                    } else {
+                        guard let parent = try directoryMetadata(ocId: publishedConflictCopyParent.rawValue, in: db),
+                              !parent.deleted,
+                              parent.account == existing.account,
+                              parent.remotePath().utf8.elementsEqual(existing.serverUrl.utf8)
+                        else { throw CocoaError(.fileWriteUnknown) }
+                    }
+                    // The verified result was published independently before its receipt arrived.
+                    try current.updateChanges(db) {
+                        Self.retirePendingUpload(&$0, at: Date())
+                    }
+                    return existing.metadata
                 }
                 if let verifiedRemotePath {
                     guard matchesUploadPath(verifiedRemotePath, item: current) else { throw NSFileProviderError(.cannotSynchronize) }
@@ -2011,16 +2047,6 @@ public final class FilesDatabaseManager: Sendable {
         item.chunkUploadId = nil
         item.session = nil
         item.syncTime = date
-    }
-
-    func conflictCopyWasPublishedAtAnotherPath(_ pending: SendableItemMetadata) -> Bool {
-        guard pending.isPendingConflictCopy,
-              let acceptedId = pending.uploadRecovery?.conflictCopyReceipt?.ocId,
-              let existing = itemMetadata(ocId: acceptedId),
-              !existing.deleted,
-              existing.account == pending.account
-        else { return false }
-        return !existing.hasSameLocation(as: pending)
     }
 
     func discardPendingUploadWhileModifying(_ expected: SendableItemMetadata) throws {
