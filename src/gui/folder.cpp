@@ -10,24 +10,25 @@
 #include "account.h"
 #include "accountmanager.h"
 #include "accountstate.h"
+#include "autodehydration.h"
+#include "clientproxy.h"
+#include "common/syncjournalfilerecord.h"
+#include "common/vfs.h"
+#include "configfile.h"
+#include "creds/abstractcredentials.h"
+#include "csync_exclude.h"
+#include "filesystem.h"
 #include "folder.h"
 #include "folderman.h"
-#include "logger.h"
-#include "configfile.h"
-#include "networkjobs.h"
-#include "common/syncjournalfilerecord.h"
-#include "syncresult.h"
-#include "clientproxy.h"
-#include "syncengine.h"
-#include "syncrunfilelog.h"
-#include "socketapi/socketapi.h"
-#include "theme.h"
-#include "filesystem.h"
 #include "localdiscoverytracker.h"
-#include "csync_exclude.h"
-#include "common/vfs.h"
-#include "creds/abstractcredentials.h"
+#include "logger.h"
+#include "networkjobs.h"
 #include "settingsdialog.h"
+#include "socketapi/socketapi.h"
+#include "syncengine.h"
+#include "syncresult.h"
+#include "syncrunfilelog.h"
+#include "theme.h"
 #include "vfsdownloaderrordialog.h"
 
 #ifdef Q_OS_MACOS
@@ -49,6 +50,8 @@ namespace {
 #define VERSION_C
 constexpr auto versionC = "version";
 #endif
+
+constexpr auto autoDehydrationInterval = std::chrono::hours(24);
 }
 
 namespace OCC {
@@ -1398,6 +1401,7 @@ void Folder::slotSyncFinished(bool success)
         if (_engine->lastLocalDiscoveryStyle() == LocalDiscoveryStyle::FilesystemOnly) {
             _timeSinceLastFullLocalDiscovery.start();
         }
+        requestAutoDehydration();
     }
 
     Q_EMIT syncStateChange();
@@ -1429,6 +1433,29 @@ void Folder::slotSyncFinished(bool success)
         // the folder again.
         scheduleThisFolderSoon();
     }
+}
+
+void Folder::requestAutoDehydration()
+{
+    const auto unusedFor = ConfigFile().freeUpSpaceUnusedFor();
+    if (unusedFor <= std::chrono::days::zero() || !virtualFilesEnabled() || !AutoDehydration::isSupported(_vfs->mode())) {
+        return;
+    }
+    if (_timeSinceLastAutoDehydration.isValid() && std::chrono::milliseconds(_timeSinceLastAutoDehydration.elapsed()) < autoDehydrationInterval) {
+        return;
+    }
+    _timeSinceLastAutoDehydration.start();
+
+    const auto paths = AutoDehydration::requestDehydration(_journal, *_vfs, path(), QDateTime::currentDateTimeUtc(), unusedFor);
+    if (paths.isEmpty()) {
+        return;
+    }
+
+    qCInfo(lcFolder) << "Freeing up space of" << paths.size() << "files not used for" << unusedFor.count() << "days";
+    for (const auto &relativePath : paths) {
+        schedulePathForLocalDiscovery(relativePath);
+    }
+    scheduleThisFolderSoon();
 }
 
 void Folder::slotEmitFinishedDelayed()

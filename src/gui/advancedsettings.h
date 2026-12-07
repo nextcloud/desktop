@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <chrono>
 #include <functional>
 
 namespace OCC {
@@ -28,6 +29,9 @@ public:
     ~AdvancedSettings() override;
     [[nodiscard]] QSize sizeHint() const override;
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 public Q_SLOTS:
     void slotStyleChanged();
 
@@ -39,6 +43,7 @@ private Q_SLOTS:
     void loadMiscSettings();
     void slotRemotePollIntervalChanged(int seconds);
     void updatePollIntervalVisibility();
+    void updateFreeUpSpaceVisibility();
 
 private:
     using DebugArchiveLocationPicker = std::function<void(std::function<void(const QString &)>)>;
@@ -49,6 +54,9 @@ private:
     void pickDebugArchiveLocation(std::function<void(const QString &)> completion);
     void updateMoveFilesToTrashVfsWarningIcon();
     void updateMoveFilesToTrashVfsWarningVisibility();
+    void populateFreeUpSpaceComboBox();
+    void addFreeUpSpaceOption(int days);
+    void selectFreeUpSpaceUnusedFor(std::chrono::days unusedFor);
 
     Ui::AdvancedSettings *_ui;
     DebugArchiveLocationPicker _debugArchiveLocationPicker;

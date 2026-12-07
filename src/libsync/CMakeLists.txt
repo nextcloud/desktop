@@ -118,6 +118,8 @@ set(libsync_SRCS
     syncfilestatustracker.cpp
     localdiscoverytracker.h
     localdiscoverytracker.cpp
+    autodehydration.h
+    autodehydration.cpp
     syncresult.h
     syncresult.cpp
     syncoptions.h
