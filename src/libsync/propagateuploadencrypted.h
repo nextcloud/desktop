@@ -15,8 +15,9 @@
 #include <QFile>
 #include <QTemporaryFile>
 
-#include "owncloudpropagator.h"
 #include "clientsideencryption.h"
+#include "encryptedfoldermetadatahandler.h"
+#include "owncloudpropagator.h"
 
 namespace OCC {
 
@@ -32,9 +33,7 @@ namespace OCC {
  *
  */
 
-class EncryptedFolderMetadataHandler;
-
-class PropagateUploadEncrypted : public QObject
+class OWNCLOUDSYNC_EXPORT PropagateUploadEncrypted : public QObject
 {
   Q_OBJECT
 public:
@@ -56,7 +55,8 @@ private Q_SLOTS:
 Q_SIGNALS:
     // Emitted after the file is encrypted and everything is setup.
     void finalized(const QString& path, const QString& filename, quint64 size);
-    void error();
+    // httpErrorCode is the server's reply status when the server refused a request, HttpErrorCodeNone otherwise.
+    void error(int httpErrorCode);
     void folderUnlocked(const QByteArray &folderId, int httpStatus);
 
 private:
