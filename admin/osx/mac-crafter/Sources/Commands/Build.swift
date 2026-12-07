@@ -552,7 +552,8 @@ struct Build: AsyncParsableCommand {
                 entitlements: entitlements,
                 expectedTeamIdentifier: try CMakeConfiguration.developmentTeamIdentifier(
                     at: repoRootURL.appendingPathComponent("NEXTCLOUD.cmake")
-                )
+                ),
+                cacheDirectory: clientBuildURL.appendingPathComponent(".signed-file-cache")
             )
         }
         
