@@ -9,6 +9,7 @@ import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
 import Testing
 @testable import TestInterface
+import UniformTypeIdentifiers
 
 @Suite("Enumerator metadata persistence")
 struct EnumeratorPersistenceTests {
@@ -1190,6 +1191,65 @@ struct EnumeratorPersistenceTests {
                 #expect(remote.lastDeleteIfMatchHeader == "\"\(rejected.etag)\"")
                 #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == true)
             }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func aMaterializedRejectedEditFetchesOnlyItsConfirmedServerCopy(fetchParent: Bool) async throws {
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        original.downloaded = true
+        manager.addItemMetadata(original)
+
+        let serverContents = Data("Server edit".utf8)
+        file.data = serverContents
+        file.versionIdentifier = "later-server-version"
+        remote.enforceUploadIfMatch = true
+        let (_, editError) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Local edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect((editError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastUploadIfMatchHeader == "\"\(original.etag)\"")
+
+        let listing = await readFolder()
+        try #require(listing.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.downloaded && rejected.uploaded && rejected.etag == file.versionIdentifier)
+
+        var requested = rejected
+        if fetchParent {
+            requested = try #require(manager.itemMetadata(ocId: folder.identifier))
+            // The test runtime does not load the system UTI hierarchy.
+            requested.contentType = UTType.directory.identifier
+            manager.addItemMetadata(requested)
+        }
+        let item = Item(
+            metadata: requested,
+            parentItemIdentifier: fetchParent ? .rootContainer : .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let (url, fetched, error) = await item.fetchContents(dbManager: manager)
+        #expect(error == nil)
+        #expect(fetched?.itemIdentifier == item.itemIdentifier)
+        let fetchedURL = try #require(url)
+        defer { try? FileManager.default.removeItem(at: fetchedURL) }
+        let fileURL = fetchParent ? fetchedURL.appendingPathComponent(file.name) : fetchedURL
+        #expect(try Data(contentsOf: fileURL) == serverContents)
+        #expect(remote.lastDownloadIfMatchHeader == "\"\(rejected.etag)\"")
+        #expect(manager.itemMetadata(ocId: rejected.ocId) == rejected)
+
+        if !fetchParent {
+            file.identifier = "replacement"
+            let (replacementURL, replacement, replacementError) = await item.fetchContents(dbManager: manager)
+            #expect(replacementURL == nil)
+            #expect(replacement == nil)
+            #expect((replacementError as? NSFileProviderError)?.code == .cannotSynchronize)
+            #expect(remote.downloadOperationCount == 1)
+            #expect(manager.itemMetadata(ocId: rejected.ocId) == rejected)
         }
     }
 

@@ -117,7 +117,7 @@ extension FilesDatabaseManager {
                 }
                 if item.retainsLocalUpload {
                     // A guarded fetch can materialize server bytes while preserving the local upload state.
-                    guard !item.downloaded,
+                    guard !item.downloaded || !item.hasPendingUpload,
                           etagForConditionalWrite(item.etag) != nil
                     else {
                         return nil
