@@ -145,6 +145,34 @@ private Q_SLOTS:
         QCOMPARE(account->davUser(), expectedDavUser);
     }
 
+    void testServerSupportsPropfindPagination_data()
+    {
+        QTest::addColumn<QString>("serverVersion");
+        QTest::addColumn<bool>("supported");
+
+        QTest::newRow("unknown") << QString{} << false;
+        QTest::newRow("30.0.17") << u"30.0.17.2"_s << false;
+        QTest::newRow("31.0.0") << u"31.0.0.18"_s << false;
+        QTest::newRow("31.0.10") << u"31.0.10.2"_s << false;
+        QTest::newRow("31.0.11") << u"31.0.11.1"_s << true;
+        QTest::newRow("31.0.14") << u"31.0.14"_s << true;
+        QTest::newRow("32.0.0") << u"32.0.0.13"_s << false;
+        QTest::newRow("32.0.1") << u"32.0.1.2"_s << false;
+        QTest::newRow("32.0.2") << u"32.0.2.2"_s << true;
+        QTest::newRow("33.0.0") << u"33.0.0.16"_s << true;
+        QTest::newRow("34.0.1") << u"34.0.1"_s << true;
+    }
+
+    void testServerSupportsPropfindPagination()
+    {
+        QFETCH(QString, serverVersion);
+        QFETCH(bool, supported);
+
+        const auto account = Account::create();
+        account->setServerVersion(serverVersion);
+        QCOMPARE(account->serverSupportsPropfindPagination(), supported);
+    }
+
     void testAccount_setLimitSettings_globalNetworkLimitFallback()
     {
         using LimitSetting = Account::AccountNetworkTransferLimitSetting;

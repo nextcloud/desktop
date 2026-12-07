@@ -313,6 +313,13 @@ public:
 
     [[nodiscard]] bool bulkUploadNeedsLegacyChecksumHeader() const;
 
+    /** Whether the server can be asked for directory listings in pages (X-NC-Paginate headers).
+     *
+     * The server answers paginated PROPFIND requests since 31.0.0, but pages after the
+     * first one lack properties such as the collection resource type before 31.0.11 and 32.0.2.
+     */
+    [[nodiscard]] bool serverSupportsPropfindPagination() const;
+
     /** True when the server connection is using HTTP2  */
     bool isHttp2Supported() { return _http2Supported; }
     void setHttp2Supported(bool value) { _http2Supported = value; }

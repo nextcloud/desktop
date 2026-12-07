@@ -61,6 +61,12 @@ constexpr auto propfindFileTagElementTagName = "tag";
 constexpr auto propfindFileTagsContainerElementTagName = "tags";
 constexpr auto propfindSystemFileTagElementTagName = "system-tag";
 constexpr auto propfindSystemFileTagsContainerElementTagName = "system-tags";
+constexpr auto paginateHeaderName = "X-NC-Paginate";
+constexpr auto paginateTokenHeaderName = "X-NC-Paginate-Token";
+constexpr auto paginateTotalHeaderName = "X-NC-Paginate-Total";
+constexpr auto paginateOffsetHeaderName = "X-NC-Paginate-Offset";
+constexpr auto paginateCountHeaderName = "X-NC-Paginate-Count";
+constexpr auto paginateEnabledValue = "true";
 
 RequestEtagJob::RequestEtagJob(AccountPtr account, const QString &path, QObject *parent)
     : AbstractNetworkJob(account, path, parent)
@@ -489,15 +495,30 @@ void LsColJob::propertyMapToRemoteInfo(const QMap<QString, QString> &map, Remote
     }
 }
 
+void LsColJob::setPaginationEnabled(bool enabled)
+{
+    _paginationEnabled = enabled;
+}
+
 void LsColJob::start()
 {
-    QList<QByteArray> properties = _properties;
-
-    if (properties.isEmpty()) {
+    if (_properties.isEmpty()) {
         qCWarning(lcLsColJob) << "Propfind with no properties!";
     }
+
+    QNetworkRequest req;
+    if (_paginationEnabled && account()->serverSupportsPropfindPagination()) {
+        req.setRawHeader(paginateHeaderName, paginateEnabledValue);
+        req.setRawHeader(paginateCountHeaderName, QByteArray::number(paginationPageSize));
+    }
+    sendListingRequest(req);
+    AbstractNetworkJob::start();
+}
+
+void LsColJob::sendListingRequest(QNetworkRequest request)
+{
     QByteArray propStr;
-    for (const auto &prop : properties) {
+    for (const auto &prop : std::as_const(_properties)) {
         if (prop.contains(':')) {
             int colIdx = prop.lastIndexOf(":");
             auto ns = prop.left(colIdx);
@@ -511,9 +532,9 @@ void LsColJob::start()
         }
     }
 
-    QNetworkRequest req;
-    req.setDecompressedSafetyCheckThreshold(-1); // TODO: make use of Nextcloud 31+'s pagination feature and re-enable this
-    req.setRawHeader("Depth", "1");
+    // A listing that is not paginated arrives in one response, which can exceed the safety threshold
+    request.setDecompressedSafetyCheckThreshold(-1);
+    request.setRawHeader("Depth", "1");
     QByteArray xml("<?xml version=\"1.0\" ?>\n"
                    "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\n"
                    "  <d:prop>\n"
@@ -523,11 +544,42 @@ void LsColJob::start()
     buf->setData(xml);
     buf->open(QIODevice::ReadOnly);
     if (_url.isValid()) {
-        sendRequest("PROPFIND", _url, req, buf);
+        sendRequest("PROPFIND", _url, request, buf);
     } else {
-        sendRequest("PROPFIND", makeDavUrl(path()), req, buf);
+        sendRequest("PROPFIND", makeDavUrl(path()), request, buf);
     }
-    AbstractNetworkJob::start();
+}
+
+bool LsColJob::processPage(qint64 *pageEntryCount)
+{
+    LsColXMLParser parser;
+    connect(&parser, &LsColXMLParser::directoryListingSubfolders, this, [this](const QStringList &items) {
+        _subfolders.append(items);
+    });
+    connect(&parser, &LsColXMLParser::directoryListingIterated, this, [this, pageEntryCount](const QString &name, const QMap<QString, QString> &properties) {
+        ++*pageEntryCount;
+        Q_EMIT directoryListingIterated(name, properties);
+    });
+    connect(&parser, &LsColXMLParser::finishedWithError, this, &LsColJob::finishedWithError);
+
+    const auto expectedPath = reply()->request().url().path(); // something like "/owncloud/remote.php/dav/folder"
+    return parser.parse(reply()->readAll(), &_folderInfos, expectedPath);
+}
+
+void LsColJob::restartListing()
+{
+    _paginationToken.clear();
+    _paginationTotal = 0;
+    _paginationReceived = 0;
+    _subfolders.clear();
+    _folderInfos.clear();
+    Q_EMIT listingRestarted();
+}
+
+void LsColJob::finishWithError()
+{
+    Q_EMIT finishedWithError(reply());
+    deleteLater();
 }
 
 // TODO: Instead of doing all in this slot, we should iteratively parse in readyRead(). This
@@ -545,31 +597,88 @@ bool LsColJob::finished()
                                   contentType.contains("text/xml; charset=utf-8") ||
                                   contentType.contains("text/xml; charset=\"utf-8\"");
 
-    if (httpCode == 207 && validContentType) {
-        LsColXMLParser parser;
-        connect(&parser, &LsColXMLParser::directoryListingSubfolders,
-            this, &LsColJob::directoryListingSubfolders);
-        connect(&parser, &LsColXMLParser::directoryListingIterated,
-            this, &LsColJob::directoryListingIterated);
-        connect(&parser, &LsColXMLParser::finishedWithError,
-            this, &LsColJob::finishedWithError);
-        connect(&parser, &LsColXMLParser::finishedWithoutError,
-            this, &LsColJob::finishedWithoutError);
+    // fix crash on random deletion mess in the parent class, we never discard this job but always delete it inside this method
+    constexpr auto discardJob = false;
 
-        const auto expectedPath = reply()->request().url().path(); // something like "/owncloud/remote.php/dav/folder"
-        if (!parser.parse(reply()->readAll(), &_folderInfos, expectedPath)) {
-            // XML parse error
-            Q_EMIT finishedWithError(reply());
-        }
-    } else {
+    if (httpCode != 207 || !validContentType) {
         // wrong content type, wrong HTTP code or any other network error
-        Q_EMIT finishedWithError(reply());
+        finishWithError();
+        return discardJob;
     }
 
-    this->deleteLater();
+    const auto isPaginatedReply = reply()->rawHeader(paginateHeaderName) == paginateEnabledValue;
+    auto isFollowUpPage = !_paginationToken.isEmpty();
+    if (isFollowUpPage && !isPaginatedReply) {
+        // The token is unknown to the server, e.g. when it has no distributed cache, so it sent the complete listing
+        qCWarning(lcLsColJob) << "Server did not continue the paginated listing of" << reply()->request().url() << "after" << _paginationReceived
+                              << "entries, using its complete listing instead";
+        restartListing();
+        isFollowUpPage = false;
+    }
 
-    // fix crash on random deletion mess in the parent class, we never discard this job but always delete it inside this method
-    return false;
+    if (isFollowUpPage) {
+        const auto pageToken = reply()->rawHeader(paginateTokenHeaderName);
+        if (!pageToken.isEmpty() && pageToken != _paginationToken) {
+            qCWarning(lcLsColJob) << "Page of the listing of" << reply()->request().url() << "belongs to another listing";
+            finishWithError();
+            return discardJob;
+        }
+    } else {
+        // The listing reflects the server state at the time of its first reply
+        _listingTimestamp = _responseTimestamp;
+        if (isPaginatedReply) {
+            auto totalIsValid = false;
+            _paginationToken = reply()->rawHeader(paginateTokenHeaderName);
+            _paginationTotal = reply()->rawHeader(paginateTotalHeaderName).toLongLong(&totalIsValid);
+            if (_paginationToken.isEmpty() || !totalIsValid || _paginationTotal < 0) {
+                qCWarning(lcLsColJob) << "Invalid pagination headers in the listing of" << reply()->request().url();
+                finishWithError();
+                return discardJob;
+            }
+        }
+    }
+
+    auto pageEntryCount = qint64{0};
+    if (!processPage(&pageEntryCount)) {
+        // XML parse error
+        finishWithError();
+        return discardJob;
+    }
+
+    if (reply()->request().hasRawHeader(paginateHeaderName) && !isPaginatedReply && pageEntryCount == paginationPageSize) {
+        // A full first page without pagination headers is either the complete listing or a page whose headers got lost
+        qCWarning(lcLsColJob) << "Cannot tell whether the listing of" << reply()->request().url() << "is complete, requesting it without pagination";
+        restartListing();
+        sendListingRequest(QNetworkRequest{});
+        return discardJob;
+    }
+
+    if (!_paginationToken.isEmpty()) {
+        const auto remainingEntries = _paginationTotal - _paginationReceived;
+        const auto pageIsComplete = isFollowUpPage ? pageEntryCount == std::min(paginationPageSize, remainingEntries) : pageEntryCount <= remainingEntries;
+        if (!pageIsComplete) {
+            qCWarning(lcLsColJob) << "Page of the listing of" << reply()->request().url() << "has" << pageEntryCount << "entries at offset"
+                                  << _paginationReceived << "of" << _paginationTotal;
+            finishWithError();
+            return discardJob;
+        }
+
+        _paginationReceived += pageEntryCount;
+        if (_paginationReceived < _paginationTotal) {
+            QNetworkRequest req;
+            req.setRawHeader(paginateTokenHeaderName, _paginationToken);
+            req.setRawHeader(paginateOffsetHeaderName, QByteArray::number(_paginationReceived));
+            req.setRawHeader(paginateCountHeaderName, QByteArray::number(paginationPageSize));
+            sendListingRequest(req);
+            return discardJob;
+        }
+    }
+
+    _responseTimestamp = _listingTimestamp;
+    Q_EMIT directoryListingSubfolders(_subfolders);
+    Q_EMIT finishedWithoutError();
+    deleteLater();
+    return discardJob;
 }
 
 /*********************************************************************************************/
