@@ -93,11 +93,13 @@ NS_ASSUME_NONNULL_BEGIN
  * @param fileName The display name of the item.
  * @param reason A localized, human-readable explanation of why the item was excluded. Already translated extension-side.
  * @param domainIdentifier The file provider domain identifier for the account that owns the item.
+ * @param itemIdentifier The stable File Provider template identifier for a local exclusion, or nil to key the report by path.
  */
 - (void)reportItemExcludedFromSync:(NSString *)relativePath
                           fileName:(NSString *)fileName
                             reason:(NSString *)reason
-               forDomainIdentifier:(NSString *)domainIdentifier;
+               forDomainIdentifier:(NSString *)domainIdentifier
+                    itemIdentifier:(NSString * _Nullable)itemIdentifier;
 
 /**
  * @brief The file provider extension reports a single item that the server refused with HTTP 507 (or that the pre-flight quota check refused).
