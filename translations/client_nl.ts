@@ -4378,7 +4378,8 @@ Merk op dat het gebruik van logging-opdrachtregel opties deze instelling zal ove
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Deze instelling blijft behouden als de client opnieuw wordt opgestart.
+Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze instelling.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4680,7 +4681,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>Het bestandssysteem voor %1 ondersteunt geen uitgebreide kenmerken.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -6508,7 +6509,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="90"/>
         <source>Could not find root encrypted folder for folder %1</source>
-        <translation>Kon de versleutelde basismap voor map %1 niet vinden</translation>
+        <translation>Kon de versleutelde hoofdmap voor map %1 niet vinden</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="111"/>
@@ -7654,7 +7655,7 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Link gekopieerd naar klembord</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>

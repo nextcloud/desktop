@@ -4378,7 +4378,8 @@ Notez que l&apos;utilisation de toute option de ligne de commande de journalisat
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Ce paramètre persiste lors de redémarrages du client.
+Un fichier journal ou un répertoire spécifié sur la ligne de commande prend le pas sur ce paramètre.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4680,7 +4681,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>Le système de fichiers pour %1 ne prend pas en charge les attributs étendus.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -7654,7 +7655,7 @@ Le serveur a répondu avec l&apos;erreur : %2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Lien copié dans le presse-papiers</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>
