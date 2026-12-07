@@ -9,7 +9,8 @@
 
 extern long dllObjectsCount;
 
-namespace winrt::CfApiShellExtensions::implementation {
+namespace winrt::CfApiShellExtensions::implementation
+{
 
 CustomStateProvider::CustomStateProvider()
 {
@@ -59,17 +60,23 @@ CustomStateProvider::GetItemProperties(hstring const &itemPath)
         const auto stateValue = state.canConvert<int>() ? state.toInt() : -1;
 
         if (stateValue >= 0) {
-            auto foundAvalability = _stateIconsAvailibility.constFind(stateValue);
-            if (foundAvalability == std::cend(_stateIconsAvailibility)) {
-                const auto hIcon = ExtractIcon(NULL, _dllFilePath.toStdWString().c_str(), stateValue);
-                _stateIconsAvailibility[stateValue] = hIcon != NULL;
-                if (hIcon) {
-                    DestroyIcon(hIcon); 
+            auto iconAvailable = false;
+            {
+                auto lock = std::lock_guard<std::mutex>{_stateIconsMutex};
+                const auto foundAvalability = _stateIconsAvailibility.constFind(stateValue);
+                if (foundAvalability == std::cend(_stateIconsAvailibility)) {
+                    const auto hIcon = ExtractIcon(NULL, _dllFilePath.toStdWString().c_str(), stateValue);
+                    iconAvailable = hIcon != NULL;
+                    _stateIconsAvailibility[stateValue] = iconAvailable;
+                    if (hIcon) {
+                        DestroyIcon(hIcon);
+                    }
+                } else {
+                    iconAvailable = foundAvalability.value();
                 }
-                foundAvalability = _stateIconsAvailibility.constFind(stateValue);
             }
 
-            if (!foundAvalability.value()) {
+            if (!iconAvailable) {
                 continue;
             }
 

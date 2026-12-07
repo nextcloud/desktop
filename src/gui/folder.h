@@ -377,6 +377,9 @@ public:
     /// Returns whether a nonempty file ID notification should schedule this folder.
     [[nodiscard]] bool hasFileIds(const QList<qint64> &fileIds) const;
 
+    /// Returns the server instance ID suffix discovered on the folder root, if known.
+    [[nodiscard]] QByteArray rootFileIdInstanceId() const;
+
 Q_SIGNALS:
     void syncStateChange();
     void syncStarted();

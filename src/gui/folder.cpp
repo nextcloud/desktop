@@ -462,6 +462,15 @@ void Folder::rootFileIdReceivedFromSyncEngine(qint64 fileId, const QByteArray &i
     qCDebug(lcFolder).nospace() << "retrieved root fileId=" << fileId;
     _rootFileId = fileId;
     _rootFileIdInstanceId = instanceId;
+    _journal.keyValueStoreSet(QStringLiteral("rootFileIdInstanceId"), QString::fromUtf8(instanceId));
+}
+
+QByteArray Folder::rootFileIdInstanceId() const
+{
+    if (!_rootFileIdInstanceId.isEmpty()) {
+        return _rootFileIdInstanceId;
+    }
+    return _journal.keyValueStoreGetByteArray(QStringLiteral("rootFileIdInstanceId"));
 }
 
 void Folder::showSyncResultPopup()

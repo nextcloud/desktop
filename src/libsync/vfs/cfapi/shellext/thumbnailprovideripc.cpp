@@ -6,16 +6,22 @@
 #include "thumbnailprovideripc.h"
 #include "common/shellextensionutils.h"
 #include "ipccommon.h"
-#include <QString>
 #include <QSize>
+#include <QString>
 #include <QtNetwork/QLocalSocket>
-#include <QJsonDocument>
-namespace {
-// we don't want to block the Explorer for too long (default is 30K, so we'd keep it at 10K, except QLocalSocket::waitForDisconnected())
+
+using namespace Qt::StringLiterals;
+
+namespace
+{
+// Bound blocking waits so a stalled IPC call cannot hang Explorer's thumbnail surrogate.
 constexpr auto socketTimeoutMs = 10000;
+constexpr auto disconnectTimeoutMs = 1000;
+constexpr auto maxThumbnailReplyBytes = qint64{8} * 1024 * 1024;
 }
 
-namespace VfsShellExtensions {
+namespace VfsShellExtensions
+{
 
 ThumbnailProviderIpc::ThumbnailProviderIpc()
 {
@@ -29,10 +35,6 @@ ThumbnailProviderIpc::~ThumbnailProviderIpc()
 QByteArray ThumbnailProviderIpc::fetchThumbnailForFile(const QString &filePath, const QSize &size)
 {
     QByteArray result;
-    const auto sendMessageAndReadyRead = [this](QVariantMap &message) {
-        _localSocket->write(VfsShellExtensions::Protocol::createJsonMessage(message));
-        return _localSocket->waitForBytesWritten(socketTimeoutMs) && _localSocket->waitForReadyRead(socketTimeoutMs);
-    };
 
     const auto mainServerName = getServerNameForPath(filePath);
 
@@ -45,41 +47,26 @@ QByteArray ThumbnailProviderIpc::fetchThumbnailForFile(const QString &filePath, 
         return result;
     }
 
-    auto messageRequestThumbnailForFile = QVariantMap {
-        {
-            VfsShellExtensions::Protocol::ThumbnailProviderRequestKey,
-            QVariantMap {
-                {VfsShellExtensions::Protocol::FilePathKey, filePath},
-                {VfsShellExtensions::Protocol::ThumbnailProviderRequestFileSizeKey, QVariantMap{{QStringLiteral("width"), size.width()}, {QStringLiteral("height"), size.height()}}}
-            }
-        }
-    };
+    const auto messageRequestThumbnailForFile = QVariantMap{{VfsShellExtensions::Protocol::ThumbnailProviderRequestKey,
+                                                             QVariantMap{{VfsShellExtensions::Protocol::FilePathKey, filePath},
+                                                                         {VfsShellExtensions::Protocol::ThumbnailProviderRequestFileSizeKey,
+                                                                          QVariantMap{{"width"_L1, size.width()}, {"height"_L1, size.height()}}}}}};
 
-    // #2 Request a thumbnail of a 'size' for a 'filePath'
-    if (!sendMessageAndReadyRead(messageRequestThumbnailForFile)) {
-        return result;
-    }
-
-    // #3 Read the thumbnail data (read all as the thumbnail size is usually less than 1MB)
-    const auto message = QJsonDocument::fromJson(_localSocket->readAll()).toVariant().toMap();
-    if (!VfsShellExtensions::Protocol::validateProtocolVersion(message)) {
-        return result;
-    }
-    result = QByteArray::fromBase64(message.value(VfsShellExtensions::Protocol::ThumnailProviderDataKey).toByteArray());
+    // #2 Request a thumbnail of a 'size' for a 'filePath' and read the complete JSON reply
+    const auto message = sendIpcRequestAndReadReply(*_localSocket, messageRequestThumbnailForFile, socketTimeoutMs, maxThumbnailReplyBytes);
     disconnectSocketFromServer();
 
+    if (message.isEmpty() || !VfsShellExtensions::Protocol::validateProtocolVersion(message)) {
+        return result;
+    }
+
+    result = QByteArray::fromBase64(message.value(VfsShellExtensions::Protocol::ThumnailProviderDataKey).toByteArray());
     return result;
 }
 
 bool ThumbnailProviderIpc::disconnectSocketFromServer()
 {
-    const auto isConnectedOrConnecting = _localSocket->state() == QLocalSocket::ConnectedState || _localSocket->state() == QLocalSocket::ConnectingState;
-    if (isConnectedOrConnecting) {
-        _localSocket->disconnectFromServer();
-        const auto isNotConnected = _localSocket->state() == QLocalSocket::UnconnectedState || _localSocket->state() == QLocalSocket::ClosingState;
-        return isNotConnected || _localSocket->waitForDisconnected();
-    }
-    return true;
+    return disconnectLocalSocket(*_localSocket, disconnectTimeoutMs);
 }
 
 QString ThumbnailProviderIpc::getServerNameForPath(const QString &filePath)

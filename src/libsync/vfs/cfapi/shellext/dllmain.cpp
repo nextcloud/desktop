@@ -19,8 +19,7 @@ HRESULT ThumbnailProvider_CreateInstance(REFIID riid, void **ppv);
 
 const VfsShellExtensions::ClassObjectInit listClassesSupported[] = {
     {&__uuidof(winrt::CfApiShellExtensions::implementation::CustomStateProvider), CustomStateProvider_CreateInstance},
-    {&__uuidof(VfsShellExtensions::ThumbnailProvider), ThumbnailProvider_CreateInstance}
-};
+    {&__uuidof(VfsShellExtensions::ThumbnailProvider), ThumbnailProvider_CreateInstance}};
 
 STDAPI_(BOOL) DllMain(HINSTANCE hInstance, DWORD dwReason, void *)
 {
@@ -37,7 +36,9 @@ STDAPI_(BOOL) DllMain(HINSTANCE hInstance, DWORD dwReason, void *)
 
 STDAPI DllCanUnloadNow()
 {
-    return (dllReferenceCount == 0 && dllObjectsCount == 0) ? S_OK : S_FALSE;
+    const auto refs = InterlockedCompareExchange(&dllReferenceCount, 0, 0);
+    const auto objects = InterlockedCompareExchange(&dllObjectsCount, 0, 0);
+    return (refs == 0 && objects == 0) ? S_OK : S_FALSE;
 }
 
 STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **ppv)
