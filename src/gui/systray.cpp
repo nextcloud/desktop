@@ -150,7 +150,13 @@ Systray::Systray()
     setUserNotificationCenterDelegate();
     checkNotificationAuth(MacNotificationAuthorizationOptions::Default); // No provisional auth, ask user explicitly first time
     //: Name of the macOS notification category for file downloads.
-    registerNotificationCategories(QString(tr("Download")));
+    registerNotificationCategories(QString(tr("Download")),
+                                   //: Action of a macOS notification about a synchronized file; opens the file.
+                                   tr("Open file"),
+                                   //: Action of a macOS notification about a synchronized file; reveals the file in Finder.
+                                   tr("Show in Finder"),
+                                   //: Action of a macOS notification that refers to a web page; opens the page in the browser.
+                                   tr("Open"));
 #elif !defined(Q_OS_MACOS)
     connect(AccountManager::instance(), &AccountManager::accountAdded,
         this, &Systray::setupContextMenu);
@@ -1123,7 +1129,7 @@ void Systray::setIsOpen(const bool isOpen)
     Q_EMIT isOpenChanged();
 }
 
-void Systray::showMessage(const QString &title, const QString &message, MessageIcon icon)
+void Systray::showMessage(const QString &title, const QString &message, MessageIcon icon, const GuiNotificationContext &context)
 {
 #ifdef USE_FDO_NOTIFICATIONS
     if (QDBusInterface(NOTIFICATIONS_SERVICE, NOTIFICATIONS_PATH, NOTIFICATIONS_IFACE).isValid()) {
@@ -1137,10 +1143,11 @@ void Systray::showMessage(const QString &title, const QString &message, MessageI
 #endif
 #if defined(Q_OS_MACOS) && __MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_14 && defined(BUILD_OWNCLOUD_OSX_BUNDLE)
         if (canOsXSendUserNotification()) {
-        sendOsXUserNotification(title, message);
+        sendOsXUserNotification(title, message, context);
     } else
 #endif
     {
+        Q_UNUSED(context)
         QSystemTrayIcon::showMessage(title, message, icon);
     }
 }
@@ -1155,14 +1162,20 @@ void Systray::showUpdateMessage(const QString &title, const QString &message, co
 #endif
 }
 
-void Systray::showTalkMessage(const QString &title, const QString &message, const QString &token, const QString &replyTo, const AccountStatePtr &accountState)
+void Systray::showTalkMessage(const QString &title,
+                              const QString &message,
+                              const QString &token,
+                              const QString &replyTo,
+                              const AccountStatePtr &accountState,
+                              const QString &senderUserId)
 {
 #if defined(Q_OS_MACOS) && __MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_14 && defined(BUILD_OWNCLOUD_OSX_BUNDLE)
-    sendOsXTalkNotification(title, message, token, replyTo, accountState);
+    sendOsXTalkNotification(title, message, token, replyTo, accountState, senderUserId);
 #else // TODO: Implement custom notifications (i.e. actionable) for other OSes
     Q_UNUSED(replyTo)
     Q_UNUSED(token)
     Q_UNUSED(accountState)
+    Q_UNUSED(senderUserId)
     showMessage(title, message);
 #endif
 }

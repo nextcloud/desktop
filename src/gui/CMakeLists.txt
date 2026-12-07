@@ -305,6 +305,10 @@ IF( APPLE )
         notificationsoundplayer_mac.mm
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
+        macOS/usernotificationpresentation.h
+        macOS/usernotificationpresentation.cpp
+        macOS/usernotificationimage.h
+        macOS/usernotificationimage.cpp
         macOS/localnetworkpermission.mm
         macOS/lowpowergpu_mac.h
         macOS/lowpowergpu_mac.mm
@@ -849,7 +853,7 @@ if (APPLE)
     else()
         target_link_libraries(nextcloudCore PUBLIC "-framework UserNotifications")
     endif()
-    target_link_libraries(nextcloudCore PRIVATE "-framework AVFoundation" "-framework AppKit" "-framework Foundation" "-framework Metal" "-framework Network" "-framework UniformTypeIdentifiers")
+    target_link_libraries(nextcloudCore PRIVATE "-framework AVFoundation" "-framework AppKit" "-framework Foundation" "-framework Metal" "-framework Network" "-framework QuickLookThumbnailing" "-framework UniformTypeIdentifiers")
     # ServiceManagement for SMAppService, used to register the FinderSync broker login item.
     # src/csync links it too, for utility_mac.mm, but PRIVATE — so it does not propagate here.
     target_link_libraries(nextcloudCore PRIVATE "-framework ServiceManagement")

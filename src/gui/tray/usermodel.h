@@ -21,6 +21,7 @@
 #include "activity/activitydata.h"
 #include "activity/activitylistmodel.h"
 #include "folderman.h"
+#include "guinotificationcontext.h"
 #include "userinfo.h"
 #include "userstatusconnector.h"
 #include "userstatusselectormodel.h"
@@ -211,7 +212,7 @@ private Q_SLOTS:
     void slotGroupFoldersFetched(QNetworkReply *reply);
     void slotQuotaChanged(const int64_t &usedBytes, const int64_t &availableBytes);
     void checkNotifiedNotifications();
-    void showDesktopNotification(const QString &title, const QString &message, const qint64 notificationId);
+    void showDesktopNotification(const QString &title, const QString &message, const qint64 notificationId, const OCC::GuiNotificationContext &context = {});
     void showDesktopNotification(const OCC::Activity &activity);
     void showDesktopNotification(const OCC::ActivityList &activityList);
     void showDesktopTalkNotification(const OCC::Activity &activity);

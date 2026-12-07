@@ -3,19 +3,30 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QString>
 #include <QUrl>
 
 #import <Cocoa/Cocoa.h>
+#import <QuickLookThumbnailing/QuickLookThumbnailing.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
 
 #include "account.h"
 #include "accountstate.h"
 #include "accountmanager.h"
 #include "config.h"
+#include "guiutility.h"
+#include "openfilemanager.h"
 #include "systray.h"
 #include "activity/talkreply.h"
+#include "macOS/usernotificationimage.h"
+#include "macOS/usernotificationpresentation.h"
 
 static_assert(__has_feature(objc_arc), "systray_mac_usernotifications requires ARC.");
 
@@ -24,6 +35,146 @@ Q_LOGGING_CATEGORY(lcMacSystrayUserNotifications, "nextcloud.gui.macsystrayusern
 /************************* Private utility functions *************************/
 
 namespace {
+
+namespace UserNotification = OCC::Mac::UserNotification;
+
+NSString * const localPathUserInfoKey = @"localPath";
+NSString * const linkUserInfoKey = @"link";
+constexpr auto talkAppId = QLatin1StringView("spreed");
+constexpr NSTimeInterval notificationDeliveryDelay = 1;
+NSString * const attachmentIdentifier = @"image";
+constexpr auto attachmentDirectoryName = "notification-attachments";
+/// Edge length, in points, of the file thumbnail shown in a notification.
+constexpr CGFloat fileThumbnailSize = 320;
+constexpr size_t thumbnailBitsPerComponent = 8;
+
+NSString *toNSString(const QLatin1StringView identifier)
+{
+    return QString(identifier).toNSString();
+}
+
+QString attachmentDirectory()
+{
+    return QDir::temp().filePath(QString::fromLatin1(attachmentDirectoryName));
+}
+
+void scheduleNotificationRequest(UNMutableNotificationContent *content, const QString &requestIdentifier, const QString &attachmentPath)
+{
+    if (!attachmentPath.isEmpty()) {
+        NSError *error = nil;
+        UNNotificationAttachment * const attachment = [UNNotificationAttachment attachmentWithIdentifier:attachmentIdentifier
+                                                                                                     URL:[NSURL fileURLWithPath:attachmentPath.toNSString()]
+                                                                                                 options:@{UNNotificationAttachmentOptionsTypeHintKey: UTTypePNG.identifier}
+                                                                                                   error:&error];
+        if (attachment) {
+            content.attachments = @[attachment];
+        } else {
+            qCWarning(lcMacSystrayUserNotifications) << "Could not attach picture to notification:" << QString::fromNSString(error.localizedDescription);
+            QFile::remove(attachmentPath);
+        }
+    }
+
+    UNTimeIntervalNotificationTrigger * const trigger = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:notificationDeliveryDelay repeats:NO];
+    UNNotificationRequest * const request = [UNNotificationRequest requestWithIdentifier:requestIdentifier.toNSString()
+                                                                                 content:content
+                                                                                 trigger:trigger];
+
+    // Blocks capture references by reference, so the block needs its own copy of the path.
+    const QString scheduledAttachmentPath = attachmentPath;
+    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:^(NSError * _Nullable error) {
+        if (error) {
+            qCWarning(lcMacSystrayUserNotifications) << "Could not schedule notification:" << QString::fromNSString(error.localizedDescription);
+        }
+        // A scheduled notification keeps its own copy of the attachment.
+        if (!scheduledAttachmentPath.isEmpty()) {
+            QFile::remove(scheduledAttachmentPath);
+        }
+    }];
+}
+
+QImage imageFromCGImage(const CGImageRef cgImage)
+{
+    QImage image(static_cast<int>(CGImageGetWidth(cgImage)), static_cast<int>(CGImageGetHeight(cgImage)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+
+    const CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    const CGContextRef context = CGBitmapContextCreate(image.bits(),
+                                                       image.width(),
+                                                       image.height(),
+                                                       thumbnailBitsPerComponent,
+                                                       image.bytesPerLine(),
+                                                       colorSpace,
+                                                       kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
+    CGColorSpaceRelease(colorSpace);
+    if (!context) {
+        return {};
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, image.width(), image.height()), cgImage);
+    CGContextRelease(context);
+    return image;
+}
+
+/// Hands a Quick Look thumbnail of localPath to pending; file types Quick Look only has an icon for get none.
+void requestFileThumbnail(const QString &localPath, UserNotification::PendingAttachment *pending)
+{
+    QLThumbnailGenerationRequest * const request =
+        [[QLThumbnailGenerationRequest alloc] initWithFileAtURL:[NSURL fileURLWithPath:localPath.toNSString()]
+                                                           size:CGSizeMake(fileThumbnailSize, fileThumbnailSize)
+                                                          scale:NSScreen.mainScreen ? NSScreen.mainScreen.backingScaleFactor : 1
+                                            representationTypes:QLThumbnailGenerationRequestRepresentationTypeThumbnail];
+
+    const QPointer<UserNotification::PendingAttachment> pendingPointer(pending);
+    const auto directory = attachmentDirectory();
+    [QLThumbnailGenerator.sharedGenerator generateBestRepresentationForRequest:request
+                                                             completionHandler:^(QLThumbnailRepresentation * _Nullable thumbnail, NSError * _Nullable error) {
+        QString attachmentPath;
+        if (thumbnail && thumbnail.type == QLThumbnailRepresentationTypeThumbnail) {
+            attachmentPath = UserNotification::writeAttachmentImage(imageFromCGImage(thumbnail.CGImage), directory);
+        } else if (error) {
+            qCDebug(lcMacSystrayUserNotifications) << "No thumbnail for notification:" << QString::fromNSString(error.localizedDescription);
+        }
+
+        QMetaObject::invokeMethod(qApp, [pendingPointer, attachmentPath] {
+            if (pendingPointer) {
+                pendingPointer->setAttachmentFile(attachmentPath);
+            } else if (!attachmentPath.isEmpty()) {
+                QFile::remove(attachmentPath);
+            }
+        });
+    }];
+}
+
+/// Schedules the notification once its picture is ready, or without it after UserNotification::imageTimeout.
+void addNotificationRequest(UNMutableNotificationContent *content,
+                            const UserNotification::Kind kind,
+                            const OCC::GuiNotificationContext &context)
+{
+    const auto presentation = UserNotification::presentation(kind, context);
+    content.categoryIdentifier = presentation.categoryIdentifier.toNSString();
+    content.threadIdentifier = presentation.threadIdentifier.toNSString();
+
+    const auto image = UserNotification::image(kind, context);
+    if (image == UserNotification::Image::None) {
+        scheduleNotificationRequest(content, presentation.requestIdentifier, {});
+        return;
+    }
+
+    const auto requestIdentifier = presentation.requestIdentifier;
+    const auto pending = new UserNotification::PendingAttachment(UserNotification::imageTimeout, [content, requestIdentifier](const QString &attachmentPath) {
+        scheduleNotificationRequest(content, requestIdentifier, attachmentPath);
+    });
+
+    switch (image) {
+    case UserNotification::Image::FileThumbnail:
+        requestFileThumbnail(context.localPath, pending);
+        break;
+    case UserNotification::Image::SenderAvatar:
+        UserNotification::requestSenderAvatar(context.accountId, context.senderUserId, attachmentDirectory(), pending);
+        break;
+    case UserNotification::Image::None:
+        break;
+    }
+}
 
 void sendTalkReply(UNNotificationResponse *response, UNNotificationContent* content)
 {
@@ -100,17 +251,32 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
                                            << response.actionIdentifier;
 
     UNNotificationContent * const content = response.notification.request.content;
-    if ([content.categoryIdentifier isEqualToString:@"UPDATE"]) {
+    const auto actionIdentifier = [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]
+        ? QString()
+        : QString::fromNSString(response.actionIdentifier);
+    const auto localPath = QString::fromNSString([content.userInfo objectForKey:localPathUserInfoKey]);
 
-        if ([response.actionIdentifier isEqualToString:@"DOWNLOAD_ACTION"] || [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
-            qCDebug(lcMacSystrayUserNotifications) << "Opening update download url in browser.";
-            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:[content.userInfo objectForKey:@"webUrl"]]];
-        }
-    } else if ([content.categoryIdentifier isEqualToString:@"TALK_MESSAGE"]) {
-
-        if ([response.actionIdentifier isEqualToString:@"TALK_REPLY_ACTION"]) {
-            sendTalkReply(response, content);
-        }
+    switch (UserNotification::response(QString::fromNSString(content.categoryIdentifier), actionIdentifier)) {
+    case UserNotification::Response::DownloadUpdate:
+        qCDebug(lcMacSystrayUserNotifications) << "Opening update download url in browser.";
+        [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:[content.userInfo objectForKey:@"webUrl"]]];
+        break;
+    case UserNotification::Response::ReplyToTalkMessage:
+        sendTalkReply(response, content);
+        break;
+    case UserNotification::Response::OpenFile:
+        qCDebug(lcMacSystrayUserNotifications) << "Opening file from notification:" << localPath;
+        [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:localPath.toNSString()]];
+        break;
+    case UserNotification::Response::ShowFileInFinder:
+        qCDebug(lcMacSystrayUserNotifications) << "Showing file from notification in Finder:" << localPath;
+        OCC::showInFileManager(localPath);
+        break;
+    case UserNotification::Response::OpenLink:
+        OCC::Utility::openBrowser(QUrl(QString::fromNSString([content.userInfo objectForKey:linkUserInfoKey])));
+        break;
+    case UserNotification::Response::None:
+        break;
     }
 
     completionHandler();
@@ -128,41 +294,72 @@ bool canOsXSendUserNotification()
     return center != nil;
 }
 
-void registerNotificationCategories(const QString &localisedDownloadString) {
+void registerNotificationCategories(const QString &localisedDownloadString,
+                                    const QString &localisedOpenFileString,
+                                    const QString &localisedShowInFinderString,
+                                    const QString &localisedOpenLinkString)
+{
     UNNotificationCategory * const generalCategory = [UNNotificationCategory
-        categoryWithIdentifier:@"GENERAL"
+        categoryWithIdentifier:toNSString(UserNotification::generalCategory)
         actions:@[]
         intentIdentifiers:@[]
         options:UNNotificationCategoryOptionCustomDismissAction];
 
     // Create the custom actions for update notifications.
     UNNotificationAction * const downloadAction = [UNNotificationAction
-        actionWithIdentifier:@"DOWNLOAD_ACTION"
+        actionWithIdentifier:toNSString(UserNotification::downloadUpdateAction)
         title:localisedDownloadString.toNSString()
         options:UNNotificationActionOptionNone];
 
     // Create the category with the custom actions.
     UNNotificationCategory * const updateCategory = [UNNotificationCategory
-        categoryWithIdentifier:@"UPDATE"
+        categoryWithIdentifier:toNSString(UserNotification::updateCategory)
         actions:@[downloadAction]
         intentIdentifiers:@[]
         options:UNNotificationCategoryOptionNone];
 
     // Create the custom action for talk notifications
     UNTextInputNotificationAction * const talkReplyAction = [UNTextInputNotificationAction
-        actionWithIdentifier:@"TALK_REPLY_ACTION"
+        actionWithIdentifier:toNSString(UserNotification::talkReplyAction)
         title:QObject::tr("Reply").toNSString()
         options:UNNotificationActionOptionNone
         textInputButtonTitle:QObject::tr("Reply").toNSString()
         textInputPlaceholder:QObject::tr("Send a Nextcloud Talk reply").toNSString()];
 
     UNNotificationCategory * const talkReplyCategory = [UNNotificationCategory
-        categoryWithIdentifier:@"TALK_MESSAGE"
+        categoryWithIdentifier:toNSString(UserNotification::talkMessageCategory)
         actions:@[talkReplyAction]
         intentIdentifiers:@[]
         options:UNNotificationCategoryOptionNone];
 
-    [UNUserNotificationCenter.currentNotificationCenter setNotificationCategories:[NSSet setWithObjects:generalCategory, updateCategory, talkReplyCategory, nil]];
+    UNNotificationAction * const openFileAction = [UNNotificationAction
+        actionWithIdentifier:toNSString(UserNotification::openFileAction)
+        title:localisedOpenFileString.toNSString()
+        options:UNNotificationActionOptionNone];
+
+    UNNotificationAction * const showInFinderAction = [UNNotificationAction
+        actionWithIdentifier:toNSString(UserNotification::showInFinderAction)
+        title:localisedShowInFinderString.toNSString()
+        options:UNNotificationActionOptionNone];
+
+    UNNotificationCategory * const localFileCategory = [UNNotificationCategory
+        categoryWithIdentifier:toNSString(UserNotification::localFileCategory)
+        actions:@[openFileAction, showInFinderAction]
+        intentIdentifiers:@[]
+        options:UNNotificationCategoryOptionNone];
+
+    UNNotificationAction * const openLinkAction = [UNNotificationAction
+        actionWithIdentifier:toNSString(UserNotification::openLinkAction)
+        title:localisedOpenLinkString.toNSString()
+        options:UNNotificationActionOptionNone];
+
+    UNNotificationCategory * const webLinkCategory = [UNNotificationCategory
+        categoryWithIdentifier:toNSString(UserNotification::webLinkCategory)
+        actions:@[openLinkAction]
+        intentIdentifiers:@[]
+        options:UNNotificationCategoryOptionNone];
+
+    [UNUserNotificationCenter.currentNotificationCenter setNotificationCategories:[NSSet setWithObjects:generalCategory, updateCategory, talkReplyCategory, localFileCategory, webLinkCategory, nil]];
 }
 
 void checkNotificationAuth(MacNotificationAuthorizationOptions additionalAuthOption)
@@ -209,42 +406,44 @@ UNMutableNotificationContent* basicNotificationContent(const QString &title, con
     return content;
 }
 
-void sendOsXUserNotification(const QString &title, const QString &message)
+void sendOsXUserNotification(const QString &title, const QString &message, const GuiNotificationContext &context)
 {
-    UNUserNotificationCenter * const center = UNUserNotificationCenter.currentNotificationCenter;
     checkNotificationAuth();
 
     UNMutableNotificationContent * const content = basicNotificationContent(title, message);
-    content.categoryIdentifier = @"GENERAL";
+    NSMutableDictionary * const userInfo = [NSMutableDictionary dictionary];
+    if (!context.localPath.isEmpty()) {
+        userInfo[localPathUserInfoKey] = context.localPath.toNSString();
+    }
+    if (context.link.isValid()) {
+        userInfo[linkUserInfoKey] = context.link.toString(QUrl::FullyEncoded).toNSString();
+    }
+    content.userInfo = userInfo;
 
-    UNTimeIntervalNotificationTrigger * const trigger = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:1 repeats:NO];
-    UNNotificationRequest * const request = [UNNotificationRequest requestWithIdentifier:@"NCUserNotification" content:content trigger:trigger];
-
-    [center addNotificationRequest:request withCompletionHandler:nil];
+    addNotificationRequest(content, UserNotification::Kind::General, context);
 }
 
 void sendOsXUpdateNotification(const QString &title, const QString &message, const QUrl &webUrl)
 {
-    UNUserNotificationCenter * const center = UNUserNotificationCenter.currentNotificationCenter;
     checkNotificationAuth();
 
     UNMutableNotificationContent * const content = basicNotificationContent(title, message);
-    content.categoryIdentifier = @"UPDATE";
     content.userInfo = [NSDictionary dictionaryWithObject:[webUrl.toNSURL() absoluteString] forKey:@"webUrl"];
 
-    UNTimeIntervalNotificationTrigger * const trigger = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:1 repeats:NO];
-    UNNotificationRequest * const request = [UNNotificationRequest requestWithIdentifier:@"NCUpdateNotification" content:content trigger:trigger];
-
-    [center addNotificationRequest:request withCompletionHandler:nil];
+    addNotificationRequest(content, UserNotification::Kind::Update, {});
 }
 
-void sendOsXTalkNotification(const QString &title, const QString &message, const QString &token, const QString &replyTo, const AccountStatePtr accountState)
+void sendOsXTalkNotification(const QString &title,
+                             const QString &message,
+                             const QString &token,
+                             const QString &replyTo,
+                             const AccountStatePtr accountState,
+                             const QString &senderUserId)
 {
-    UNUserNotificationCenter * const center = UNUserNotificationCenter.currentNotificationCenter;
     checkNotificationAuth();
 
     if (!accountState || !accountState->account()) {
-        sendOsXUserNotification(title, message);
+        sendOsXUserNotification(title, message, {});
         return;
     }
 
@@ -253,13 +452,14 @@ void sendOsXTalkNotification(const QString &title, const QString &message, const
     NSString * const replyToNS = replyTo.toNSString();
 
     UNMutableNotificationContent * const content = basicNotificationContent(title, message);
-    content.categoryIdentifier = @"TALK_MESSAGE";
     content.userInfo = [NSDictionary dictionaryWithObjects:@[accountNS, tokenNS, replyToNS] forKeys:@[@"account", @"token", @"replyTo"]];
 
-    UNTimeIntervalNotificationTrigger * const trigger = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:1 repeats:NO];
-    UNNotificationRequest * const request = [UNNotificationRequest requestWithIdentifier:@"NCTalkMessageNotification" content:content trigger:trigger];
-
-    [center addNotificationRequest:request withCompletionHandler:nil];
+    GuiNotificationContext context;
+    context.accountId = accountState->account()->id();
+    context.source = talkAppId;
+    context.itemId = token + QLatin1Char('/') + replyTo;
+    context.senderUserId = senderUserId;
+    addNotificationRequest(content, UserNotification::Kind::TalkMessage, context);
 }
 
 } // OCC namespace
