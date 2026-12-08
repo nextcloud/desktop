@@ -12,10 +12,12 @@ import Foundation
 /// signed copy of every sign target and restores it when the unsigned content is byte-identical to
 /// what was signed before, which is the case for everything a warm build did not recompile. A cache
 /// hit is therefore equivalent to "this exact content was already signed with this identity and
-/// these entitlements"; anything else misses and is signed normally.
+/// these entitlements"; anything else misses and is signed normally. For bundles the key also
+/// covers the nested signatures, so a re-signed child always invalidates its parent's entry.
 ///
-/// The final `codesign --verify --deep --strict` pass over the bundle remains the tripwire: a
-/// stale or corrupt cache entry cannot produce a bundle that passes it.
+/// The final `codesign --verify --deep --strict` pass over the bundle remains a tripwire against
+/// corrupt cache entries; it cannot catch a self-consistent stale bundle, which is why the keys
+/// above cover nested signatures.
 ///
 actor SignedFileCache {
     private let directory: URL
@@ -27,22 +29,32 @@ actor SignedFileCache {
     }
 
     ///
-    /// The cache key for a sign target: the hash of its unsigned content plus the signing
+    /// The cache key for a sign target: the hash of its content plus the signing
     /// identity and the entitlements manifest, so a different identity or entitlements never
-    /// reuse a cached signature. `_CodeSignature` directories are excluded, matching what
-    /// `codesign` itself seals; a freshly installed file still carries the previous build's
-    /// `_CodeSignature`, which must not change the key.
+    /// reuse a cached signature. The target's own `_CodeSignature` directory is excluded — a
+    /// freshly installed file still carries the previous build's signature, which must not
+    /// change the key — but for bundles the nested `_CodeSignature` directories are included:
+    /// a parent bundle is keyed only after its children were signed or restored, and its seal
+    /// covers their effective signatures. Excluding them would let a parent cache hit restore
+    /// a stale nested signature over a freshly signed child.
     ///
     func cacheKey(for location: URL, codeSignIdentity: String, entitlements: URL?) throws -> String {
         var hasher = SHA256()
-        hasher.update(data: Data("mac-crafter-signed-file-cache-v1".utf8))
+        hasher.update(data: Data("mac-crafter-signed-file-cache-v2".utf8))
         hasher.update(data: Data(codeSignIdentity.utf8))
 
         if let entitlements {
             hasher.update(data: try Data(contentsOf: entitlements))
         }
 
-        hasher.update(data: try subtreeHash(of: location, relativeTo: nil))
+        if (try location.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true {
+            // Fresh memo per bundle: bundle hashes include nested _CodeSignature content,
+            // plain file hashes do not, so the two must not share memoized subtrees.
+            var memo: [String: [UInt8]] = [:]
+            hasher.update(data: try Self.subtreeHash(of: location, relativeTo: nil, memo: &memo, includeNestedCodeSignatures: true))
+        } else {
+            hasher.update(data: try subtreeHash(of: location, relativeTo: nil))
+        }
 
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
@@ -128,18 +140,25 @@ actor SignedFileCache {
     ///
     /// Hash of everything below `url`, relative to `base`. Subtree hashes are memoized per path,
     /// so hashing the app bundle does not re-read every nested framework that was already hashed
-    /// on its own.
+    /// on its own. With `includeNestedCodeSignatures`, `_CodeSignature` directories below the
+    /// root are hashed as well; only the root's own `_CodeSignature` stays excluded.
     ///
     private func subtreeHash(of url: URL, relativeTo base: URL?) throws -> [UInt8] {
         try Self.subtreeHash(of: url, relativeTo: base, memo: &hashMemo)
     }
 
-    private static func subtreeHash(of url: URL, relativeTo base: URL?, memo: inout [String: [UInt8]]) throws -> [UInt8] {
+    private static func subtreeHash(of url: URL, relativeTo base: URL?, memo: inout [String: [UInt8]], includeNestedCodeSignatures: Bool = false, depth: Int = 0) throws -> [UInt8] {
         if let memoized = memo[url.path] {
             return memoized
         }
 
-        if url.lastPathComponent == "_CodeSignature" {
+        // The root bundle's own _CodeSignature (at the bundle root or in its Contents/) is
+        // excluded: a fresh install still carries the previous build's signature there. Nested
+        // ones are included when asked for, because a parent's seal covers the children's
+        // signatures. Depth is counted from the root, not via path strings, because enumerated
+        // child paths need not share the root's path prefix (/var vs /private/var).
+        if url.lastPathComponent == "_CodeSignature",
+           includeNestedCodeSignatures == false || depth <= 2 {
             return []
         }
 
@@ -161,7 +180,7 @@ actor SignedFileCache {
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
             for child in children {
-                hasher.update(data: try subtreeHash(of: child, relativeTo: base ?? url, memo: &memo))
+                hasher.update(data: try subtreeHash(of: child, relativeTo: base ?? url, memo: &memo, includeNestedCodeSignatures: includeNestedCodeSignatures, depth: depth + 1))
             }
         } else {
             hasher.update(data: Data("file".utf8))

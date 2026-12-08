@@ -125,6 +125,45 @@ struct SignedFileCacheTests {
         #expect(key1 != key2)
     }
 
+    @Test
+    func cacheKeyOfBundleCoversNestedSignaturesButNotOwn() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+
+        // App bundle with a nested extension that carries a signature.
+        let app = try makeBundle("App.app", files: [
+            "Contents/MacOS/App": "app-binary",
+            "Contents/PlugIns/Ext.appex/Contents/MacOS/Ext": "ext-binary",
+            "Contents/PlugIns/Ext.appex/Contents/_CodeSignature/CodeResources": "signature-v1"
+        ], in: directory)
+
+        let cache = makeCache()
+        let key1 = try await cache.cacheKey(for: app, codeSignIdentity: identity, entitlements: nil)
+
+        // The app's own stale _CodeSignature (left behind by a fresh install) must not
+        // change the key...
+        try makeBundle("App.app", files: [
+            "Contents/MacOS/App": "app-binary",
+            "Contents/PlugIns/Ext.appex/Contents/MacOS/Ext": "ext-binary",
+            "Contents/PlugIns/Ext.appex/Contents/_CodeSignature/CodeResources": "signature-v1",
+            "Contents/_CodeSignature/CodeResources": "stale-app-signature"
+        ], in: directory)
+        let key2 = try await cache.cacheKey(for: app, codeSignIdentity: identity, entitlements: nil)
+
+        #expect(key1 == key2)
+
+        // ...but a re-signed nested extension must: the parent's seal covers it, and a parent
+        // cache hit must not restore the old nested signature over the fresh one.
+        try "signature-v2".write(
+            to: app.appendingPathComponent("Contents/PlugIns/Ext.appex/Contents/_CodeSignature/CodeResources"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let key3 = try await cache.cacheKey(for: app, codeSignIdentity: identity, entitlements: nil)
+
+        #expect(key1 != key3)
+    }
+
     // MARK: - store / restore / prune
 
     @Test
