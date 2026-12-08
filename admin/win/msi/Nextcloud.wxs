@@ -262,14 +262,6 @@
                 <RegistryValue Root="HKCU" Key="Software\$(var.AppVendor)\$(var.AppName)" Name="installedStartMenuShortcut" Type="integer" Value="1" KeyPath="yes"/>
             </Component>
         </Directory>
-
-        <Directory Id="DesktopFolder" Name="Desktop">
-            <!-- Desktop Shortcut -->
-            <Component Id="DesktopIcon" Guid="*" Win64="$(var.PlatformWin64)">
-                <Shortcut Id="Desktop" Name="$(var.AppName)" Target="[INSTALLDIR]$(var.AppExe)" WorkingDirectory="INSTALLDIR" Icon="$(var.AppIcon)" IconIndex="0" Advertise="no" />
-                <RegistryValue Root="HKCU" Key="Software\$(var.AppVendor)\$(var.AppName)" Name="installedDesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
-            </Component>
-        </Directory>
     </Directory>
 
     <DirectoryRef Id="TARGETDIR">
@@ -334,11 +326,6 @@
         <Feature Id="StartMenuShortcuts" Title="Start Menu Shortcut">
             <ComponentRef Id="StartMenuIcon" />
             <Condition Level="0">(NO_START_MENU_SHORTCUTS=1)</Condition>
-        </Feature>
-
-        <Feature Id="DesktopShortcut" Title="Desktop Shortcut">
-            <ComponentRef Id="DesktopIcon" />
-            <Condition Level="0">(NO_DESKTOP_SHORTCUT=1)</Condition>
         </Feature>
     </Feature>
     </Product>
