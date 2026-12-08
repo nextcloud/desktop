@@ -55,14 +55,31 @@ if(APPLE)
 
     # Everything the Xcode project can reference, minus generated build output and
     # per-user Xcode state (which changes on every Xcode open and would keep the stamp
-    # permanently stale). Editing a file always comes with a project.pbxproj edit, which
-    # is part of the glob, so newly added files are covered as well.
-    file(GLOB_RECURSE OSX_XCODEBUILD_INPUTS "${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/*")
+    # permanently stale). CONFIGURE_DEPENDS re-globs at build time, so added and removed
+    # files invalidate the stamp even without a project.pbxproj edit (synchronized groups
+    # pick up new files silently). The icon artwork referenced via relative paths outside
+    # MacOSX/ and the generated app icon are inputs as well.
+    file(GLOB_RECURSE OSX_XCODEBUILD_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/*")
     list(FILTER OSX_XCODEBUILD_INPUTS EXCLUDE REGEX "(/\\.build/|/build/|/\\.swiftpm/|/xcuserdata/|\\.xcuserstate$|/DS_Store$)")
-    list(APPEND OSX_XCODEBUILD_INPUTS ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
+    file(GLOB_RECURSE OSX_XCODEBUILD_ICON_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/shell_integration/icons/*")
+    list(APPEND OSX_XCODEBUILD_INPUTS ${OSX_XCODEBUILD_ICON_INPUTS} ${OC_OEM_SHARE_ICNS} ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
+
+    # The concrete bundle products the install rules below consume. Declared as byproducts so
+    # that a product missing from SYMROOT while the stamp is still current re-triggers the
+    # xcodebuild instead of failing later in install(DIRECTORY).
+    set(OSX_XCODEBUILD_BYPRODUCTS
+        ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION}/FinderSyncExt.appex
+        ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION}/${OSX_FINDERSYNC_BROKER_TARGET}.app)
+
+    if (BUILD_FILE_PROVIDER_MODULE)
+        list(APPEND OSX_XCODEBUILD_BYPRODUCTS
+            ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION}/FileProviderExt.appex
+            ${CMAKE_CURRENT_BINARY_DIR}/${XCODE_TARGET_CONFIGURATION}/FileProviderUIExt.appex)
+    endif()
 
     add_custom_command(
         OUTPUT ${OSX_XCODEBUILD_STAMP}
+        BYPRODUCTS ${OSX_XCODEBUILD_BYPRODUCTS}
         COMMAND xcodebuild
         ARCHS=${CMAKE_OSX_ARCHITECTURES}
         ONLY_ACTIVE_ARCH=NO
@@ -109,7 +126,10 @@ if(APPLE)
         # stale files into the app. Remove the destination bundle first so the installed
         # bundle exactly mirrors the one in SYMROOT.
         function(install_shell_integration_bundle source destination)
-            install(CODE "file(REMOVE_RECURSE \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/${destination}\")")
+            # \${CMAKE_INSTALL_PREFIX} stays unexpanded here and is resolved when the install
+            # script runs, so the removal targets the same prefix the install(DIRECTORY)
+            # below writes to (cmake --install --prefix), not the configure-time prefix.
+            install(CODE "file(REMOVE_RECURSE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${destination}\")")
             if(source MATCHES "/$")
                 # Trailing slash: install the bundle's contents into the destination wrapper.
                 install(DIRECTORY ${source} DESTINATION ${destination} USE_SOURCE_PERMISSIONS)
