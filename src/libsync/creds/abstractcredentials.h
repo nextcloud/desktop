@@ -43,6 +43,10 @@ public:
     [[nodiscard]] virtual QString authType() const = 0;
     [[nodiscard]] virtual QString user() const = 0;
     [[nodiscard]] virtual QString password() const = 0;
+    [[nodiscard]] virtual bool hasClientCertificate() const
+    {
+        return false;
+    }
     [[nodiscard]] virtual QNetworkAccessManager *createQNAM() const = 0;
 
     /** Whether there are credentials that can be used for a connection attempt. */

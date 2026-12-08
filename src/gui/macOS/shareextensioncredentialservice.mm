@@ -105,7 +105,8 @@ void ShareExtensionCredentialService::start()
 
     d->provider = [[NCShareExtensionCredentialProvider alloc] initWithAccountsProvider:[] {
         return AccountManager::instance()->accounts();
-    }];
+    }
+                                                                   systemProxySettings:nil];
     d->listener = [NSXPCListener anonymousListener];
     d->listener.delegate = d->provider;
     NSString *const requirement = NCShareExtensionPeerRequirement(@APPLICATION_REV_DOMAIN ".ShareExt", @DEVELOPMENT_TEAM, allowDevelopment);

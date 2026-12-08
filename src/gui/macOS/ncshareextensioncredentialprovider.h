@@ -15,7 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface NCShareExtensionCredentialProvider : NSObject <ShareExtensionCredentialProtocol, NSXPCListenerDelegate>
 
-- (instancetype)initWithAccountsProvider:(std::function<QList<OCC::AccountStatePtr>()>)accountsProvider;
+- (instancetype)initWithAccountsProvider:(std::function<QList<OCC::AccountStatePtr>()>)accountsProvider
+                     systemProxySettings:(NSDictionary *_Nullable (^_Nullable)(void))systemProxySettings;
 - (void)invalidate;
 
 @end

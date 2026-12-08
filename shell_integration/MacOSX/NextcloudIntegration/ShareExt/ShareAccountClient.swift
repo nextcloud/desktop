@@ -19,6 +19,27 @@ final class ShareAccountClient {
         }
     }
 
+    private struct RefusedCredentials: Decodable, LocalizedError {
+        enum Reason: String, Decodable {
+            case proxy
+            case clientCertificate
+            case certificateTrust
+        }
+
+        let unavailableReason: Reason
+
+        var errorDescription: String? {
+            switch unavailableReason {
+            case .proxy:
+                String(localized: "The Share extension cannot use this account’s proxy settings. Upload from the desktop client.")
+            case .clientCertificate:
+                String(localized: "This account requires a client certificate. Upload from the desktop client.")
+            case .certificateTrust:
+                String(localized: "This account uses a certificate approved in the desktop client. Upload from the desktop client.")
+            }
+        }
+    }
+
     private static let responseTimeout = Duration.seconds(2)
     private static let retryInterval = Duration.milliseconds(250)
     private static let startupTimeout = Duration.seconds(15)
@@ -87,7 +108,11 @@ final class ShareAccountClient {
                 Self.reply(data, to: continuation, missing: .accountUnavailable)
             }
         }
-        return try JSONDecoder().decode(ShareCredentials.self, from: reply)
+        let decoder = JSONDecoder()
+        if let refusal = try? decoder.decode(RefusedCredentials.self, from: reply) {
+            throw refusal
+        }
+        return try decoder.decode(ShareCredentials.self, from: reply)
     }
 
     func disconnect() {

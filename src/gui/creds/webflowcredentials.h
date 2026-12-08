@@ -47,6 +47,10 @@ public:
     [[nodiscard]] QString authType() const override;
     [[nodiscard]] QString user() const override;
     [[nodiscard]] QString password() const override;
+    [[nodiscard]] bool hasClientCertificate() const override
+    {
+        return !_clientSslCertificate.isNull() && !_clientSslKey.isNull();
+    }
     [[nodiscard]] QNetworkAccessManager *createQNAM() const override;
 
     [[nodiscard]] bool ready() const override;

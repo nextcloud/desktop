@@ -6,9 +6,13 @@
 #include "ncshareextensioncredentialprovider.h"
 
 #include "account.h"
+#include "clientproxy.h"
 #include "common/utility.h"
+#include "configfile.h"
 #include "creds/abstractcredentials.h"
 #include "theme.h"
+
+#import <CFNetwork/CFNetwork.h>
 
 #include <QCoreApplication>
 #include <QHash>
@@ -49,6 +53,62 @@ bool hasShareCredentials(const OCC::AccountPtr &account)
     return credentials->ready() && !credentials->user().isEmpty() && !credentials->password().isEmpty() && !account->davUser().isEmpty();
 }
 
+bool mayUseSystemProxy(id settings)
+{
+    if ([settings isKindOfClass:NSDictionary.class]) {
+        const auto dictionary = static_cast<NSDictionary *>(settings);
+        NSArray<NSString *> *const flags = @[
+            (__bridge NSString *)kCFNetworkProxiesHTTPEnable,
+            (__bridge NSString *)kCFNetworkProxiesHTTPSEnable,
+            (__bridge NSString *)kCFNetworkProxiesSOCKSEnable,
+            (__bridge NSString *)kCFNetworkProxiesProxyAutoConfigEnable,
+            (__bridge NSString *)kCFNetworkProxiesProxyAutoDiscoveryEnable,
+        ];
+        for (NSString *flag in flags) {
+            id value = dictionary[flag];
+            if ([value respondsToSelector:@selector(boolValue)] && [value boolValue]) {
+                return true;
+            }
+        }
+        settings = dictionary.allValues;
+    }
+    if ([settings isKindOfClass:NSArray.class]) {
+        for (id value in static_cast<NSArray *>(settings)) {
+            if (mayUseSystemProxy(value)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+QString unavailableTransportReason(const OCC::Account &account, NSDictionary *_Nullable (^_Nullable systemProxySettings)(void))
+{
+    const auto mode = OCC::ClientProxy::accountProxyMode(account);
+    if (mode != OCC::ClientProxy::AccountProxyMode::SystemProxy) {
+        const auto config = OCC::ConfigFile();
+        const auto accountProxy = mode == OCC::ClientProxy::AccountProxyMode::AccountProxy;
+        const auto type = accountProxy ? account.proxyType() : QNetworkProxy::applicationProxy().type();
+        const auto managed = accountProxy ? account.managedProxySettings() : config.managedProxySettings();
+        if (type != QNetworkProxy::NoProxy || managed.typeEnforced || (!accountProxy && config.proxyType() != QNetworkProxy::NoProxy)) {
+            return u"proxy"_s;
+        }
+
+        NSDictionary *const settings = systemProxySettings ? systemProxySettings() : CFBridgingRelease(CFNetworkCopySystemProxySettings());
+        if (settings == nil || mayUseSystemProxy(settings)) {
+            return u"proxy"_s;
+        }
+    }
+
+    if (account.credentials()->hasClientCertificate() || !account.sslConfiguration().localCertificate().isNull()) {
+        return u"clientCertificate"_s;
+    }
+    if (!account.approvedCerts().isEmpty()) {
+        return u"certificateTrust"_s;
+    }
+    return {};
+}
+
 bool canCreateLink(const OCC::AccountPtr &account)
 {
     const auto capabilities = account->capabilities();
@@ -66,16 +126,19 @@ NSData *dataFromJSON(const QJsonDocument &document)
 
 @implementation NCShareExtensionCredentialProvider {
     std::function<QList<OCC::AccountStatePtr>()> _accountsProvider;
+    NSDictionary *_Nullable (^_systemProxySettings)(void);
     QHash<QString, AccountSelection> _accountIdentifiers;
     NSMutableSet<NSXPCConnection *> *_connections;
     BOOL _active;
 }
 
 - (instancetype)initWithAccountsProvider:(std::function<QList<OCC::AccountStatePtr>()>)accountsProvider
+                     systemProxySettings:(NSDictionary *_Nullable (^_Nullable)(void))systemProxySettings
 {
     self = [super init];
     if (self) {
         _accountsProvider = std::move(accountsProvider);
+        _systemProxySettings = [systemProxySettings copy];
         _connections = [[NSMutableSet alloc] init];
         _active = YES;
     }
@@ -198,6 +261,12 @@ NSData *dataFromJSON(const QJsonDocument &document)
             const auto account = state->account();
             if (!supportsShareExtension(account) || !hasShareCredentials(account) || account->url() != selectedURL || account->davUser() != selectedUser) {
                 reply(nil);
+                return;
+            }
+
+            const auto reason = unavailableTransportReason(*account, _systemProxySettings);
+            if (!reason.isEmpty()) {
+                reply(dataFromJSON(QJsonDocument(QJsonObject{{u"unavailableReason"_s, reason}})));
                 return;
             }
 

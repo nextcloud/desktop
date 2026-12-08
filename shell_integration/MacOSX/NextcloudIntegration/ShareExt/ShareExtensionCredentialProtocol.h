@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// The available accounts as a JSON array of account identifiers and display names.
 - (void)listAccountsWithReply:(void (^)(NSData *_Nullable data))reply NS_SWIFT_NAME(listAccounts(reply:));
 
-/// The credentials for a currently available account as JSON, or nil if the account is unavailable.
+/// Credentials as JSON, a JSON refusal reason for unsupported transport settings, or nil for an unavailable account.
 - (void)credentialsForAccountIdentifier:(NSString *)identifier
                                   reply:(void (^)(NSData *_Nullable data))reply NS_SWIFT_NAME(credentials(accountIdentifier:reply:));
 

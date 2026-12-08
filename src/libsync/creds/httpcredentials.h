@@ -80,6 +80,10 @@ public:
     [[nodiscard]] QString user() const override;
     // the password or token
     [[nodiscard]] QString password() const override;
+    [[nodiscard]] bool hasClientCertificate() const override
+    {
+        return !_clientSslCertificate.isNull() && !_clientSslKey.isNull();
+    }
     void invalidateToken() override;
     void forgetSensitiveData() override;
     QString fetchUser();
