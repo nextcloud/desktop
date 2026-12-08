@@ -126,13 +126,13 @@ echo "* copy sync-exclude.lst."
 start "copy sync-exclude.lst" /D "%MY_COLLECT_PATH%/" /B /wait cp -af "%MY_INSTALL_PATH%/config/%APP_NAME%/sync-exclude.lst" "%MY_COLLECT_PATH%/"
 if %ERRORLEVEL% neq 0 goto onError
 
-Rem icon (hi-res version created by png2ico, if unavailable use lo-res: admin/win/nsi/installer.ico)
+Rem icon (hi-res version created by png2ico, if unavailable use lo-res: admin/win/msi/installer.ico)
 echo "* copy %APP_NAME_SANITIZED%.ico."
 if exist "%MY_BUILD_PATH%/src/gui/%APP_NAME_SANITIZED%.ico" (
     start "copy %APP_NAME_SANITIZED%.ico" /D "%MY_COLLECT_PATH%/" /B /wait cp -af "%MY_BUILD_PATH%/src/gui/%APP_NAME_SANITIZED%.ico" "%MY_COLLECT_PATH%/%APP_NAME_SANITIZED%.ico"
 ) else (
     echo "  NOT FOUND - try to copy installer.ico to %APP_NAME_SANITIZED%.ico"
-    start "copy installer.ico to %APP_NAME_SANITIZED%.ico" /D "%MY_COLLECT_PATH%/" /B /wait cp -af "%MY_REPO%/admin/win/nsi/installer.ico" "%MY_COLLECT_PATH%/%APP_NAME_SANITIZED%.ico"
+    start "copy installer.ico to %APP_NAME_SANITIZED%.ico" /D "%MY_COLLECT_PATH%/" /B /wait cp -af "%MY_REPO%/admin/win/msi/installer.ico" "%MY_COLLECT_PATH%/%APP_NAME_SANITIZED%.ico"
 )
 if %ERRORLEVEL% neq 0 goto onError
 
@@ -151,7 +151,7 @@ if %ERRORLEVEL% neq 0 goto onError
 
 Rem Qt config file for correct deployment
 echo "* copy qt.conf."
-start "copy qt.conf" /D "%MY_COLLECT_PATH%/" /B /wait cp -af "%MY_REPO%/admin/win/nsi/qt.conf" "%MY_COLLECT_PATH%/"
+start "copy qt.conf" /D "%MY_COLLECT_PATH%/" /B /wait cp -af "%MY_REPO%/admin/win/msi/qt.conf" "%MY_COLLECT_PATH%/"
 if %ERRORLEVEL% neq 0 goto onError
 
 Rem OpenSSL's libcrypto: Be future-proof! ;)
