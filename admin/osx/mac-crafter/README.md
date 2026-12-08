@@ -12,8 +12,8 @@ The tool is built with Apple’s ArgumentParser and it drives the KDE Craft buil
 
 - macOS 13 Ventura or newer
 - Xcode
-- Python3
-- Homebrew (for installing additional tools like `pyenv` and `create-dmg`)
+- Git, curl and Python 3 available in `PATH`
+- `create-dmg` for DMG packaging only
 
 ## Installation
 
@@ -23,7 +23,7 @@ After cloning the Nextcloud Desktop Client repository, navigate to the `admin/os
 swift run mac-crafter
 ```
 
-This will automatically check for the required tools and install them if they are missing.
+mac-crafter stops and names any missing command. Craft manages build dependencies in the build directory.
 The script will also clone the KDE Craft repository if it is not already present.
 
 ## Usage
@@ -74,7 +74,7 @@ Additional preparation is necessary, though.
 2. Navigate to the "Run" action.
 3. Navigate to the "Arguments" tab. 
 4. Define the arguments you want to pass to the program as you would do in a terminal.
-5. Define the "PATH" environment variable. You can copy and paste the output of `echo "$PATH"` from a terminal. Otherwise the executable will not inherit your shell environment paths as necessary for Homebrew to work.
+5. Set the `PATH` environment variable to include the required tools. You can copy the output of `echo "$PATH"` from a terminal.
 6. Navigate to the "Options" tab.
 7. Enable and define a custom working directory. The root of this Swift package, to be specific. 
 
