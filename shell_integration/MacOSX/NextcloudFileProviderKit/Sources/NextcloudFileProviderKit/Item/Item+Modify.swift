@@ -882,7 +882,6 @@ public extension Item {
             )
         }
 
-        var responseETag = etagForConditionalWrite(response?.etag)
         if isConflictCopy, let response {
             if let receivedOcId = response.ocId, !receivedOcId.isEmpty, receivedOcId != metadata.ocId {
                 if let acceptedCopyOcId, acceptedCopyOcId != receivedOcId {
@@ -890,8 +889,6 @@ public extension Item {
                     return (nil, Self.uploadVerificationRetryError(progress: progress))
                 }
                 acceptedCopyOcId = receivedOcId
-            } else {
-                responseETag = nil
             }
         } else if !isConflictCopy,
                   let receivedOcId = response?.ocId,
@@ -909,25 +906,20 @@ public extension Item {
             return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain, progress: progress))
         }
 
-        var completedETag = verifiedVersion?.etag ?? responseETag
-        if isConflictCopy, completedETag == nil {
-            guard let pending = persistAcceptedConflictCopy(),
-                  let digest = pending.acceptedUploadDigest,
-                  acceptedCopyOcId != nil
-            else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
-            metadata = pending
-            switch await verify(digest) {
-                case let .version(etag, _, size):
-                    completedETag = etag
-                    verifiedVersion = (etag, size)
-                case .different:
-                    return (nil, Self.uploadVerificationRetryError(progress: progress))
-                case .relocated:
-                    signalUploadReconciliation(for: domain)
-                    return (nil, Self.uploadVerificationRetryError(progress: progress))
-                case .unavailable:
-                    return (nil, Self.uploadVerificationRetryError(progress: progress))
+        guard let completedETag = verifiedVersion?.etag ?? etagForConditionalWrite(response?.etag) else {
+            logger.error("The upload response did not include a usable ETag.", [.item: ocId])
+            dbManager.recordUploadFailure(
+                metadata,
+                errorDescription: verificationError.localizedDescription,
+                staleLockToken: nil,
+                awaitingReconciliation: !isConflictCopy,
+                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : metadata.uploadRecovery
+            )
+            signalUploadReconciliation(for: domain)
+            if isConflictCopy, !progress.isCancelled, !Task.isCancelled {
+                return (nil, Self.unconfirmedConflictCopyUploadError)
             }
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
         }
 
         let completedSize = verifiedVersion?.size
@@ -942,7 +934,7 @@ public extension Item {
         let newMetadata: SendableItemMetadata
         let needsMetadataRefresh: Bool
         do {
-            let uploadedOcId = isConflictCopy ? acceptedCopyOcId : response?.ocId
+            let uploadedOcId = response == nil && isConflictCopy ? acceptedCopyOcId : response?.ocId
             newMetadata = try dbManager.recordSuccessfulUpload(
                 metadata,
                 remotePath: remotePath,
@@ -952,7 +944,7 @@ public extension Item {
                 modificationDate: newContentModificationDate ?? response?.date ?? metadata.date,
                 size: completedSize
             )
-            needsMetadataRefresh = completedETag == nil
+            needsMetadataRefresh = false
         } catch let FilesDatabaseManager.UploadCompletionError.metadataNotStored(accepted) {
             newMetadata = accepted
             needsMetadataRefresh = true

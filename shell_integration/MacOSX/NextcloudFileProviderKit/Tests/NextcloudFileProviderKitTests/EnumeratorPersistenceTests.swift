@@ -41,7 +41,6 @@ struct EnumeratorPersistenceTests {
     }
 
     enum ConflictCopyReadback: CaseIterable {
-        case immediate
         case reopened
         case replacedIdentity
         case changedServerContents
@@ -1619,8 +1618,8 @@ struct EnumeratorPersistenceTests {
         #expect(reported?.metadata == stored)
     }
 
-    @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?])
-    func acceptedEditWithoutUsableETagKeepsThePreviousVersion(responseETag: String?) async throws {
+    @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?], [false, true])
+    func editWithoutUsableUploadETagStaysPending(responseETag: String?, usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Uploaded without a usable response ETag".utf8)
         remote.omitUploadETag = responseETag == nil
@@ -1628,18 +1627,22 @@ struct EnumeratorPersistenceTests {
         remote.uploadCommittedETag = "file-v2"
 
         let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: modifiedAt)
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            forcedChunkSize: usesChunks ? contents.count / 2 : nil
+        )
 
-        #expect(error == nil)
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
         #expect(remote.uploadOperationCount == 1)
         #expect(remote.downloadOperationCount == 0)
         #expect(file.data == contents)
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
-        #expect(reported?.metadata == stored)
         #expect(stored.etag == original.etag)
-        #expect(stored.size == Int64(contents.count))
-        #expect(stored.date == modifiedAt)
-        #expect(stored.status == Status.normal.rawValue)
+        #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(stored.hasPendingUpload)
     }
 
     @Test func retryOfPendingEditDoesNotWriteToReplacementWithTheSameETag() async throws {
@@ -2237,17 +2240,15 @@ struct EnumeratorPersistenceTests {
         let copyPath = copy.remotePath()
         let acceptedId = "accepted-copy"
         remote.uploadIdentifierOverride = acceptedId
-        remote.omitUploadETag = true
-        remote.downloadError = .unavailableError
+        try manager.setItemMetadataWriteFailureForTesting(true, ocId: acceptedId)
         let (reported, firstError) = try await uploadEdit(metadata: copy, contents: contents, modifiedAt: Date())
+        try manager.setItemMetadataWriteFailureForTesting(false)
         try #require(reported == nil)
         try #require(firstError != nil)
         let first = try #require(manager.itemMetadata(ocId: copy.ocId))
         try #require(first.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedId)
         try #require(first.acceptedUploadDigest != nil)
 
-        remote.downloadError = nil
-        remote.omitUploadETag = false
         remote.enforceUploadIfMatch = true
         let originalETag = try #require(remote.item(remotePath: copyPath, account: account.ncKitAccount)?.versionIdentifier)
         let differentServerContents = Data("Unrelated server edit".utf8)
@@ -2300,8 +2301,43 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func conflictCopyWithoutUploadETagDoesNotReadBackContents(usesChunks: Bool) async throws {
+        let copy = makePendingConflictCopy()
+        let contents = Data("Local conflict copy".utf8)
+        let acceptedID = "accepted-copy"
+        remote.uploadIdentifierOverride = acceptedID
+        remote.omitUploadETag = true
+
+        let (reported, error) = try await uploadEdit(
+            metadata: copy,
+            contents: contents,
+            modifiedAt: Date(),
+            forcedChunkSize: usesChunks ? contents.count / 2 : nil
+        )
+
+        #expect(reported == nil)
+        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount)?.data == contents)
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
+        #expect(pending.hasPendingUpload)
+        #expect(pending.requiresExplicitConflictCopyRecovery)
+        #expect(pending.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedID)
+        #expect(manager.itemMetadata(ocId: acceptedID) == nil)
+
+        let (retried, retryError) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
+
+        #expect(retried == nil)
+        #expect((retryError as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 0)
+    }
+
     @Test(arguments: ConflictCopyReadback.allCases)
-    func acceptedConflictCopyWithoutAnETagIsNotCreatedAgain(outcome: ConflictCopyReadback) async throws {
+    func acceptedConflictCopyIsNotCreatedAgain(outcome: ConflictCopyReadback) async throws {
         let isMissingIdentity = outcome == .missingIdentityWithETag
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
         if isMissingIdentity {
@@ -2328,9 +2364,8 @@ struct EnumeratorPersistenceTests {
         let edit = Data("The pending local edit".utf8)
         let acceptedID = "accepted-copy"
         remote.uploadIdentifierOverride = acceptedID
-        remote.omitUploadETag = outcome != .missingIdentityWithETag
-        if outcome != .immediate {
-            remote.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        if !isMissingIdentity {
+            try manager.setItemMetadataWriteFailureForTesting(true, ocId: acceptedID)
         }
         if isMissingIdentity {
             remote.uploadResponseOcId = ""
@@ -2341,21 +2376,12 @@ struct EnumeratorPersistenceTests {
             modifiedAt: Date(),
             targetMetadata: original
         )
+        try manager.setItemMetadataWriteFailureForTesting(false)
 
         let accepted = try #require(folder.children.first { $0.remotePath == copy.remotePath() })
         #expect(accepted.identifier == acceptedID)
         #expect(accepted.data == edit)
         #expect(remote.lastUploadIfNoneMatchHeader == "*")
-        if outcome == .immediate {
-            #expect(error == nil)
-            #expect(reported?.itemIdentifier.rawValue == acceptedID)
-            #expect(reported?.metadata.etag == accepted.versionIdentifier)
-            #expect(manager.itemMetadata(ocId: acceptedID)?.uploaded == true)
-            #expect(remote.downloadOperationCount == 1)
-            #expect(remote.lastDownloadIfMatchHeader == "\"\(accepted.versionIdentifier)\"")
-            #expect(remote.uploadOperationCount == 1)
-            return
-        }
         #expect(reported == nil)
         #expect((error as? CocoaError)?.code == .fileWriteUnknown)
         let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
@@ -2524,7 +2550,7 @@ struct EnumeratorPersistenceTests {
         remote.downloadCompletionHandler = nil
 
         switch outcome {
-            case .immediate, .reopened, .movedCopy:
+            case .reopened, .movedCopy:
                 #expect(retryError == nil)
                 #expect(retried?.itemIdentifier.rawValue == acceptedID)
                 #expect(retried?.metadata.etag == acceptedETag)

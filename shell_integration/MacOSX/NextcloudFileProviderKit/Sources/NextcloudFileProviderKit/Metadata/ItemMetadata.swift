@@ -173,7 +173,7 @@ public extension ItemMetadata {
 
     var requiresExplicitConflictCopyRecovery: Bool {
         guard isPendingConflictCopy, let receipt = uploadRecovery?.conflictCopyReceipt else { return false }
-        return receipt.ocId == nil && receipt.digest == nil
+        return receipt.digest == nil
     }
 
     var acceptedUploadDigest: String? {

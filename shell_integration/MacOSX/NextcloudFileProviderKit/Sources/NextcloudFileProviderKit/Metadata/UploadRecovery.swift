@@ -15,7 +15,7 @@ enum UploadRecovery: Sendable {
     /// `ocId` is the server-assigned file ID of the copy. `digest` is the SHA-256 checksum of the last
     /// accepted or verified contents. `attemptedDigest` is saved before sending a newer edit, so a retry
     /// can also recognise those contents if the response was lost.
-    /// Automatic verification requires both `ocId` and `digest`. If both are missing, the user must
+    /// Automatic verification requires both `ocId` and `digest`. If the checksum is missing, the user must
     /// save their edits in a local folder that isn't synced and check whether the server already has a copy.
     case conflictCopyVerification(digest: String?, ocId: String?, attemptedDigest: String? = nil)
 

@@ -558,7 +558,7 @@ public final class FilesDatabaseManager: Sendable {
         remotePath: String? = nil,
         uploadedOcId: String?,
         verifiedRemotePath: String? = nil,
-        etag: String?,
+        etag: String,
         modificationDate: Date,
         size: Int64
     ) throws -> SendableItemMetadata {
@@ -576,9 +576,7 @@ public final class FilesDatabaseManager: Sendable {
                 if current.isPendingConflictCopy {
                     guard let uploadedOcId,
                           !uploadedOcId.isEmpty,
-                          uploadedOcId != current.ocId,
-                          let etag,
-                          !etag.isEmpty
+                          uploadedOcId != current.ocId
                     else {
                         throw CocoaError(.fileWriteUnknown)
                     }
@@ -597,10 +595,8 @@ public final class FilesDatabaseManager: Sendable {
                 let finishUpload: (inout ItemMetadataRecord) -> Void = {
                     $0.status = Status.normal.rawValue
                     $0.date = modificationDate
-                    if let etag {
-                        $0.etag = etag
-                        $0.fileProviderContentVersion = etag
-                    }
+                    $0.etag = etag
+                    $0.fileProviderContentVersion = etag
                     $0.size = size
                     $0.session = ""
                     $0.sessionError = ""
