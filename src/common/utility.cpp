@@ -338,6 +338,17 @@ QString Utility::fileNameForGuiUse(const QString &fName)
     return fName;
 }
 
+QString Utility::fileManagerText()
+{
+#if defined(Q_OS_MACOS)
+    return QCoreApplication::translate("Utility", "Show in Finder");
+#elif defined(Q_OS_WIN)
+    return QCoreApplication::translate("Utility", "Show in Explorer");
+#else
+    return QCoreApplication::translate("Utility", "Open in File Manager");
+#endif
+}
+
 QByteArray Utility::normalizeEtag(QByteArray etag)
 {
     /* strip "XXXX-gzip" */

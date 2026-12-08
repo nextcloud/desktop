@@ -168,9 +168,9 @@ void ConflictDialog::updateWidgets()
     const auto localPath = _solver->localVersionFilename();
     const auto folderUrl = QUrl::fromLocalFile(QFileInfo(localPath).absolutePath());
 
-    const auto linkText = Utility::isMac() ? tr("Open in Finder") : Utility::isWindows() ? tr("Open in File Explorer") : tr("Open in file manager");
+    const auto linkText = Utility::fileManagerText();
     _ui->openInFileManagerLink->setStyleSheet(QString());
-    const auto linkString = QStringLiteral("<a href=\"%1\">%2</a>").arg(Utility::escape(folderUrl.toString()), linkText);
+    const auto linkString = QStringLiteral("<a href=\"%1\">%2</a>").arg(Utility::escape(folderUrl.toString()), linkText.toHtmlEscaped());
 
     _ui->openInFileManagerLink->setText(linkString);
 }

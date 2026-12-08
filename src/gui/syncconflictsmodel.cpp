@@ -373,14 +373,8 @@ bool SyncConflictsModel::openConflictFolder(int row)
     return QDesktopServices::openUrl(QUrl::fromLocalFile(fileInfo.absolutePath()));
 }
 
-QString SyncConflictsModel::fileManagerText() const
+Q_INVOKABLE QString SyncConflictsModel::fileManagerText() const
 {
-    if (Utility::isMac()) {
-        return tr("Open in Finder");
-    }
-    if (Utility::isWindows()) {
-        return tr("Open in File Explorer");
-    }
-    return tr("Open in file manager");
+    return Utility::fileManagerText();
 }
 }

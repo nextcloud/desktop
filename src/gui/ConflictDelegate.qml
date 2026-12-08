@@ -30,7 +30,7 @@ Item {
 
     implicitHeight: Math.max(
         minimumRowHeight,
-        existingFileNameLabel.implicitHeight + versionDetails.implicitHeight + versionDetails.anchors.bottomMargin
+        existingFileNameLabel.implicitHeight + conflictDetailsColumn.implicitHeight + conflictDetailsColumn.anchors.bottomMargin
     )
 
     EnforcedPlainTextLabel {
@@ -45,8 +45,8 @@ Item {
         font.pixelSize: Style.fontPixelSizeResolveConflictsDialog
     }
 
-        RowLayout {
-        id: versionDetails
+    ColumnLayout {
+        id: conflictDetailsColumn
 
         anchors.top: existingFileNameLabel.bottom
         anchors.bottom: parent.bottom
@@ -56,42 +56,48 @@ Item {
 
         spacing: Style.standardSpacing
 
-        ConflictItemFileInfo {
+        RowLayout {
+            id: versionDetails
+
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredWidth: 1
+            spacing: Style.standardSpacing
 
-            itemSelected: root.conflictSelected
-            itemPreviewUrl: root.conflictPreviewUrl
-            itemVersionLabel: qsTr('Local version')
-            itemDateLabel: root.conflictDate
-            itemFileSizeLabel: root.conflictSize
+            ConflictItemFileInfo {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
 
-            onSelectedChanged: function() {
-                model.conflictSelected = itemSelected
+                itemSelected: root.conflictSelected
+                itemPreviewUrl: root.conflictPreviewUrl
+                itemVersionLabel: qsTr('Local version')
+                itemDateLabel: root.conflictDate
+                itemFileSizeLabel: root.conflictSize
+
+                onSelectedChanged: function() {
+                    model.conflictSelected = itemSelected
+                }
             }
-        }
 
-        ConflictItemFileInfo {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredWidth: 1
+            ConflictItemFileInfo {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
 
-            itemSelected: root.existingSelected
-            itemPreviewUrl: root.existingPreviewUrl
-            itemVersionLabel: qsTr('Server version')
-            itemDateLabel: root.existingDate
-            itemFileSizeLabel: root.existingSize
+                itemSelected: root.existingSelected
+                itemPreviewUrl: root.existingPreviewUrl
+                itemVersionLabel: qsTr('Server version')
+                itemDateLabel: root.existingDate
+                itemFileSizeLabel: root.existingSize
 
-            onSelectedChanged: function() {
-                model.existingSelected = itemSelected
+                onSelectedChanged: function() {
+                    model.existingSelected = itemSelected
+                }
             }
         }
 
         EnforcedPlainTextLabel {
             id: openFolderLabel
             Layout.fillWidth: true
-            Layout.preferredWidth: 1
             elide: Text.ElideRight
             text: root.ListView.view.model.model.fileManagerText()
             Layout.leftMargin: Style.resolveConflictsLabelMargin

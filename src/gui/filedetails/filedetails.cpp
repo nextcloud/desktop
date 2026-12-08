@@ -225,15 +225,9 @@ bool FileDetails::openContainingFolder()
     return QDesktopServices::openUrl(folderUrl);
 }
 
-QString FileDetails::fileManagerText() const
+Q_INVOKABLE QString FileDetails::fileManagerText() const
 {
-    if (Utility::isMac()) {
-        return tr("Open in Finder");
-    }
-    if (Utility::isWindows()) {
-        return tr("Open in File Explorer");
-    }
-    return tr("Open in file manager");
+    return Utility::fileManagerText();
 }
 
 } // namespace OCC

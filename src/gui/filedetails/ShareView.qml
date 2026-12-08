@@ -7,7 +7,6 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
-import Qt5Compat.GraphicalEffects
 
 import com.nextcloud.desktopclient
 import Style
@@ -267,7 +266,7 @@ ColumnLayout {
                     width: ListView.view.width
 
                     implicitHeight: footerGrid.implicitHeight + Style.smallSpacing
-                    
+
                     GridLayout {
                         id: footerGrid
                         anchors.left: parent.left
@@ -275,12 +274,12 @@ ColumnLayout {
                         rowSpacing: Style.standardSpacing / 2
                         columnSpacing: Style.standardSpacing / 2
                         columns: 3
-                        
+
                         Item {
                             id: imageItem
 
                             Layout.column: 0
-                            Layout.rowSpan: root.rows
+                            Layout.rowSpan: 1
                             Layout.preferredWidth: root.iconSize
                             Layout.preferredHeight: root.iconSize
 
@@ -298,8 +297,8 @@ ColumnLayout {
                                 horizontalAlignment: Image.AlignHCenter
                                 fillMode: Image.PreserveAspectFit
 
-                                source: "image://svgimage-custom-color/folder.svg/" + "white"
-                                
+                                source: "image://svgimage-custom-color/folder.svg/" + palette.highlightedText
+
                                 sourceSize.width: root.iconSize / 4
                                 sourceSize.height: root.iconSize / 4
                             }
@@ -324,10 +323,10 @@ ColumnLayout {
                             icon.width: Style.activityListButtonIconSize
                             icon.height: Style.activityListButtonIconSize
                             display: AbstractButton.IconOnly
-                            
+
                             onClicked: {
                                 let success = root.fileDetails.openContainingFolder();
-                                        
+
                                 if (!success) {
                                     openFolderLabel.text = qsTr("Folder not found");
                                     openFolderLabel.color = Style.wizardErrorText;
