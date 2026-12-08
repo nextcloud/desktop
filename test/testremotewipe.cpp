@@ -7,8 +7,9 @@
  * any purpose.
  */
 
-#include <qglobal.h>
+#include <QSettings>
 #include <QtTest>
+#include <qglobal.h>
 
 #include "remotewipe.h"
 #include "accountmanager.h"
@@ -58,6 +59,22 @@ private Q_SLOTS:
         auto fakeQnam = new FakeQNAM({});
         remoteWipe->_networkManager->deleteLater();
         remoteWipe->_networkManager = fakeQnam;
+
+        // A failed wipe leaves settings behind even after the folder has been unloaded.
+        {
+            const auto settings = accountState->settings();
+            settings->setValue("Folders/pending/localPath", fakeFolder.localPath());
+            settings->sync();
+            QSignalSpy results(folderMan, &FolderMan::wipeDone);
+            for (auto attempt = 0; attempt < 2; ++attempt) {
+                folderMan->slotWipeFolderForAccount(accountState);
+                QCOMPARE(results.size(), 1);
+                QVERIFY(!results.takeFirst().at(1).toBool());
+                QCOMPARE(AccountManager::instance()->accountState(account).data(), accountState);
+                QVERIFY(!account->isRemoteWipeRequested_HACK());
+            }
+            settings->remove("Folders/pending");
+        }
 
         // let FolderMan know about our sync folder
         FolderMan::instance()->addFolder(accountState, folderDefinition(fakeFolder.localPath()));
