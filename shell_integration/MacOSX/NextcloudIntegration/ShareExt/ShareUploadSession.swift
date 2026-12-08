@@ -35,22 +35,6 @@ final class ShareUploadSession: Sendable {
         from file: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> HTTPURLResponse {
-        try await perform(request, progress: progress) { delegate in
-            try await session.upload(for: request, fromFile: file, delegate: delegate)
-        }
-    }
-
-    func request(_ request: URLRequest) async throws -> HTTPURLResponse {
-        try await perform(request) { delegate in
-            try await session.data(for: request, delegate: delegate)
-        }
-    }
-
-    private func perform(
-        _ request: URLRequest,
-        progress: @escaping @Sendable (Double) -> Void = { _ in },
-        operation: (TaskDelegate) async throws -> (Data, URLResponse)
-    ) async throws -> HTTPURLResponse {
         try Task.checkCancellation()
         guard Self.matchesOrigin(request.url, origin) else {
             throw Failure.invalidOrigin
@@ -59,7 +43,7 @@ final class ShareUploadSession: Sendable {
         let delegate = TaskDelegate(origin: origin, method: request.httpMethod, progress: progress)
         let response: URLResponse
         do {
-            (_, response) = try await operation(delegate)
+            (_, response) = try await session.upload(for: request, fromFile: file, delegate: delegate)
         } catch {
             try Task.checkCancellation()
             throw error
