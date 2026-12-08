@@ -2569,6 +2569,29 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue)?.sessionError, "")
     }
 
+    func testCancelledDirectoryListingDoesNotPersistBeforeTaskCancellation() async {
+        let (item, remoteInterface, directory) = makeFetchItem(directory: true)
+        let progress = Progress()
+        remoteInterface.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+            progress.cancel()
+        }
+
+        // Model a listing that finishes before Progress forwards cancellation to the worker task.
+        let (_, _, error) = await item.performFetchContents(
+            domain: nil,
+            progress: progress,
+            dbManager: Self.dbManager,
+            cancellation: NetworkOperationCancellation(log: FileProviderLogMock())
+        )
+
+        XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+        for child in directory.children {
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: child.identifier))
+        }
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: directory.identifier)?.visitedDirectory, false)
+    }
+
     func testFolderFetchRejectsReplacementDirectoryAtSamePath() async {
         for replaceRoot in [false, true] {
             let (item, remoteInterface, directory) = makeFetchItem(directory: true)

@@ -149,6 +149,7 @@ public extension Item {
                     expectedDirectoryOcId: directory.operation.ocId,
                     fetchingDirectoryContents: true,
                     taskHandler: { operation.cancellation.register(task: $0) },
+                    isCancelled: { progress.isCancelled || Task.isCancelled },
                     log: logger.log
                 )
                 try checkFetchCancellation()
