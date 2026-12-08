@@ -17,13 +17,19 @@ import Testing
     )
 )
 struct AccountSetupCredentialTests {
+    enum ReplacementOutcome: CaseIterable {
+        case accepted
+        case unauthorized
+        case databaseUnavailable
+    }
+
     private struct HeldValidationResponse: @unchecked Sendable {
         let request: URLRequest
         let respond: () -> Void
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func validatesReplacementBeforeUsingItForFinderRequests(replacementAuthenticates: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: ReplacementOutcome.allCases)
+    func validatesReplacementBeforeUsingItForFinderRequests(outcome: ReplacementOutcome) async throws {
         try #require(LoginKeychainFixture.isUsable())
         let id = UUID().uuidString.lowercased()
         let host = id + ".invalid"
@@ -38,13 +44,17 @@ struct AccountSetupCredentialTests {
             UserDefaults.standard.removeObject(forKey: id)
             MockHTTPURLProtocol.removeHandlers(forHost: host)
         }
+        let setupDirectory = outcome == .databaseUnavailable ? directory.appendingPathComponent("not-a-directory") : directory
+        if outcome == .databaseUnavailable {
+            try Data().write(to: setupDirectory)
+        }
 
         let remote = NextcloudKit()
         Self.installSession(in: remote, account: account, key: account.ncKitAccount)
         let provider = FileProviderExtension(
             domain: domain,
             ncKit: remote,
-            databaseDirectory: directory,
+            databaseDirectory: setupDirectory,
             makeDAVValidationSession: { remote, account, _ in
                 let key = UUID().uuidString
                 Self.installSession(in: remote, account: account, key: key)
@@ -59,7 +69,7 @@ struct AccountSetupCredentialTests {
             log: FileProviderLogMock()
         )
         provider.dbManager = database
-        try #require(provider.publishAccount(account, generation: provider.setupGeneration))
+        try #require(provider.publishAccount(account, generation: provider.setupGeneration, userAgent: "FileProvider-test") == nil)
 
         let response = Data("""
         <d:multistatus xmlns:d="DAV:">
@@ -80,10 +90,10 @@ struct AccountSetupCredentialTests {
             start: { request in
                 if request.request.httpMethod == "PROPFIND" {
                     holdValidationProbe.yield(HeldValidationResponse(request: request.request) {
-                        if replacementAuthenticates {
-                            request.respond(status: 207, body: response)
-                        } else {
+                        if outcome == .unauthorized {
                             request.respond(status: 401)
+                        } else {
+                            request.respond(status: 207, body: response)
                         }
                     })
                 } else if request.request.url?.path == "/ocs/v1.php/cloud/capabilities" {
@@ -116,6 +126,7 @@ struct AccountSetupCredentialTests {
             #expect(probe.request.value(forHTTPHeaderField: "Authorization") == "Basic " + encodedCredentials)
             let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
             #expect(livePassword == account.password)
+            #expect(provider.keychain.getPassword(for: account.username) == account.password)
 
             let (finderResults, finishFinderRequest) = AsyncStream<(identifier: NSFileProviderItemIdentifier?, error: Error?)>.makeStream()
             _ = provider.item(for: .rootContainer, request: NSFileProviderRequest()) { item, error in
@@ -131,9 +142,16 @@ struct AccountSetupCredentialTests {
         }
 
         let setupError = try #require(try await nextTestValue(from: setupResults))
-        #expect(setupError == (replacementAuthenticates ? nil : NSError(.invalidCredentials)))
+        let expectedError: NSError? = switch outcome {
+            case .accepted: nil
+            case .unauthorized: NSError(.invalidCredentials)
+            case .databaseUnavailable: NSError(.databaseUnavailable)
+        }
+        #expect(setupError == expectedError)
+        let expectedPassword = outcome == .accepted ? replacementPassword : account.password
         let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
-        #expect(livePassword == (replacementAuthenticates ? replacementPassword : account.password))
+        #expect(livePassword == expectedPassword)
+        #expect(provider.keychain.getPassword(for: account.username) == expectedPassword)
     }
 
     private static func installSession(in remote: NextcloudKit, account: Account, key: String) {

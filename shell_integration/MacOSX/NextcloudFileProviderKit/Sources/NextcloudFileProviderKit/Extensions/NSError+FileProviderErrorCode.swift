@@ -11,6 +11,7 @@ enum FileProviderErrorCode: Int {
     case invalidCredentials
     case missingAccountInformation
     case databaseUnavailable
+    case credentialStorageUnavailable
 
     var localizedDescription: String {
         switch self {
@@ -22,6 +23,8 @@ enum FileProviderErrorCode: Int {
                 String(localized: "The account information is not available.")
             case .databaseUnavailable:
                 String(localized: "The local metadata database could not be opened.")
+            case .credentialStorageUnavailable:
+                String(localized: "The password could not be saved in Keychain.")
         }
     }
 }

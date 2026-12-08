@@ -928,42 +928,29 @@ import OSLog
     }
 
     ///
-    /// Store the account for later access, unless ``removeAccount()`` superseded the setup started at `generation`.
+    /// Store and publish the authenticated account, unless ``removeAccount()`` superseded its setup.
     ///
-    func storeAccount(_ account: Account, generation: Int) -> Bool {
+    func publishAccount(_ account: Account, generation: Int, userAgent: String) -> FileProviderErrorCode? {
         setupLock.lock()
         defer { setupLock.unlock() }
 
         guard generation == setupGeneration else {
-            return false
+            logger.info("Not publishing the authenticated account because it was removed meanwhile.")
+            return .missingAccountInformation
+        }
+
+        guard keychain.savePassword(account.password, for: account.username) else {
+            return .credentialStorageUnavailable
         }
 
         config.serverUrl = account.serverUrl
         config.user = account.username
         config.userId = account.id
-        keychain.savePassword(account.password, for: account.username)
-
-        return true
-    }
-
-    ///
-    /// Publish the authenticated account, unless ``removeAccount()`` superseded the setup started at `generation`.
-    ///
-    func publishAccount(_ account: Account, generation: Int, userAgent: String? = nil) -> Bool {
-        setupLock.lock()
-        defer { setupLock.unlock() }
-
-        guard generation == setupGeneration else {
-            return false
-        }
-
         createUploadJournalCleanup.setDatabase(nil)
-        if let userAgent {
-            ncKit.appendSession(account: account, userAgent: userAgent)
-        }
+        ncKit.appendSession(account: account, userAgent: userAgent)
         ncAccount = account
 
-        return true
+        return nil
     }
 
     ///
@@ -996,8 +983,7 @@ import OSLog
         userAgent: String,
         completionHandler: (@Sendable (NSError?) -> Void)?
     ) async {
-        // Store account information independently from the main app for later access.
-        guard storeAccount(account, generation: generation) else {
+        guard setupLock.withLock({ generation == setupGeneration }) else {
             logger.info("Cancelling domain account setup because the account was removed meanwhile.")
             completionHandler?(NSError(.missingAccountInformation))
             return
@@ -1059,9 +1045,8 @@ import OSLog
         }
 
         await MainActor.run {
-            guard publishAccount(account, generation: generation, userAgent: userAgent) else {
-                logger.info("Not publishing the authenticated account because it was removed meanwhile.")
-                completionHandler?(NSError(.missingAccountInformation))
+            if let error = publishAccount(account, generation: generation, userAgent: userAgent) {
+                completionHandler?(NSError(error))
                 return
             }
 
