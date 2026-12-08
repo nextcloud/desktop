@@ -248,6 +248,58 @@ struct SignedFileCacheTests {
         #expect(try String(contentsOf: target, encoding: .utf8) == "original")
     }
 
+    // MARK: - Warm-run benchmark over a bundle tree
+
+    @Test
+    func warmRunRestoresEveryUnchangedTargetFromCache() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cacheDirectory = root.appendingPathComponent(".signed-file-cache")
+
+        // A realistic sign-target tree: app bundle, one extension with a framework, and
+        // a batch of standalone dylibs, as signMainBundle would process them inside-out.
+        var targets: [URL] = []
+        targets.append(try makeBundle("Ext.appex", files: [
+            "Contents/MacOS/Ext": "ext-binary",
+            "Contents/Frameworks/Realm.framework/Realm": "realm-binary"
+        ], in: root.appendingPathComponent("App.app/Contents/PlugIns")))
+        targets.append(try makeBundle("App.app", files: [
+            "Contents/MacOS/App": "app-binary",
+            "Contents/PlugIns/Ext.appex/Contents/MacOS/Ext": "ext-binary",
+            "Contents/PlugIns/Ext.appex/Contents/Frameworks/Realm.framework/Realm": "realm-binary"
+        ], in: root))
+
+        let dylibDir = root.appendingPathComponent("MacOS")
+        for i in 0..<50 {
+            targets.append(try makeItem("lib\(i).dylib", contents: "dylib-\(i)", in: dylibDir))
+        }
+
+        // Cold run: every target misses, gets "signed", and is stored.
+        let cold = SignedFileCache(directory: cacheDirectory)
+        var keys: [URL: String] = [:]
+
+        for target in targets {
+            let key = try await cold.cacheKey(for: target, codeSignIdentity: identity, entitlements: nil)
+            keys[target] = key
+            try await cold.store(key: key, from: target)
+        }
+
+        // Warm run over a fresh install: same content, fresh cache instance over the same
+        // directory. Every target must hit, and pruning must keep exactly the used entries.
+        let warm = SignedFileCache(directory: cacheDirectory)
+        var hits = 0
+
+        for target in targets {
+            if try await warm.restore(key: keys[target]!, to: target) {
+                hits += 1
+            }
+        }
+
+        await warm.pruneUnused()
+
+        #expect(hits == targets.count)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: cacheDirectory.path).count == targets.count)
+    }
+
     @Test
     func cacheKeyOfSymlinkDependsOnLinkTargetNotFileContent() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
