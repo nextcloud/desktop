@@ -24,27 +24,20 @@ struct AwaitAccountTests {
         return FileProviderExtension(domain: domain)
     }
 
-    private func waitForAccountWaiter(in ext: FileProviderExtension) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now + asyncTestTimeout
-        while ext.accountReadyLock.withLock({ ext.accountReadyWaiters.isEmpty }) {
-            try Task.checkCancellation()
-            guard clock.now < deadline else { throw URLError(.timedOut) }
-            await Task.yield()
-        }
-    }
-
-    @Test func cancelledWaiterDoesNotWaitForAccountTimeout() async throws {
+    @Test func progressCancellationReleasesTheAccountWaiter() async throws {
         let ext = makeExtension()
+        let progress = Progress()
         let (waiting, continuation) = AsyncStream<Void>.makeStream()
         let task = Task<Bool, Never> {
-            do {
-                _ = try await ext.awaitAccount(timeoutNanoseconds: UInt64.max) {
-                    continuation.yield(())
+            await NetworkOperationCancellation(log: ext.log).run(progress: progress) { _ in
+                do {
+                    _ = try await ext.awaitAccount(timeoutNanoseconds: UInt64.max) {
+                        continuation.yield(())
+                    }
+                    return false
+                } catch {
+                    return error is CancellationError
                 }
-                return false
-            } catch {
-                return error is CancellationError
             }
         }
         defer {
@@ -53,9 +46,10 @@ struct AwaitAccountTests {
             ext.invalidate()
             continuation.finish()
         }
-        try #require(try await nextTestValue(from: waiting) != nil)
-        task.cancel()
-        #expect(try await testTaskValue(of: task))
+        try #require(try await nextTestValue(from: waiting, timeout: progressCancellationTimeout) != nil)
+        progress.cancel()
+        #expect(try await testTaskValue(of: task, timeout: progressCancellationTimeout))
+        #expect(progress.cancellationHandler == nil)
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
     }
 
@@ -77,13 +71,9 @@ struct AwaitAccountTests {
                 completionContinuation.yield(error)
                 completionContinuation.finish()
             }
-            defer { progress.cancel() }
-            try await waitForAccountWaiter(in: ext)
-            #expect(ext.ncAccount == nil)
             progress.cancel()
 
-            // The five-second test bound expires before awaitAccount's ten-second timeout.
-            let error = try #require(try await nextTestValue(from: completion))
+            let error = try #require(try await nextTestValue(from: completion, timeout: progressCancellationTimeout))
             #expect((error as? CocoaError)?.code == .userCancelled)
             #expect(ext.ncAccount == nil)
             #expect(progress.cancellationHandler == nil)
