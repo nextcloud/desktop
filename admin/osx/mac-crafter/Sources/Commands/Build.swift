@@ -25,9 +25,6 @@ struct Build: AsyncParsableCommand {
     @Option(name: [.short, .long], help: "Architecture.")
     var arch = "arm64"
     
-    @Option(name: [.long], help: "Brew installation script URL.")
-    var brewInstallShUrl = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
-    
     @Option(name: [.long], help: "CraftMaster Git URL.")
     var craftMasterGitUrl = "https://github.com/KDE/craftmaster.git"
     
@@ -205,21 +202,14 @@ struct Build: AsyncParsableCommand {
         stopwatch.record("Build Dependencies")
 
         if codeSignIdentity != nil {
-            guard await commandExists("codesign") else {
-                throw MacCrafterError.environmentError("codesign command not found, cannot proceed!")
-            }
+            try await requireCommand("codesign")
         }
 
-        try await installIfMissing("git", "xcode-select --install")
-        try await installIfMissing(
-            "brew",
-            "curl -fsSL \(brewInstallShUrl) | /bin/bash",
-            installCommandEnv: ["NONINTERACTIVE": "1"]
-        )
-        try await installIfMissing("wget", "brew install wget")
-        try await installIfMissing("python3", "brew install pyenv && pyenv install 3.12.4")
-        
-        Log.info("Build dependencies are installed.")
+        try await requireCommand("git")
+        try await requireCommand("curl")
+        try await requireCommand("python3")
+
+        Log.info("Build dependencies are available.")
 
         // MARK: KDE Craft
 
