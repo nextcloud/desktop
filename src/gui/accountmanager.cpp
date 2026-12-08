@@ -818,7 +818,9 @@ void AccountManager::removeAccountState(OCC::AccountState *account, AccountRemov
     _accounts.erase(it);
 
     if (removalMode == AccountRemovalMode::ForgetSensitiveData) {
-        account->account()->deleteAppToken();
+        if (!account->account()->remoteWipeCleanupComplete()) {
+            account->account()->deleteAppToken();
+        }
 
         // Forget account credentials, cookies
         account->account()->credentials()->forgetSensitiveData();

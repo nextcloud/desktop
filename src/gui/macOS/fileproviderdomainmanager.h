@@ -71,6 +71,8 @@ public:
      */
     std::optional<QString> removeDomainByAccount(const OCC::AccountState *const accountState);
 
+    [[nodiscard]] bool wipeDomainForAccount(const OCC::AccountState *accountState);
+
     void start();
 
     /**
@@ -122,6 +124,7 @@ private Q_SLOTS:
     void slotAccountStateChanged(const OCC::AccountState * const accountState);
 
 private:
+    std::optional<QString> removeAccountDomain(const OCC::AccountState *accountState, bool wipe);
     class MacImplementation;
     std::unique_ptr<MacImplementation> d;
 };

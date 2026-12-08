@@ -13,6 +13,7 @@
 #include <QLatin1StringView>
 #include <QList>
 #include <QLoggingCategory>
+#include <QSet>
 #include <QUuid>
 
 #include "config.h"
@@ -96,51 +97,55 @@ public:
     /**
      * @brief Reconnect a specific file provider domain.
      */
-    void reconnect(NSFileProviderDomain *domain)
+    bool reconnect(NSFileProviderDomain *domain, bool enumerate = true)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Attempt to reconnect domain" << domain.identifier;
         NSFileProviderManager *const manager = [NSFileProviderManager managerForDomain:domain];
         if (!manager) {
-            return;
+            return false;
         }
 
         const auto reconnected = FileProviderUtils::waitForFileProviderRequest("reconnecting domain", ^(FileProviderUtils::RequestReplyHandler reply) {
             [manager reconnectWithCompletionHandler:^(NSError *error) { reply(nil, error); }];
         });
-        if (reconnected) {
+        if (reconnected && enumerate) {
             signalEnumerator(domain);
         }
+        return reconnected;
     }
 
-    /**
-     * @brief Ask the extension of a domain to delete its stored password while it can still run.
-     *
-     * Removal goes ahead on failure because a leftover item is keyed by this domain only.
-     */
-    void deletePassword(NSFileProviderDomain *domain)
+    bool deletePassword(NSFileProviderDomain *domain, bool wipe)
     {
-        const auto domainIdentifier = QString::fromNSString(domain.identifier);
-
-        if (!FileProviderXPCUtils::deletePassword(domain, FileProvider::instance()->service()).value_or(false)) {
-            qCWarning(lcMacFileProviderDomainManager) << "Removing domain without confirmed password deletion" << domainIdentifier;
+        // Sign-out can disconnect the extension before the wipe check finishes.
+        if (wipe && domain.disconnected && !reconnect(domain, false)) {
+            return false;
         }
+        return FileProviderXPCUtils::deletePassword(domain, FileProvider::instance()->service()).value_or(false);
     }
 
     /**
      * @brief Remove a domain and its local support data after confirmed success.
      * @return The preserved-data path, empty for no data, or nullopt if removal was not confirmed.
      */
-    std::optional<QString> removeDomain(NSFileProviderDomain *domain)
+    std::optional<QString> removeDomain(NSFileProviderDomain *domain, bool wipe = false)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Removing domain" << domain.identifier;
-        deletePassword(domain);
+        if (!deletePassword(domain, wipe)) {
+            if (wipe) {
+                qCWarning(lcMacFileProviderDomainManager) << "Wipe blocked by unconfirmed extension password deletion" << domain.identifier;
+                disconnect(domain, FileProviderDomainManager::tr("Remote wipe pending"));
+                return std::nullopt;
+            }
+            qCWarning(lcMacFileProviderDomainManager) << "Removing domain without confirmed password deletion" << domain.identifier;
+        }
+        const auto mode = wipe ? NSFileProviderDomainRemovalModeRemoveAll : NSFileProviderDomainRemovalModePreserveDirtyUserData;
 
         id result = nil;
         const auto removed = FileProviderUtils::waitForFileProviderRequest(
             "removing domain",
             ^(FileProviderUtils::RequestReplyHandler reply) {
                 [NSFileProviderManager removeDomain:domain
-                                               mode:NSFileProviderDomainRemovalModePreserveDirtyUserData
+                                               mode:mode
                                   completionHandler:^(NSURL *dataURL, NSError *error) {
                                       if (!reply(dataURL, error) && !error && dataURL) {
                                           qCWarning(lcMacFileProviderDomainManager) << "Late domain removal preserved data at:" << dataURL.path;
@@ -149,6 +154,9 @@ public:
             },
             &result);
         if (!removed) {
+            if (wipe) {
+                disconnect(domain, FileProviderDomainManager::tr("Remote wipe pending"));
+            }
             return std::nullopt;
         }
 
@@ -156,7 +164,16 @@ public:
         if (preservedDataURL) {
             qCInfo(lcMacFileProviderDomainManager) << "Domain removed with preserved data at:" << preservedDataURL.path;
         }
-        removeFileProviderDomainData(domain.identifier);
+        const auto cleaned = removeFileProviderDomainData(domain.identifier);
+        if (wipe && preservedDataURL) {
+            return std::nullopt;
+        }
+        if (wipe && !cleaned) {
+            _pendingSupportCleanup.insert(QString::fromNSString(domain.identifier));
+            qCWarning(lcMacFileProviderDomainManager) << "File Provider support data cleanup failed" << domain.identifier;
+            return std::nullopt;
+        }
+        _pendingSupportCleanup.remove(QString::fromNSString(domain.identifier));
         qCInfo(lcMacFileProviderDomainManager) << "Removed domain" << domain.identifier;
         return QString::fromNSString(preservedDataURL.path);
     }
@@ -332,7 +349,16 @@ public:
         return domainId;
     }
 
-    void removeFileProviderDomainData(NSString * const domainIdentifier)
+    bool retrySupportCleanup(const QString &identifier)
+    {
+        if (!_pendingSupportCleanup.contains(identifier) || !removeFileProviderDomainData(identifier.toNSString())) {
+            return false;
+        }
+        _pendingSupportCleanup.remove(identifier);
+        return true;
+    }
+
+    bool removeFileProviderDomainData(NSString *const domainIdentifier)
     {
         const auto qDomainIdentifier = QString::fromNSString(domainIdentifier);
 
@@ -353,13 +379,15 @@ public:
 
         if (supportDirectory.exists()) {
             qCInfo(lcMacFileProviderDomainManager) << "Removing support directory at" << supportDirectory.path();
-            supportDirectory.removeRecursively();
+            return supportDirectory.removeRecursively();
         } else {
             qCInfo(lcMacFileProviderDomainManager) << "Due to lack of existence, not removing support directory at" << supportDirectory.path();
         }
+        return true;
     }
 
 private:
+    QSet<QString> _pendingSupportCleanup;
     QHash<QString, QString> _pendingAddIdentifiers;
 };
 
@@ -411,11 +439,16 @@ void FileProviderDomainManager::start()
     // If an account is deleted from the client, accountSyncConnectionRemoved will be
     // emitted first. So we treat accountRemoved as only being relevant to client
     // shutdowns.
-    connect(AccountManager::instance(), &AccountManager::accountSyncConnectionRemoved,
-            this, &FileProviderDomainManager::removeDomainByAccount);
+    connect(AccountManager::instance(), &AccountManager::accountSyncConnectionRemoved, this, [this](const AccountState *state) {
+        if (!state->account()->remoteWipeCleanupComplete()) {
+            removeDomainByAccount(state);
+        }
+    });
 
-    connect(AccountManager::instance(), &AccountManager::accountRemoved,
-            this, [this](const AccountState * const accountState) {
+    connect(AccountManager::instance(), &AccountManager::accountRemoved, this, [this](const AccountState *const accountState) {
+        if (accountState->account()->remoteWipeCleanupComplete()) {
+            return;
+        }
         const auto trReason = tr("%1 application has been closed. Reopen to reconnect.").arg(APPLICATION_NAME);
         disconnectFileProviderDomainForAccount(accountState, trReason);
     });
@@ -631,6 +664,17 @@ void FileProviderDomainManager::slotHandleFileIdsChanged(const OCC::Account * co
 
 std::optional<QString> FileProviderDomainManager::removeDomainByAccount(const AccountState *const accountState)
 {
+    return removeAccountDomain(accountState, false);
+}
+
+bool FileProviderDomainManager::wipeDomainForAccount(const AccountState *accountState)
+{
+    const auto result = removeAccountDomain(accountState, true);
+    return result && result->isEmpty();
+}
+
+std::optional<QString> FileProviderDomainManager::removeAccountDomain(const AccountState *accountState, bool wipe)
+{
     if (!d) {
         return {};
     }
@@ -653,8 +697,15 @@ std::optional<QString> FileProviderDomainManager::removeDomainByAccount(const Ac
     }
     for (NSFileProviderDomain *const domain : domains) {
         if (account->fileProviderDomainIdentifier() == QString::fromNSString(domain.identifier)) {
-            return d->removeDomain(domain);
+            return d->removeDomain(domain, wipe);
         }
+    }
+    if (wipe) {
+        if (d->retrySupportCleanup(account->fileProviderDomainIdentifier())) {
+            return QString{};
+        }
+        qCWarning(lcMacFileProviderDomainManager) << "Cannot verify wipe of missing File Provider domain";
+        return std::nullopt;
     }
     return QString{};
 }
