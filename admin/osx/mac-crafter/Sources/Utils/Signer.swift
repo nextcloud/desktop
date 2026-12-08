@@ -7,7 +7,7 @@ import Foundation
 /// Signing features.
 ///
 protocol Signing {
-    static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?, cache: SignedFileCache?) async
+    static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?, cache: SignedFileCache?) async throws
 }
 
 ///
@@ -208,7 +208,7 @@ enum Signer: Signing {
     ///
     /// This needs explicit treatment because codesign does not automatically sign it when signing the upstream framework bundle.
     ///
-    private static func signSparkleDownloader(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async {
+    private static func signSparkleDownloader(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async throws {
         let location = bundle
             .appendingPathComponent("Contents")
             .appendingPathComponent("Frameworks")
@@ -219,7 +219,7 @@ enum Signer: Signing {
             .appendingPathComponent("Downloader")
             .appendingPathExtension("xpc")
 
-        await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
+        try await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
     }
 
     ///
@@ -227,7 +227,7 @@ enum Signer: Signing {
     ///
     /// This needs explicit treatment because codesign does not automatically sign it when signing the upstream framework bundle.
     ///
-    private static func signSparkleInstaller(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async {
+    private static func signSparkleInstaller(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async throws {
         let location = bundle
             .appendingPathComponent("Contents")
             .appendingPathComponent("Frameworks")
@@ -238,7 +238,7 @@ enum Signer: Signing {
             .appendingPathComponent("Installer")
             .appendingPathExtension("xpc")
 
-        await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
+        try await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
     }
     
     ///
@@ -246,7 +246,7 @@ enum Signer: Signing {
     ///
     /// This needs explicit treatment because codesign does not automatically sign it when signing the upstream framework bundle.
     ///
-    private static func signSparkleAutoupdate(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async {
+    private static func signSparkleAutoupdate(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async throws {
         let location = bundle
             .appendingPathComponent("Contents")
             .appendingPathComponent("Frameworks")
@@ -255,7 +255,7 @@ enum Signer: Signing {
             .appendingPathComponent("B")
             .appendingPathComponent("Autoupdate")
 
-        await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
+        try await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
     }
 
     ///
@@ -263,7 +263,7 @@ enum Signer: Signing {
     ///
     /// This needs explicit treatment because codesign does not automatically sign it when signing the upstream framework bundle.
     ///
-    private static func signSparkleUpdaterApp(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async {
+    private static func signSparkleUpdaterApp(in bundle: URL, with codeSignIdentity: String, cache: SignedFileCache?) async throws {
         let location = bundle
             .appendingPathComponent("Contents")
             .appendingPathComponent("Frameworks")
@@ -273,7 +273,7 @@ enum Signer: Signing {
             .appendingPathComponent("Updater")
             .appendingPathExtension("app")
 
-        await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
+        try await sign(at: location, with: codeSignIdentity, entitlements: nil, cache: cache)
     }
 
     ///
@@ -288,7 +288,7 @@ enum Signer: Signing {
 
         for candidate in candidates {
             if try await isExecutable(candidate) {
-                await sign(at: candidate, with: codeSignIdentity, entitlements: nil, cache: cache)
+                try await sign(at: candidate, with: codeSignIdentity, entitlements: nil, cache: cache)
             }
         }
     }
@@ -318,9 +318,11 @@ enum Signer: Signing {
     ) async throws {
         // Signing is inside-out: nested code first, the containing bundle last. Login items come
         // before the app for that reason, and the outer sign is deliberately not --deep.
-        // Craft wipes the image directory on every build, so the cache has to live next to it,
-        // in the client build directory, to survive from one build to the next.
-        let cache = SignedFileCache(directory: cacheDirectory ?? location.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".signed-file-cache"))
+        // Only the Craft build passes a cache directory: it knows a location that survives from
+        // one build to the next (Craft wipes the image directory on every build, so the cache
+        // lives next to it, in the client build directory). The standalone codesign command
+        // passes none and must not create — let alone prune — a cache at a guessed location.
+        let cache = cacheDirectory.map { SignedFileCache(directory: $0) }
         let loginItems = try findLoginItems(at: location)
 
         for loginItem in loginItems {
@@ -330,7 +332,7 @@ enum Signer: Signing {
 
             try assertLoginItemIdentifierMatchesFilename(loginItem)
 
-            await sign(at: loginItem, with: codeSignIdentity, entitlements: loginItemEntitlements, cache: cache)
+            try await sign(at: loginItem, with: codeSignIdentity, entitlements: loginItemEntitlements, cache: cache)
         }
 
         let extensions = try findExtensions(at: location)
@@ -341,7 +343,7 @@ enum Signer: Signing {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for frameworkInExtension in frameworksInsideExtension {
                     group.addTask {
-                        await sign(at: frameworkInExtension, with: codeSignIdentity, entitlements: nil, cache: cache)
+                        try await sign(at: frameworkInExtension, with: codeSignIdentity, entitlements: nil, cache: cache)
                     }
                 }
 
@@ -352,20 +354,20 @@ enum Signer: Signing {
                 throw MacCrafterError.signing("No entitlements provided for: \(extensionInMainBundle.path)")
             }
 
-            await sign(at: extensionInMainBundle, with: codeSignIdentity, entitlements: extensionEntitlements, cache: cache)
+            try await sign(at: extensionInMainBundle, with: codeSignIdentity, entitlements: extensionEntitlements, cache: cache)
         }
 
-        await signSparkleDownloader(in: location, with: codeSignIdentity, cache: cache)
-        await signSparkleUpdaterApp(in: location, with: codeSignIdentity, cache: cache)
-        await signSparkleInstaller(in: location, with: codeSignIdentity, cache: cache)
-        await signSparkleAutoupdate(in: location, with: codeSignIdentity, cache: cache)
+        try await signSparkleDownloader(in: location, with: codeSignIdentity, cache: cache)
+        try await signSparkleUpdaterApp(in: location, with: codeSignIdentity, cache: cache)
+        try await signSparkleInstaller(in: location, with: codeSignIdentity, cache: cache)
+        try await signSparkleAutoupdate(in: location, with: codeSignIdentity, cache: cache)
 
         let frameworksInsideMainBundle = try findFrameworks(at: location)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             for frameworkInMainBundle in frameworksInsideMainBundle {
                 group.addTask {
-                    await sign(at: frameworkInMainBundle, with: codeSignIdentity, entitlements: nil, cache: cache)
+                    try await sign(at: frameworkInMainBundle, with: codeSignIdentity, entitlements: nil, cache: cache)
                 }
             }
 
@@ -387,7 +389,7 @@ enum Signer: Signing {
         dynamicLibraries.append(contentsOf: try findDynamicLibraries(at: pluginsLocation))
 
         for dynamicLibrary in dynamicLibraries {
-            await sign(at: dynamicLibrary, with: codeSignIdentity, entitlements: nil, cache: cache)
+            try await sign(at: dynamicLibrary, with: codeSignIdentity, entitlements: nil, cache: cache)
         }
 
         try await signAdditionalBinaries(in: location, with: codeSignIdentity, cache: cache)
@@ -396,8 +398,8 @@ enum Signer: Signing {
             throw MacCrafterError.signing("No entitlements provided for: \(location.path)")
         }
 
-        await sign(at: location, with: codeSignIdentity, entitlements: mainAppEntitlements, cache: cache)
-        await cache.pruneUnused()
+        try await sign(at: location, with: codeSignIdentity, entitlements: mainAppEntitlements, cache: cache)
+        await cache?.pruneUnused()
         try await verify(at: location, expectedTeamIdentifier: expectedTeamIdentifier)
     }
     
@@ -439,7 +441,7 @@ enum Signer: Signing {
         return commandComponents.joined(separator: " ")
     }
 
-    static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?, cache: SignedFileCache? = nil) async {
+    static func sign(at location: URL, with codeSignIdentity: String, entitlements: URL?, cache: SignedFileCache? = nil) async throws {
         // codesign follows symlinks, so signing a link path would re-sign (and change) the
         // target before its own turn, making the target's cache key unstable. The target is
         // signed when its own path is processed; the outer bundle seal covers the link itself.
@@ -460,7 +462,13 @@ enum Signer: Signing {
 
         Log.info("Signing: \(location.path)")
 
-        await shell(Self.signCommand(for: location, codeSignIdentity: codeSignIdentity, entitlements: entitlements))
+        let exitCode = await shell(Self.signCommand(for: location, codeSignIdentity: codeSignIdentity, entitlements: entitlements))
+
+        // Publish the cache entry only after a successful sign: a failed codesign must not
+        // poison the entry for the retry.
+        guard exitCode == 0 else {
+            throw MacCrafterError.signing("codesign failed for \(location.path) with exit code \(exitCode)")
+        }
 
         if let cache, let key {
             try? await cache.store(key: key, from: location)

@@ -60,8 +60,34 @@ struct SignerCommandTests {
 
         // Signing a link must not touch the target: codesign would follow the link and
         // re-sign the target under a different path, changing its bytes and cache key.
-        await Signer.sign(at: link, with: "Apple Development: Iva Horn (U949586L5B)", entitlements: nil)
+        try await Signer.sign(at: link, with: "Apple Development: Iva Horn (U949586L5B)", entitlements: nil)
 
         #expect(try String(contentsOf: target, encoding: .utf8) == "binary")
+    }
+
+    @Test
+    func failedSignThrowsAndDoesNotPoisonCache() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let target = root.appendingPathComponent("lib.dylib")
+        try "binary".write(to: target, atomically: true, encoding: .utf8)
+
+        let cacheDirectory = root.appendingPathComponent("cache")
+        let cache = SignedFileCache(directory: cacheDirectory)
+
+        var threw = false
+
+        do {
+            try await Signer.sign(at: target, with: "No Such Signing Identity", entitlements: nil, cache: cache)
+        } catch {
+            threw = true
+        }
+
+        #expect(threw)
+
+        // The failed signing must not have published a cache entry for the retry.
+        let entries = try? FileManager.default.contentsOfDirectory(atPath: cacheDirectory.path)
+        #expect(entries?.isEmpty ?? true)
     }
 }
