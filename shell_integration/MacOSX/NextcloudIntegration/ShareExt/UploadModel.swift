@@ -3,62 +3,54 @@
 
 import Combine
 
-///
-/// State of the upload sheet: which account and sync folder the files go to.
-///
 @MainActor
 final class UploadModel: ObservableObject {
     let applicationName: String
-    let targets: [ShareTarget]
     let fileCount: Int
-    let isClientRunning: Bool
 
-    @Published var account: String {
-        didSet {
-            if selectedTarget?.account != account {
-                targetID = folders.first?.id ?? ""
-            }
-        }
-    }
+    @Published private(set) var accounts: [ShareTarget] = []
+    @Published private(set) var accountID = ""
+    @Published private(set) var folder = ShareRemoteFolder.root
+    @Published private(set) var subfolders: [ShareRemoteFolder] = []
+    @Published private(set) var canCreateLink = false
+    @Published private(set) var hasDestination = false
 
-    @Published var targetID: String
     @Published var copyLink = false
+    @Published var isLoading = true
     @Published var isUploading = false
+    @Published var isFinished = false
+    @Published var progress = 0.0
     @Published var errorMessage: String?
 
-    init(applicationName: String, targets: [ShareTarget], fileCount: Int, isClientRunning: Bool) {
+    init(applicationName: String, fileCount: Int) {
         self.applicationName = applicationName
-        self.targets = targets
         self.fileCount = fileCount
-        self.isClientRunning = isClientRunning
-        account = targets.first?.account ?? ""
-        targetID = targets.first?.id ?? ""
     }
 
-    /// Accounts in the order the client lists their folders.
-    var accounts: [String] {
-        var seen = Set<String>()
-        return targets.map(\.account).filter { seen.insert($0).inserted }
+    func setAccounts(_ accounts: [ShareTarget]) {
+        self.accounts = accounts
+        selectAccount(accounts.first?.id ?? "")
     }
 
-    var folders: [ShareTarget] {
-        targets.filter { $0.account == account }
+    func selectAccount(_ id: ShareTarget.ID) {
+        accountID = id
+        folder = .root
+        subfolders = []
+        hasDestination = false
+        canCreateLink = false
+        copyLink = false
     }
 
-    var selectedTarget: ShareTarget? {
-        targets.first { $0.id == targetID }
+    func setFolder(_ folder: ShareRemoteFolder, subfolders: [ShareRemoteFolder], canCreateLink: Bool) {
+        self.folder = folder
+        self.subfolders = subfolders
+        self.canCreateLink = canCreateLink
+        hasDestination = true
     }
 
-    var canCreateLink: Bool {
-        selectedTarget?.canCreateLink ?? false
-    }
-
-    /// Whether a share link is created for the uploaded files.
-    var createsLink: Bool {
-        copyLink && canCreateLink
-    }
+    var createsLink: Bool { copyLink && canCreateLink }
 
     var canUpload: Bool {
-        selectedTarget != nil && fileCount > 0 && !isUploading
+        hasDestination && fileCount > 0 && !isLoading && !isUploading && !isFinished
     }
 }

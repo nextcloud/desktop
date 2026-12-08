@@ -95,6 +95,7 @@ private Q_SLOTS:
         QVERIFY(requirement.contains(QStringLiteral("identifier \"" APPLICATION_REV_DOMAIN ".FinderSyncExt\"")));
         QVERIFY(requirement.contains(
             QStringLiteral("identifier \"%1\"").arg(FinderSyncBrokerIdentity::brokerServiceName())));
+        QVERIFY(!requirement.contains(QStringLiteral("identifier \"" APPLICATION_REV_DOMAIN ".ShareExt\"")));
 
         // Balanced parentheses: csreq rejects a malformed requirement, and
         // -setCodeSigningRequirement: raises on one, so a typo here is a launch-time crash.

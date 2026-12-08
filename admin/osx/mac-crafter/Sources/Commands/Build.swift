@@ -459,10 +459,7 @@ struct Build: AsyncParsableCommand {
                 "ShareExt.appex": entitlementsDirectory.appendingPathComponent("ShareExt.entitlements"),
             ]
 
-            // The FinderSync broker login item. Its wrapper filename has to equal its bundle
-            // identifier, which carries the branded reverse domain -- and that is not something
-            // mac-crafter is told, so the dictionary key cannot be constructed here. Discover it
-            // from the built bundle instead; there is exactly one manifest for login items.
+            // Discover the branded login item names in the bundle. Both brokers use the same entitlements.
             let loginItemsLocation = clientAppURL
                 .appendingPathComponent("Contents")
                 .appendingPathComponent("Library")

@@ -1,9 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ is not running. It will be opened to upload the files." : {
-      "comment" : "Shown in the upload sheet when the desktop client is not running. %@ is the application name, e.g. Nextcloud"
-    },
     "Account:" : {
       "comment" : "Label of the account picker in the upload sheet of the Share extension"
     },
@@ -14,13 +11,13 @@
       "comment" : "Toggle in the upload sheet: create a public share link for the uploaded files and copy it to the clipboard"
     },
     "Folder:" : {
-      "comment" : "Label of the sync folder picker in the upload sheet"
+      "comment" : "Label of the selected server folder in the upload sheet"
     },
-    "There is no sync folder yet. Set up an account in %@ first." : {
-      "comment" : "Shown in the upload sheet when the desktop client has no sync folders. %@ is the application name, e.g. Nextcloud"
+    "Sign in to a Nextcloud account over HTTPS in %@ to upload files." : {
+      "comment" : "Shown when the Share extension has no available account. %@ is the desktop application's name, for example Nextcloud."
     },
     "Upload" : {
-      "comment" : "Button that hands the shared files to the desktop client for upload"
+      "comment" : "Button that uploads the shared files to the selected server folder"
     },
     "Upload %lld file(s) to %@" : {
       "comment" : "Title of the upload sheet. %lld is the number of shared files, %@ the application name, e.g. Nextcloud",
@@ -45,8 +42,11 @@
         }
       }
     },
-    "“%@” is a folder. Only files can be uploaded." : {
-      "comment" : "Error in the upload sheet when a folder was shared. %@ is the folder name"
+    "Uploaded %lld of %lld files. %@" : {
+      "comment" : "The placeholders are the number of files uploaded, the total number of files, and the upload or link error."
+    },
+    "“%@” is not a regular file. Only files can be uploaded." : {
+      "comment" : "Error in the upload sheet when a folder or another unsupported attachment was shared. %@ is the item name."
     }
   },
   "version" : "1.0"

@@ -2,141 +2,201 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 import AppKit
-import OSLog
 import SwiftUI
-import UniformTypeIdentifiers
 
-///
-/// Principal class of the Share extension: lets the user pick a sync folder and hands the shared
-/// files to the desktop client through the ``ShareExtensionInbox``.
-///
 final class ShareViewController: NSViewController {
-    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ShareExt", category: "ShareViewController")
-    private var inbox: ShareExtensionInbox?
+    private var accountClient: ShareAccountClient?
+    private var browseTask: Task<Void, Never>?
+    private var uploadTask: Task<Void, Never>?
     private var model: UploadModel!
 
     private var attachments: [NSItemProvider] {
         (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
     }
 
-    private var clientBundleIdentifier: String {
-        Bundle.main.object(forInfoDictionaryKey: "NCApplicationBundleIdentifier") as? String ?? ""
-    }
-
     override func loadView() {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let applicationName = info["NCApplicationName"] as? String ?? ""
-        inbox = (info["NCApplicationGroupIdentifier"] as? String).flatMap(ShareExtensionInbox.init(appGroupIdentifier:))
+        let applicationName = Bundle.main.object(forInfoDictionaryKey: "NCApplicationName") as? String ?? ""
+        model = UploadModel(applicationName: applicationName, fileCount: attachments.count)
 
-        var targets: [ShareTarget] = []
-        do {
-            targets = try inbox?.loadTargets() ?? []
-        } catch {
-            logger.error("Cannot read the sync folders published by the client: \(error.localizedDescription, privacy: .public)")
-        }
-
-        let isClientRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: clientBundleIdentifier).isEmpty
-        model = UploadModel(applicationName: applicationName, targets: targets, fileCount: attachments.count, isClientRunning: isClientRunning)
-
-        let hostingView = NSHostingView(rootView: UploadView(model: model, onCancel: { [weak self] in self?.cancel() },
-                                                             onUpload: { [weak self] in self?.upload() }))
+        let hostingView = NSHostingView(rootView: UploadView(
+            model: model,
+            onSelectAccount: { [weak self] in self?.selectAccount($0) },
+            onBrowse: { [weak self] in self?.browse($0) },
+            onReload: { [weak self] in self?.browse(.root, reloadAccounts: true) },
+            onClose: { [weak self] in self?.close() },
+            onUpload: { [weak self] in self?.upload() }
+        ))
         hostingView.frame.size = hostingView.fittingSize
         view = hostingView
     }
 
-    private func cancel() {
-        extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        if browseTask == nil {
+            browse(.root, reloadAccounts: true)
+        }
+    }
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        stopTasks()
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let size = view.fittingSize
+        if preferredContentSize != size {
+            preferredContentSize = size
+        }
+    }
+
+    private func selectAccount(_ accountID: ShareTarget.ID) {
+        model.selectAccount(accountID)
+        browse(.root)
+    }
+
+    private func browse(_ folder: ShareRemoteFolder, reloadAccounts: Bool = false) {
+        browseTask?.cancel()
+        model.isLoading = true
+        model.errorMessage = nil
+
+        browseTask = Task {
+            do {
+                if reloadAccounts {
+                    let client = try await openAccountClient()
+                    let accounts = try await client.connect()
+                    try Task.checkCancellation()
+                    accountClient = client
+                    model.setAccounts(accounts)
+                }
+
+                if let accountClient, !model.accountID.isEmpty {
+                    let credentials = try await accountClient.credentials(for: model.accountID)
+                    let transfer = try ShareTransfer(credentials: credentials)
+                    let subfolders = try await transfer.listFolders(in: folder)
+                    try Task.checkCancellation()
+                    model.setFolder(folder, subfolders: subfolders, canCreateLink: credentials.canCreateLink)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                model.errorMessage = error.localizedDescription
+            }
+            model.isLoading = false
+        }
+    }
+
+    private func openAccountClient() async throws -> ShareAccountClient {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard let appIdentifier = info["NCApplicationBundleIdentifier"] as? String,
+              let appGroupIdentifier = info["NCApplicationGroupIdentifier"] as? String else {
+            throw ShareAccountClient.Failure.unavailable
+        }
+        let client = try ShareAccountClient(appIdentifier: appIdentifier, appGroupIdentifier: appGroupIdentifier)
+
+        // The extension is inside <client>.app/Contents/PlugIns/ShareExt.appex.
+        let appURL = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let isRunning = NSRunningApplication.runningApplications(withBundleIdentifier: appIdentifier).contains {
+            $0.bundleURL?.resolvingSymlinksInPath() == appURL.resolvingSymlinksInPath()
+        }
+        if !isRunning {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+        }
+        return client
     }
 
     private func upload() {
-        guard let inbox, let target = model.selectedTarget else {
-            return
-        }
-
-        model.isUploading = true
-        model.errorMessage = nil
+        guard let model, model.canUpload, let accountClient else { return }
+        let accountID = model.accountID
+        let folder = model.folder
         let copyLink = model.createsLink
-        let attachments = attachments
+        let providers = attachments
+        model.isUploading = true
+        model.progress = 0
+        model.errorMessage = nil
 
-        Task {
-            var staged: StagedUpload?
+        uploadTask = Task {
+            var uploaded: [ShareUploadedFile] = []
             do {
-                let upload = try inbox.beginUpload()
-                staged = upload
-                for attachment in attachments {
-                    try await Self.copy(attachment, into: upload)
-                }
-                try upload.submit(targetID: target.id, copyLink: copyLink)
+                let credentials = try await accountClient.credentials(for: accountID)
+                let transfer = try ShareTransfer(credentials: credentials)
+                for (index, provider) in providers.enumerated() {
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                    defer { try? FileManager.default.removeItem(at: directory) }
 
-                if !model.isClientRunning {
-                    openClient()
+                    let attachment = try await ShareAttachment.stage(provider, in: directory)
+                    try Task.checkCancellation()
+                    let file = try await transfer.upload(
+                        file: attachment.fileURL,
+                        named: attachment.fileName,
+                        to: folder,
+                        progress: { [weak model, total = providers.count] fraction in
+                            Task { @MainActor in
+                                guard let model, model.isUploading else { return }
+                                model.progress = max(model.progress, (Double(index) + fraction) / Double(total))
+                            }
+                        }
+                    )
+                    uploaded.append(file)
+                    model.progress = Double(uploaded.count) / Double(providers.count)
                 }
+
+                if copyLink {
+                    try await copyLinks(for: uploaded, using: transfer)
+                }
+                try Task.checkCancellation()
                 extensionContext?.completeRequest(returningItems: nil)
             } catch {
-                logger.error("Cannot hand the shared files to the client: \(error.localizedDescription, privacy: .public)")
-                staged?.discard()
-                model.errorMessage = error.localizedDescription
-                model.isUploading = false
-            }
-        }
-    }
-
-    ///
-    /// The client processes queued requests when it starts.
-    ///
-    private func openClient() {
-        // The extension lives in <client>.app/Contents/PlugIns/ShareExt.appex.
-        let clientURL = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        NSWorkspace.shared.openApplication(at: clientURL, configuration: configuration) { [logger] _, error in
-            if let error {
-                logger.error("Cannot open the client: \(error.localizedDescription, privacy: .public)")
-            }
-        }
-    }
-
-    ///
-    /// Copy a shared item into the request: a file URL from Finder and most apps, or a file
-    /// representation from apps such as Photos that share data rather than files.
-    ///
-    private static func copy(_ attachment: NSItemProvider, into upload: StagedUpload) async throws {
-        if attachment.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            let item = try await attachment.loadItem(forTypeIdentifier: UTType.fileURL.identifier)
-            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
-            guard let url else {
-                throw CocoaError(.fileReadUnknown)
-            }
-            try upload.addFile(at: url)
-            return
-        }
-
-        // The file representation is deleted when the completion handler returns, so it is
-        // moved to a directory of our own first.
-        let keptDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: keptDirectory, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(at: keptDirectory)
-        }
-
-        let keptURL = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-            _ = attachment.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
-                do {
-                    guard let url else {
-                        throw error ?? CocoaError(.fileReadUnknown)
-                    }
-                    let keptURL = keptDirectory.appendingPathComponent(url.lastPathComponent, isDirectory: false)
-                    try FileManager.default.moveItem(at: url, to: keptURL)
-                    continuation.resume(returning: keptURL)
-                } catch {
-                    continuation.resume(throwing: error)
+                guard !Task.isCancelled else { return }
+                if uploaded.isEmpty {
+                    model.errorMessage = error.localizedDescription
+                } else {
+                    //: The placeholders are uploaded file count, total file count, and the upload or link error.
+                    model.errorMessage = String(localized: "Uploaded \(uploaded.count) of \(providers.count) files. \(error.localizedDescription)")
+                    model.isFinished = true
                 }
             }
+            model.isUploading = false
+        }
+    }
+
+    private func copyLinks(for files: [ShareUploadedFile], using transfer: ShareTransfer) async throws {
+        var links: [String] = []
+        var linkError: (any Error)?
+        for file in files {
+            try Task.checkCancellation()
+            do {
+                links.append(try await transfer.createLink(for: file).absoluteString)
+            } catch {
+                try Task.checkCancellation()
+                linkError = linkError ?? error
+            }
         }
 
-        let suggestedName = attachment.suggestedName.map { name in
-            keptURL.pathExtension.isEmpty || !(name as NSString).pathExtension.isEmpty ? name : "\(name).\(keptURL.pathExtension)"
+        try Task.checkCancellation()
+        if !links.isEmpty {
+            NSPasteboard.general.clearContents()
+            if !NSPasteboard.general.setString(links.joined(separator: "\n"), forType: .string) {
+                throw CocoaError(.fileWriteUnknown)
+            }
         }
-        try upload.addFile(at: keptURL, suggestedName: suggestedName)
+        if let linkError { throw linkError }
+    }
+
+    private func close() {
+        stopTasks()
+        if model.isFinished {
+            extensionContext?.completeRequest(returningItems: nil)
+        } else {
+            extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
+        }
+    }
+
+    private func stopTasks() {
+        browseTask?.cancel()
+        uploadTask?.cancel()
+        accountClient?.disconnect()
     }
 }

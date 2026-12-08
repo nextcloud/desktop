@@ -46,11 +46,9 @@ if(APPLE)
         COMMENT building Mac Overlay icons
         VERBATIM)
 
-    # The login item that vends the FinderSync XPC endpoint.
-    #
-    # Named once: the Xcode target name is also the built wrapper name and, via
-    # PRODUCT_NAME, the last component of the bundle identifier assembled below.
+    # Each login item advertises one Mach service under its own bundle identifier.
     set(OSX_FINDERSYNC_BROKER_TARGET "FinderSyncBroker")
+    set(OSX_SHARE_EXTENSION_BROKER_TARGET "ShareExtensionBroker")
 
     add_custom_target( mac_findersyncbroker ALL
         xcodebuild
@@ -58,6 +56,7 @@ if(APPLE)
         ONLY_ACTIVE_ARCH=NO
         -project ${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/NextcloudIntegration.xcodeproj
         -target ${OSX_FINDERSYNC_BROKER_TARGET}
+        -target ${OSX_SHARE_EXTENSION_BROKER_TARGET}
         -configuration ${XCODE_TARGET_CONFIGURATION}
         "SYMROOT=${CMAKE_CURRENT_BINARY_DIR}"
         "COMPILER_INDEX_STORE_ENABLE=NO"
@@ -66,11 +65,10 @@ if(APPLE)
         "OC_APPLICATION_NAME=${APPLICATION_NAME}"
         "OC_APPLICATION_REV_DOMAIN=${APPLICATION_REV_DOMAIN}"
         "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}"
-        COMMENT building macOS FinderSync broker login item
+        COMMENT building macOS integration broker login items
         VERBATIM)
 
-    # The Share extension behind "Share → Nextcloud". It hands files to the client through the
-    # App Group container, so its bundle identifier and group must match the client's as well.
+    # The Share extension uses its App Group to reach the credential broker's Mach service.
     add_custom_target( mac_shareextension ALL
         xcodebuild
         ARCHS=${CMAKE_OSX_ARCHITECTURES}
@@ -161,25 +159,25 @@ if(APPLE)
 
         # A Service Management login item must live in Contents/Library/LoginItems and its
         # wrapper filename must equal its bundle identifier, which is also the Mach service
-        # name it vends. Xcode builds it as plain FinderSyncBroker.app so that no build setting
+        # name it vends. Xcode builds each app without the identifier prefix so that no build setting
         # has to contain dots (they would break PRODUCT_MODULE_NAME for Swift), so the rename
         # happens here, where the branding variables live. The trailing slash on the source
         # installs the bundle's *contents* into the renamed wrapper.
         #
-        # Mirrors PRODUCT_BUNDLE_IDENTIFIER of the FinderSyncBroker Xcode target, which is
+        # Mirrors PRODUCT_BUNDLE_IDENTIFIER of the broker Xcode targets, which is
         # $(DEVELOPMENT_TEAM).$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME:rfc1034identifier).
         # Unlike its sibling extensions the identifier carries the team prefix, because launchd
         # synthesizes the login item's Mach service name from it and that name has to fall inside
         # the app group prefix for the sandboxed client and extension to look it up without a
         # temporary-exception entitlement. testfindersyncbrokeridentity asserts the agreement.
-        set(OSX_FINDERSYNC_BROKER_BUNDLE_ID
-            "${DEVELOPMENT_TEAM}.${APPLICATION_REV_DOMAIN}.${OSX_FINDERSYNC_BROKER_TARGET}")
-
         configure_file(FinderSyncBroker.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/FinderSyncBroker.entitlements)
 
-        install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/${OSX_FINDERSYNC_BROKER_TARGET}.app/
-            DESTINATION ${OWNCLOUD_OSX_BUNDLE}/Contents/Library/LoginItems/${OSX_FINDERSYNC_BROKER_BUNDLE_ID}.app
-            USE_SOURCE_PERMISSIONS)
+        foreach(OSX_BROKER_TARGET IN ITEMS ${OSX_FINDERSYNC_BROKER_TARGET} ${OSX_SHARE_EXTENSION_BROKER_TARGET})
+            set(OSX_BROKER_BUNDLE_ID "${DEVELOPMENT_TEAM}.${APPLICATION_REV_DOMAIN}.${OSX_BROKER_TARGET}")
+            install(DIRECTORY ${OSX_PLUGINS_BINARY_DIR}/${OSX_BROKER_TARGET}.app/
+                DESTINATION ${OWNCLOUD_OSX_BUNDLE}/Contents/Library/LoginItems/${OSX_BROKER_BUNDLE_ID}.app
+                USE_SOURCE_PERMISSIONS)
+        endforeach()
 
         configure_file(ShareExt.entitlements.cmake ${CMAKE_CURRENT_BINARY_DIR}/ShareExt.entitlements)
 

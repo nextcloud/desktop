@@ -6,45 +6,55 @@ import XCTest
 
 @MainActor
 final class UploadModelTests: XCTestCase {
-    private let targets = [
-        ShareTarget(id: "0", account: "alice@cloud.example.com", folder: "Nextcloud", remotePath: "/", canCreateLink: true),
-        ShareTarget(id: "1", account: "alice@cloud.example.com", folder: "Work", remotePath: "/Projects", canCreateLink: true),
-        ShareTarget(id: "2", account: "bob@files.example.org", folder: "Files", remotePath: "/", canCreateLink: false),
+    private let accounts = [
+        ShareTarget(id: "one", displayName: "alice@cloud.example.com"),
+        ShareTarget(id: "two", displayName: "alice@cloud.example.com"),
     ]
 
-    func testSelectsTheFirstFolderOfTheFirstAccount() {
-        let model = UploadModel(applicationName: "Nextcloud", targets: targets, fileCount: 2, isClientRunning: true)
+    func testUploadBecomesAvailableAfterLoadingTheRemoteRoot() {
+        let model = UploadModel(applicationName: "Nextcloud", fileCount: 2)
+        XCTAssertFalse(model.canUpload)
 
-        XCTAssertEqual(model.accounts, ["alice@cloud.example.com", "bob@files.example.org"])
-        XCTAssertEqual(model.folders.map(\.id), ["0", "1"])
-        XCTAssertEqual(model.selectedTarget?.id, "0")
-        XCTAssertTrue(model.canCreateLink)
+        model.setAccounts(accounts)
+        XCTAssertEqual(model.accounts.map(\.id), ["one", "two"])
+        XCTAssertEqual(model.accountID, "one")
+        XCTAssertFalse(model.canUpload)
+
+        model.setFolder(.root, subfolders: [], canCreateLink: true)
+        XCTAssertFalse(model.canUpload)
+        model.isLoading = false
         XCTAssertTrue(model.canUpload)
     }
 
-    func testSwitchingTheAccountSelectsOneOfItsFolders() {
-        let model = UploadModel(applicationName: "Nextcloud", targets: targets, fileCount: 1, isClientRunning: true)
-        model.targetID = "1"
-
+    func testSwitchingAccountsDiscardsThePreviousDestinationAndLinkSelection() {
+        let model = UploadModel(applicationName: "Nextcloud", fileCount: 1)
+        let work = ShareRemoteFolder(pathComponents: ["Work"])
+        model.setAccounts(accounts)
+        model.setFolder(work, subfolders: [], canCreateLink: true)
+        model.isLoading = false
         model.copyLink = true
         XCTAssertTrue(model.createsLink)
 
-        model.account = "bob@files.example.org"
-        XCTAssertEqual(model.selectedTarget?.id, "2")
-        XCTAssertFalse(model.canCreateLink)
+        model.selectAccount("two")
+        XCTAssertEqual(model.accountID, "two")
+        XCTAssertEqual(model.folder, .root)
         XCTAssertFalse(model.createsLink)
-
-        model.account = "alice@cloud.example.com"
-        XCTAssertEqual(model.selectedTarget?.id, "0")
-        XCTAssertTrue(model.createsLink)
+        XCTAssertFalse(model.canUpload)
+        model.setFolder(.root, subfolders: [work], canCreateLink: false)
+        XCTAssertTrue(model.canUpload)
+        XCTAssertFalse(model.createsLink)
     }
 
-    func testCannotUploadWithoutTargetsOrFilesOrWhileUploading() {
-        XCTAssertFalse(UploadModel(applicationName: "Nextcloud", targets: [], fileCount: 1, isClientRunning: true).canUpload)
-        XCTAssertFalse(UploadModel(applicationName: "Nextcloud", targets: targets, fileCount: 0, isClientRunning: true).canUpload)
-
-        let model = UploadModel(applicationName: "Nextcloud", targets: targets, fileCount: 1, isClientRunning: true)
+    func testUploadIsDisabledDuringAnOperationAndAfterCompletion() {
+        let model = UploadModel(applicationName: "Nextcloud", fileCount: 1)
+        model.setAccounts(accounts)
+        model.setFolder(.root, subfolders: [], canCreateLink: false)
+        model.isLoading = false
         model.isUploading = true
+        XCTAssertFalse(model.canUpload)
+
+        model.isUploading = false
+        model.isFinished = true
         XCTAssertFalse(model.canUpload)
     }
 }

@@ -11,5 +11,7 @@
 // build against.
 //
 
-#import "FinderSyncBrokerProtocol.h"
+#import "../ShareExt/ShareExtensionPeerRequirement.h"
+#import "../ShareExtensionBroker/ShareExtensionBrokerProtocol.h"
 #import "FinderSyncBrokerClientProtocol.h"
+#import "FinderSyncBrokerProtocol.h"

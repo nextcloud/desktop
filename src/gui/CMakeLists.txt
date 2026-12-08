@@ -358,11 +358,10 @@ IF( APPLE )
         macOS/findersyncxpc_mac.mm
         macOS/findersyncservice.h
         macOS/findersyncservice.mm
-        macOS/shareextensioninbox.h
-        macOS/shareextensioninbox.cpp
-        macOS/shareextensioninbox_mac.mm
-        macOS/shareextensionrequest.h
-        macOS/shareextensionrequest.cpp
+        macOS/shareextensioncredentialservice.h
+        macOS/shareextensioncredentialservice.mm
+        macOS/ncshareextensioncredentialprovider.h
+        macOS/ncshareextensioncredentialprovider.mm
         foregroundbackground_interface.h
         foregroundbackground_mac.mm
         foregroundbackground_cocoa.mm
@@ -400,7 +399,8 @@ IF( APPLE )
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
         macOS/findersyncbrokerregistrar_mac.mm
-        macOS/shareextensioninbox_mac.mm
+        macOS/shareextensioncredentialservice.mm
+        macOS/ncshareextensioncredentialprovider.mm
         macOS/fileprovider_mac.mm
         macOS/fileproviderdomainmanager.mm
         macOS/fileprovidereditlocallyjob_mac.mm

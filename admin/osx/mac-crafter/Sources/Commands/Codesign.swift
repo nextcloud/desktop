@@ -30,18 +30,31 @@ struct Codesign: AsyncParsableCommand {
     mutating func run() async throws {
         let absolutePath = appBundlePath.hasPrefix("/") ? appBundlePath : "\(FileManager.default.currentDirectoryPath)/\(appBundlePath)"
         let url = URL(fileURLWithPath: absolutePath)
+        let entitlements = try entitlements(for: url)
+        try await Signer.signMainBundle(at: url, codeSignIdentity: codeSignIdentity, entitlements: entitlements)
+    }
 
+    func entitlements(for url: URL) throws -> [String: URL] {
+        let finderSyncManifest = URL(fileURLWithPath: finderSyncEntitlements)
+        let extensionEntitlementsDirectory = finderSyncManifest.deletingLastPathComponent()
         var entitlements: [String: URL] = [
             url.lastPathComponent: URL(fileURLWithPath: appEntitlements),
             "FileProviderExt.appex": URL(fileURLWithPath: fileProviderEntitlements),
             "FileProviderUIExt.appex": URL(fileURLWithPath: fileProviderUIEntitlements),
-            "FinderSyncExt.appex": URL(fileURLWithPath: finderSyncEntitlements),
+            "FinderSyncExt.appex": finderSyncManifest,
         ]
 
-        // The FinderSync broker login item has a branded filename derived from its
-        // bundle identifier, so it cannot be represented by a fixed dictionary key.
-        // Discover login items from the app bundle and assign the broker entitlement
-        // manifest to their actual wrapper filenames.
+        let shareExtensionName = "ShareExt.appex"
+        let shareExtension = url.appending(path: "Contents/PlugIns/\(shareExtensionName)")
+        if FileManager.default.fileExists(atPath: shareExtension.path) {
+            let manifest = extensionEntitlementsDirectory.appendingPathComponent("ShareExt.entitlements")
+            guard FileManager.default.fileExists(atPath: manifest.path) else {
+                throw MacCrafterError.signing("Share extension entitlement manifest does not exist: \(manifest.path)")
+            }
+            entitlements[shareExtensionName] = manifest
+        }
+
+        // Discover the branded login item names in the bundle. Both brokers use the same entitlements.
         let loginItemsLocation = url
             .appendingPathComponent("Contents")
             .appendingPathComponent("Library")
@@ -56,9 +69,7 @@ struct Codesign: AsyncParsableCommand {
             }
 
             if !loginItems.isEmpty {
-                let loginItemEntitlements = URL(fileURLWithPath: finderSyncEntitlements)
-                    .deletingLastPathComponent()
-                    .appendingPathComponent("FinderSyncBroker.entitlements")
+                let loginItemEntitlements = extensionEntitlementsDirectory.appendingPathComponent("FinderSyncBroker.entitlements")
 
                 guard FileManager.default.fileExists(atPath: loginItemEntitlements.path) else {
                     throw MacCrafterError.signing(
@@ -71,6 +82,6 @@ struct Codesign: AsyncParsableCommand {
                 }
             }
         }
-        try await Signer.signMainBundle(at: url, codeSignIdentity: codeSignIdentity, entitlements: entitlements)
+        return entitlements
     }
 }

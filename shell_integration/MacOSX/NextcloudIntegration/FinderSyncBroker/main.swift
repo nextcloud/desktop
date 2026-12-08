@@ -117,6 +117,28 @@ private func runBroker() {
     let allowAppleDevelopment = false
     #endif
 
+    if identity.serviceName == "\(identity.teamIdentifier).\(identity.applicationRevDomain).ShareExtensionBroker" {
+        let desktopRequirement = NCShareExtensionPeerRequirement(
+            identity.applicationRevDomain,
+            identity.teamIdentifier,
+            allowAppleDevelopment
+        )
+        let extensionRequirement = NCShareExtensionPeerRequirement(
+            "\(identity.applicationRevDomain).ShareExt",
+            identity.teamIdentifier,
+            allowAppleDevelopment
+        )
+        let broker = ShareExtensionBroker()
+        let listener = NSXPCListener(machServiceName: identity.serviceName)
+        listener.delegate = broker
+        listener.setConnectionCodeSigningRequirement("(\(desktopRequirement)) or (\(extensionRequirement))")
+        listener.resume()
+        withExtendedLifetime((listener, broker)) {
+            RunLoop.main.run()
+        }
+        return
+    }
+
     let requirement = PeerRequirement.text(
         teamIdentifier: identity.teamIdentifier,
         identifiers: [
