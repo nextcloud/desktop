@@ -449,6 +449,13 @@ enum Signer: Signing {
             return
         }
 
+        // Optional components (e.g. the Sparkle XPC services in a build with the auto-updater
+        // disabled) are absent rather than broken; there is nothing to sign.
+        guard FileManager.default.fileExists(atPath: location.path) else {
+            Log.info("Skipping missing sign target: \(location.path)")
+            return
+        }
+
         var key: String?
 
         if let cache {

@@ -66,6 +66,16 @@ struct SignerCommandTests {
     }
 
     @Test
+    func signSkipsMissingLocations() async throws {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("Downloader.xpc")
+
+        // Must not throw: the target is absent, not failed.
+        try await Signer.sign(at: missing, with: "No Such Signing Identity", entitlements: nil)
+    }
+
+    @Test
     func failedSignThrowsAndDoesNotPoisonCache() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
