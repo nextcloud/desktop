@@ -183,7 +183,12 @@ bool createDebugArchive(const QString &filename)
     }
 #endif
 
-    OCC::AdvancedSettings::addDiagnosticCommandLineOptions(zip);
+    if (const auto *application = qobject_cast<OCC::Application *>(qApp)) {
+        const auto parameters = application->diagnosticCommandLineOptions().join(u' ').toUtf8();
+        if (!zip.writeFile(u"_client_parameters.txt"_s, parameters)) {
+            qCWarning(lcAdvancedSettings) << "Failed to write command-line options to debug archive.";
+        }
+    }
 
     const auto buildInfo = QString(OCC::Theme::instance()->aboutInfo() + "\n\n" + OCC::Theme::instance()->aboutDetails()).toUtf8();
     zip.prepareWriting("_client_buildinfo.txt", {}, {}, buildInfo.size());
@@ -207,20 +212,6 @@ bool createDebugArchive(const QString &filename)
 } // namespace
 
 namespace OCC {
-
-void AdvancedSettings::addDiagnosticCommandLineOptions(KArchive &archive)
-{
-    using namespace Qt::StringLiterals;
-    const auto *application = qobject_cast<OCC::Application *>(qApp);
-    if (!application) {
-        return;
-    }
-
-    const auto parameters = application->diagnosticCommandLineOptions().join(u' ').toUtf8();
-    if (!archive.writeFile(u"_client_parameters.txt"_s, parameters)) {
-        qCWarning(lcAdvancedSettings) << "Failed to write command-line options to debug archive.";
-    }
-}
 
 AdvancedSettings::AdvancedSettings(QWidget *parent)
     : QWidget(parent)

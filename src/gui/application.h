@@ -30,6 +30,7 @@
 #include <QElapsedTimer>
 #include <QNetworkInformation>
 
+#include <memory>
 #include <optional>
 
 class QMessageBox;
@@ -131,6 +132,14 @@ protected Q_SLOTS:
     void slotGuiIsShowingSettings();
 
 private:
+    friend class ApplicationTestAccess;
+
+    enum class StartupMode {
+        Desktop,
+        OptionsOnly,
+    };
+    Application(int &argc, char **argv, StartupMode startupMode);
+
     void setHelp();
     void setupLogOutput(bool temporaryFolder);
     [[nodiscard]] QStringList summarizeCommandLineOptions() const;
@@ -154,12 +163,13 @@ private:
     QPointer<ownCloudGui> _gui;
 
 #ifdef Q_OS_MACOS
-    OCC::SingleInstanceManager _singleApp;
+    using SingleInstanceService = OCC::SingleInstanceManager;
 #elif defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    KDBusService _dbusService;
+    using SingleInstanceService = KDBusService;
 #else
-    KDSingleApplication _singleApp;
+    using SingleInstanceService = KDSingleApplication;
 #endif
+    std::unique_ptr<SingleInstanceService> _singleInstanceService;
 
     Theme *_theme;
 
