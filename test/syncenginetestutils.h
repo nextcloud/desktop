@@ -715,6 +715,8 @@ private:
     static void fromDisk(QDir &dir, FileInfo &templateFi);
 };
 
+[[nodiscard]] OCC::SyncJournalFileRecord dbRecord(const FakeFolder &folder, const QString &path);
+
 /* Return the FileInfo for a conflict file for the specified relative filename */
 inline const FileInfo *findConflict(FileInfo &dir, const QString &filename)
 {
@@ -782,22 +784,17 @@ inline char *toString(const FileInfo &fi)
 
 inline void addFilesDbData(QStringList &dest, const FileInfo &fi)
 {
+    using namespace Qt::StringLiterals;
+
     // could include etag, permissions etc, but would need extra work
+    const auto mtime = QString::number(fi.lastModified.toSecsSinceEpoch());
     if (fi.isDir) {
-        dest += QStringLiteral("%1 - %2 %3 %4").arg(
-            fi.name,
-            fi.isDir ? "dir" : "file",
-            QString::number(fi.lastModified.toSecsSinceEpoch()),
-            fi.fileId);
-        Q_FOREACH (const FileInfo &fi, fi.children)
-            addFilesDbData(dest, fi);
+        dest += u"%1 - dir %2 %3"_s.arg(fi.path(), mtime, fi.fileId);
+        Q_FOREACH (const FileInfo &child, fi.children) {
+            addFilesDbData(dest, child);
+        }
     } else {
-        dest += QStringLiteral("%1 - %2 %3 %4 %5").arg(
-            fi.name,
-            fi.isDir ? "dir" : "file",
-            QString::number(fi.size),
-            QString::number(fi.lastModified.toSecsSinceEpoch()),
-            fi.fileId);
+        dest += u"%1 - file %2 %3 %4"_s.arg(fi.path(), QString::number(fi.size), mtime, fi.fileId);
     }
 }
 

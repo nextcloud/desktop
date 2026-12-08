@@ -58,13 +58,6 @@ bool expectAndWipeConflict(FileModifier &local, FileInfo state, const QString pa
     return false;
 }
 
-SyncJournalFileRecord dbRecord(FakeFolder &folder, const QString &path)
-{
-    SyncJournalFileRecord record;
-    [[maybe_unused]] const auto result = folder.syncJournal().getFileRecord(path, &record);
-    return record;
-}
-
 class TestSyncConflict : public QObject
 {
     Q_OBJECT
