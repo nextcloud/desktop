@@ -178,9 +178,9 @@ public Q_SLOTS:
     void slotFetchGroupFolders();
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
-    /// Surface a bundle-shaped item refused by the file provider extension as an entry in the
-    /// account's activity view. Connected from `Mac::FileProviderService::itemExcludedFromSync`.
-    /// Tracked at https://github.com/nextcloud/desktop/issues/9827.
+    /// Surface an item refused by the file provider extension as an entry in the account's
+    /// activity view and as a desktop notification. Connected from
+    /// `Mac::FileProviderService::itemExcludedFromSync`.
     void slotFileProviderItemExcludedFromSync(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, const QString &reason);
 
     /// Surface a single item refused by the server quota as a per-item entry in the activity

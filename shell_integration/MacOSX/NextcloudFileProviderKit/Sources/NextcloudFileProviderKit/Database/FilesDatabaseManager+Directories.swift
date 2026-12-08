@@ -89,13 +89,14 @@ public extension FilesDatabaseManager {
 
     ///
     /// Whether `directoryMetadata` holds at least one **evictable descendant file**:
-    /// a non-directory row under the directory's path that is downloaded, not
+    /// a file or package under the directory's path that is downloaded, not
     /// soft-deleted, and NOT individually pinned via "Always keep downloaded".
     ///
     /// Gates the "Remove downloaded items" folder action and folds into the
     /// directory's `itemVersion` (#10085). The clauses:
-    /// - `directory == false`: only files carry real materialized payload; a
-    ///   sub-directory's `visitedDirectory` means "enumerated", not "downloaded".
+    /// - `directory == false`, or a package: only files and packages carry real
+    ///   materialized payload; a sub-directory's `visitedDirectory` means
+    ///   "enumerated", not "downloaded". What lies inside a package does not count.
     /// - `deleted == false`: a stale tombstone must not count as removable content.
     /// - `keepDownloaded == false`: a descendant the user explicitly pinned is not
     ///   removable — offering to remove it would be wrong, and evicting a
@@ -106,21 +107,12 @@ public extension FilesDatabaseManager {
     /// matching the directory `.../folder`.
     ///
     func hasEvictableDescendantFile(directoryMetadata: SendableItemMetadata) -> Bool {
-        let directoryServerUrl = fullServerPathUrl(for: directoryMetadata)
-
-        return read("Could not look up evictable descendants of a directory.", [.url: directoryServerUrl]) { db in
-            try !ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.isEvictableFile
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
-                )
-                .isEmpty(db)
-        } ?? false
+        !evictableDescendantFileIdentifiers(directoryMetadata: directoryMetadata, limit: 1).isEmpty
     }
 
     ///
-    /// Identifiers of every evictable descendant file of `directoryMetadata`
-    /// (same predicate as ``hasEvictableDescendantFile(directoryMetadata:)``).
+    /// Identifiers of every evictable descendant file or package of `directoryMetadata`,
+    /// at most `limit` of them (``hasEvictableDescendantFile(directoryMetadata:)`` asks for one).
     ///
     /// Used by the folder "Remove downloaded items" handler to evict descendants
     /// individually rather than calling `evictItem` on the directory: this honors
@@ -128,18 +120,31 @@ public extension FilesDatabaseManager {
     /// framework to evict strict-pinned content, avoiding -2008 NonEvictable
     /// (#9891, #10085).
     ///
-    func evictableDescendantFileIdentifiers(directoryMetadata: SendableItemMetadata) -> [NSFileProviderItemIdentifier] {
+    func evictableDescendantFileIdentifiers(directoryMetadata: SendableItemMetadata, limit: Int = .max) -> [NSFileProviderItemIdentifier] {
         let directoryServerUrl = fullServerPathUrl(for: directoryMetadata)
+        let candidates = ItemMetadataRecord.isEvictableFile && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
+
+        // Most folders hold no candidate, so the bundles are only looked up for one which does.
+        guard read("Could not look up evictable descendants of a directory.", [.url: directoryServerUrl], { db in
+            try !ItemMetadataRecord.filter(candidates).isEmpty(db)
+        }) == true else {
+            return []
+        }
+
+        let isInsidePackage = insidePackageTest()
 
         return read("Could not fetch evictable descendants of a directory.", [.url: directoryServerUrl]) { db in
-            try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.isEvictableFile
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
-                )
-                .select(ItemMetadataRecord.Columns.ocId, as: String.self)
-                .fetchAll(db)
-                .map { NSFileProviderItemIdentifier($0) }
+            let rows = try Row.fetchCursor(db, ItemMetadataRecord.filter(candidates))
+            var identifiers: [NSFileProviderItemIdentifier] = []
+
+            while identifiers.count < limit, let row = try rows.next() {
+                // What lies inside a package is no item of the system, so it is evicted with its package only.
+                if let metadata = ItemMetadataRecord.decode(row, logger: logger)?.metadata, !isInsidePackage(metadata) {
+                    identifiers.append(NSFileProviderItemIdentifier(metadata.ocId))
+                }
+            }
+
+            return identifiers
         } ?? []
     }
 
@@ -161,8 +166,8 @@ public extension FilesDatabaseManager {
     }
 
     ///
-    /// The identifiers of every ancestor container of each given **file**, up to
-    /// and including the root container.
+    /// The identifiers of every ancestor container of each given **file** or package,
+    /// up to and including the root container.
     ///
     /// A folder's `displayEvict` ("Remove download") visibility depends on whether
     /// it holds a materialized descendant file, so when a file materializes or is
@@ -180,23 +185,34 @@ public extension FilesDatabaseManager {
     ///
     func ancestorContainerIdentifiers(ofFileItemsWithOcIds ocIds: Set<String>) -> Set<NSFileProviderItemIdentifier> {
         var ancestors = Set<NSFileProviderItemIdentifier>()
+        var walkedFoldersInsidePackages = Set<NSFileProviderItemIdentifier>()
+        let isInsidePackage = insidePackageTest()
 
         for ocId in ocIds {
-            guard let start = itemMetadata(ocId: ocId), start.directory == false else { continue }
+            // A package is one item for the system, so its download state feeds its ancestors like a file's.
+            guard let start = itemMetadata(ocId: ocId), start.directory == false || isPackage(start) else { continue }
 
             var current: SendableItemMetadata? = start
             while let metadata = current, let parent = parentItemIdentifierFromMetadata(metadata) {
                 // Trashed items are not subject to on-demand eviction.
                 guard parent != .trashContainer else { break }
-                // Memoize: if this ancestor is already collected, its entire chain
-                // to the root was walked by an earlier file — stop re-walking it.
-                // Collapses O(files × depth) into ~O(distinct nodes) for a large
-                // materialized set full of siblings sharing directories.
-                let (inserted, _) = ancestors.insert(parent)
-                guard inserted else { break }
+                let parentMetadata = parent == .rootContainer ? nil : directoryMetadata(ocId: parent.rawValue)
+
+                // A folder inside a package is no container of the system; the walk goes on to the package, once for each such folder.
+                if parentMetadata.map(isInsidePackage) == true {
+                    guard walkedFoldersInsidePackages.insert(parent).inserted else { break }
+                } else {
+                    // Memoize: if this ancestor is already collected, its entire chain
+                    // to the root was walked by an earlier file — stop re-walking it.
+                    // Collapses O(files × depth) into ~O(distinct nodes) for a large
+                    // materialized set full of siblings sharing directories.
+                    let (inserted, _) = ancestors.insert(parent)
+                    guard inserted else { break }
+                }
+
                 // The root container has no further walkable parent — stop once added.
                 guard parent != .rootContainer else { break }
-                current = directoryMetadata(ocId: parent.rawValue)
+                current = parentMetadata
             }
         }
 
@@ -243,6 +259,7 @@ public extension FilesDatabaseManager {
                 directoryMetadata.syncTime = stampingSyncTime
             }
             try directoryMetadata.upsertRow(db)
+            try BundleSyncBaseRecord.filter(Column("ocId") == directoryOcId).deleteAll(db)
 
             var deletedMetadatas: [SendableItemMetadata] = [directoryMetadataCopy]
 
@@ -277,6 +294,7 @@ public extension FilesDatabaseManager {
                     result.syncTime = stampingSyncTime
                 }
                 try result.upsertRow(db)
+                try BundleSyncBaseRecord.filter(Column("ocId") == result.ocId).deleteAll(db)
                 deletedMetadatas.append(inactiveItemMetadata)
             }
 

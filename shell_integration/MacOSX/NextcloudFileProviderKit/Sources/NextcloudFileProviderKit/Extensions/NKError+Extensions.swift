@@ -37,6 +37,20 @@ extension NKError {
             || errorCode == 500 || errorCode == 503 || errorCode == 200
     }
 
+    /// A refusal the server lifts on its own: a lock held by another request, rate limiting, or a gateway which could not reach the server.
+    var isTransientRefusalError: Bool {
+        isLockedError || errorCode == 429 || errorCode == 502 || errorCode == 504
+    }
+
+    /// The error for a request which failed with a refusal that ends by itself.
+    ///
+    /// It lies outside the file provider errors for which the system holds a creation, modification, deletion or download back until it is told otherwise, so the system retries each of these requests.
+    var transientRefusalFileProviderError: Error {
+        NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError, userInfo: [
+            NSLocalizedDescriptionKey: "The server refused the request for now. It is retried later."
+        ])
+    }
+
     var isUnauthenticatedError: Bool {
         errorCode == -1013
     }
@@ -112,6 +126,9 @@ extension NKError {
         if isCancelledError {
             return CocoaError(.userCancelled)
         }
+        if isTransientRefusalError {
+            return transientRefusalFileProviderError
+        }
         guard fileProviderError?.code == .noSuchItem else {
             return fileProviderError as Error?
         }
@@ -126,6 +143,9 @@ extension NKError {
     ) async -> Error? {
         if isCancelledError {
             return CocoaError(.userCancelled)
+        }
+        if isTransientRefusalError {
+            return transientRefusalFileProviderError
         }
         return await fileProviderError?.handlingCollisionAgainstItemInRemotePath(
             problemRemotePath,

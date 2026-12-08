@@ -300,7 +300,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // folder recursively sets `keepDownloaded` on the folder itself, so the
         // same guard keeps the folder action hidden until the two-step unpin flow.
         let notPinned = !metadata.keepDownloaded
-        if metadata.directory {
+        // A package is one item for the system, so it is offered for removal like a file.
+        if metadata.directory, !dbManager.isPackage(metadata) {
             userInfoDict["displayEvict"] = false
             userInfoDict["displayEvictDescendants"] = dbManager.hasEvictableDescendantFile(directoryMetadata: metadata) && notPinned
         } else {

@@ -398,7 +398,8 @@ extension Enumerator {
             return false
         }
 
-        let children = dbManager.immediateChildItems(directoryMetadata: directory).filter { $0.directory && !$0.deleted && !isLockFileName($0.fileName) }
+        // The working-set scan does not descend into a package either, because a package changes as a whole.
+        let children = dbManager.immediateChildItems(directoryMetadata: directory).filter { $0.directory && !$0.deleted && !isLockFileName($0.fileName) && !dbManager.isPackage($0) }
 
         guard let reconciledStates = dbManager.scannedRemoteStates(ocIds: children.map(\.ocId)) else {
             return false

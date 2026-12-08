@@ -148,6 +148,14 @@ extension NextcloudKit: RemoteInterface {
         guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath) else {
             return ("", nil, nil, .other(.urlError))
         }
+        // `If-None-Match: *` would be checked against the chunk folder, so it becomes the assembly's `Overwrite: F`.
+        var options = options
+        var overwrite = overwrite
+        if options.customHeader?["If-None-Match"] == "*" {
+            overwrite = false
+            options = options.replacingCustomHeader(options.customHeader?.filter { $0.key != "If-None-Match" })
+        }
+
         let uploadOptions: NKRequestOptions
         if let destinationEtag {
             let invalidEtagCharacters = CharacterSet(charactersIn: "\"]").union(.controlCharacters).union(.whitespacesAndNewlines)
@@ -285,6 +293,198 @@ extension NextcloudKit: RemoteInterface {
         }
     }
 
+    ///
+    /// The custom headers for the requests of a chunked upload to `remotePath`, the `If-Match` precondition among `options`, and whether the assembly may replace an existing file.
+    ///
+    /// Every request of a chunked upload carries the custom headers, and an `If-Match` on the assembly MOVE is checked against the chunk folder.
+    /// A tagged `If` header names the destination instead, so each request checks the etag of the file being replaced.
+    ///
+    private func chunkedUploadHeaders(for remotePath: String, options: NKRequestOptions) -> (headers: [String: String], ifMatch: String?, overwrite: Bool) {
+        var headers = options.customHeader ?? [:]
+        let ifMatch = headers.removeValue(forKey: "If-Match")
+        let overwrite = headers.removeValue(forKey: "If-None-Match") != "*"
+
+        if let ifMatch, headers["If"] == nil {
+            let taggedUrl = remotePath.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.union(CharacterSet(charactersIn: ":"))) ?? remotePath
+            headers["If"] = "<\(taggedUrl)> ([\(ifMatch)])"
+        }
+
+        return (headers, ifMatch, overwrite)
+    }
+
+    /// The server folder of a chunked upload.
+    private func chunkFolderUrl(_ remoteChunkStoreFolderName: String, account: Account) -> String {
+        account.serverUrl + Self.webDavUploadsUrlSuffix + account.id + "/" + remoteChunkStoreFolderName
+    }
+
+    public func stageChunkedUpload(
+        localPath: String,
+        remotePath: String,
+        remoteChunkStoreFolderName: String,
+        chunkSize: Int,
+        remainingChunks: [RemoteFileChunk],
+        account: Account,
+        options: NKRequestOptions,
+        log: any FileProviderLogging,
+        chunkUploadStartHandler: @escaping ([RemoteFileChunk]) -> Void,
+        taskHandler: @escaping (URLSessionTask) -> Void,
+        progressHandler: @escaping (Progress) -> Void,
+        chunkUploadCompleteHandler: @escaping (RemoteFileChunk) -> Void
+    ) async -> (chunksDirectory: URL?, error: NKError) {
+        let logger = FileProviderLogger(category: "NextcloudKit+RemoteInterface", log: log)
+        let localUrl = URL(fileURLWithPath: localPath)
+        let chunksDirectoryUrl = FileManager.default.temporaryDirectory.appendingPathComponent(remoteChunkStoreFolderName)
+
+        do {
+            try FileManager.default.createDirectory(at: chunksDirectoryUrl, withIntermediateDirectories: true)
+        } catch {
+            logger.error("Could not create the local folder for the chunks of a staged upload.", [.error: error])
+            return (nil, .urlError)
+        }
+
+        // NextcloudKit's chunked upload always assembles, so the requests up to the assembly are made here.
+        // They name no destination: the server would then require its folder to exist already, and with chunking v2 write into an existing destination before the assembly.
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: localPath)[.size] as? Int64) ?? 0
+        let chunkOptions = options.replacingCustomHeader(chunkedUploadHeaders(for: remotePath, options: options).headers)
+        let folderUrl = chunkFolderUrl(remoteChunkStoreFolderName, account: account)
+
+        // An existing folder holds the chunks of an interrupted attempt.
+        var (_, _, _, folderError) = await createFolder(remotePath: folderUrl, account: account, options: chunkOptions, taskHandler: taskHandler)
+
+        guard folderError == .success || folderError.matchesCollisionError else {
+            return (chunksDirectoryUrl, folderError)
+        }
+
+        var remainingChunks = remainingChunks
+
+        if folderError == .success {
+            // A new folder holds none of the chunks recorded as sent, as after the server removed an old one, so all are sent.
+            remainingChunks = []
+        } else if remainingChunks.isEmpty, fileSize > 0 {
+            // An attempt whose assembly was refused leaves all its chunks behind, and nothing is recorded locally then. The size of `.file` is the sum of the chunks, which the assembly checks as well.
+            // `NKFile` reads no size in the upload area, so the response is read as it is.
+            let (_, _, response, readError) = await enumerate(remotePath: folderUrl + "/.file", depth: .target, account: account, options: chunkOptions, taskHandler: taskHandler)
+
+            if readError.isPreconditionFailedError {
+                return (chunksDirectoryUrl, readError)
+            }
+
+            if readError == .success, let body = response?.data, String(decoding: body, as: UTF8.self).contains("<d:getcontentlength>\(fileSize)</d:getcontentlength>") {
+                logger.info("Reusing the complete chunks of an earlier attempt.", [.name: remoteChunkStoreFolderName])
+                return (chunksDirectoryUrl, .success)
+            }
+
+            // Chunks which do not add up to the file, such as those of another chunk size, would spoil the assembly, so the folder starts over.
+            let (_, _, deleteError) = await delete(remotePath: folderUrl, account: account, options: chunkOptions, taskHandler: taskHandler)
+
+            guard deleteError == .success || deleteError.isNotFoundError else {
+                return (chunksDirectoryUrl, deleteError)
+            }
+
+            (_, _, _, folderError) = await createFolder(remotePath: folderUrl, account: account, options: chunkOptions, taskHandler: taskHandler)
+
+            guard folderError == .success else {
+                return (chunksDirectoryUrl, folderError)
+            }
+        }
+
+        let chunks: [(fileName: String, size: Int64)]
+
+        do {
+            chunks = try await nkCommonInstance.chunkedFile(
+                inputDirectory: localUrl.deletingLastPathComponent().path,
+                outputDirectory: chunksDirectoryUrl.path,
+                fileName: localUrl.lastPathComponent,
+                chunkSize: chunkSize,
+                filesChunk: remainingChunks.toNcKitChunks()
+            )
+        } catch let error as NKError {
+            return (chunksDirectoryUrl, error)
+        } catch {
+            return (chunksDirectoryUrl, NKError(error: error))
+        }
+
+        chunkUploadStartHandler(RemoteFileChunk.fromNcKitChunks(chunks, remoteChunkStoreFolderName: remoteChunkStoreFolderName))
+
+        // The sizes of the chunks add up, so the last one tells how much remained.
+        var uploadedBytes = fileSize - (chunks.last?.size ?? 0)
+
+        for chunk in chunks {
+            guard !Task.isCancelled else {
+                return (chunksDirectoryUrl, NKError(error: URLError(.cancelled)))
+            }
+
+            let chunkPath = chunksDirectoryUrl.appendingPathComponent(chunk.fileName).path
+            let completedBytes = uploadedBytes
+            let result = await uploadAsync(
+                serverUrlFileName: folderUrl + "/" + chunk.fileName,
+                fileNameLocalPath: chunkPath,
+                account: account.ncKitAccount,
+                options: chunkOptions,
+                taskHandler: taskHandler,
+                progressHandler: { chunkProgress in
+                    let total = Progress(totalUnitCount: fileSize)
+                    total.completedUnitCount = completedBytes + chunkProgress.completedUnitCount
+                    progressHandler(total)
+                }
+            )
+
+            guard result.error == .success else {
+                return (chunksDirectoryUrl, result.error)
+            }
+
+            uploadedBytes += (try? FileManager.default.attributesOfItem(atPath: chunkPath)[.size] as? Int64) ?? 0
+            chunkUploadCompleteHandler(RemoteFileChunk(ncKitChunk: chunk, remoteChunkStoreFolderName: remoteChunkStoreFolderName))
+        }
+
+        return (chunksDirectoryUrl, .success)
+    }
+
+    public func assembleChunkedUpload(
+        remoteChunkStoreFolderName: String,
+        remotePath: String,
+        size: Int64,
+        creationDate: Date?,
+        modificationDate: Date?,
+        account: Account,
+        options: NKRequestOptions,
+        taskHandler: @escaping (URLSessionTask) -> Void
+    ) async -> (ocId: String?, etag: String?, error: NKError) {
+        var (headers, _, overwrite) = chunkedUploadHeaders(for: remotePath, options: options)
+        headers["OC-Total-Length"] = String(size)
+
+        if let creationDate, creationDate.timeIntervalSince1970 > 0 {
+            headers["X-OC-CTime"] = "\(creationDate.timeIntervalSince1970)"
+        }
+
+        if let modificationDate, modificationDate.timeIntervalSince1970 > 0 {
+            headers["X-OC-MTime"] = "\(modificationDate.timeIntervalSince1970)"
+        }
+
+        // The server joins the chunks within the request, so it may take longer than others, as NextcloudKit allows for.
+        let timeout = min(max(Double(size) / Self.bytesPerGigabyte * Self.assemblySecondsPerGigabyte, Self.minimumAssemblySeconds), Self.maximumAssemblySeconds)
+
+        let (_, response, error) = await moveFileOrFolderAsync(
+            serverUrlFileNameSource: chunkFolderUrl(remoteChunkStoreFolderName, account: account) + "/.file",
+            serverUrlFileNameDestination: remotePath,
+            overwrite: overwrite,
+            account: account.ncKitAccount,
+            options: options.replacingCustomHeader(headers, timeout: timeout),
+            taskHandler: taskHandler
+        )
+
+        let allHeaderFields = response?.response?.allHeaderFields
+        let ocId = nkCommonInstance.findHeader("oc-fileid", allHeaderFields: allHeaderFields)
+        let etag = nkCommonInstance.normalizedETag(nkCommonInstance.findHeader("oc-etag", allHeaderFields: allHeaderFields))
+        return (ocId, etag, error)
+    }
+
+    private static let webDavUploadsUrlSuffix = "/remote.php/dav/uploads/"
+    private static let bytesPerGigabyte = 1e9
+    private static let assemblySecondsPerGigabyte: TimeInterval = 180
+    private static let minimumAssemblySeconds: TimeInterval = 60
+    private static let maximumAssemblySeconds: TimeInterval = 1800
+
     public func removeLocalChunks(remoteChunkStoreFolderName: String) throws {
         let chunksDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(remoteChunkStoreFolderName, isDirectory: true)
@@ -349,12 +549,12 @@ extension NextcloudKit: RemoteInterface {
     public func delete(
         remotePath: String,
         account: Account,
-        options _: NKRequestOptions = .init(),
-        taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
+        options: NKRequestOptions = .init(),
+        taskHandler: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, response: HTTPURLResponse?, error: NKError) {
         await withCheckedContinuation { continuation in
             deleteFileOrFolder(
-                serverUrlFileName: remotePath, account: account.ncKitAccount
+                serverUrlFileName: remotePath, account: account.ncKitAccount, options: options, taskHandler: taskHandler
             ) { account, response, error in
                 continuation.resume(returning: (account, response?.response, error))
             }

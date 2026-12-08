@@ -170,6 +170,21 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
     }
 
+    /// A deletion the server refuses for now, because another request holds the file, is retried by the system rather than held back until something else releases it.
+    func testDeleteRefusedByALockIsRetried() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        remoteInterface.deleteError = NKError(statusCode: 423, fallbackDescription: "Locked")
+        let itemMetadata = SendableItemMetadata(ocId: "locked-file", fileName: "locked.txt", account: Self.account)
+        Self.dbManager.addItemMetadata(itemMetadata)
+        let item = Item(metadata: itemMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+
+        let error = await item.delete(dbManager: Self.dbManager) as NSError?
+
+        XCTAssertEqual(error?.domain, NSCocoaErrorDomain)
+        XCTAssertEqual(error?.code, NSFileWriteUnknownError)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, false)
+    }
+
     func testDeleteTreatsMissingFolderAsSuccessAndMarksDescendantsDeleted() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")

@@ -1201,7 +1201,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
 
         XCTAssertNil(modifiedItem)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize, "A write refused despite this client's own lock is not retried without its token.")
         let updatedMetadata = Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)
         XCTAssertNil(updatedMetadata?.lockToken, "Stale lock token must be cleared on 423.")
     }
@@ -1408,13 +1408,16 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testMoveReportsCannotSynchronizeWhenLocked() async throws {
-        try await assertMove(statusCode: 423, expected: .failure(.cannotSynchronize))
+    /// A move refused because the item is locked is retried once the lock ends.
+    func testMoveIsRetriedWhenLocked() async throws {
+        try await assertMove(statusCode: 423, expected: .retried)
     }
 
     private enum ExpectedMoveOutcome: Equatable {
         case success
         case failure(NSFileProviderError.Code)
+        /// Failed with the error the system retries for a refusal which ends by itself.
+        case retried
         case cancelled
     }
 
@@ -1643,6 +1646,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
                 let moved = try XCTUnwrap(moved)
                 XCTAssertEqual(moved.itemIdentifier, item.itemIdentifier)
                 XCTAssertEqual(moved.filename, destinationName)
+            case .retried:
+                XCTAssertNil(moved)
+                XCTAssertEqual((error as NSError?)?.domain, NSCocoaErrorDomain)
+                XCTAssertEqual((error as NSError?)?.code, NSFileWriteUnknownError)
             case let .failure(code):
                 XCTAssertNil(moved)
                 XCTAssertEqual((error as? NSFileProviderError)?.code, code)
@@ -1656,7 +1663,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    /// Verify the framework callback sequence caused by excluding a remotely synced bundle.
+    /// Verify the framework callback sequence caused by excluding a remotely synced bundle which gained a symbolic link.
     func testModifyRemoteBundleExclusionDoesNotDeleteRemoteBundle() async throws {
         let bundleFilename = "test.key"
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
@@ -1685,16 +1692,17 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager
         )
 
-        let (modifiedItem, error) = await bundleItem.modify(
+        let (modifiedItem, error) = try await bundleItem.modify(
             itemTarget: bundleItem,
             changedFields: [.contents],
-            contents: nil,
+            contents: LocalBundleFixture.make(named: bundleFilename, withSymbolicLink: true),
             dbManager: Self.dbManager
         )
 
         XCTAssertNotNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
 
         // Returning `.excludedFromSync` makes macOS fetch the package, then call deleteItem.
         // Replacing the metadata here models writes made while that fetch/materialization runs.
@@ -1721,7 +1729,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
     }
 
-    /// A package on the ignore list is still excluded from sync on modification, but without the bundle warning in the activity view.
+    /// A package on the ignore list which gained a symbolic link is still excluded from sync on modification, but without the bundle warning in the activity view.
     func testModifyIgnoredBundleIsExcludedWithoutBundleReport() async {
         let proxy = ExclusionCapturingAppProxy()
         let (bundleMetadata, modifiedItem, error) = await modifyBundleWithIgnoreList(named: "Talk.key", appProxy: proxy)
@@ -1732,7 +1740,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(proxy.captured.isEmpty)
     }
 
-    /// A package that is not on the ignore list still produces the bundle warning on modification.
+    /// A package that is not on the ignore list produces the bundle warning when it gains a symbolic link.
     func testModifyBundleNotOnIgnoreListReportsExclusion() async {
         let proxy = ExclusionCapturingAppProxy()
         let filename = "Presentation.pages"
@@ -1742,7 +1750,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
         XCTAssertEqual(proxy.captured.map(\.fileName), [filename])
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Current")))
     }
 
     /// A package renamed off the ignore list still produces the bundle warning, because it is refused without being on the list.
@@ -1754,7 +1762,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
         XCTAssertEqual(proxy.captured.count, 1)
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Current")))
     }
 
     /// A package moved out of an ignored folder still produces the bundle warning, because it is refused without being on the list.
@@ -1772,10 +1780,952 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
         XCTAssertEqual(proxy.captured.count, 1)
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Current")))
     }
 
-    /// Modifies a bundle folder that is on the server and in the database, optionally renaming it or moving it into another folder below the root.
+    /// A bundle on the server as this client last transferred it: `Index.zip` and `Data/image.png`, with matching bundle base entries and modification dates equal to the local fixture's.
+    private func makeSyncedBundle(named name: String = "test.key", localUrl: URL, remoteInterface: MockRemoteInterface) throws -> (Item, MockRemoteItem) {
+        let remoteBundle = MockRemoteItem(identifier: "\(name)-id", name: name, remotePath: Self.account.davFilesUrl + "/" + name, directory: true, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        remoteBundle.parent = rootItem
+        rootItem.children.append(remoteBundle)
+
+        let addChild = { (relativePath: String, parent: MockRemoteItem, directory: Bool) -> MockRemoteItem in
+            let modificationDate = try? FileManager.default.attributesOfItem(atPath: localUrl.appendingPathComponent(relativePath).path)[.modificationDate] as? Date
+            let child = MockRemoteItem(
+                identifier: "\(name)/\(relativePath)-id",
+                versionIdentifier: "etag-\(relativePath)",
+                name: (relativePath as NSString).lastPathComponent,
+                remotePath: remoteBundle.remotePath + "/" + relativePath,
+                directory: directory,
+                modificationDate: modificationDate ?? Date(),
+                data: directory ? nil : (try? Data(contentsOf: localUrl.appendingPathComponent(relativePath))),
+                account: Self.account.ncKitAccount,
+                username: Self.account.username,
+                userId: Self.account.id,
+                serverUrl: Self.account.serverUrl
+            )
+            child.parent = parent
+            parent.children.append(child)
+            return child
+        }
+
+        _ = addChild("Index.zip", remoteBundle, false)
+        let dataFolder = addChild("Data", remoteBundle, true)
+        _ = addChild("Data/image.png", dataFolder, false)
+
+        var metadata = remoteBundle.toItemMetadata(account: Self.account)
+        metadata.contentType = UTType.package.identifier
+        Self.dbManager.addItemMetadata(metadata)
+        Self.dbManager.replaceBundleSyncBase(ocId: metadata.ocId, entries: [
+            "": ("synced-version", true, 0, 0),
+            "Index.zip": localBaseEntry("Index.zip", in: localUrl),
+            "Data": ("", true, 0, 0),
+            "Data/image.png": localBaseEntry("Data/image.png", in: localUrl)
+        ])
+
+        let item = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+        return (item, remoteBundle)
+    }
+
+    /// The base entry of a local file as this client would have recorded it: the etag the synced fixture gives it on the server, and the file's local size and date.
+    private func localBaseEntry(_ relativePath: String, in localUrl: URL) -> FilesDatabaseManager.BundleSyncBaseEntry {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: localUrl.appendingPathComponent(relativePath).path)
+        return ("etag-" + relativePath, false, (attributes?[.size] as? NSNumber)?.int64Value ?? 0, (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
+    }
+
+    private func modifyBundleContents(
+        _ item: Item,
+        contents: URL,
+        baseVersion: NSFileProviderItemVersion = NSFileProviderItemVersion(),
+        options: NSFileProviderModifyItemOptions = [],
+        progress: Progress = .init(),
+        appProxy: (any AppProtocol)? = nil,
+        serverVersionKept: (@Sendable () -> Void)? = nil
+    ) async -> (Item?, Error?) {
+        // The system describes the bundle as it finds it on disk, which is a package.
+        var targetMetadata = item.metadata
+        targetMetadata.contentType = UTType.package.identifier
+        let target = Item(metadata: targetMetadata, parentItemIdentifier: item.parentItemIdentifier, account: Self.account, remoteInterface: item.remoteInterface, dbManager: Self.dbManager)
+
+        return await item.modify(
+            itemTarget: target,
+            baseVersion: baseVersion,
+            changedFields: [.contents],
+            contents: contents,
+            options: options,
+            domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-bundle"), displayName: "test"),
+            progress: progress,
+            dbManager: Self.dbManager,
+            appProxy: appProxy,
+            serverVersionKept: serverVersionKept
+        )
+    }
+
+    private func conflictCopy(of name: String = "test") -> MockRemoteItem? {
+        rootItem.children.first { $0.name.hasPrefix(name + " (conflicted copy ") }
+    }
+
+    /// A changed bundle uploads only what changed, leaves unchanged files alone, records the new state as the next base, and a second change right after it is no conflict.
+    func testModifyBundleUploadsOnlyChangedEntries() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteImage = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" }?.children.first)
+
+        try Data("changed index".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data("new".utf8).write(to: localUrl.appendingPathComponent("Data/new.png"))
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 2)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        XCTAssertEqual(remoteIndex.data, Data("changed index".utf8))
+        XCTAssertEqual(remoteImage.versionIdentifier, "etag-Data/image.png")
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.map(\.name).sorted(), ["image.png", "new.png"])
+        let base = try XCTUnwrap(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue))
+        XCTAssertEqual(Set(base.keys), ["", "Index.zip", "Data", "Data/image.png", "Data/new.png"])
+        XCTAssertEqual(base["Index.zip"]?.etag, remoteIndex.versionIdentifier)
+        XCTAssertFalse(base[""]?.etag.isEmpty ?? true)
+
+        try Data("changed again".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let (_, secondError) = try await modifyBundleContents(XCTUnwrap(modifiedItem), contents: localUrl)
+
+        XCTAssertNil(secondError)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 3)
+        XCTAssertEqual(remoteIndex.data, Data("changed again".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A folder removed locally is removed on the server file by file, and its entries leave the base.
+    func testModifyBundleDeletesLocallyRemovedFolder() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try FileManager.default.removeItem(at: localUrl.appendingPathComponent("Data"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.map(\.name), ["Index.zip"])
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(Set(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?.keys ?? [:].keys), ["", "Index.zip"])
+    }
+
+    /// A folder replaced locally by a file of the same name replaces the folder on the server.
+    func testModifyBundleReplacesFolderWithFile() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try FileManager.default.removeItem(at: localUrl.appendingPathComponent("Data"))
+        try Data("now a file".utf8).write(to: localUrl.appendingPathComponent("Data"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        let replaced = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" })
+        XCTAssertFalse(replaced.directory)
+        XCTAssertEqual(replaced.data, Data("now a file".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A file another client added inside the bundle is a conflict: it stays on the server, and the local version goes to a conflict copy.
+    func testModifyBundleWithFileAddedOnServerKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let dataFolder = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" })
+        let extra = MockRemoteItem(identifier: "extra-id", name: "extra.png", remotePath: dataFolder.remotePath + "/extra.png", data: Data("theirs".utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        extra.parent = dataFolder
+        dataFolder.children.append(extra)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertTrue(dataFolder.children.contains { $0.name == "extra.png" })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(try XCTUnwrap(conflictCopy()).children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A file another client deleted inside the bundle is a conflict: it is not created again in the server copy.
+    func testModifyBundleWithFileDeletedOnServerKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let dataFolder = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" })
+        dataFolder.children = []
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertTrue(dataFolder.children.isEmpty)
+        XCTAssertNotNil(conflictCopy())
+    }
+
+    /// Names on the server which differ only in case cannot both exist in a bundle on this Mac, so nothing is written, no conflict copy is made, and the user is told which name to rename.
+    func testModifyBundleWithCaseOnlyNameVariantsIsReported() async throws {
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+
+        guard try localUrl.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == false else {
+            throw XCTSkip("The temporary folder is on a case-sensitive volume.")
+        }
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let variant = MockRemoteItem(identifier: "variant-id", versionIdentifier: "etag-index.zip", name: "index.zip", remotePath: remoteBundle.remotePath + "/index.zip", data: Data("other".utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        variant.parent = remoteBundle
+        remoteBundle.children.append(variant)
+        Self.dbManager.setBundleSyncBaseEntry(ocId: item.itemIdentifier.rawValue, path: "index.zip", entry: ("etag-index.zip", false, 5, 0))
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let proxy = ExclusionCapturingAppProxy()
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl, appProxy: proxy)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertEqual(variant.data, Data("other".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertNil(conflictCopy())
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithCaseOnlyNames("index.zip")))
+    }
+
+    /// A local bundle based on another version than the one this client last transferred, as when the system discarded a download, is a conflict.
+    func testModifyBundleBasedOnAnotherVersionKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        Self.dbManager.setBundleSyncBaseEntry(ocId: item.itemIdentifier.rawValue, path: "", entry: ("downloaded-version", true, 0, 0))
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl, baseVersion: NSFileProviderItemVersion(contentVersion: Data("older-version".utf8), metadataVersion: Data()))
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertNotNil(conflictCopy())
+    }
+
+    /// A server folder that replaced the bundle under the same name is never written into.
+    func testModifyBundleWhoseServerFolderWasReplacedKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.identifier = "replacement-id"
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertNotNil(conflictCopy())
+    }
+
+    /// A change larger than the available quota is refused before anything is written, and reported.
+    func testModifyBundleOverQuotaWritesNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.quotaAvailableBytes = 3
+        try Data("larger than the quota".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let proxy = QuotaCapturingAppProxy()
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl, appProxy: proxy)
+
+        XCTAssertNil(modifiedItem)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .insufficientQuota)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(proxy.capturedItems.map(\.fileName), ["test.key"])
+    }
+
+    /// A cancelled transfer writes nothing.
+    func testModifyBundleCancelledWritesNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let progress = Progress()
+        progress.cancel()
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl, progress: progress)
+
+        XCTAssertNil(modifiedItem)
+        XCTAssertNotNil(error)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A base from a download requested after a conflict counts only once the local bundle holds a file exactly as downloaded; otherwise the local bundle may be an older version which the system kept, so it is a conflict and overwrites nothing.
+    func testModifyBundleNotHoldingTheDownloadedVersionKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        var downloaded = Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue) ?? [:]
+        downloaded[""] = ("downloaded-version", true, FilesDatabaseManager.bundleBaseUnconfirmedDownload, 0)
+        downloaded["Index.zip"]?.modificationDate += 60
+        downloaded["Data/image.png"]?.modificationDate += 60
+        Self.dbManager.replaceBundleSyncBase(ocId: item.itemIdentifier.rawValue, entries: downloaded)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertNotNil(conflictCopy())
+        // The download following this second conflict is trusted, so saves which rewrite every file end the conflicts.
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?[""]?.size, FilesDatabaseManager.bundleBaseAwaitingDownloadAfterRepeatedConflict)
+    }
+
+    /// Without the server's naming rules, fetched or cached, nothing is written and the system retries once the server is reachable.
+    func testModifyBundleWithoutCapabilitiesIsRetriedLater() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        remoteInterface.capabilities = ""
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+    }
+
+    /// After this client's own upload, a member replaced by an older file, as a copy which keeps its date brings it in, is an ordinary edit.
+    func testModifyBundleWithOlderReplacementFileUploadsIt() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let image = localUrl.appendingPathComponent("Data/image.png")
+        try Data("older photo".utf8).write(to: image)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000_000)], ofItemAtPath: image.path)
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first?.data, Data("older photo".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A retried conflict keeps the name of its first conflict copy, even when the local bundle changed meanwhile, so no second copy is started.
+    func testModifyBundleConflictRetryReusesTheConflictCopy() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs"
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        let (_, firstError) = await modifyBundleContents(item, contents: localUrl)
+        XCTAssertNotNil(firstError)
+
+        remoteInterface.uploadError = nil
+        try Data("mine again".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(120)], ofItemAtPath: localUrl.appendingPathComponent("Index.zip").path)
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        let copies = rootItem.children.filter { $0.name.hasPrefix("test (conflicted copy ") }
+        XCTAssertEqual(copies.count, 1)
+        XCTAssertEqual(copies.first?.children.first { $0.name == "Index.zip" }?.data, Data("mine again".utf8))
+    }
+
+    /// A conflict copy larger than the available quota is refused before its folder exists.
+    func testModifyBundleConflictCopyOverQuotaCreatesNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs"
+        rootItem.quotaAvailableBytes = 3
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .insufficientQuota)
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A bundle holding a name the server refuses, here a `.part` file, is excluded before anything is written.
+    func testModifyBundleWithNameTheServerRefusesIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let proxy = ExclusionCapturingAppProxy()
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data("partial".utf8).write(to: localUrl.appendingPathComponent("Data/render.part"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl, appProxy: proxy)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Data/render.part")))
+    }
+
+    /// Another client's change to a file this client leaves alone, found after the uploads, stops the transfer before anything is removed.
+    func testModifyBundleChecksServerBeforeRemoving() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try FileManager.default.removeItem(at: localUrl.appendingPathComponent("Data"))
+        try Data("new".utf8).write(to: localUrl.appendingPathComponent("New.zip"))
+
+        remoteInterface.uploadHandler = {
+            // Another client rewrites `Index.zip`, which is unchanged locally, while this client uploads `New.zip`.
+            remoteInterface.rootItem?.children.first { $0.name == "test.key" }?.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs"
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.map(\.name), ["image.png"])
+        XCTAssertNotNil(conflictCopy())
+    }
+
+    /// A transfer cancelled while it runs is reported as cancelled, not as a failure to synchronize.
+    func testModifyBundleCancelledDuringUploadReportsCancellation() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data("new".utf8).write(to: localUrl.appendingPathComponent("New.zip"))
+        let progress = Progress()
+        remoteInterface.uploadHandler = { progress.cancel() }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl, progress: progress)
+
+        XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+    }
+
+    /// A transfer whose final check fails partway stays in upload state with its recorded version and stored row untouched, so the next attempt can tell.
+    func testModifyBundleFailingFinalCheckStaysInUploadState() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let storedEtag = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue)).etag
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.uploadHandler = {
+            // The bundle itself still reads, its folder `Data` no longer does.
+            remoteInterface.rootItem?.children.first { $0.name == "test.key" }?.versionIdentifier = "etag-after-upload"
+            remoteInterface.enumerateErrorBySuffix["/test.key/Data"] = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        }
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(modifiedItem)
+        XCTAssertNotNil(error)
+        let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue))
+        XCTAssertEqual(stored.status, Status.uploadError.rawValue)
+        XCTAssertEqual(stored.etag, storedEtag)
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.itemIdentifier.rawValue)?[""]?.etag, "synced-version")
+    }
+
+    /// A bundle stored as a plain folder, whose package type only the system knows, still has its contents change transferred.
+    func testModifyBundleKnownOnlyToTheSystemIsTransferred() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "Project.ncpkgtest")
+        let (_, remoteBundle) = try makeSyncedBundle(named: "Project.ncpkgtest", localUrl: localUrl, remoteInterface: remoteInterface)
+        var storedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "Project.ncpkgtest-id"))
+        storedMetadata.contentType = UTType.folder.identifier
+        Self.dbManager.addItemMetadata(storedMetadata)
+        let stored = Item(metadata: storedMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+        var targetMetadata = storedMetadata
+        targetMetadata.contentType = UTType.package.identifier
+        let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+        XCTAssertFalse(stored.isBundleOrPackage)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await stored.modify(itemTarget: target, changedFields: [.contents], contents: localUrl, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A large entry with a long path inside a bundle is uploaded in chunks.
+    func testModifyBundleUploadsLongPathInChunks() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let longName = String(repeating: "Long name ", count: 12) + ".bin"
+        try Data(repeating: 7, count: 32).write(to: localUrl.appendingPathComponent("Data").appendingPathComponent(longName))
+
+        let (_, error) = await item.modify(itemTarget: item, changedFields: [.contents], contents: localUrl, forcedChunkSize: 8, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == longName }?.data, Data(repeating: 7, count: 32))
+    }
+
+    /// A bundle with a file whose name has a control character, such as the `Icon\r` of a custom Finder icon, is excluded before anything is written.
+    func testModifyBundleWithControlCharacterNameIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data().write(to: localUrl.appendingPathComponent("Icon\r"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+    }
+
+    /// A document file which only carries an execute bit, as after a copy from a volume which marks every file executable, does not exclude the bundle.
+    func testModifyBundleWithExecutableBitOnDocumentIsTransferred() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: localUrl.appendingPathComponent("Index.zip").path)
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A folder removed locally is removed on the server only when nothing new was added to it meanwhile; otherwise the result is a conflict and the added file stays.
+    func testModifyBundleKeepsFolderSomeoneAddedTo() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let dataFolder = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" })
+        try FileManager.default.removeItem(at: localUrl.appendingPathComponent("Data"))
+        let account = Self.account
+        remoteInterface.deleteCallHandler = {
+            // Another client adds a file to `Data` while this client removes its contents.
+            guard !dataFolder.children.contains(where: { $0.name == "late.png" }) else {
+                return
+            }
+
+            let late = MockRemoteItem(identifier: "late-id", name: "late.png", remotePath: dataFolder.remotePath + "/late.png", data: Data("late".utf8), account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl)
+            late.parent = dataFolder
+            dataFolder.children.append(late)
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertTrue(remoteBundle.children.contains { $0 === dataFolder })
+        XCTAssertTrue(dataFolder.children.contains { $0.name == "late.png" })
+        XCTAssertNotNil(conflictCopy())
+    }
+
+    /// A conflict copy which was completed is never written into again by a later conflict: that one gets a new copy.
+    func testModifyBundleLaterConflictDoesNotWriteIntoFinishedCopy() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs"
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let (_, firstError) = await modifyBundleContents(item, contents: localUrl)
+        XCTAssertNil(firstError)
+        let firstCopy = try XCTUnwrap(conflictCopy())
+
+        remoteBundle.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs-again"
+        try Data("mine again".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(firstCopy.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+        XCTAssertEqual(rootItem.children.filter { $0.name.hasPrefix("test (conflicted copy ") }.count, 2)
+    }
+
+    /// A write of this client whose response was lost is recognized on the next attempt, which completes without a conflict copy.
+    func testModifyBundleRecoversFromLostUploadResponse() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.uploadResponseError = NKError(statusCode: 504, fallbackDescription: "Gateway timeout.")
+        let (_, firstError) = await modifyBundleContents(item, contents: localUrl)
+        XCTAssertNotNil(firstError)
+
+        remoteInterface.uploadResponseError = nil
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A changed bundle reaches the server's upload area completely before any file is placed, and an empty file, which has nothing to stage, is written in place.
+    func testModifyBundleStagesEveryFileBeforePlacingAny() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data("new".utf8).write(to: localUrl.appendingPathComponent("Data/new.png"))
+        try Data().write(to: localUrl.appendingPathComponent("Empty.txt"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        let log = remoteInterface.stagingLog
+        let staged = ["Data/new.png", "Index.zip"].map { remoteBundle.remotePath + "/" + $0 }
+        XCTAssertEqual(log.filter { $0.hasPrefix("stage ") }.sorted(), staged.map { "stage " + $0 })
+        XCTAssertEqual(log.filter { $0.hasPrefix("assemble ") }.sorted(), staged.map { "assemble " + $0 })
+        XCTAssertLessThan(try XCTUnwrap(log.lastIndex { $0.hasPrefix("stage ") }), try XCTUnwrap(log.firstIndex { $0.hasPrefix("assemble ") }))
+        XCTAssertTrue(remoteInterface.stagedUploads.isEmpty)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "new.png" }?.data, Data("new".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Empty.txt" }?.data, Data())
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A file the server refuses while the bundle is staged leaves the server copy as it was, and the next attempt transfers the bundle without a conflict.
+    func testModifyBundleRefusedWhileStagingLeavesServerCopyUntouched() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        let remoteImage = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" })
+        let originalIndex = remoteIndex.data
+        let originalImage = remoteImage.data
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data("my image".utf8).write(to: localUrl.appendingPathComponent("Data/image.png"))
+        let refusal = NKError(statusCode: 403, fallbackDescription: "Refused by an access rule.")
+        remoteInterface.uploadHandler = {
+            if remoteInterface.stagingLog.count == 2 {
+                remoteInterface.uploadError = refusal
+            }
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNotNil(error)
+        XCTAssertFalse(remoteInterface.stagingLog.contains { $0.hasPrefix("assemble ") })
+        XCTAssertEqual(remoteIndex.data, originalIndex)
+        XCTAssertEqual(remoteImage.data, originalImage)
+
+        remoteInterface.uploadHandler = nil
+        remoteInterface.uploadError = nil
+        let (_, retryError) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(retryError)
+        XCTAssertEqual(remoteIndex.data, Data("mine".utf8))
+        XCTAssertEqual(remoteImage.data, Data("my image".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A change someone else makes while the bundle is staged is found before anything is placed, so the server copy keeps that change whole and the local version goes to a conflict copy.
+    func testModifyBundleChangedWhileStagingPlacesNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        let originalIndex = remoteIndex.data
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.uploadHandler = {
+            let image = remoteInterface.rootItem?.children.first { $0.name == "test.key" }?.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }
+            image?.versionIdentifier = "etag-theirs"
+            image?.data = Data("theirs".utf8)
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.stagingLog, ["stage " + remoteBundle.remotePath + "/Index.zip"])
+        XCTAssertEqual(remoteIndex.data, originalIndex)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("theirs".utf8))
+        XCTAssertEqual(conflictCopy()?.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A file in a folder the change adds is staged before the folder exists on the server, and placed once the folder is created.
+    func testModifyBundleAddingFolderStagesItsFileBeforeCreatingIt() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try FileManager.default.createDirectory(at: localUrl.appendingPathComponent("New"), withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: localUrl.appendingPathComponent("New/a.png"))
+        remoteInterface.uploadHandler = {
+            XCTAssertNil(remoteInterface.rootItem?.children.first { $0.name == "test.key" }?.children.first { $0.name == "New" })
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.stagingLog, ["stage", "assemble"].map { $0 + " " + remoteBundle.remotePath + "/New/a.png" })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "New" }?.children.first { $0.name == "a.png" }?.data, Data("new".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A file someone else removes while the bundle is staged ends the transfer as a conflict, although the server reports the removed file as missing rather than as a failed precondition.
+    func testModifyBundleFileRemovedWhileStagingIsConflict() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        let originalIndex = remoteIndex.data
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        try Data("my image".utf8).write(to: localUrl.appendingPathComponent("Data/image.png"))
+        remoteInterface.uploadHandler = {
+            remoteInterface.rootItem?.children.first { $0.name == "test.key" }?.children.first { $0.name == "Data" }?.children.removeAll { $0.name == "image.png" }
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertFalse(remoteInterface.stagingLog.contains { $0.hasPrefix("assemble ") })
+        XCTAssertEqual(remoteIndex.data, originalIndex)
+        XCTAssertEqual(conflictCopy()?.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A staged file the server removed before it was placed, as it does with old upload folders, is uploaded again in place, and the transfer completes.
+    func testModifyBundleWithExpiredStagingUploadsAgain() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.enumerateHandler = {
+            remoteInterface.stagedUploads = [:]
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.stagingLog, ["stage", "assemble"].map { $0 + " " + remoteBundle.remotePath + "/Index.zip" })
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 2)
+        XCTAssertEqual(remoteIndex.data, Data("mine".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A staged file whose placement the server refuses for now, because another request holds the file, ends the transfer with an error the system retries, not one it holds back for good.
+    func testModifyBundleRefusedByALockIsRetried() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        let originalIndex = remoteIndex.data
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.assemblyError = NKError(statusCode: 423, fallbackDescription: "Locked")
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual((error as NSError?)?.domain, NSCocoaErrorDomain)
+        XCTAssertEqual((error as NSError?)?.code, NSFileWriteUnknownError)
+        XCTAssertEqual(remoteIndex.data, originalIndex)
+
+        remoteInterface.assemblyError = nil
+        let (_, retryError) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(retryError)
+        XCTAssertEqual(remoteIndex.data, Data("mine".utf8))
+        XCTAssertNil(conflictCopy())
+    }
+
+    /// A bundle deleted on the server leaves upload state, so the next listing reports the deletion and the system can decide about the local edit.
+    func testModifyBundleDeletedOnServerLeavesUploadState() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        rootItem.children.removeAll { $0.name == "test.key" }
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        _ = await modifyBundleContents(item, contents: localUrl)
+
+        let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue))
+        XCTAssertEqual(stored.status, Status.normal.rawValue)
+        XCTAssertTrue(stored.uploaded)
+    }
+
+    /// A bundle whose name looks like an Office lock file still has its contents change uploaded.
+    func testModifyBundleNamedLikeLockFileIsTransferred() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "~$Draft.key")
+        let (item, remoteBundle) = try makeSyncedBundle(named: "~$Draft.key", localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A name forbidden by the server's announced rules, here a character, excludes the bundle before anything is written.
+    func testModifyBundleWithNameForbiddenByCapabilitiesIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: "\"blacklisted_files\": [", with: "\"forbidden_filename_characters\": [\":\"],\n\"blacklisted_files\": [")
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try Data("take".utf8).write(to: localUrl.appendingPathComponent("Data/Vox: take 2.wav"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+    }
+
+    /// A Mach-O file with an execute bit excludes the bundle like a script does.
+    func testModifyBundleWithMachOExecutableIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let tool = localUrl.appendingPathComponent("Data/tool")
+        try Data([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00]).write(to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+    }
+
+    /// A synchronized bundle which gained an executable file is excluded, and its server copy stays.
+    func testModifyBundleWithExecutableIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key", withExecutable: true)
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let proxy = ExclusionCapturingAppProxy()
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl, appProxy: proxy)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertNil(remoteBundle.children.first { $0.name == "run.sh" })
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("run.sh")))
+    }
+
+    /// When the bundle changed on the server too, the server copy stays untouched, the local version goes to a conflict copy of the whole bundle, and the system is told to fetch the server version.
+    func testModifyBundleChangedOnServerKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteImage = try XCTUnwrap(remoteBundle.children.first { $0.name == "Data" }?.children.first)
+        remoteImage.versionIdentifier = "etag-theirs"
+        remoteImage.data = Data("theirs".utf8)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let serverVersionKept = OSAllocatedUnfairLock(initialState: false)
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl, serverVersionKept: { serverVersionKept.withLock { $0 = true } })
+
+        XCTAssertNil(error)
+        XCTAssertEqual(modifiedItem?.itemIdentifier, item.itemIdentifier)
+        XCTAssertTrue(serverVersionKept.withLock { $0 })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(remoteImage.data, Data("theirs".utf8))
+        let copy = try XCTUnwrap(rootItem.children.first { $0.name.hasPrefix("test (conflicted copy ") && $0.name.hasSuffix(").key") })
+        XCTAssertEqual(copy.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+        XCTAssertEqual(copy.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("image".utf8))
+    }
+
+    /// When the system asks to fail on conflicts, a bundle changed on both sides is refused with the conflict error before anything is written.
+    func testModifyBundleChangedOnServerFailsOnConflictWhenAsked() async throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("The conflict error needs macOS 26.")
+        }
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs"
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl, options: [.failOnConflict])
+
+        XCTAssertNil(modifiedItem)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertFalse(rootItem.children.contains { $0.name.contains("conflicted copy") })
+    }
+
+    /// A bundle this client never transferred has no base, so its first modification keeps both versions instead of guessing.
+    func testModifyBundleWithoutBaseKeepsBothVersions() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        Self.dbManager.replaceBundleSyncBase(ocId: item.itemIdentifier.rawValue, entries: [:])
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        let copy = try XCTUnwrap(rootItem.children.first { $0.name.hasPrefix("test (conflicted copy ") })
+        XCTAssertEqual(copy.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A conflict copy that cannot be completed is reported as an error, and neither the server copy nor the local bundle is replaced.
+    func testModifyBundleConflictCopyFailureChangesNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        remoteBundle.children.first { $0.name == "Index.zip" }?.versionIdentifier = "etag-theirs"
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        remoteInterface.uploadError = NKError(statusCode: 503, fallbackDescription: "Service unavailable.")
+        let serverVersionKept = OSAllocatedUnfairLock(initialState: false)
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl, serverVersionKept: { serverVersionKept.withLock { $0 = true } })
+
+        XCTAssertNil(modifiedItem)
+        XCTAssertNotNil(error)
+        XCTAssertFalse(serverVersionKept.withLock { $0 })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+    }
+
+    /// A write another client makes during the transfer is never overwritten: the server refuses the upload, and the local version goes to a conflict copy.
+    func testModifyBundleKeepsOtherClientsWriteDuringTransfer() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let remoteIndex = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        remoteInterface.uploadHandler = {
+            // Another client writes `Index.zip` once, while this client's upload of it is under way.
+            guard let index = remoteInterface.rootItem?.children.first(where: { $0.name == "test.key" })?.children.first(where: { $0.name == "Index.zip" }),
+                  index.versionIdentifier == "etag-Index.zip"
+            else {
+                return
+            }
+
+            index.versionIdentifier = "etag-theirs"
+            index.data = Data("theirs".utf8)
+        }
+
+        let (_, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteIndex.data, Data("theirs".utf8))
+        let copy = try XCTUnwrap(rootItem.children.first { $0.name.hasPrefix("test (conflicted copy ") })
+        XCTAssertEqual(copy.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+    }
+
+    /// A bundle deleted on the server and then edited locally is left alone on both sides, and is not reported as a missing item.
+    func testModifyBundleDeletedOnServerWritesNothing() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        rootItem.children.removeAll { $0.name == "test.key" }
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+
+        let (modifiedItem, error) = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertNil(modifiedItem)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertFalse(rootItem.children.contains { $0.name.hasSuffix(".key") })
+    }
+
+    /// Renaming a synchronized bundle moves it on the server without uploading its contents.
+    func testModifyBundleRenameMovesOnServer() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        var targetMetadata = item.metadata
+        targetMetadata.fileName = "renamed.key"
+        targetMetadata.fileNameView = "renamed.key"
+        let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+
+        let (modifiedItem, error) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(modifiedItem?.filename, "renamed.key")
+        XCTAssertEqual(remoteBundle.name, "renamed.key")
+        XCTAssertEqual(remoteBundle.children.count, 2)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+    }
+
+    /// Modifies the contents of a bundle folder that is on the server and in the database to contain a symbolic link, optionally renaming it or moving it into another folder below the root.
     private func modifyBundleWithIgnoreList(
         named filename: String,
         ignoreList: [String] = ["*.key"],
@@ -1839,9 +2789,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             changedFields.insert(.parentItemIdentifier)
         }
 
-        if changedFields.isEmpty {
-            changedFields = [.contents]
-        }
+        changedFields.insert(.contents)
 
         let targetItem = Item(
             metadata: targetMetadata,
@@ -1854,7 +2802,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let (modifiedItem, error) = await bundleItem.modify(
             itemTarget: targetItem,
             changedFields: changedFields,
-            contents: nil,
+            contents: try? LocalBundleFixture.make(named: filename, withSymbolicLink: true),
             ignoredFiles: IgnoredFilesMatcher(ignoreList: ignoreList, log: FileProviderLogMock()),
             domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-package"), displayName: "test"),
             dbManager: Self.dbManager,
@@ -1911,8 +2859,17 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testModifyIntoIgnoredDestinationRemovesExclusionMarkerWhenRemoteDeleteFails() async {
+        await assertIgnoredDestinationDeleteFailureIsRetried(.urlError)
+    }
+
+    /// A remote item locked by another request is no permanent refusal, so the move into an ignored destination is retried.
+    func testModifyIntoIgnoredDestinationIsRetriedWhenRemoteItemIsLocked() async {
+        await assertIgnoredDestinationDeleteFailureIsRetried(NKError(statusCode: 423, fallbackDescription: "Locked"))
+    }
+
+    private func assertIgnoredDestinationDeleteFailureIsRetried(_ deleteError: NKError) async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
-        remoteInterface.deleteError = .urlError
+        remoteInterface.deleteError = deleteError
         let ignoredMatcher = IgnoredFilesMatcher(ignoreList: ["*.blend1"], log: FileProviderLogMock())
 
         let itemMetadata = remoteItem.toItemMetadata(account: Self.account)

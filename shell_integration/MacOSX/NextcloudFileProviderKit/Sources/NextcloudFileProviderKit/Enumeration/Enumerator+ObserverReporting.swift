@@ -166,12 +166,17 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager
     ) {
+        // What lies inside a package is no item of the system, so a change there is reported as a deletion: the system may know the item from before it moved into the package, and deleting an item the system does not know has no effect.
+        let isInsidePackage = dbManager.insidePackageTest()
+        let insidePackage = updated.filter(isInsidePackage)
+        let updated = updated.filter { !isInsidePackage($0) }
+
         // Per-item trace so a debug archive can reconstruct exactly which items each batch carried.
         for metadata in updated {
             logger.debug("Reporting updated item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
         }
 
-        for metadata in deleted {
+        for metadata in deleted + insidePackage {
             logger.debug("Reporting deleted item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
         }
 
@@ -179,6 +184,8 @@ extension Enumerator {
             observer,
             updated: updated,
             deleted: deleted,
+            insidePackage: insidePackage,
+            isInsidePackage: isInsidePackage,
             anchor: anchor,
             moreComing: moreComing,
             acknowledgement: acknowledgement,
@@ -201,6 +208,8 @@ extension Enumerator {
         _ observer: NSFileProviderChangeObserver,
         updated: [SendableItemMetadata],
         deleted: [SendableItemMetadata],
+        insidePackage: [SendableItemMetadata],
+        isInsidePackage: @escaping @Sendable (SendableItemMetadata) -> Bool,
         anchor: NSFileProviderSyncAnchor,
         moreComing: Bool,
         acknowledgement: (sessionId: String, endSequence: Int)?,
@@ -209,9 +218,10 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         handleInvalidParent: Bool = true
     ) {
-        Task { [updated, deleted] in
+        Task { [updated, deleted, insidePackage] in
             do {
-                let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
+                // The same decision as for the deletions of this batch, so a bundle recorded meanwhile cannot drop a change from both.
+                let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, isInsidePackage: isInsidePackage, log: self.logger.log)
 
                 Task { @MainActor in
                     // Checked on the main actor right before the hand-over, so a page marked during the conversion is seen.
@@ -232,6 +242,9 @@ extension Enumerator {
                         }
 
                         return NSFileProviderItemIdentifier(metadata.ocId)
+                    } + insidePackage.compactMap { metadata in
+                        // A live row inside a package is still no item of the system.
+                        metadata.ocId.isEmpty ? nil : NSFileProviderItemIdentifier(metadata.ocId)
                     }
 
                     if !deletedIdentifiers.isEmpty {
@@ -274,6 +287,8 @@ extension Enumerator {
                         observer,
                         updated: [metadata] + updated,
                         deleted: deleted,
+                        insidePackage: insidePackage,
+                        isInsidePackage: isInsidePackage,
                         anchor: anchor,
                         moreComing: moreComing,
                         acknowledgement: acknowledgement,

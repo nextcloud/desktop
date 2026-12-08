@@ -259,6 +259,7 @@ public extension Item {
         let serverUrlFileName = updatedMetadata.remotePath()
         let currentContentType = Self.contentType(for: updatedMetadata)
         let isDirectory = currentContentType.conforms(to: .directory)
+        let isPackage = isDirectory && Self.isBundleOrPackage(contentType: currentContentType, filename: Self.filename(for: updatedMetadata))
         logger.debug("Fetching item.", [.name: updatedMetadata.fileName, .url: serverUrlFileName])
 
         var childOperations: [DownloadOperation] = []
@@ -306,15 +307,11 @@ public extension Item {
             }
 
             do {
-                let requestedFolderIsPackage = Self.isBundleOrPackage(
-                    contentType: currentContentType,
-                    filename: Self.filename(for: updatedMetadata)
-                )
                 downloadedFileOcIds = try await fetchDirectoryContents(
                     itemIdentifier: itemIdentifier,
                     directoryLocalPath: localPath.path,
                     rootMetadata: updatedMetadata,
-                    requestedFolderIsPackage: requestedFolderIsPackage,
+                    requestedFolderIsPackage: isPackage,
                     domain: domain,
                     progress: progress,
                     operation: operation,
@@ -440,6 +437,10 @@ public extension Item {
             remoteSupportsTrash: remoteSupportsTrash,
             log: logger.log
         )
+
+        if isPackage {
+            await fpItem.recordDownloadedBundle(downloadedMetadatas.values, at: localPath, contentVersion: fpItem.itemVersion.contentVersion, dbManager: dbManager)
+        }
 
         // The caller owns the contents once we return them, even if cancellation arrives now.
         contentsReturned = true

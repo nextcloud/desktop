@@ -1,6 +1,18 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "BundleExclusion.CaseOnlyNamesReason" : {
+      "comment" : "Activity-view and notification explanation when the server copy of a macOS bundle holds names which differ only in case. %@ is the path of one of those entries inside the bundle, for example “Resources/take.wav”.",
+      "extractionState" : "manual"
+    },
+    "BundleExclusion.GainedUnsupportedEntryReason" : {
+      "comment" : "Activity-view and notification explanation when a synchronized macOS bundle stops being synchronized. %@ is the path of the refused entry inside the bundle, for example “Contents/MacOS/Tool” or “Icon”.",
+      "extractionState" : "manual"
+    },
+    "BundleExclusion.UnsupportedEntryReason" : {
+      "comment" : "Activity-view and notification explanation when a new macOS bundle is refused. %@ is the path of the refused entry inside the bundle, for example “Contents/MacOS/Tool” or “Icon”.",
+      "extractionState" : "manual"
+    },
     "ExcludedDestination.Reason" : {
       "comment" : "Activity-view explanation when an item is moved into a folder excluded from synchronization.",
       "extractionState" : "manual"

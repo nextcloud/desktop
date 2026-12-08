@@ -23,7 +23,7 @@ extension DatabaseTestSuites {
             }
 
             #expect(!tables.contains(false))
-            #expect(DatabaseSchema.tableNames.count == 8)
+            #expect(DatabaseSchema.tableNames.count == 9)
         }
 
         @Test func theSchemaIsPinned() throws {
@@ -49,7 +49,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "b165bf19eef507128bb9d0ef3b9954c59dd09daa7af2a67fbcaf39095340e9f8", "Schema:\n\(schema)")
+            #expect(digest == "9d10e57f46aaeb26816539bf02100ca398f6191f375f10432ab6b876ae284759", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -297,6 +297,73 @@ extension DatabaseTestSuites {
             let file = DatabaseTestSuites.makeFile(ocId: "file-id", fileName: "file.txt")
             #expect(!manager.saveCreatedFile(file, attempt: attempt))
             #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+        }
+
+        @Test func openingAVersionTwoStoreAddsTheBundleBaseAndKeepsItsRows() throws {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("DatabaseSchemaTests-v2-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let domain = "version-two-store"
+            let url = directory.appendingPathComponent(domain).appendingPathExtension(DatabaseSchema.fileExtension)
+            let versionTwo = try DatabasePool(path: url.path)
+            try DatabaseSchema.migrator.migrate(versionTwo, upTo: "v2_pendingCreateUpload")
+            try versionTwo.write { db in
+                try ItemMetadataRecord(DatabaseTestSuites.makeFile(ocId: "kept", fileName: "kept.txt")).insert(db)
+                try db.execute(sql: "PRAGMA user_version = 2")
+            }
+            try versionTwo.close()
+
+            let reopened = try FilesDatabaseManager(
+                account: DatabaseTestSuites.account,
+                databaseDirectory: directory,
+                fileProviderDomainIdentifier: .init(domain),
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
+            )
+
+            #expect(reopened.itemMetadata(ocId: "kept")?.fileName == "kept.txt")
+            #expect(reopened.setBundleSyncBaseEntry(ocId: "kept", path: "Index.zip", entry: ("etag", false, 5, 1_700_000_000), durability: .full))
+            #expect(reopened.bundleSyncBase(ocId: "kept")?["Index.zip"]?.etag == "etag")
+            let version = try reopened.writer.read { db in try Int.fetchOne(db, sql: "PRAGMA user_version") }
+            #expect(version == StoreVersion.current)
+        }
+
+        @Test func removingABundleEntryRemovesExactlyItsSubtree() {
+            for path in ["", "Data", "Data/x", "Data/x/y", "Data0", "DataX", "Index.zip"] {
+                #expect(manager.setBundleSyncBaseEntry(ocId: "bundle", path: path, entry: ("", true, 0, 0)))
+            }
+
+            #expect(manager.setBundleSyncBaseEntry(ocId: "other", path: "Data", entry: ("", true, 0, 0)))
+            #expect(manager.removeBundleSyncBaseEntries(ocId: "bundle", path: "Data"))
+
+            #expect(Set(manager.bundleSyncBase(ocId: "bundle")?.keys ?? [:].keys) == ["", "Data0", "DataX", "Index.zip"])
+            #expect(manager.bundleSyncBase(ocId: "other")?.keys.contains("Data") == true)
+        }
+
+        @Test func deletingAnItemRemovesItsBundleBase() {
+            manager.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "bundle", fileName: "test.key"))
+            #expect(manager.setBundleSyncBaseEntry(ocId: "bundle", path: "", entry: ("version", true, 0, 0)))
+
+            #expect(manager.deleteItemMetadata(ocId: "bundle"))
+
+            #expect(manager.bundleSyncBase(ocId: "bundle")?.isEmpty == true)
+        }
+
+        @Test func deletingADirectoryRemovesTheBundleBaseOfItAndOfFoldersBelowIt() {
+            var bundle = DatabaseTestSuites.makeFile(ocId: "bundle", fileName: "test.key")
+            bundle.directory = true
+            var nested = DatabaseTestSuites.makeFile(ocId: "nested", fileName: "Inner.key")
+            nested.directory = true
+            nested.serverUrl = bundle.serverUrl + "/" + bundle.fileName
+            manager.addItemMetadata(bundle)
+            manager.addItemMetadata(nested)
+            #expect(manager.setBundleSyncBaseEntry(ocId: "bundle", path: "", entry: ("version", true, 0, 0)))
+            #expect(manager.setBundleSyncBaseEntry(ocId: "nested", path: "", entry: ("version", true, 0, 0)))
+
+            #expect(manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "bundle") != nil)
+
+            #expect(manager.bundleSyncBase(ocId: "bundle")?.isEmpty == true)
+            #expect(manager.bundleSyncBase(ocId: "nested")?.isEmpty == true)
         }
 
         @Test func aCorruptDatabaseFileIsSetAsideAndReplaced() throws {
