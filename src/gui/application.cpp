@@ -899,6 +899,12 @@ void Application::slotAccountStateAdded(AccountState *accountState)
 
 void Application::slotCleanup()
 {
+#ifdef Q_OS_MACOS
+    if (_finderSyncXPC) {
+        _finderSyncXPC->disarmRelaunchForDeliberateQuit();
+    }
+#endif
+
     AccountManager::instance()->save();
     FolderMan::instance()->unloadAndDeleteAllFolders();
 

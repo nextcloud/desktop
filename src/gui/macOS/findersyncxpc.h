@@ -62,6 +62,14 @@ public:
      */
     [[nodiscard]] bool isEndpointPublished() const;
 
+    /**
+     * @brief Tell the broker that this quit is deliberate, so it does not relaunch the app.
+     *
+     * Blocks until the broker confirms, for a bounded time: the process exits right after this,
+     * and a broker that never heard about the quit would undo it.
+     */
+    void disarmRelaunchForDeliberateQuit();
+
 Q_SIGNALS:
     /**
      * @brief Emitted whenever a new FinderSync extension establishes a connection.
@@ -159,6 +167,10 @@ private:
     //! Tear down the broker connection so the next publish starts from a clean one.
     void releaseBrokerConnection();
 
+    //! Ask the broker to relaunch the app if this process ends without
+    //! disarmRelaunchForDeliberateQuit(), e.g. because macOS terminated it. GUI thread only.
+    void armRelaunchAfterUnexpectedExit();
+
     //! Update the published state and emit brokerReachableChanged() on an actual change.
     void setEndpointPublished(bool published);
 
@@ -231,6 +243,8 @@ private:
     bool _brokerRestartInFlight = false;
     bool _brokerRestartSpent = false;
     QString _restartedForBrokerVersion;
+    //! Whether the current broker connection has been asked to relaunch us.
+    bool _relaunchArmed = false;
 
     //! Objective-C listener delegate (FinderSyncXPCListenerDelegate*)
     //! Must be retained separately because NSXPCListener holds weak reference
