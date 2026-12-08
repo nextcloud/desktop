@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import ArgumentParser
+import CryptoKit
 import Foundation
 
 struct Build: AsyncParsableCommand {
@@ -158,6 +159,41 @@ struct Build: AsyncParsableCommand {
         }
 
         return options
+    }
+
+    ///
+    /// Hash of every input that reaches the shell integration xcodebuild calls but is
+    /// not a source file tracked by Xcode's build database: the craft options (branding,
+    /// build type, module flags) and the CMake files defining the values passed on the
+    /// xcodebuild command line. When the hash changes, the shell integration build
+    /// directory has to be rebuilt from scratch for the new values to land in the
+    /// extensions' generated Info.plists.
+    ///
+    static func shellIntegrationSettingsStamp(repoRootURL: URL, craftOptions: [String]) -> String {
+        var data = Data(craftOptions.joined(separator: "\n").utf8)
+
+        for file in ["CMakeLists.txt", "NEXTCLOUD.cmake", "VERSION.cmake", "shell_integration/MacOSX/CMakeLists.txt"] {
+            if let fileData = try? Data(contentsOf: repoRootURL.appendingPathComponent(file)) {
+                data.append(Data(file.utf8))
+                data.append(fileData)
+            }
+        }
+
+        return SHA256.hash(data: data).description
+    }
+
+    ///
+    /// Whether the shell integration build directory has to be removed before building.
+    /// Only a changed settings stamp triggers the wipe: Xcode tracks source changes
+    /// itself, while the branding values passed as xcodebuild command-line overrides
+    /// are not build inputs and would otherwise leave a stale appex behind.
+    ///
+    static func needsShellIntegrationWipe(stampFile: URL, currentStamp: String) -> Bool {
+        guard let previousStamp = try? String(contentsOf: stampFile, encoding: .utf8) else {
+            return true
+        }
+
+        return previousStamp != currentStamp
     }
 
     mutating func run() async throws {
@@ -327,24 +363,29 @@ struct Build: AsyncParsableCommand {
                 }
             }
         } else {
-            // HACK: When building the client we often run into issues with the shell integration
-            // component -- particularly the FileProviderExt part. So we wipe out the build
-            // artifacts so this part gets build first. Let's first check if we have an existing
-            // build in the folder we expect
             let shellIntegrationURL = clientBuildURL
                 .appendingPathComponent("work")
                 .appendingPathComponent("build")
                 .appendingPathComponent("shell_integration")
                 .appendingPathComponent("MacOSX")
+            let stampURL = shellIntegrationURL
+                .deletingLastPathComponent()
+                .appendingPathComponent(".xcodebuild-settings.sha256")
+            let stamp = Self.shellIntegrationSettingsStamp(repoRootURL: repoRootURL, craftOptions: craftOptions)
 
-            if fm.fileExists(atPath: shellIntegrationURL.path) {
-                Log.info("Removing existing shell integration build artifacts...")
-                do {
-                    try fm.removeItem(atPath: shellIntegrationURL.path)
-                } catch let error {
-                    Log.error("Failed to remove shell integration build directory: \(error)")
-                    throw MacCrafterError.craftError("Failed to remove existing shell integration build directory!")
+            if Self.needsShellIntegrationWipe(stampFile: stampURL, currentStamp: stamp) {
+                if fm.fileExists(atPath: shellIntegrationURL.path) {
+                    Log.info("Shell integration build settings changed, removing existing shell integration build artifacts...")
+                    do {
+                        try fm.removeItem(atPath: shellIntegrationURL.path)
+                    } catch let error {
+                        Log.error("Failed to remove shell integration build directory: \(error)")
+                        throw MacCrafterError.craftError("Failed to remove existing shell integration build directory!")
+                    }
                 }
+
+                try? fm.createDirectory(at: stampURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? stamp.write(to: stampURL, atomically: true, encoding: .utf8)
             }
         }
         
@@ -383,21 +424,16 @@ struct Build: AsyncParsableCommand {
 
             let dSYMDestination = buildURL.appendingPathComponent("\(appName).app.dSYM")
 
-            Log.info("Copying main dSYM bundle to \"\(dSYMDestination.path)\"...")
-
-            if fm.fileExists(atPath: dSYMDestination.path) {
-                Log.info("Removing already existing main dSYM bundle at \"\(dSYMDestination.path)\"...")
-                try fm.removeItem(at: dSYMDestination)
+            // KDE Craft's __internalPostInstallHandleSymbols() packs each library's complete
+            // .dSYM bundle as a subdirectory under Contents/Resources/DWARF/ instead of placing
+            // the bare DWARF binary there. Flatten the copy back to the standard layout (see
+            // flattenDSYMBundle) as part of the copy, so the digest stamp is only written once
+            // the flattened bundle is complete.
+            if try Self.copyDSYMIfChanged(from: dSYM, to: dSYMDestination, afterCopy: { try flattenDSYMBundle(at: $0) }) {
+                Log.info("Copied main dSYM bundle to \"\(dSYMDestination.path)\"")
+            } else {
+                Log.info("Main dSYM bundle at \"\(dSYMDestination.path)\" is up to date, skipping copy")
             }
-
-            try fm.copyItem(at: dSYM, to: dSYMDestination)
-
-            // KDE Craft's __internalPostInstallHandleSymbols() packs each
-            // library's complete .dSYM bundle as a subdirectory under
-            // Contents/Resources/DWARF/ instead of placing the bare DWARF binary
-            // there.  Flatten it back to the standard layout so that Spotlight
-            // can extract UUIDs and LLDB can resolve breakpoints.
-            try flattenDSYMBundle(at: dSYMDestination)
 
             Log.info("Copying extension dSYM bundles to \"\(buildURL.path)\"...")
 
@@ -419,13 +455,9 @@ struct Build: AsyncParsableCommand {
             for dSYM in dSYMBundles {
                 let destination = buildURL.appendingPathComponent(dSYM.lastPathComponent)
 
-                if fm.fileExists(atPath: destination.path) {
-                    Log.info("Removing already existing extension dSYM bundle at \"\(destination.path)\"...")
-                    try fm.removeItem(at: destination)
+                if try Self.copyDSYMIfChanged(from: dSYM, to: destination) {
+                    Log.info("Copied \(dSYM.path) to \(destination.path)")
                 }
-
-                try fm.copyItem(at: dSYM, to: destination)
-                Log.info("Copied \(dSYM.path) to \(destination.path)")
             }
 
             if dSYMBundles.isEmpty {
@@ -511,7 +543,8 @@ struct Build: AsyncParsableCommand {
                 entitlements: entitlements,
                 expectedTeamIdentifier: try CMakeConfiguration.developmentTeamIdentifier(
                     at: repoRootURL.appendingPathComponent("NEXTCLOUD.cmake")
-                )
+                ),
+                cacheDirectory: clientBuildURL.appendingPathComponent(".signed-file-cache")
             )
         }
         
@@ -565,6 +598,35 @@ struct Build: AsyncParsableCommand {
     /// Foo.app.dSYM/Contents/Resources/DWARF/Foo          ← bare binary
     /// Foo.app.dSYM/Contents/Resources/DWARF/libBar.dylib ← bare binary
     /// ```
+    /// Copies a dSYM bundle to `destination`, skipping the copy when the destination already
+    /// mirrors the source. The source digest is kept in a stamp file next to the destination;
+    /// a dSYM only changes when its binary is relinked, so warm builds skip the copy even
+    /// though Craft hands the source bundle a fresh modification date on every build.
+    /// The stamp is written only after `afterCopy` (e.g. flattening) succeeded, so a failed
+    /// post-processing step is retried on the next build instead of being skipped.
+    ///
+    /// - Returns: `true` when a copy was made, `false` when it was skipped.
+    static func copyDSYMIfChanged(from source: URL, to destination: URL, afterCopy: (URL) throws -> Void = { _ in }) throws -> Bool {
+        let fm = FileManager.default
+        let stamp = URL(fileURLWithPath: destination.path + ".sha256")
+        let digest = try SignedFileCache.subtreeDigest(of: source)
+
+        if fm.fileExists(atPath: destination.path),
+           let stored = try? String(contentsOf: stamp, encoding: .utf8),
+           stored == digest {
+            return false
+        }
+
+        if fm.fileExists(atPath: destination.path) {
+            try fm.removeItem(at: destination)
+        }
+
+        try fm.copyItem(at: source, to: destination)
+        try afterCopy(destination)
+        try? digest.write(to: stamp, atomically: true, encoding: .utf8)
+        return true
+    }
+
     private func flattenDSYMBundle(at bundle: URL) throws {
         let fm = FileManager.default
 
