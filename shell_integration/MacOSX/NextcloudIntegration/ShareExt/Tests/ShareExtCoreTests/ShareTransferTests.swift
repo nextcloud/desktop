@@ -53,7 +53,14 @@ struct ShareTransferTests {
             switch request.request.httpMethod {
             case "PROPFIND":
                 #expect(request.request.value(forHTTPHeaderField: "Depth") == "0")
-                Self.respondListing(request, entries: [Self.directory(root)])
+                if path == root.removingPercentEncoding {
+                    Self.respondListing(request, entries: [Self.directory(root)])
+                } else {
+                    #expect(path?.hasSuffix("/" + finalName) == true)
+                    Self.respondListing(request, entries: [Self.fileEntry(root + "/Prices%20100%25%20%282%29.pdf", id: 123)])
+                }
+            case "PUT" where path == Self.ocsSharePath + "/7":
+                Self.respondPublicLinkUpdate(request, fileID: 123)
             case "PUT":
                 #expect(request.request.value(forHTTPHeaderField: "If-None-Match") == "*")
                 #expect(request.request.value(forHTTPHeaderField: "Authorization") == "Basic bG9naW46cGFzc3dvcmQ=")
@@ -61,7 +68,7 @@ struct ShareTransferTests {
                     request.respond(status: 412)
                 } else {
                     #expect(path?.hasSuffix("/" + finalName) == true)
-                    request.respond(status: 201)
+                    request.respond(status: 201, headers: ["OC-FileID": "00000123instance"])
                 }
             case "POST":
                 #expect(path == Self.ocsSharePath)
@@ -71,11 +78,10 @@ struct ShareTransferTests {
                 #expect(parameters.contains(URLQueryItem(name: "path", value: "/" + finalName)))
                 #expect(parameters.contains(URLQueryItem(name: "shareType", value: "3")))
                 #expect(parameters.contains(URLQueryItem(name: "permissions", value: "1")))
-                request.respond(
-                    status: 200,
-                    headers: ["Content-Type": "application/json"],
-                    body: Data(#"{"ocs":{"meta":{"statuscode":200},"data":{"url":"https://share.example.invalid/s/token"}}}"#.utf8)
-                )
+                let marker = parameters.first { $0.name == "note" }?.value ?? ""
+                #expect(UUID(uuidString: marker) != nil)
+                #expect(parameters.first { $0.name == "password" }?.value?.isEmpty == false)
+                Self.respondShare(request, fileID: 123, note: marker, password: "redacted")
             default:
                 request.respond(status: 500)
                 Issue.record("Unexpected upload request")
@@ -88,6 +94,131 @@ struct ShareTransferTests {
         #expect(uploaded.fileName == finalName)
         let link = try await fixture.transfer.createLink(for: uploaded)
         #expect(link.absoluteString == "https://share.example.invalid/s/token")
+    }
+
+    @Test(arguments: [true, false]) func rejectsUnverifiedUploadBeforeCreatingShare(hasUploadReceipt: Bool) async throws {
+        let root = Self.davRootPath
+        let fixture = try Fixture { request in
+            let path = request.request.url?.path(percentEncoded: false)
+            switch request.request.httpMethod {
+            case "PROPFIND" where path == root.removingPercentEncoding:
+                Self.respondListing(request, entries: [Self.directory(root)])
+            case "PROPFIND":
+                #expect(hasUploadReceipt)
+                Self.respondListing(request, entries: [Self.fileEntry(root + "/file.txt", id: 456)])
+            case "PUT":
+                let headers = hasUploadReceipt ? ["OC-FileID": "00000123instance"] : [:]
+                request.respond(status: 201, headers: headers)
+            default:
+                request.respond(status: 500)
+                Issue.record("ShareExt must not create a link for an unverified file")
+            }
+        }
+        defer { fixture.cleanUp() }
+        let file = try fixture.file()
+        let uploaded = try await fixture.transfer.upload(file: file, named: "file.txt", to: .root)
+        let expected: ShareTransfer.TransferError = hasUploadReceipt ? .uploadedFileChanged : .linkUnavailable
+        await #expect(throws: expected) {
+            try await fixture.transfer.createLink(for: uploaded)
+        }
+    }
+
+    @Test(arguments: [true, false]) func rejectsMismatchedShareAndDeletesOnlyOwnedDraft(isNewShare: Bool) async throws {
+        let root = Self.davRootPath
+        let (deletions, deleted) = AsyncStream<Void>.makeStream()
+        let fixture = try Fixture { request in
+            let path = request.request.url?.path(percentEncoded: false)
+            switch request.request.httpMethod {
+            case "PROPFIND" where path == root.removingPercentEncoding:
+                Self.respondListing(request, entries: [Self.directory(root)])
+            case "PROPFIND":
+                Self.respondListing(request, entries: [Self.fileEntry(root + "/file.txt", id: 123)])
+            case "PUT" where path?.hasSuffix("/file.txt") == true:
+                request.respond(status: 201, headers: ["OC-FileID": "00000123instance"])
+            case "POST":
+                let body = Self.readBody(request.request)
+                let parameters = URLComponents(string: "?" + body)?.queryItems ?? []
+                let marker = parameters.first { $0.name == "note" }?.value ?? ""
+                #expect(parameters.first { $0.name == "password" }?.value?.isEmpty == false)
+                Self.respondShare(request, fileID: 456, note: isNewShare ? marker : "Existing link", password: "redacted")
+            case "DELETE":
+                #expect(path == Self.ocsSharePath + "/7")
+                deleted.yield()
+                request.respond(status: 200)
+            default:
+                request.respond(status: 500)
+                Issue.record("ShareExt must not publish a link to a replacement file")
+            }
+        }
+        defer { fixture.cleanUp() }
+        let file = try fixture.file()
+        let uploaded = try await fixture.transfer.upload(file: file, named: "file.txt", to: .root)
+        let expected: ShareTransfer.TransferError = isNewShare ? .uploadedFileChanged : .invalidLink
+        await #expect(throws: expected) {
+            try await fixture.transfer.createLink(for: uploaded)
+        }
+        deleted.finish()
+        var events = deletions.makeAsyncIterator()
+        #expect((await events.next() != nil) == isNewShare)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func removesOwnedDraftWhenPublishingFails(cancelUpdate: Bool) async throws {
+        let root = Self.davRootPath
+        let (updates, updateStarted) = AsyncStream<Void>.makeStream()
+        let (deletions, deleted) = AsyncStream<Void>.makeStream()
+        let fixture = try Fixture { request in
+            let path = request.request.url?.path(percentEncoded: false)
+            switch request.request.httpMethod {
+            case "PROPFIND" where path == root.removingPercentEncoding:
+                Self.respondListing(request, entries: [Self.directory(root)])
+            case "PROPFIND":
+                Self.respondListing(request, entries: [Self.fileEntry(root + "/file.txt", id: 123)])
+            case "PUT" where path?.hasSuffix("/file.txt") == true:
+                request.respond(status: 201, headers: ["OC-FileID": "00000123instance"])
+            case "POST":
+                let body = Self.readBody(request.request)
+                let parameters = URLComponents(string: "?" + body)?.queryItems ?? []
+                let marker = parameters.first { $0.name == "note" }?.value ?? ""
+                Self.respondShare(request, fileID: 123, note: marker, password: "redacted")
+            case "PUT" where path == Self.ocsSharePath + "/7":
+                if cancelUpdate {
+                    updateStarted.yield()
+                } else {
+                    Self.respondShare(request, fileID: 123, note: "", password: "redacted")
+                }
+            case "DELETE":
+                #expect(path == Self.ocsSharePath + "/7")
+                deleted.yield()
+                request.respond(status: 200)
+            default:
+                request.respond(status: 500)
+                Issue.record("Unexpected share publication request")
+            }
+        }
+        defer { fixture.cleanUp() }
+        let file = try fixture.file()
+        let uploaded = try await fixture.transfer.upload(file: file, named: "file.txt", to: .root)
+        let publish = Task {
+            defer { updateStarted.finish() }
+            return try await fixture.transfer.createLink(for: uploaded)
+        }
+        defer { publish.cancel() }
+        if cancelUpdate {
+            var updateEvents = updates.makeAsyncIterator()
+            guard await updateEvents.next() != nil else {
+                _ = try await publish.value
+                Issue.record("ShareExt did not attempt to publish the link")
+                return
+            }
+            publish.cancel()
+            await #expect(throws: CancellationError.self) { try await publish.value }
+        } else {
+            await #expect(throws: ShareTransfer.TransferError.invalidLink) { try await publish.value }
+        }
+        deleted.finish()
+        var deleteEvents = deletions.makeAsyncIterator()
+        #expect(await deleteEvents.next() != nil)
     }
 
     @Test(arguments: [true, false]) func refusesEncryptedAndReadOnlyTargets(encrypted: Bool) async throws {
@@ -145,7 +276,8 @@ struct ShareTransferTests {
         }
     }
 
-    @Test(.enabled(if: chunkedStorageAvailable)) func largeAttachmentsAssembleWithOverwriteDisabled() async throws {
+    @Test(.enabled(if: chunkedStorageAvailable), arguments: [true, false])
+    func largeAttachmentsAssembleWithOverwriteDisabled(hasMoveReceipt: Bool) async throws {
         let root = Self.davRootPath
         let chunkPrefix = "/cloud space/remote.php/dav/uploads/dav-user/"
         let fixture = try Fixture { request in
@@ -153,9 +285,14 @@ struct ShareTransferTests {
             switch request.request.httpMethod {
             case "PROPFIND" where path.hasPrefix(chunkPrefix):
                 request.respond(status: 404)
+            case "PROPFIND" where request.request.url?.lastPathComponent == "movie (2).mov":
+                Self.respondListing(request, entries: [Self.fileEntry(root + "/movie%20%282%29.mov", id: 123)])
             case "PROPFIND":
                 #expect(request.request.value(forHTTPHeaderField: "Depth") == "1")
                 Self.respondListing(request, entries: [Self.directory(root), Self.directory(root + "/movie.mov")])
+            case "PUT" where path == Self.ocsSharePath + "/7":
+                #expect(hasMoveReceipt)
+                Self.respondPublicLinkUpdate(request, fileID: 123)
             case "MKCOL", "PUT":
                 #expect(path.hasPrefix(chunkPrefix))
                 request.respond(status: 201)
@@ -165,7 +302,14 @@ struct ShareTransferTests {
                 let destination = request.request.value(forHTTPHeaderField: "Destination").flatMap(URL.init(string:))
                 #expect(destination?.lastPathComponent == "movie (2).mov")
                 #expect(destination?.deletingLastPathComponent().pathComponents == URL(string: "https://example.invalid" + root)?.pathComponents)
-                request.respond(status: 201, headers: ["OC-FileID": "00000123ocid"])
+                let headers = hasMoveReceipt ? ["OC-FileID": "00000123instance"] : [:]
+                request.respond(status: 201, headers: headers)
+            case "POST":
+                #expect(hasMoveReceipt)
+                let body = Self.readBody(request.request)
+                let parameters = URLComponents(string: "?" + body)?.queryItems ?? []
+                let marker = parameters.first { $0.name == "note" }?.value ?? ""
+                Self.respondShare(request, fileID: 123, note: marker, password: "redacted")
             default:
                 request.respond(status: 500)
                 Issue.record("Unexpected chunked upload request")
@@ -175,6 +319,14 @@ struct ShareTransferTests {
         let file = try fixture.file(size: 101 * 1024 * 1024)
         let uploaded = try await fixture.transfer.upload(file: file, named: "movie.mov", to: .root)
         #expect(uploaded.fileName == "movie (2).mov")
+        if hasMoveReceipt {
+            let link = try await fixture.transfer.createLink(for: uploaded)
+            #expect(link.absoluteString == "https://share.example.invalid/s/token")
+        } else {
+            await #expect(throws: ShareTransfer.TransferError.linkUnavailable) {
+                try await fixture.transfer.createLink(for: uploaded)
+            }
+        }
     }
 
     private static var chunkedStorageAvailable: Bool {
@@ -236,6 +388,43 @@ struct ShareTransferTests {
             <d:status>HTTP/1.1 200 OK</d:status>
         </d:propstat></d:response>
         """
+    }
+
+    private static func fileEntry(_ path: String, id: Int) -> String {
+        """
+        <d:response><d:href>\(path)</d:href><d:propstat>
+            <d:prop><d:resourcetype/><oc:id>\(String(format: "%08d", id))instance</oc:id><oc:fileid>\(id)</oc:fileid></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+        </d:propstat></d:response>
+        """
+    }
+
+    private static func respondShare(_ request: ShareTransferHTTPStub, fileID: Int, note: String, password: String?) {
+        let response: [String: Any] = ["ocs": [
+            "meta": ["statuscode": 200],
+            "data": [
+                "id": "7",
+                "file_source": fileID,
+                "note": note,
+                "password": password as Any? ?? NSNull(),
+                "url": "https://share.example.invalid/s/token",
+                "expiration": "2026-12-31 00:00:00",
+            ],
+        ]]
+        request.respond(
+            status: 200,
+            headers: ["Content-Type": "application/json"],
+            body: (try? JSONSerialization.data(withJSONObject: response)) ?? Data()
+        )
+    }
+
+    private static func respondPublicLinkUpdate(_ request: ShareTransferHTTPStub, fileID: Int) {
+        #expect(request.request.url?.path(percentEncoded: false) == Self.ocsSharePath + "/7")
+        let parameters = request.request.url.flatMap {
+            URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems
+        }
+        #expect(parameters == [URLQueryItem(name: "password", value: ""), URLQueryItem(name: "note", value: "")])
+        Self.respondShare(request, fileID: fileID, note: "", password: nil)
     }
 
     private static func readBody(_ request: URLRequest) -> String {

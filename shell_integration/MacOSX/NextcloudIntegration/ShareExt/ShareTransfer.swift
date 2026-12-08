@@ -25,9 +25,15 @@ struct ShareUploadedFile: Sendable {
     let fileName: String
     fileprivate let pathComponents: [String]
     fileprivate let transferID: UUID
+    fileprivate let ocId: String?
 }
 
 final class ShareTransfer: Sendable {
+    private enum UploadResult {
+        case created(ocId: String?)
+        case collision
+    }
+
     enum TransferError: LocalizedError, Equatable {
         case invalidAccount
         case invalidName
@@ -37,7 +43,9 @@ final class ShareTransfer: Sendable {
         case readOnlyFolder
         case namesInUse
         case linkUnavailable
+        case uploadedFileChanged
         case invalidLink
+        case linkCleanupFailed
         case server(String)
 
         var errorDescription: String? {
@@ -50,7 +58,9 @@ final class ShareTransfer: Sendable {
             case .readOnlyFolder: String(localized: "You do not have permission to upload files to this folder.")
             case .namesInUse: String(localized: "No available name was found for this file.")
             case .linkUnavailable: String(localized: "A public link is unavailable for this upload.")
+            case .uploadedFileChanged: String(localized: "Could not verify that the public link belongs to the uploaded file.")
             case .invalidLink: String(localized: "The server did not return a valid public link.")
+            case .linkCleanupFailed: String(localized: "Could not remove the temporary link. Remove it from the file’s sharing settings.")
             case .server(let message): message
             }
         }
@@ -60,7 +70,7 @@ final class ShareTransfer: Sendable {
     private static let maximumChunkedNameAttempts = 3
     private static let chunkedUploadThreshold = 100 * 1024 * 1024
     private static let chunkSize = 10 * 1024 * 1024
-    private static let chunkCleanupTimeout: TimeInterval = 5
+    private static let cleanupTimeout: TimeInterval = 5
     private static let createFilePermission: Character = "C"
 
     private let kit: NextcloudKit
@@ -168,22 +178,29 @@ final class ShareTransfer: Sendable {
         var remainingChunkedAttempts = Self.maximumChunkedNameAttempts
         for attempt in 1...Self.maximumNameAttempts {
             let candidate = Self.candidateName(for: fileName, attempt: attempt)
+            var result: UploadResult?
             if usesChunks {
                 guard !occupiedNames.contains(candidate) else { continue }
                 guard remainingChunkedAttempts > 0 else { break }
                 remainingChunkedAttempts -= 1
                 do {
-                    guard try await uploadInChunks(file, named: candidate, to: destination, progress: progress) else { continue }
+                    result = try await uploadInChunks(file, named: candidate, to: destination, progress: progress)
                 } catch let error as NKError where error.kind == .localStorageFull {
                     usesChunks = false
                 }
             }
             if !usesChunks {
                 let url = destination.appending(component: candidate)
-                guard try await uploadWithPUT(file, to: url, progress: progress) else { continue }
+                result = try await uploadWithPUT(file, to: url, progress: progress)
             }
+            guard case .created(let ocId)? = result else { continue }
             progress(1)
-            return ShareUploadedFile(fileName: candidate, pathComponents: folder.pathComponents + [candidate], transferID: transferID)
+            return ShareUploadedFile(
+                fileName: candidate,
+                pathComponents: folder.pathComponents + [candidate],
+                transferID: transferID,
+                ocId: ocId
+            )
         }
 
         throw TransferError.namesInUse
@@ -193,7 +210,7 @@ final class ShareTransfer: Sendable {
         _ file: URL,
         to destination: URL,
         progress: @escaping @Sendable (Double) -> Void
-    ) async throws -> Bool {
+    ) async throws -> UploadResult {
         let result = try await request { cancellation in
             await kit.uploadAsync(
                 serverUrlFileName: destination,
@@ -205,11 +222,11 @@ final class ShareTransfer: Sendable {
             )
         }
         if result.error == .success {
-            return true
+            return .created(ocId: result.response?.response?.value(forHTTPHeaderField: "OC-FileID"))
         }
         try Task.checkCancellation()
         if result.response?.response?.statusCode == 412 {
-            return false
+            return .collision
         }
         throw TransferError.server(result.error.errorDescription)
     }
@@ -219,7 +236,7 @@ final class ShareTransfer: Sendable {
         named candidate: String,
         to destination: URL,
         progress: @escaping @Sendable (Double) -> Void
-    ) async throws -> Bool {
+    ) async throws -> UploadResult {
         try Task.checkCancellation()
         let chunkID = UUID().uuidString
         let chunks = FileManager.default.temporaryDirectory.appending(component: chunkID, directoryHint: .isDirectory)
@@ -227,7 +244,7 @@ final class ShareTransfer: Sendable {
         defer { try? FileManager.default.removeItem(at: chunks) }
 
         do {
-            _ = try await kit.uploadChunkAsync(
+            let result = try await kit.uploadChunkAsync(
                 directory: file.deletingLastPathComponent().path,
                 fileChunksOutputDirectory: chunks.path,
                 fileName: file.lastPathComponent,
@@ -242,20 +259,22 @@ final class ShareTransfer: Sendable {
                 overwrite: false,
                 uploadProgressHandler: { _, _, fraction in progress(fraction) }
             )
-            return true
+            // shortcut: NextcloudKit only sets urlBase on PROPFIND readback. Use explicit provenance when the SDK exposes it.
+            let ocId = result.file.flatMap { $0.urlBase.isEmpty ? $0.ocId : nil }
+            return .created(ocId: ocId)
         } catch {
             let chunkFolder = chunkUploadsPath + "/" + chunkID
             await Task {
                 _ = await kit.deleteFileOrFolderAsync(
                     serverUrlFileName: chunkFolder,
                     account: account,
-                    options: NKRequestOptions(timeout: Self.chunkCleanupTimeout)
+                    options: NKRequestOptions(timeout: Self.cleanupTimeout)
                 )
             }.value
             try Task.checkCancellation()
             guard let error = error as? NKError else { throw error }
             if error.errorCode == 412 {
-                return false
+                return .collision
             }
             if error.kind == .localStorageFull {
                 throw error
@@ -265,16 +284,21 @@ final class ShareTransfer: Sendable {
     }
 
     func createLink(for file: ShareUploadedFile) async throws -> URL {
-        guard canCreateLink, file.transferID == transferID else {
+        guard canCreateLink, file.transferID == transferID, let ocId = file.ocId, !ocId.isEmpty else {
             throw TransferError.linkUnavailable
         }
 
-        return try await request { cancellation in
+        let fileID = try await verifiedFileID(for: file, ocId: ocId)
+        let marker = UUID().uuidString
+        let password = UUID().uuidString + "Aa1!"
+        let share: NKShare = try await request { cancellation in
             try await withCheckedThrowingContinuation { continuation in
                 kit.createShare(
                     path: "/" + file.pathComponents.joined(separator: "/"),
                     shareType: NKShare.ShareType.publicLink.rawValue,
                     shareWith: nil,
+                    note: marker,
+                    password: password,
                     account: account,
                     taskHandler: cancellation.register
                 ) { _, share, _, error in
@@ -282,18 +306,96 @@ final class ShareTransfer: Sendable {
                         continuation.resume(throwing: TransferError.server(error.errorDescription))
                         return
                     }
-                    guard let link = share?.url,
-                          let url = URL(string: link),
-                          let scheme = url.scheme?.lowercased(),
-                          scheme == "https" || scheme == "http",
-                          url.host != nil
-                    else {
+                    guard let share else {
                         continuation.resume(throwing: TransferError.invalidLink)
                         return
                     }
-                    continuation.resume(returning: url)
+                    continuation.resume(returning: share)
                 }
             }
+        }
+
+        // A server may return an existing share instead of creating one.
+        guard share.idShare > 0, share.note == marker else {
+            throw TransferError.invalidLink
+        }
+
+        do {
+            try Task.checkCancellation()
+            guard share.fileSource == fileID else { throw TransferError.uploadedFileChanged }
+            guard !share.password.isEmpty,
+                  let url = URL(string: share.url),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http",
+                  url.host != nil else {
+                throw TransferError.invalidLink
+            }
+
+            try await makeLinkPublic(shareID: share.idShare, fileID: fileID)
+            try Task.checkCancellation()
+            return url
+        } catch {
+            let cleanup = await Task {
+                await kit.deleteShareAsync(
+                    idShare: share.idShare,
+                    account: account,
+                    options: NKRequestOptions(timeout: Self.cleanupTimeout)
+                )
+            }.value
+            if cleanup.error != .success {
+                throw TransferError.linkCleanupFailed
+            }
+            throw error
+        }
+    }
+
+    private func verifiedFileID(for file: ShareUploadedFile, ocId: String) async throws -> Int {
+        let url = file.pathComponents.reduce(davRoot) { $0.appending(component: $1) }
+        let result = try await request { cancellation in
+            await kit.readFileOrFolderAsync(
+                serverUrlFileName: url.absoluteString.removingPercentEncoding ?? url.absoluteString,
+                depth: "0",
+                account: account,
+                options: NKRequestOptions(createProperties: [.resourcetype, .id, .fileid]),
+                taskHandler: cancellation.register
+            )
+        }
+        try Task.checkCancellation()
+        guard result.error == .success,
+              let files = result.files,
+              files.count == 1,
+              let item = files.first,
+              !item.directory,
+              item.ocId.utf8.elementsEqual(ocId.utf8),
+              let fileID = Int(item.fileId),
+              fileID > 0 else {
+            throw TransferError.uploadedFileChanged
+        }
+        return fileID
+    }
+
+    private func makeLinkPublic(shareID: Int, fileID: Int) async throws {
+        let result = try await request { cancellation in
+            // Send only password and note so the server's default expiration and permissions survive.
+            await kit.generalWithEndpointAsync(
+                "ocs/v2.php/apps/files_sharing/api/v1/shares/\(shareID)?password=&note=",
+                account: account,
+                method: "PUT",
+                taskHandler: cancellation.register
+            )
+        }
+        try Task.checkCancellation()
+        guard result.error == .success,
+              let data = result.responseData?.data,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ocs = root["ocs"] as? [String: Any],
+              let meta = ocs["meta"] as? [String: Any],
+              meta["statuscode"] as? Int == 200,
+              let share = ocs["data"] as? [String: Any],
+              share["file_source"] as? Int == fileID,
+              share["password"] is NSNull || share["password"] as? String == "",
+              share["note"] as? String == "" else {
+            throw TransferError.invalidLink
         }
     }
 
