@@ -71,11 +71,24 @@ actor SignedFileCache {
             return false
         }
 
+        // Stage the copy beside the destination and replace the target only after staging
+        // succeeded: a failed copy must leave the existing target in place to sign.
+        let staged = directory.appendingPathComponent(".staged-\(key)")
+        try? FileManager.default.removeItem(at: staged)
+        try cloneOrCopy(entry, to: staged)
+
         if FileManager.default.fileExists(atPath: location.path) {
             try FileManager.default.removeItem(at: location)
         }
 
-        try cloneOrCopy(entry, to: location)
+        do {
+            try FileManager.default.moveItem(at: staged, to: location)
+        } catch {
+            // The cache and the image can live on different volumes.
+            try FileManager.default.copyItem(at: staged, to: location)
+            try? FileManager.default.removeItem(at: staged)
+        }
+
         usedKeys.insert(key)
 
         return true

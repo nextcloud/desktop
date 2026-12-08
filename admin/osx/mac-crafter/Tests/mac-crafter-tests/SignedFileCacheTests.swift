@@ -221,6 +221,34 @@ struct SignedFileCacheTests {
     }
 
     @Test
+    func restoreLeavesTargetIntactWhenCopyFails() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cacheDirectory = root.appendingPathComponent("cache")
+        let cache = SignedFileCache(directory: cacheDirectory)
+
+        let target = try makeItem("lib.dylib", contents: "original", in: root)
+        let key = "broken-entry"
+
+        // A cache entry that cannot be copied: the cache directory is read-only, so staging
+        // the copy beside the destination fails.
+        try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        try "cached".write(to: cacheDirectory.appendingPathComponent(key), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: cacheDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cacheDirectory.path) }
+
+        var threw = false
+
+        do {
+            _ = try await cache.restore(key: key, to: target)
+        } catch {
+            threw = true
+        }
+
+        #expect(threw)
+        #expect(try String(contentsOf: target, encoding: .utf8) == "original")
+    }
+
+    @Test
     func cacheKeyOfSymlinkDependsOnLinkTargetNotFileContent() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let target = try makeItem("lib.35.0.50.dylib", contents: "binary", in: root)
