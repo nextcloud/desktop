@@ -117,15 +117,17 @@ struct AccountSetupCredentialTests {
             let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
             #expect(livePassword == account.password)
 
-            let (finderResults, finishFinderRequest) = AsyncStream<NSError?>.makeStream()
-            _ = provider.item(for: .rootContainer, request: NSFileProviderRequest()) { _, error in
-                finishFinderRequest.yield(error as NSError?)
+            let (finderResults, finishFinderRequest) = AsyncStream<(identifier: NSFileProviderItemIdentifier?, error: Error?)>.makeStream()
+            _ = provider.item(for: .rootContainer, request: NSFileProviderRequest()) { item, error in
+                finishFinderRequest.yield((item?.itemIdentifier, error))
                 finishFinderRequest.finish()
             }
-            _ = try #require(try await nextTestValue(from: finderResults))
+            let finderResult = try #require(try await nextTestValue(from: finderResults))
+            #expect(finderResult.identifier == .rootContainer)
+            #expect(finderResult.error == nil)
             let finderRequests = finderAuthorizations.withLock { $0 }
-            let transmittedReplacementCredentials = finderRequests.contains("Basic " + encodedCredentials)
-            #expect(transmittedReplacementCredentials == false)
+            let workingCredentials = Data((account.username + ":" + account.password).utf8).base64EncodedString()
+            #expect(finderRequests == ["Basic " + workingCredentials])
         }
 
         let setupError = try #require(try await nextTestValue(from: setupResults))
