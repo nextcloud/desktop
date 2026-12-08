@@ -61,6 +61,8 @@ import OSLog
     /// NextcloudKit instance used by this file provider extension object.
     ///
     let ncKit: NextcloudKit
+    private let databaseDirectory: URL?
+    private let makeDAVValidationSession: (NextcloudKit, Account, String) -> String
     var thumbnailFetcher = NextcloudFileProviderKit.fetchThumbnails
 
     var ncAccount: Account?
@@ -116,7 +118,14 @@ import OSLog
         self.init(domain: domain, ncKit: .shared)
     }
 
-    init(domain: NSFileProviderDomain, ncKit: NextcloudKit) {
+    init(
+        domain: NSFileProviderDomain,
+        ncKit: NextcloudKit,
+        databaseDirectory: URL? = nil,
+        makeDAVValidationSession: @escaping (NextcloudKit, Account, String) -> String = {
+            $0.makeDAVValidationSession(account: $1, userAgent: $2)
+        }
+    ) {
         self.domain = domain
         let manager = NSFileProviderManager(for: domain)
         self.manager = manager
@@ -135,6 +144,8 @@ import OSLog
 
         // Set up NextcloudKit.
         self.ncKit = ncKit
+        self.databaseDirectory = databaseDirectory
+        self.makeDAVValidationSession = makeDAVValidationSession
         _ = Self.nextcloudKitLoggingConfiguration
         logger.info("NextcloudKit logging configured.", [.url: NKLogFileManager.shared.currentLogFileURL()])
         keychain = Keychain(domain: domain, log: log)
@@ -917,39 +928,29 @@ import OSLog
     }
 
     ///
-    /// Store the account for later access, unless ``removeAccount()`` superseded the setup started at `generation`.
+    /// Store and publish the authenticated account, unless ``removeAccount()`` superseded its setup.
     ///
-    func storeAccount(_ account: Account, generation: Int) -> Bool {
+    func publishAccount(_ account: Account, generation: Int, userAgent: String) -> FileProviderErrorCode? {
         setupLock.lock()
         defer { setupLock.unlock() }
 
         guard generation == setupGeneration else {
-            return false
+            logger.info("Not publishing the authenticated account because it was removed meanwhile.")
+            return .missingAccountInformation
+        }
+
+        guard keychain.savePassword(account.password, for: account.username) else {
+            return .credentialStorageUnavailable
         }
 
         config.serverUrl = account.serverUrl
         config.user = account.username
         config.userId = account.id
-        keychain.savePassword(account.password, for: account.username)
-
-        return true
-    }
-
-    ///
-    /// Publish the authenticated account, unless ``removeAccount()`` superseded the setup started at `generation`.
-    ///
-    func publishAccount(_ account: Account, generation: Int) -> Bool {
-        setupLock.lock()
-        defer { setupLock.unlock() }
-
-        guard generation == setupGeneration else {
-            return false
-        }
-
         createUploadJournalCleanup.setDatabase(nil)
+        ncKit.appendSession(account: account, userAgent: userAgent)
         ncAccount = account
 
-        return true
+        return nil
     }
 
     ///
@@ -982,14 +983,14 @@ import OSLog
         userAgent: String,
         completionHandler: (@Sendable (NSError?) -> Void)?
     ) async {
-        // Store account information independently from the main app for later access.
-        guard storeAccount(account, generation: generation) else {
+        guard setupLock.withLock({ generation == setupGeneration }) else {
             logger.info("Cancelling domain account setup because the account was removed meanwhile.")
             completionHandler?(NSError(.missingAccountInformation))
             return
         }
 
-        ncKit.appendSession(account: account, userAgent: userAgent)
+        let sessionKey = makeDAVValidationSession(ncKit, account, userAgent)
+        defer { ncKit.removeDAVValidationSession(sessionKey) }
 
         var authAttemptState = AuthenticationAttemptResultState.connectionError // default
 
@@ -997,7 +998,11 @@ import OSLog
         let options = NKRequestOptions(checkInterceptor: false)
 
         for authTimeout in AuthenticationTimeouts {
-            authAttemptState = await ncKit.tryAuthenticationAttempt(account: account, options: options)
+            authAttemptState = await ncKit.tryAuthenticationAttempt(
+                account: account,
+                sessionKey: sessionKey,
+                options: options
+            )
 
             guard authAttemptState == .connectionError else {
                 break
@@ -1028,6 +1033,7 @@ import OSLog
         do {
             databaseManager = try FilesDatabaseManager(
                 account: account,
+                databaseDirectory: databaseDirectory,
                 fileProviderDomainIdentifier: domain.identifier,
                 log: log
             )
@@ -1039,9 +1045,8 @@ import OSLog
         }
 
         await MainActor.run {
-            guard publishAccount(account, generation: generation) else {
-                logger.info("Not publishing the authenticated account because it was removed meanwhile.")
-                completionHandler?(NSError(.missingAccountInformation))
+            if let error = publishAccount(account, generation: generation, userAgent: userAgent) {
+                completionHandler?(NSError(error))
                 return
             }
 
@@ -1060,7 +1065,7 @@ import OSLog
                 }
             }
 
-            ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier!)
+            ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier)
             signalAccountReady()
             completionHandler?(nil)
             signalEnumeratorAfterAccountSetup()

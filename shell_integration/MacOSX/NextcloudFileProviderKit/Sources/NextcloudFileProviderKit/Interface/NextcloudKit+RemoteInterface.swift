@@ -442,20 +442,42 @@ extension NextcloudKit: RemoteInterface {
         options _: NKRequestOptions = .init(),
         taskHandler _: @escaping (_ task: URLSessionTask) -> Void = { _ in }
     ) async -> AuthenticationAttemptResultState {
-        // Test by trying to fetch user profile
-        let (_, _, _, error) =
-            await enumerate(remotePath: account.davFilesUrl + "/", depth: .target, account: account)
+        await tryAuthenticationAttempt(account: account, sessionKey: account.ncKitAccount)
+    }
 
-        if error != .success {
+    func tryAuthenticationAttempt(
+        account: Account,
+        sessionKey: String,
+        options: NKRequestOptions = .init()
+    ) async -> AuthenticationAttemptResultState {
+        let (_, files, response, error) = await readFileOrFolderAsync(
+            serverUrlFileName: account.davFilesUrl + "/",
+            depth: EnumerateDepth.target.rawValue,
+            account: sessionKey,
+            options: options
+        )
+
+        guard error == .success else {
             nkLog(error: "Error in auth check: \(error.errorDescription)")
+            return error.isCouldntConnectError ? .connectionError : .authenticationError
         }
 
-        if error == .success {
-            return .success
-        } else if error.isCouldntConnectError {
-            return .connectionError
-        } else {
+        let multiStatusCode = 207
+        guard response?.response?.statusCode == multiStatusCode,
+              files?.count == 1,
+              let root = files?.first,
+              root.directory
+        else {
             return .authenticationError
         }
+
+        // NextcloudKit puts the full URL in serverUrl when it recognizes the files root.
+        let rootURL = if root.fileName == nkCommonInstance.rootFileName, root.serverUrl.hasSuffix(root.path + account.id) {
+            root.serverUrl
+        } else {
+            root.serverUrl + "/" + root.fileName
+        }
+        let expectedRoots = account.davResponseForms(of: account.davFilesUrl)
+        return expectedRoots.contains { $0.utf8.elementsEqual(rootURL.utf8) } ? .success : .authenticationError
     }
 }

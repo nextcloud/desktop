@@ -153,14 +153,33 @@ final class KeychainLoginKeychainTests: Sendable {
         }
 
         // A setup queued or authenticating before the removal neither stores nor publishes its account.
-        #expect(ext.storeAccount(setupAccount, generation: staleGeneration) == false)
-        #expect(ext.publishAccount(setupAccount, generation: staleGeneration) == false)
+        let staleError = ext.publishAccount(setupAccount, generation: staleGeneration, userAgent: "FileProvider-test")
+        #expect(staleError == .missingAccountInformation)
         #expect(LoginKeychainFixture.count(service: service) == 0)
         #expect(ext.ncAccount == nil)
 
         // A setup started afterwards works as usual.
-        #expect(ext.storeAccount(setupAccount, generation: ext.setupGeneration))
+        #expect(ext.publishAccount(setupAccount, generation: ext.setupGeneration, userAgent: "FileProvider-test") == nil)
         #expect(LoginKeychainFixture.password(service: service, account: account) == "x")
+        #expect(ext.ncAccount == setupAccount)
+    }
+
+    @Test func failedKeychainWritePreservesThePublishedAccount() throws {
+        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
+        let ext = FileProviderExtension(domain: domain)
+        defer { UserDefaults.standard.removeObject(forKey: service) }
+        let original = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "x")
+        try #require(ext.publishAccount(original, generation: ext.setupGeneration, userAgent: "FileProvider-test") == nil)
+
+        let replacement = Account(user: renamedAccount, id: renamedAccount, serverUrl: "https://new.mock.nc.com", password: "")
+        let error = ext.publishAccount(replacement, generation: ext.setupGeneration, userAgent: "FileProvider-test")
+
+        #expect(error == .credentialStorageUnavailable)
+        #expect(ext.ncAccount == original)
+        #expect(ext.config.serverUrl == original.serverUrl)
+        #expect(ext.config.user == original.username)
+        #expect(ext.config.userId == original.id)
+        #expect(ext.keychain.getPassword(for: account) == original.password)
     }
 
     @Test func deletePasswordRequestRepliesAfterDeletion() throws {

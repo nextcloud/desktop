@@ -25,6 +25,27 @@ struct RemoteInterfaceExtensionTests {
         return (session, task, completion)
     }
 
+    private func makeMockKit(account: Account, sessionKey: String) -> NextcloudKit {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let kit = NextcloudKit()
+        kit.nkCommonInstance.nksessions.append(NKSession(
+            nkCommonInstance: kit.nkCommonInstance,
+            urlBase: account.serverUrl,
+            user: account.username,
+            userId: account.id,
+            password: account.password,
+            account: sessionKey,
+            userAgent: "RemoteInterfaceTests",
+            groupIdentifier: "",
+            httpMaximumConnectionsPerHost: 1,
+            httpMaximumConnectionsPerHostInDownload: 1,
+            httpMaximumConnectionsPerHostInUpload: 1,
+            sessionDataOverride: Alamofire.Session(configuration: configuration)
+        ))
+        return kit
+    }
+
     /// Each test instance uses its own key in the shared capabilities cache.
     let testAccount = Account(
         user: "a1",
@@ -33,6 +54,80 @@ struct RemoteInterfaceExtensionTests {
         password: "pass"
     )
     let otherAccount = Account(user: "a2", id: "2", serverUrl: "example.com", password: "word")
+
+    @Test(arguments: [
+        (207, "/.instance/previous/../cloud/remote.php/dav/files/test%20user/", true),
+        (207, "/.instance/cloud/remote.php/dav/files/test%20user", true),
+        (207, "/.instance/cloud/remote.php/dav/files/test%20user/.__NC_ROOT__/", false),
+        (207, nil, false),
+        (200, nil, false),
+        (401, nil, false)
+    ] as [(Int, String?, Bool)])
+    func authenticationRequiresDAVFilesRoot(
+        statusCode: Int,
+        href: String?,
+        authenticates: Bool
+    ) async throws {
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(
+            user: "login",
+            id: "test user",
+            serverUrl: "https://\(host)/.instance/previous/../cloud",
+            password: "test"
+        )
+        let requestURL = try #require(URL(string: account.davFilesUrl + "/"))
+        let sessionKey = UUID().uuidString
+        let kit = makeMockKit(account: account, sessionKey: sessionKey)
+        defer {
+            kit.removeDAVValidationSession(sessionKey)
+            MockHTTPURLProtocol.removeHandlers(forHost: host)
+        }
+
+        let body: String
+        let contentType: String
+        if statusCode == 207 {
+            let resource = href.map { href in
+                """
+                <x:response>
+                  <x:href>\(href)</x:href>
+                  <x:propstat>
+                    <x:prop><x:resourcetype><x:collection/></x:resourcetype></x:prop>
+                    <x:status>HTTP/1.1 200 OK</x:status>
+                  </x:propstat>
+                </x:response>
+                """
+            } ?? ""
+            body = #"<x:multistatus xmlns:x="DAV:">"# + resource + "</x:multistatus>"
+            contentType = "application/xml"
+        } else {
+            body = "<html><body>Please sign in</body></html>"
+            contentType = "text/html"
+        }
+
+        await confirmation("Depth-zero request for the account's files root") { requested in
+            MockHTTPURLProtocol.setHandlers(
+                forHost: host,
+                start: { http in
+                    requested()
+                    #expect(http.request.httpMethod == "PROPFIND")
+                    #expect(http.request.value(forHTTPHeaderField: "Depth") == "0")
+                    #expect(http.request.url?.path(percentEncoded: true) == requestURL.path(percentEncoded: true))
+                    http.respond(
+                        status: statusCode,
+                        headers: ["Content-Type": contentType],
+                        body: Data(body.utf8)
+                    )
+                },
+                stop: { _ in }
+            )
+            let result = await kit.tryAuthenticationAttempt(
+                account: account,
+                sessionKey: sessionKey,
+                options: .init(checkInterceptor: false)
+            )
+            #expect(result == (authenticates ? .success : .authenticationError))
+        }
+    }
 
     @Test(arguments: [false, true], [false, true])
     func uploadDestinationChecksDAVResponsePath(inSubfolder: Bool, differentResponseName: Bool) async throws {
@@ -62,28 +157,11 @@ struct RemoteInterfaceExtensionTests {
           </d:propstat></d:response>
         </d:multistatus>
         """
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockHTTPURLProtocol.self]
-        let session = Alamofire.Session(configuration: configuration)
-        let kit = NextcloudKit()
-        kit.nkCommonInstance.nksessions.append(NKSession(
-            nkCommonInstance: kit.nkCommonInstance,
-            urlBase: account.serverUrl,
-            user: account.username,
-            userId: account.id,
-            password: account.password,
-            account: account.ncKitAccount,
-            userAgent: "RemoteInterfaceTests",
-            groupIdentifier: "",
-            httpMaximumConnectionsPerHost: 1,
-            httpMaximumConnectionsPerHostInDownload: 1,
-            httpMaximumConnectionsPerHostInUpload: 1,
-            sessionDataOverride: session
-        ))
+        let kit = makeMockKit(account: account, sessionKey: account.ncKitAccount)
         let requestHost = try #require(requestURL.host)
         let hosts = Set([requestHost, normalizedHost])
         defer {
-            session.session.invalidateAndCancel()
+            kit.removeDAVValidationSession(account.ncKitAccount)
             hosts.forEach { MockHTTPURLProtocol.removeHandlers(forHost: $0) }
         }
         try await confirmation("Depth-zero lookup") { requested in
