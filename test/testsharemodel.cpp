@@ -9,13 +9,13 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QFlags>
+#include <QNetworkAccessManager>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimeZone>
 #include <QUrlQuery>
-
-#include <algorithm>
 
 #include "libsync/theme.h"
 #include "sharetestutils.h"
@@ -170,19 +170,14 @@ private Q_SLOTS:
             qInstallMessageHandler(previousHandler);
         });
 
+        auto requestId = QString{};
         ShareManager manager{helper.account};
+        const auto captureRequestId = [&requestId](const QNetworkReply *reply) {
+            requestId = QString::fromLatin1(reply->request().rawHeader("X-Request-ID"_ba));
+        };
+        connect(helper.account->networkAccessManager(), &QNetworkAccessManager::finished, &manager, captureRequestId);
         QSignalSpy sharesFetched{&manager, &ShareManager::sharesFetched};
         manager.fetchShares(QString::fromLatin1(helper.testFileName));
-
-        const auto requestEntry = std::ranges::find_if(std::as_const(messages), [](const auto &entry) {
-            return entry.first == "sync.httplogger"_ba;
-        });
-        QVERIFY(requestEntry != messages.cend());
-        const auto requestTrace = requestEntry->second;
-        const auto requestSuffix = u": Request: GET\""_s;
-        QVERIFY(requestTrace.endsWith(requestSuffix));
-        const auto requestPrefix = requestTrace.chopped(requestSuffix.size());
-        QVERIFY(requestPrefix.size() > 1);
 
         QVERIFY(sharesFetched.wait());
         const auto shares = sharesFetched.constFirst().constFirst().value<QList<SharePtr>>();
@@ -191,18 +186,21 @@ private Q_SLOTS:
         QVERIFY(linkShare);
         QCOMPARE(linkShare->getNote(), share.shareNote);
 
-        auto traceLines = QStringList{};
+        QVERIFY(!requestId.isEmpty());
+        const auto accountHost = helper.account->url().host();
+        auto httpTrace = QStringList{};
         for (const auto &[category, message] : messages) {
             QVERIFY(!message.contains(share.shareNote));
-            if (category == "sync.httplogger"_ba && message.startsWith(requestPrefix)) {
-                traceLines.append(message);
+            QVERIFY(!message.contains(share.shareToken));
+            if (category != "sync.httplogger"_ba) {
+                continue;
             }
+
+            QVERIFY(!message.contains(accountHost));
+            QVERIFY(!message.contains(QLatin1StringView{helper.testFileName}));
+            httpTrace.append(message);
         }
-        const auto expectedTrace = QStringList{
-            requestTrace,
-            requestPrefix + u": Response: GET 200\""_s,
-        };
-        QCOMPARE(traceLines, expectedTrace);
+        QVERIFY(hasCorrelatedHttpTrace(httpTrace, requestId, u"GET", 200));
     }
 
     void testFetchSharesFailedError()
@@ -1055,8 +1053,15 @@ private Q_SLOTS:
             const auto signalArguments = serverError.constFirst();
             QCOMPARE(signalArguments, shareError.constFirst());
             QCOMPARE(signalArguments.at(0).toInt(), 404);
-            QVERIFY(!signalArguments.at(1).toString().isEmpty());
-            QCOMPARE(warnings, QStringList{u"Share reported an error: 404"_s});
+            const auto errorMessage = signalArguments.at(1).toString().trimmed();
+            QVERIFY(!errorMessage.isEmpty());
+            const auto statusCode = QRegularExpression{uR"(\b404\b)"_s};
+            auto sawStatus = false;
+            for (const auto &warning : warnings) {
+                QVERIFY(!warning.contains(errorMessage));
+                sawStatus |= warning.contains(statusCode);
+            }
+            QVERIFY(sawStatus);
         }
 
         // Specific signal for password set error

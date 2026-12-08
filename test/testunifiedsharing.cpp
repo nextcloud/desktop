@@ -6,6 +6,7 @@
 #include <QMetaMethod>
 #include <QNetworkProxy>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -476,7 +477,7 @@ class TestUnifiedSharing : public QObject
                         "message": "OK"
                     },
                     "data": {
-                        "id": "share-1"
+                        "id": "fixture-share-result"
                     }
                 }
             })json"}
@@ -485,6 +486,7 @@ class TestUnifiedSharing : public QObject
             return new FakePayloadReply{operation, request, response, this};
         });
 
+        const auto secretMarker = "fixture-share-secret"_L1;
         const auto account = fakeFolder.account();
         auto share = Share::fromJson(QJsonDocument::fromJson(R"json({"ocs":{"data":{"id":"share-1"}}})json"), fakeFolder.account());
 
@@ -508,12 +510,11 @@ class TestUnifiedSharing : public QObject
 
             QVERIFY(!requestId.isEmpty());
             const auto traceId = QString::fromUtf8(requestId);
-            const auto verb = QString::fromUtf8(expectedVerb);
-            const auto expectedTrace = QStringList{
-                u"\"%1: Request: %2\""_s.arg(traceId, verb),
-                u"\"%1: Response: %2 200\""_s.arg(traceId, verb),
-            };
-            QCOMPARE(traceLines, expectedTrace);
+            for (const auto &line : traceLines) {
+                QVERIFY(!line.contains("fixture-"_L1));
+                QVERIFY(!line.contains(expectedPath));
+            }
+            QVERIFY(hasCorrelatedHttpTrace(traceLines, traceId, QString::fromUtf8(expectedVerb), 200));
         };
 
         verifyRequest(new SearchRecipientsJob{account, "ali"_L1, 10, 20, {"user-class"_L1, "group-class"_L1}, "share-1"_L1},
@@ -550,11 +551,11 @@ class TestUnifiedSharing : public QObject
                       "DELETE",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1/recipient",
                       {{"class"_L1, "recipient-class"_L1}, {"value"_L1, "alice"_L1}, {"instance"_L1, "https%3A%2F%2Fexample.com"_L1}});
-        verifyRequest(new SetRecipientSecretJob{account, share->id(), "recipient-class"_L1, "alice"_L1, "secret"_L1, "https://example.com"_L1},
+        verifyRequest(new SetRecipientSecretJob{account, share->id(), "recipient-class"_L1, "alice"_L1, secretMarker, "https://example.com"_L1},
                       "PUT",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1/recipient/secret",
                       {},
-                      {{"class"_L1, "recipient-class"_L1}, {"value"_L1, "alice"_L1}, {"secret"_L1, "secret"_L1}, {"instance"_L1, "https://example.com"_L1}});
+                      {{"class"_L1, "recipient-class"_L1}, {"value"_L1, "alice"_L1}, {"secret"_L1, secretMarker}, {"instance"_L1, "https://example.com"_L1}});
         verifyRequest(new SetPropertyJob{account, share->id(), "property-class"_L1, std::nullopt},
                       "PUT",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1/property",
@@ -586,11 +587,11 @@ class TestUnifiedSharing : public QObject
                       {},
                       {{"permissionPresetClass"_L1, "preset-class"_L1}});
         verifyRequest(new DeleteShareJob{account, "share-1"_L1}, "DELETE", "/ocs/v2.php/apps/sharing/api/v1/share/share-1");
-        verifyRequest(new GetShareJob{account, "share-1"_L1, "secret"_L1, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}},
+        verifyRequest(new GetShareJob{account, "share-1"_L1, secretMarker, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}},
                       "POST",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1",
                       {},
-                      {{"secret"_L1, "secret"_L1}, {"arguments"_L1, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}}});
+                      {{"secret"_L1, secretMarker}, {"arguments"_L1, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}}});
         verifyRequest(
             new GetSharesJob{account, "source-class"_L1, "42"_L1, "share-0"_L1, 50},
             "GET",
@@ -2350,22 +2351,30 @@ class TestUnifiedSharing : public QObject
         }
 
         const auto traceId = QString::fromLatin1(requestId);
-        const auto logged = [&](QByteArrayView category, QStringView text) {
-            const auto matches = [&](const auto &entry) {
-                return entry.first == category && entry.second.contains(traceId) && entry.second.contains(text);
-            };
-            return std::ranges::any_of(messages, matches);
+        const auto status = QRegularExpression{uR"(\b%1\b)"_s.arg(httpStatus)};
+        const auto hasStatus = [&](QString metadata) {
+            metadata.remove(traceId);
+            return metadata.contains(status);
         };
-        for (const auto &entry : messages) {
-            QVERIFY2(!entry.second.contains("fixture-"_L1), qPrintable(entry.second));
+        const auto logged = [&](QByteArrayView category, bool requireStatus = false) {
+            return std::ranges::any_of(messages, [&](const auto &entry) {
+                return entry.first == category && entry.second.contains(traceId) && (!requireStatus || hasStatus(entry.second));
+            });
+        };
+
+        auto httpTrace = QStringList{};
+        for (const auto &[category, message] : messages) {
+            QVERIFY2(!message.contains("fixture-"_L1), qPrintable(message));
+            if (category == "sync.httplogger"_ba) {
+                httpTrace.append(message);
+            }
         }
-        QVERIFY(logged("nextcloud.sync.accessmanager", u"Request has been sent"));
-        QVERIFY(logged("sync.httplogger", u"Request: GET"));
-        QVERIFY(logged("sync.httplogger", u"Response: GET %1"_s.arg(httpStatus)));
-        QVERIFY(logged("nextcloud.sync.networkjob", u"created for"));
+        QVERIFY(hasCorrelatedHttpTrace(httpTrace, traceId, u"GET", httpStatus));
+        QVERIFY(logged("nextcloud.sync.accessmanager"));
+        QVERIFY(logged("nextcloud.sync.networkjob"));
         if (httpStatus != 200) {
-            QVERIFY(logged("nextcloud.sync.networkjob", QString::number(httpStatus)));
-            QVERIFY(logged("nextcloud.gui.sharing.ocs", u"unexpected status code"));
+            QVERIFY(logged("nextcloud.sync.networkjob", true));
+            QVERIFY(logged("nextcloud.gui.sharing.ocs", true));
         }
     }
 
