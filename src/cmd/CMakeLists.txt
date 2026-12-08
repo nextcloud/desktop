@@ -37,6 +37,7 @@ if(NOT BUILD_LIBRARIES_ONLY)
   set_target_properties(nextcloudcmd PROPERTIES RUNTIME_OUTPUT_NAME "${APPLICATION_EXECUTABLE}cmd")
 
   target_link_libraries(nextcloudcmd cmdCore)
+  nextcloud_add_windows_version_resource(nextcloudcmd VFT_APP)
 
   target_compile_definitions(nextcloudcmd PRIVATE QT_NO_KEYWORDS)
 
