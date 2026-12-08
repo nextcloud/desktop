@@ -17,6 +17,8 @@ public enum Status: Int {
     case inUpload = 2
     case uploading = 3
     case uploadError = 4
+    case uploadAwaitingReconciliation = 5
+    case uploadConflictCopy = 6
 }
 
 ///
@@ -125,8 +127,7 @@ public extension ItemMetadata {
     }
 
     var isDownloadUpload: Bool {
-        status == Status.inDownload.rawValue || status == Status.downloading.rawValue
-            || status == Status.inUpload.rawValue || status == Status.uploading.rawValue
+        isDownload || isUpload
     }
 
     var isDownload: Bool {
@@ -134,11 +135,53 @@ public extension ItemMetadata {
     }
 
     var isUpload: Bool {
-        status == Status.inUpload.rawValue || status == Status.uploading.rawValue
+        status == Status.inUpload.rawValue
+            || status == Status.uploading.rawValue
+            || (isPendingConflictCopy && session?.isEmpty == false)
+    }
+
+    internal var isPendingConflictCopy: Bool {
+        status == Status.uploadConflictCopy.rawValue
+    }
+
+    internal var allowsRemoteActions: Bool {
+        !deleted && !isPendingConflictCopy
     }
 
     internal var hasPendingUpload: Bool {
-        !deleted && (isUpload || (!uploaded && status == Status.uploadError.rawValue))
+        !deleted && (isUpload || (!uploaded && hasUploadError))
+    }
+
+    /// A listing can refresh the server version while a rejected edit still needs reconciliation.
+    internal var retainsLocalUpload: Bool {
+        hasPendingUpload || (!deleted && status == Status.uploadError.rawValue)
+    }
+
+    internal var requiresSourceVerificationForMutation: Bool {
+        retainsLocalUpload || uploadRecovery != nil
+    }
+
+    internal var hasUploadError: Bool {
+        status == Status.uploadError.rawValue
+            || status == Status.uploadAwaitingReconciliation.rawValue
+            || (isPendingConflictCopy && !isUpload)
+    }
+
+    var awaitsUploadVerification: Bool {
+        isPendingConflictCopy && uploadRecovery?.conflictCopyReceipt != nil
+    }
+
+    var requiresExplicitConflictCopyRecovery: Bool {
+        guard isPendingConflictCopy, let receipt = uploadRecovery?.conflictCopyReceipt else { return false }
+        return receipt.digest == nil
+    }
+
+    var acceptedUploadDigest: String? {
+        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt?.digest : nil
+    }
+
+    internal var uploadRecovery: UploadRecovery? {
+        UploadRecovery(session: session)
     }
 
     var isTrashed: Bool {
@@ -168,7 +211,7 @@ public extension ItemMetadata {
     func isInSameDatabaseStoreableRemoteState(_ comparingMetadata: any ItemMetadata)
         -> Bool
     {
-        comparingMetadata.etag == etag
+        comparingMetadata.etag.utf8.elementsEqual(etag.utf8)
             && comparingMetadata.fileNameView == fileNameView
             && comparingMetadata.date == date
             && comparingMetadata.permissions == permissions

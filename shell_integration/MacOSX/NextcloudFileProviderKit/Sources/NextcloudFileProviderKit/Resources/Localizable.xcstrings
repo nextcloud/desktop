@@ -1,6 +1,14 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Before uploading the saved file, check whether a copy already exists on the server." : {
+      "comment" : "Recovery guidance for a conflict copy whose upload result is unknown.",
+      "extractionState" : "manual"
+    },
+    "The upload could not be confirmed. To keep your edits, copy this file to a local folder that isn't synced." : {
+      "comment" : "Error for a conflict copy whose upload result is unknown.",
+      "extractionState" : "manual"
+    },
     "ExcludedDestination.Reason" : {
       "comment" : "Activity-view explanation when an item is moved into a folder excluded from synchronization.",
       "extractionState" : "manual"

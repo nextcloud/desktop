@@ -17,10 +17,13 @@ struct FileProviderExtensionReportingTests {
     let manager = DatabaseTestSuites.makeManager()
     let remoteInterface = MockRemoteInterface(account: DatabaseTestSuites.account)
 
-    private func makeItem(_ metadata: SendableItemMetadata) -> Item {
+    private func makeItem(
+        _ metadata: SendableItemMetadata,
+        parent: NSFileProviderItemIdentifier = .rootContainer
+    ) -> Item {
         Item(
             metadata: metadata,
-            parentItemIdentifier: .rootContainer,
+            parentItemIdentifier: parent,
             account: DatabaseTestSuites.account,
             remoteInterface: remoteInterface,
             dbManager: manager,
@@ -34,6 +37,53 @@ struct FileProviderExtensionReportingTests {
         let row = DatabaseTestSuites.makeFile(ocId: "created", fileName: "created.txt")
         manager.addItemMetadata(row)
         return row
+    }
+
+    @Test func submittingAConflictCopyLeavesItsQueuedRenameAndMovePending() async throws {
+        remoteInterface.rootItem = MockRemoteItem.rootItem(account: DatabaseTestSuites.account)
+        remoteInterface.uploadIdentifierOverride = "accepted-copy"
+        var copy = DatabaseTestSuites.makeFile(ocId: "original", fileName: "report (conflicted copy).txt")
+        copy.status = Status.uploadConflictCopy.rawValue
+        copy.uploaded = false
+        manager.addItemMetadata(copy)
+        let previous = makeItem(copy)
+        var wanted = copy
+        wanted.fileName = "renamed.txt"
+        let target = makeItem(wanted, parent: .init("destination"))
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("Unsynced edit".utf8).write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+        let fields: NSFileProviderItemFields = [.contents, .filename, .parentItemIdentifier]
+
+        let (modified, error) = await previous.modify(
+            itemTarget: target,
+            baseVersion: previous.itemVersion,
+            changedFields: fields,
+            contents: contents,
+            dbManager: manager
+        )
+
+        #expect(error == nil)
+        let uploaded = try #require(modified)
+        #expect(uploaded.itemIdentifier.rawValue == "accepted-copy")
+        #expect(uploaded.filename == previous.filename)
+        #expect(uploaded.parentItemIdentifier == previous.parentItemIdentifier)
+        let stillPending = FileProviderExtension.pendingConflictCopyLocationFields(
+            changedFields: fields,
+            requestedItem: target,
+            previousItem: previous,
+            modifiedItem: uploaded,
+            error: error
+        )
+        #expect(stillPending == [.filename, .parentItemIdentifier])
+        let alreadyApplied = FileProviderExtension.pendingConflictCopyLocationFields(
+            changedFields: fields,
+            requestedItem: uploaded,
+            previousItem: previous,
+            modifiedItem: uploaded,
+            error: error
+        )
+        #expect(alreadyApplied.isEmpty)
     }
 
     @Test func aSuccessfulReplyIsMarked() {

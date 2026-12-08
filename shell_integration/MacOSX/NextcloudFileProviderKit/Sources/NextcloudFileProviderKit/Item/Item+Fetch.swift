@@ -16,33 +16,81 @@ public extension Item {
         return (try? fileHandle.read(upToCount: signature.count)) == signature
     }
 
+    /// Download a file. When a version is supplied, verify its file ID and ETag before sending a conditional GET.
+    ///
+    /// - Parameters:
+    ///   - remotePath: Server path of the file.
+    ///   - localPath: Temporary destination for the downloaded contents.
+    ///   - itemIdentifier: Expected File Provider item identifier, also used to register tasks.
+    ///   - domain: Domain used to register tasks, if available.
+    ///   - progress: Progress whose cancellation stops the transfer.
+    ///   - matchingETag: Strong ETag required for a guarded download, or `nil` for a regular download.
+    ///   - cancellation: Cancellation scope that owns the network requests.
+    /// - Returns: The transfer result, or a stale-read error if the source check or a download response cannot establish the expected version.
     private func downloadFileContents(
         remotePath: String,
         localPath: String,
         itemIdentifier: NSFileProviderItemIdentifier,
         domain: NSFileProviderDomain?,
         progress: Progress,
+        matchingETag: String? = nil,
         cancellation: NetworkOperationCancellation
     ) async -> NKError {
         guard !progress.isCancelled, !Task.isCancelled else {
             return NKError(errorCode: NSURLErrorCancelled, errorDescription: CocoaError(.userCancelled).localizedDescription)
         }
-        let (_, _, error) = await remoteInterface.downloadAsync(
+        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
+            if let domain {
+                NSFileProviderManager(for: domain)?.register(task, forItemWithIdentifier: itemIdentifier, completionHandler: { _ in })
+            }
+        }
+        if let matchingETag {
+            let source = await readSourceFile(
+                at: remotePath,
+                cancellation: cancellation,
+                taskHandler: registerTask
+            )
+            if cancellation.isCancelled {
+                return .cancelled
+            }
+            guard source.error == .success,
+                  let file = source.file,
+                  file.ocId == itemIdentifier.rawValue,
+                  !file.directory,
+                  let sourceETag = etagForConditionalWrite(file.etag),
+                  sourceETag.utf8.elementsEqual(matchingETag.utf8)
+            else { return .staleRemoteRead }
+        }
+        let ifMatch = matchingETag.map { "\"\($0)\"" }
+        let (_, response, error) = await remoteInterface.downloadAsync(
             serverUrlFileName: remotePath,
             fileNameLocalPath: localPath,
             account: account.ncKitAccount,
-            options: .init(),
+            options: .init(customHeader: ifMatch.map { ["If-Match": $0, "Cache-Control": "no-cache"] }),
             requestHandler: { cancellation.register(request: $0) },
             taskHandler: { task in
                 cancellation.register(task: task)
-                if let domain {
-                    NSFileProviderManager(for: domain)?.register(task, forItemWithIdentifier: itemIdentifier, completionHandler: { _ in })
-                }
+                registerTask(task)
             },
             progressHandler: { _ in }
         )
         guard !progress.isCancelled, !Task.isCancelled else {
             return NKError(errorCode: NSURLErrorCancelled, errorDescription: CocoaError(.userCancelled).localizedDescription)
+        }
+        if ifMatch != nil, error.isNotFoundError {
+            return .staleRemoteRead
+        }
+        if error == .success, let ifMatch {
+            let completeDownloadStatus = 200
+            guard let httpResponse = response?.response,
+                  httpResponse.statusCode == completeDownloadStatus,
+                  httpResponse.value(forHTTPHeaderField: "Content-Range") == nil
+            else { return .staleRemoteRead }
+            if let receivedETag = httpResponse.value(forHTTPHeaderField: "ETag"),
+               !receivedETag.utf8.elementsEqual(ifMatch.utf8)
+            {
+                return .staleRemoteRead
+            }
         }
         return error
     }
@@ -99,6 +147,7 @@ public extension Item {
                     domain: domain,
                     enumeratedItemIdentifier: itemIdentifier,
                     expectedDirectoryOcId: directory.operation.ocId,
+                    fetchingDirectoryContents: true,
                     taskHandler: { operation.cancellation.register(task: $0) },
                     log: logger.log
                 )
@@ -177,6 +226,7 @@ public extension Item {
                         itemIdentifier: identifier,
                         domain: domain,
                         progress: progress,
+                        matchingETag: stagedMetadata.retainsLocalUpload ? etagForConditionalWrite(stagedMetadata.etag) : nil,
                         cancellation: operation.cancellation
                     )
 
@@ -209,6 +259,13 @@ public extension Item {
         return downloadedFileOcIds
     }
 
+    /// Fetch contents for File Provider. A guarded fetch may return the server version while preserving a pending upload in the metadata database.
+    ///
+    /// - Parameters:
+    ///   - domain: Domain used to register tasks and refresh download actions, if available.
+    ///   - progress: Progress for the fetch and its cancellation.
+    ///   - dbManager: Metadata database that owns download state.
+    /// - Returns: A contents URL and the current item on success, or the error that prevented the fetch.
     func fetchContents(
         domain: NSFileProviderDomain? = nil,
         progress: Progress = .init(),
@@ -330,12 +387,14 @@ public extension Item {
             }
 
         } else {
+            let matchingETag = updatedMetadata.retainsLocalUpload ? etagForConditionalWrite(updatedMetadata.etag) : nil
             let error = await downloadFileContents(
                 remotePath: serverUrlFileName,
                 localPath: localPath.path,
                 itemIdentifier: itemIdentifier,
                 domain: domain,
                 progress: progress,
+                matchingETag: matchingETag,
                 cancellation: cancellation
             )
 

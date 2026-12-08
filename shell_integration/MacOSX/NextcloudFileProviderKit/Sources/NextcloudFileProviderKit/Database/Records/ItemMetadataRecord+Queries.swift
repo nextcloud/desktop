@@ -64,18 +64,32 @@ extension ItemMetadataRecord {
         reportedRevisionColumn != nil && revisionColumn > reportedRevisionColumn
     }
 
+    static let uploadErrorStatuses = [
+        Status.uploadError.rawValue,
+        Status.uploadAwaitingReconciliation.rawValue,
+        Status.uploadConflictCopy.rawValue
+    ]
+
+    static var hasPendingUpload: SQLExpression {
+        Columns.deleted == false
+            && (Columns.status == Status.inUpload.rawValue
+                || Columns.status == Status.uploading.rawValue
+                || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
+    }
+
     /// Rows which the file provider has materialized: visited directories and downloaded files.
     static var isMaterialised: SQLExpression {
         (Columns.directory == true && Columns.visitedDirectory == true)
             || (Columns.directory == false && Columns.downloaded == true)
     }
 
-    /// Files whose download may be removed: downloaded, live and not pinned.
+    /// Downloaded, live files that are neither pinned nor local conflict copies.
     static var isEvictableFile: SQLExpression {
         Columns.directory == false
             && Columns.downloaded == true
             && Columns.deleted == false
             && Columns.keepDownloaded == false
+            && Columns.status != Status.uploadConflictCopy.rawValue
     }
 
     /// Rows whose raw file name ends with the suffix, compared byte-wise.

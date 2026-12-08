@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import CryptoKit
 @preconcurrency import FileProvider
 import NextcloudCapabilitiesKit
 import NextcloudKit
@@ -74,6 +75,46 @@ extension Enumerator {
 
         logger.debug("Enumerating page: \(String(data: page.rawValue, encoding: .utf8) ?? "")", [.account: account.ncKitAccount, .url: serverUrl])
 
+        let cursor = paginationCursor(from: page)
+        guard cursor.conflictCopyScope == nil || cursor.conflictCopyScope == conflictCopyPageScope,
+              cursor.index == 0 || cursor.conflictCopyScope != nil
+        else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+            return
+        }
+        let startsListing = cursor.index == 0 && cursor.conflictCopyScope == nil
+        let requestedGeneration = startsListing ? nil : cursor.generation
+        let acceptedGeneration = itemEnumerationGeneration.withLock { current -> UUID? in
+            if startsListing || current == nil {
+                current = requestedGeneration ?? UUID()
+            }
+            return requestedGeneration == nil || requestedGeneration == current ? current : nil
+        }
+        guard let generation = acceptedGeneration else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+            return
+        }
+        // A request already handed to a replacement enumerator can still be delivered without marking it.
+        let wasInvalidated = invalidation.isSet
+        let isCancelled: @Sendable () -> Bool = { [invalidation, itemEnumerationGeneration] in
+            Task.isCancelled
+                || (!wasInvalidated && invalidation.isSet)
+                || itemEnumerationGeneration.withLock { $0 != generation }
+        }
+        let expectedParentIdentifier = enumeratedItemMetadata?.directory == false ? nil : enumeratedItemIdentifier
+        let conflictCopyListingStartedAt = cursor.conflictCopyListingStartedAt ?? cursor.startedAt ?? Date()
+        if let afterCopy = cursor.conflictCopiesAfter {
+            Task {
+                _ = await enumerateLocalConflictCopies(
+                    for: observer,
+                    after: afterCopy,
+                    listingStartedAt: conflictCopyListingStartedAt,
+                    generation: generation,
+                    isCancelled: isCancelled
+                )
+            }
+            return
+        }
         Task {
             // Bound the synchronous page work (cursor decode + capabilities + network + convert +
             // persist) for a trace, and record its wall-clock for the JSONL fallback. The `defer` ends
@@ -90,7 +131,10 @@ extension Enumerator {
             let pageWorkClock = ContinuousClock()
             let pageWorkStart = pageWorkClock.now
 
-            let cursor = paginationCursor(from: page)
+            guard !isCancelled(), startsListing || storesDirectoryAtListedPath() else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                return
+            }
             // Read before the first page records the visit.
             let visitsForTheFirstTime = cursor.index == 0 && dbManager.itemMetadata(enumeratedItemIdentifier)?.visitedDirectory == false
             // Rows a page writes carry a `syncTime` no earlier than this moment, even when the clock is set back meanwhile, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing.
@@ -112,7 +156,7 @@ extension Enumerator {
 
             // Enable pagination by passing page settings if the server supports it.
             var pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
-                page: reusesToken ? cursor.page : nil,
+                page: reusesToken && cursor.index > 0 ? cursor.page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil
@@ -127,7 +171,10 @@ extension Enumerator {
                     sourceMetadata: enumeratedItemMetadata,
                     remoteInterface: remoteInterface,
                     dbManager: dbManager,
+                    expectedDirectoryOcId: enumeratedItemMetadata?.directory == true ? enumeratedItemMetadata?.ocId : nil,
                     depth: .targetAndDirectChildren,
+                    isCancelled: isCancelled,
+                    persistDeletions: false,
                     log: logger.log
                 )
             }
@@ -141,16 +188,40 @@ extension Enumerator {
                 readResult = await readPage(cachedSince: nil)
             }
 
+            let deferredThisPage = readResult.changes?.hasDeferredRemoteChanges == true
+            let hasDeferredRemoteChanges = cursor.hasDeferredRemoteChanges || deferredThisPage
+            if deferredThisPage {
+                forgetReconciledAncestors(includingDirectory: true)
+                changeNotificationInterface?.notifyChange()
+            }
+            guard !isCancelled(), startsListing || storesDirectoryAtListedPath() else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                return
+            }
             let items = readResult.metadatas
             let readError = readResult.error
             var nextPage = readResult.nextPage
 
             guard readError == nil else {
+                if readError == .staleRemoteRead {
+                    if visitsForTheFirstTime, let directory = enumeratedItemMetadata, directory.directory {
+                        await dbManager.perform {
+                            guard !isCancelled() else { return }
+                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                        }
+                        forgetReconciledAncestors()
+                    }
+                    changeNotificationInterface?.notifyChange()
+                }
                 logger.error("Finishing enumeration for page with error.", [.account: self.account.ncKitAccount, .error: readError, .url: self.serverUrl])
 
-                let error = readError?.fileProviderError(
-                    handlingNoSuchItemErrorUsingItemIdentifier: self.enumeratedItemIdentifier
-                ) ?? NSFileProviderError(.cannotSynchronize)
+                let error: Error = if !startsListing, readError?.isNotFoundError == true || readError == .invalidData {
+                    NSFileProviderError(.pageExpired)
+                } else {
+                    readError?.fileProviderError(
+                        handlingNoSuchItemErrorUsingItemIdentifier: self.enumeratedItemIdentifier
+                    ) ?? NSFileProviderError(.cannotSynchronize)
+                }
                 observer.finishEnumeratingWithError(error)
                 return
             }
@@ -212,6 +283,10 @@ extension Enumerator {
             let listingState = cursor.index == 0 ? readResult.listedRemoteState : cursor.remoteState
             nextPage?.startedAt = listingStart
             nextPage?.remoteState = listingState
+            nextPage?.generation = generation
+            nextPage?.hasDeferredRemoteChanges = hasDeferredRemoteChanges ? true : nil
+            nextPage?.conflictCopyListingStartedAt = conflictCopyListingStartedAt
+            nextPage?.conflictCopyScope = conflictCopyPageScope
 
             logger.info(
                 """
@@ -223,15 +298,46 @@ extension Enumerator {
                 """
             )
 
+            // A replacement may take the copy's old name, so deliver local copies before any DAV children.
+            if pageSettings != nil || cursor.conflictCopyScope != nil {
+                if startsListing {
+                    if await enumerateLocalConflictCopies(
+                        for: observer,
+                        after: nil,
+                        listingStartedAt: conflictCopyListingStartedAt,
+                        generation: generation,
+                        isCancelled: isCancelled
+                    ) {
+                        return
+                    }
+                } else {
+                    do {
+                        _ = try await localConflictCopies(after: "", listingStartedAt: conflictCopyListingStartedAt, limit: 0)
+                    } catch {
+                        observer.finishEnumeratingWithError(itemListingError(error, isCancelled: isCancelled()))
+                        return
+                    }
+                }
+            }
+
             // completeEnumerationObserver finishes on an already-encoded page, so serialise the server's
             // pagination cursor here (nil ends the enumeration). Each server page is already bounded by
             // pageItemCount, so it stays under the framework's per-page limit.
             let rawNextPage: NSFileProviderPage?
-            if let nextPage, let nextPageData = try? JSONEncoder().encode(nextPage) {
-                logger.info("Next page: \(String(data: nextPageData, encoding: .utf8) ?? "?")")
-                rawNextPage = NSFileProviderPage(nextPageData)
-            } else {
-                rawNextPage = nil
+            do {
+                if let nextPage {
+                    let nextPageData = try JSONEncoder().encode(nextPage)
+                    logger.info("Next page: \(String(data: nextPageData, encoding: .utf8) ?? "?").")
+                    rawNextPage = NSFileProviderPage(nextPageData)
+                } else {
+                    rawNextPage = nil
+                }
+            } catch {
+                if visitsForTheFirstTime {
+                    forgetReconciledAncestors()
+                }
+                observer.finishEnumeratingWithError(itemListingError(error, isCancelled: isCancelled()))
+                return
             }
 
             let pageWorkElapsed = pageWorkClock.now - pageWorkStart
@@ -243,7 +349,11 @@ extension Enumerator {
             // A few milliseconds of store work before the last page is handed over, so the observer's finish means the store is reconciled. Only a listing which compared the children with the stored rows reconciles: the depth-1 write did, a paginated listing only once its by-date drop ran.
             // The server saying that no page follows is what ends the listing here: a page which could not be encoded ends the enumeration too, but then nothing was compared.
             var reconciled = false
-            if nextPage == nil, storesDirectoryAtListedPath() {
+            if nextPage == nil,
+               !hasDeferredRemoteChanges,
+               storesDirectoryAtListedPath(),
+               !isCancelled()
+            {
                 if pageSettings == nil {
                     reconciled = storesListedChildren(items) && reconcileEnumeratedDirectory(stateAtListingStart: listingState)
                 } else if let listingStart {
@@ -251,7 +361,9 @@ extension Enumerator {
                     // reconciles the directory, because recording it would leave the scan skipping a directory whose
                     // tail no listing has seen.
                     if listingReachedTheEnd {
-                        reconciled = dropChildrenNotListed(since: listingStart) && reconcileEnumeratedDirectory(stateAtListingStart: listingState)
+                        reconciled = dropChildrenNotListed(since: listingStart, isCancelled: isCancelled)
+                            && !isCancelled()
+                            && reconcileEnumeratedDirectory(stateAtListingStart: listingState)
                     } else {
                         logger.error(
                             "Concluding no deletion: the listing stopped before the end the server reported.",
@@ -273,9 +385,102 @@ extension Enumerator {
             let handedOver = pageSettings == nil
                 ? await dbManager.perform { Self.storedRows(for: items, dbManager: $0) }
                 : items
+            let children = if pageSettings != nil {
+                handedOver.filter { !$0.isPendingConflictCopy }
+            } else if expectedParentIdentifier != nil, handedOver.first?.directory == true {
+                Array(handedOver.dropFirst())
+            } else {
+                handedOver
+            }
 
-            completeEnumerationObserver(observer, nextPage: rawNextPage, itemMetadatas: handedOver)
+            completeEnumerationObserver(
+                observer,
+                nextPage: rawNextPage,
+                itemMetadatas: cursor.conflictCopyScope == nil ? children : children.filter { !$0.isPendingConflictCopy },
+                handleInvalidParent: expectedParentIdentifier == nil,
+                expectedParentIdentifier: expectedParentIdentifier,
+                isCancelled: isCancelled
+            )
         }
+    }
+
+    private var conflictCopyPageScope: Data {
+        let locator = "conflict-copy-prefix\0\(enumeratedItemIdentifier.rawValue)\0\(serverUrl)"
+        return Data(SHA256.hash(data: Data(locator.utf8)))
+    }
+
+    private func conflictCopyPage(after ocId: String?, listingStartedAt: Date, generation: UUID) throws -> NSFileProviderPage {
+        let cursor = EnumeratorPageResponse(
+            conflictCopiesAfter: ocId,
+            scope: conflictCopyPageScope,
+            listingStartedAt: listingStartedAt,
+            generation: generation
+        )
+        return try NSFileProviderPage(JSONEncoder().encode(cursor))
+    }
+
+    /// Read a local conflict-copy page. The database rejects it if a live copy changed since `listingStartedAt`.
+    private func localConflictCopies(after ocId: String, listingStartedAt: Date, limit: Int) async throws -> [SendableItemMetadata] {
+        let directoryOcId = enumeratedItemIdentifier.rawValue
+        let path = serverUrl
+        let result = await dbManager.perform { manager in
+            Result {
+                try manager.pendingConflictCopiesForEnumeration(
+                    of: directoryOcId,
+                    at: path,
+                    after: ocId,
+                    listingStartedAt: listingStartedAt,
+                    limit: limit
+                )
+            }
+        }
+        return try result.get()
+    }
+
+    private func itemListingError(_ error: any Error, isCancelled: Bool) -> NSFileProviderError {
+        NSFileProviderError(isCancelled || (error as? NKError) == .staleRemoteRead ? .pageExpired : .cannotSynchronize)
+    }
+
+    /// Report local conflict-copy pages before the server children so replacements can take their old names.
+    ///
+    /// - Parameters:
+    ///   - observer: The observer that receives the page or its error.
+    ///   - ocId: The last conflict-copy ID already reported, or `nil` to start the prefix.
+    ///   - listingStartedAt: When the listing began, used to detect a live copy updated since then.
+    ///   - generation: The generation carried into the next page.
+    ///   - isCancelled: Whether this request has been cancelled or superseded.
+    /// - Returns: `true` if this method handles the observer, including on error. `false` lets the caller report the first server page.
+    private func enumerateLocalConflictCopies(
+        for observer: NSFileProviderEnumerationObserver,
+        after ocId: String?,
+        listingStartedAt: Date,
+        generation: UUID,
+        isCancelled: @Sendable @escaping () -> Bool
+    ) async -> Bool {
+        let listingEnded: @Sendable () -> Bool = { isCancelled() || !self.storesDirectoryAtListedPath() }
+        guard !listingEnded() else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+            return true
+        }
+        do {
+            let pageSize = max(1, min(pageItemCount, effectiveBatchSize(suggested: observer.suggestedPageSize)))
+            let copies = try await localConflictCopies(after: ocId ?? "", listingStartedAt: listingStartedAt, limit: pageSize + 1)
+            guard !copies.isEmpty || ocId != nil else { return false }
+            let pageItems = Array(copies.prefix(pageSize))
+            let nextCopy = copies.count > pageSize ? pageItems.last?.ocId : nil
+            let nextPage = try conflictCopyPage(after: nextCopy, listingStartedAt: listingStartedAt, generation: generation)
+            completeEnumerationObserver(
+                observer,
+                nextPage: nextPage,
+                itemMetadatas: pageItems,
+                handleInvalidParent: false,
+                expectedParentIdentifier: enumeratedItemIdentifier,
+                isCancelled: listingEnded
+            )
+        } catch {
+            observer.finishEnumeratingWithError(itemListingError(error, isCancelled: listingEnded()))
+        }
+        return true
     }
 
     ///
@@ -288,19 +493,43 @@ extension Enumerator {
     ///
     private func paginationCursor(
         from page: NSFileProviderPage
-    ) -> (index: Int, total: Int?, page: NSFileProviderPage?, startedAt: Date?, remoteState: String?, token: String?) {
+    ) -> (
+        index: Int,
+        total: Int?,
+        page: NSFileProviderPage?,
+        startedAt: Date?,
+        remoteState: String?,
+        token: String?,
+        generation: UUID?,
+        hasDeferredRemoteChanges: Bool,
+        conflictCopyListingStartedAt: Date?,
+        conflictCopiesAfter: String?,
+        conflictCopyScope: Data?
+    ) {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (index: 0, total: nil, page: nil, startedAt: nil, remoteState: nil, token: nil)
+            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (index: 0, total: nil, page: nil, startedAt: nil, remoteState: nil, token: nil)
+            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil)
         }
 
-        return (index: response.index, total: response.total, page: page, startedAt: response.startedAt, remoteState: response.remoteState, token: response.token)
+        return (
+            response.index,
+            response.total,
+            page,
+            response.startedAt,
+            response.remoteState,
+            response.token,
+            response.generation,
+            response.hasDeferredRemoteChanges == true,
+            response.conflictCopyListingStartedAt,
+            response.conflictCopiesAfter,
+            response.conflictCopyScope
+        )
     }
 
     ///
@@ -334,12 +563,13 @@ extension Enumerator {
     ///
     /// The visit brings the directory's subtree into the scope of the working-set scan, so an ancestor reconciled while the subtree was out of it no longer covers everything below. A listing which stops after its first page, as when the system does not ask for the next one, would otherwise leave the scan skipping the ancestors and never reading the rest.
     ///
-    private func forgetReconciledAncestors() {
+    /// - Parameter includingDirectory: Also forget the listed directory when a page leaves changes for a complete listing.
+    private func forgetReconciledAncestors(includingDirectory: Bool = false) {
         guard !enumeratingSystemIdentifier, let directory = dbManager.itemMetadata(enumeratedItemIdentifier) else {
             return
         }
 
-        var ancestorOcIds = Set<String>()
+        var ancestorOcIds: Set<String> = includingDirectory ? [directory.ocId] : []
         var ancestor = storedParent(of: directory)
 
         while let current = ancestor, current.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue, ancestorOcIds.insert(current.ocId).inserted {
@@ -355,7 +585,14 @@ extension Enumerator {
     /// Every page of the listing is requested at the enumerator's path, and a server answers the pages after the first from the cache of the listing the first one started. A directory moved meanwhile is stored elsewhere while its later pages still list its children at the old path, so neither the cleanup nor the reconciliation is about the children the store holds for it.
     ///
     private func storesDirectoryAtListedPath() -> Bool {
-        guard enumeratingSystemIdentifier || dbManager.itemMetadata(enumeratedItemIdentifier)?.hasSameRemotePath(as: serverUrl) == true else {
+        if enumeratingSystemIdentifier {
+            return true
+        }
+        guard let directory = dbManager.itemMetadata(enumeratedItemIdentifier),
+              directory.directory,
+              !directory.deleted,
+              directory.hasSameRemotePath(as: serverUrl)
+        else {
             logger.info("Concluding nothing: the directory moved while its pages were read.", [.item: enumeratedItemIdentifier, .url: serverUrl])
             return false
         }
@@ -440,9 +677,16 @@ extension Enumerator {
     ///
     /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
     ///
-    /// - Returns: Whether the stale children were tombstoned; `false` when the write failed.
-    private func dropChildrenNotListed(since listingStart: Date) -> Bool {
-        guard let dropped = dbManager.deleteChildrenNotListed(of: serverUrl, account: account.ncKitAccount, since: listingStart) else {
+    /// - Parameter isCancelled: Returns `true` when the listing was cancelled or superseded and deletion must stop.
+    /// - Returns: Whether the stale children were tombstoned. Returns `false` if the write fails or is cancelled.
+    private func dropChildrenNotListed(since listingStart: Date, isCancelled: @Sendable @escaping () -> Bool) -> Bool {
+        guard let dropped = dbManager.deleteChildrenNotListed(
+            of: serverUrl,
+            account: account.ncKitAccount,
+            since: listingStart,
+            expectedDirectoryOcId: enumeratedItemIdentifier.rawValue,
+            isCancelled: isCancelled
+        ) else {
             return false
         }
 

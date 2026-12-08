@@ -509,14 +509,56 @@ import OSLog
 
             completeSyncAction(actionId, error: error)
 
+            let stillPendingFields = Self.pendingConflictCopyLocationFields(
+                changedFields: changedFields,
+                requestedItem: item,
+                previousItem: existingItem,
+                modifiedItem: modifiedItem,
+                error: error
+            )
             logger.debug("Calling item modification completion handler.", [.item: item.itemIdentifier, .name: item.filename, .error: error])
             await MainActor.run {
-                completionHandler(modifiedItem ?? item, [], false, error)
+                completionHandler(modifiedItem ?? item, stillPendingFields, false, error)
                 Self.markReported(modifiedItem, error: error, dbManager: dbManager)
+            }
+            if error == nil,
+               existingItem.metadata.isPendingConflictCopy,
+               let modifiedItem,
+               modifiedItem.itemIdentifier != identifier
+            {
+                existingItem.signalUploadReconciliation(for: domain)
             }
         }
 
         return progress
+    }
+
+    /// Tell File Provider which location changes are still pending after a conflict copy uploads.
+    ///
+    /// - Parameters:
+    ///   - changedFields: The fields File Provider requested to modify.
+    ///   - requestedItem: The target filename and parent supplied by File Provider.
+    ///   - previousItem: The item before modification, used to identify a pending conflict copy.
+    ///   - modifiedItem: The resulting item with the location the upload confirmed.
+    ///   - error: The modification error, if any.
+    /// - Returns: Requested filename or parent changes that differ from the successful result. An
+    ///   empty set indicates that no conflict-copy location fields need to be reported as pending.
+    static func pendingConflictCopyLocationFields(
+        changedFields: NSFileProviderItemFields,
+        requestedItem: NSFileProviderItem,
+        previousItem: Item,
+        modifiedItem: Item?,
+        error: Error?
+    ) -> NSFileProviderItemFields {
+        guard error == nil, previousItem.metadata.isPendingConflictCopy, let modifiedItem else { return [] }
+        var pending: NSFileProviderItemFields = []
+        if changedFields.contains(.filename), requestedItem.filename != modifiedItem.filename {
+            pending.insert(.filename)
+        }
+        if changedFields.contains(.parentItemIdentifier), requestedItem.parentItemIdentifier != modifiedItem.parentItemIdentifier {
+            pending.insert(.parentItemIdentifier)
+        }
+        return pending
     }
 
     public func deleteItem(
@@ -647,10 +689,8 @@ import OSLog
 
         let materialisedEnumerator = manager.enumeratorForMaterializedItems()
         let materialisedObserver = MaterializedEnumerationObserver(account: ncAccount, dbManager: dbManager, log: log) { [weak self] materialized, evicted in
-            // Covers eviction (files going dataless) and out-of-band
-            // materialization the observer discovers itself. Downloads via
-            // `Item.fetchContents` are handled there instead, because they update
-            // the database before this enumeration runs (#10085).
+            // Ordinary fetches update the database before this enumeration runs (#10085).
+            // A fetch that preserves pending upload recovery waits for this confirmation.
             let changed = materialized.union(evicted)
             if let self, !changed.isEmpty {
                 refreshRemoveDownloadVisibility(forAncestorsOfFileOcIds: Set(changed.map(\.rawValue)), domain: domain.identifier, manager: manager, dbManager: dbManager, logger: logger)

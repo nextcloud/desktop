@@ -62,6 +62,12 @@ struct WorkingSetScanState {
     /// Directories whose listing failed or did not show them, and their ancestors: forgotten so the next pass descends there again.
     var forgotten: Set<String> = []
 
+    /// Pending edits whose source folders need complete listings.
+    var pendingUploads: [SendableItemMetadata] = []
+
+    /// Pending edits which vacate a name before another item takes it.
+    var predecessors: [String: Set<String>] = [:]
+
     var listedCount = 0
     var skippedCount = 0
     var failedCount = 0
@@ -88,6 +94,7 @@ struct WorkingSetScanState {
         subtree.deletionCandidates = deletionCandidates
         subtree.unrevivedCandidates = unrevivedCandidates
         subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
+        subtree.pendingUploads = pendingUploads
         return subtree
     }
 
@@ -107,6 +114,7 @@ struct WorkingSetScanState {
         coverage.merge(subtree.coverage) { min($0, $1) }
         tombstoningChains.formUnion(subtree.tombstoningChains)
         alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
+        predecessors.merge(subtree.predecessors) { $0.union($1) }
         reachedDirectories.merge(subtree.reachedDirectories) { earlier, _ in earlier }
         createdAndUpdated.append(contentsOf: subtree.createdAndUpdated)
         survivingOcIds.formUnion(subtree.survivingOcIds)
