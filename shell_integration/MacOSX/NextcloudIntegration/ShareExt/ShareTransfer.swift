@@ -39,6 +39,8 @@ final class ShareTransfer: Sendable {
         case invalidName
         case invalidAttachment
         case invalidFolderResponse
+        case uploadNotConfirmed
+        case unexpectedUploadResponse(Int)
         case encryptedFolder
         case readOnlyFolder
         case namesInUse
@@ -54,6 +56,10 @@ final class ShareTransfer: Sendable {
             case .invalidName: String(localized: "The file or folder name is invalid.")
             case .invalidAttachment: String(localized: "Only regular files can be uploaded.")
             case .invalidFolderResponse: String(localized: "The server did not return the requested folder.")
+            case .uploadNotConfirmed: String(localized: "The server did not confirm that the file was assembled.")
+            case .unexpectedUploadResponse(let status):
+                //: The placeholder is the HTTP status code returned by the server.
+                String(localized: "The server declined the upload (HTTP \(status)).")
             case .encryptedFolder: String(localized: "End-to-end encrypted folders cannot receive files from the Share menu.")
             case .readOnlyFolder: String(localized: "You do not have permission to upload files to this folder.")
             case .namesInUse: String(localized: "No available name was found for this file.")
@@ -70,17 +76,33 @@ final class ShareTransfer: Sendable {
     private static let maximumChunkedNameAttempts = 3
     private static let chunkedUploadThreshold = 100 * 1024 * 1024
     private static let chunkSize = 10 * 1024 * 1024
+    private static let chunkStorageMultiplier: Int64 = 3
+    private static let uploadTimeout: TimeInterval = 60
     private static let cleanupTimeout: TimeInterval = 5
+    private static let assemblyTimeoutPerGigabyte: TimeInterval = 3 * 60
+    private static let maximumAssemblyTimeout: TimeInterval = 30 * 60
+    private static let assemblyReadTimeout: TimeInterval = 120
+    private static let assemblyPollDelays: [Duration] = [.zero, .seconds(1), .seconds(3)]
+    private static let gigabyte: Double = 1_000_000_000
+    private static let successfulStatusCodes = 200..<300
+    private static let acceptedStatusCode = 202
+    private static let preconditionFailedStatusCode = 412
     private static let createFilePermission: Character = "C"
 
     private let kit: NextcloudKit
     private let account: String
     private let davRoot: URL
-    private let chunkUploadsPath: String
+    private let chunkUploadsRoot: URL
+    private let uploadSession: ShareUploadSession
     private let canCreateLink: Bool
     private let transferID: UUID
 
-    init(credentials: ShareCredentials, kit: NextcloudKit = .shared, transferID: UUID = UUID()) throws {
+    init(
+        credentials: ShareCredentials,
+        kit: NextcloudKit = .shared,
+        transferID: UUID = UUID(),
+        uploadConfiguration: URLSessionConfiguration = .ephemeral
+    ) throws {
         guard var server = URLComponents(string: credentials.serverURL),
               let scheme = server.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
@@ -108,12 +130,16 @@ final class ShareTransfer: Sendable {
 
         self.kit = kit
         self.transferID = transferID
+        uploadSession = ShareUploadSession(origin: serverURL, configuration: uploadConfiguration)
         account = transferID.uuidString
         canCreateLink = credentials.canCreateLink
-        chunkUploadsPath = serverString + NKDav.basePath + "uploads/" + credentials.userID
-        davRoot = serverURL
+        let davURL = serverURL
             .appending(component: "remote.php")
             .appending(component: "dav")
+        chunkUploadsRoot = davURL
+            .appending(component: "uploads")
+            .appending(component: credentials.userID)
+        davRoot = davURL
             .appending(component: "files")
             .appending(component: credentials.userID)
 
@@ -184,7 +210,12 @@ final class ShareTransfer: Sendable {
                 guard remainingChunkedAttempts > 0 else { break }
                 remainingChunkedAttempts -= 1
                 do {
-                    result = try await uploadInChunks(file, named: candidate, to: destination, progress: progress)
+                    result = try await uploadInChunks(
+                        file,
+                        to: destination.appending(component: candidate),
+                        size: Int64(fileSize),
+                        progress: progress
+                    )
                 } catch let error as NKError where error.kind == .localStorageFull {
                     usesChunks = false
                 }
@@ -211,30 +242,15 @@ final class ShareTransfer: Sendable {
         to destination: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> UploadResult {
-        let result = try await request { cancellation in
-            await kit.uploadAsync(
-                serverUrlFileName: destination,
-                fileNameLocalPath: file.path,
-                account: account,
-                options: NKRequestOptions(customHeader: ["If-None-Match": "*"]),
-                taskHandler: cancellation.register,
-                progressHandler: { progress($0.fractionCompleted) }
-            )
-        }
-        if result.error == .success {
-            return .created(ocId: result.response?.response?.value(forHTTPHeaderField: "OC-FileID"))
-        }
-        try Task.checkCancellation()
-        if result.response?.response?.statusCode == 412 {
-            return .collision
-        }
-        throw TransferError.server(result.error.errorDescription)
+        let request = try uploadRequest("PUT", to: destination, headers: ["If-None-Match": "*"])
+        let response = try await uploadSession.upload(request, from: file, progress: progress)
+        return try uploadResult(response)
     }
 
     private func uploadInChunks(
         _ file: URL,
-        named candidate: String,
         to destination: URL,
+        size: Int64,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> UploadResult {
         try Task.checkCancellation()
@@ -243,44 +259,125 @@ final class ShareTransfer: Sendable {
         try FileManager.default.createDirectory(at: chunks, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: chunks) }
 
-        do {
-            let result = try await kit.uploadChunkAsync(
-                directory: file.deletingLastPathComponent().path,
-                fileChunksOutputDirectory: chunks.path,
-                fileName: file.lastPathComponent,
-                destinationFileName: candidate,
-                date: nil,
-                creationDate: nil,
-                serverUrl: destination.absoluteString.removingPercentEncoding ?? destination.absoluteString,
-                chunkFolder: chunkID,
-                filesChunk: [],
-                chunkSize: Self.chunkSize,
-                account: account,
-                overwrite: false,
-                uploadProgressHandler: { _, _, fraction in progress(fraction) }
-            )
-            // shortcut: NextcloudKit only sets urlBase on PROPFIND readback. Use explicit provenance when the SDK exposes it.
-            let ocId = result.file.flatMap { $0.urlBase.isEmpty ? $0.ocId : nil }
-            return .created(ocId: ocId)
-        } catch {
-            let chunkFolder = chunkUploadsPath + "/" + chunkID
-            await Task {
-                _ = await kit.deleteFileOrFolderAsync(
-                    serverUrlFileName: chunkFolder,
-                    account: account,
-                    options: NKRequestOptions(timeout: Self.cleanupTimeout)
-                )
-            }.value
-            try Task.checkCancellation()
-            guard let error = error as? NKError else { throw error }
-            if error.errorCode == 412 {
-                return .collision
-            }
-            if error.kind == .localStorageFull {
-                throw error
-            }
-            throw TransferError.server(error.errorDescription)
+        let storage = try FileManager.default.attributesOfFileSystem(forPath: chunks.path)
+        let availableSpace = (storage[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        guard size <= availableSpace / Self.chunkStorageMultiplier else {
+            throw NKError.errorChunkNoEnoughMemory
         }
+
+        let parts = try await kit.nkCommonInstance.chunkedFile(
+            inputDirectory: file.deletingLastPathComponent().path,
+            outputDirectory: chunks.path,
+            fileName: file.lastPathComponent,
+            chunkSize: Self.chunkSize,
+            filesChunk: []
+        )
+        guard parts.last?.size == size else { throw TransferError.invalidAttachment }
+
+        let staging = chunkUploadsRoot.appending(component: chunkID)
+        let headers = [
+            "Destination": destination.absoluteString,
+            "OC-Total-Length": String(size),
+        ]
+        let create = try uploadRequest("MKCOL", to: staging, headers: headers)
+        try requireUploadSuccess(await uploadSession.request(create))
+
+        do {
+            var sent: Int64 = 0
+            for part in parts {
+                let request = try uploadRequest("PUT", to: staging.appending(component: part.fileName), headers: headers)
+                let fractionSent = Double(sent) / Double(size)
+                let fractionInPart = Double(part.size - sent) / Double(size)
+                let response = try await uploadSession.upload(
+                    request,
+                    from: chunks.appending(component: part.fileName),
+                    progress: { progress(fractionSent + $0 * fractionInPart) }
+                )
+                try requireUploadSuccess(response)
+                sent = part.size
+            }
+
+            var assemblyHeaders = headers
+            assemblyHeaders["Overwrite"] = "F"
+            let proportionalTimeout = Double(size) / Self.gigabyte * Self.assemblyTimeoutPerGigabyte
+            let timeout = min(Self.maximumAssemblyTimeout, max(Self.uploadTimeout, proportionalTimeout))
+            let assembly = try uploadRequest(
+                "MOVE",
+                to: staging.appending(component: ".file"),
+                headers: assemblyHeaders,
+                timeout: timeout
+            )
+            let response = try await uploadSession.request(assembly)
+            let result = try uploadResult(response)
+            switch result {
+            case .collision:
+                await removeStagedChunks(at: staging)
+                return result
+            case .created(let ocId) where ocId == nil || response.statusCode == Self.acceptedStatusCode:
+                try await waitForAssembly(at: destination)
+                return .created(ocId: nil)
+            case .created:
+                return result
+            }
+        } catch {
+            await removeStagedChunks(at: staging)
+            throw error
+        }
+    }
+
+    private func uploadRequest(
+        _ method: String,
+        to url: URL,
+        headers: [String: String] = [:],
+        timeout: TimeInterval = ShareTransfer.uploadTimeout
+    ) throws -> URLRequest {
+        guard let standardHeaders = kit.nkCommonInstance.getStandardHeaders(
+            account: account,
+            options: NKRequestOptions(customHeader: headers),
+            contentType: method == "PUT" ? "application/octet-stream" : nil
+        ) else {
+            throw TransferError.invalidAccount
+        }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = method
+        request.allHTTPHeaderFields = standardHeaders.dictionary
+        return request
+    }
+
+    private func uploadResult(_ response: HTTPURLResponse) throws -> UploadResult {
+        if response.statusCode == Self.preconditionFailedStatusCode { return .collision }
+        try requireUploadSuccess(response)
+        return .created(ocId: response.value(forHTTPHeaderField: "OC-FileID"))
+    }
+
+    private func requireUploadSuccess(_ response: HTTPURLResponse) throws {
+        guard Self.successfulStatusCodes.contains(response.statusCode) else {
+            throw TransferError.unexpectedUploadResponse(response.statusCode)
+        }
+    }
+
+    private func removeStagedChunks(at url: URL) async {
+        guard let request = try? uploadRequest("DELETE", to: url, timeout: Self.cleanupTimeout) else { return }
+        _ = await Task { try? await uploadSession.request(request) }.value
+    }
+
+    private func waitForAssembly(at url: URL) async throws {
+        for delay in Self.assemblyPollDelays {
+            try await Task.sleep(for: delay)
+            let result = try await request { cancellation in
+                await kit.readFileOrFolderAsync(
+                    serverUrlFileName: url.absoluteString.removingPercentEncoding ?? url.absoluteString,
+                    depth: "0",
+                    account: account,
+                    options: NKRequestOptions(timeout: Self.assemblyReadTimeout),
+                    taskHandler: cancellation.register
+                )
+            }
+            if result.error == .success, result.files?.count == 1, result.files?.first?.directory == false {
+                return
+            }
+        }
+        throw TransferError.uploadNotConfirmed
     }
 
     func createLink(for file: ShareUploadedFile) async throws -> URL {

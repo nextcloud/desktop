@@ -38,6 +38,7 @@ let package = Package(
                 "ShareAttachment.swift",
                 "ShareTarget.swift",
                 "ShareTransfer.swift",
+                "ShareUploadSession.swift",
                 "UploadModel.swift"
             ]
         ),

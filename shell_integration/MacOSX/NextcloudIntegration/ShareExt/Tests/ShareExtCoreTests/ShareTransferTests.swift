@@ -276,15 +276,21 @@ struct ShareTransferTests {
         }
     }
 
-    @Test(.enabled(if: chunkedStorageAvailable), arguments: [true, false])
-    func largeAttachmentsAssembleWithOverwriteDisabled(hasMoveReceipt: Bool) async throws {
+    enum MoveResponse {
+        case receipt
+        case noReceipt
+        case pending
+    }
+
+    @Test(.enabled(if: chunkedStorageAvailable), arguments: [MoveResponse.receipt, .noReceipt, .pending])
+    func largeAttachmentsAssembleWithOverwriteDisabled(moveResponse: MoveResponse) async throws {
+        let hasMoveReceipt = moveResponse == .receipt
+        let fileSize: UInt64 = 101 * 1024 * 1024
         let root = Self.davRootPath
         let chunkPrefix = "/cloud space/remote.php/dav/uploads/dav-user/"
         let fixture = try Fixture { request in
             let path = request.request.url?.path(percentEncoded: false) ?? ""
             switch request.request.httpMethod {
-            case "PROPFIND" where path.hasPrefix(chunkPrefix):
-                request.respond(status: 404)
             case "PROPFIND" where request.request.url?.lastPathComponent == "movie (2).mov":
                 Self.respondListing(request, entries: [Self.fileEntry(root + "/movie%20%282%29.mov", id: 123)])
             case "PROPFIND":
@@ -295,6 +301,9 @@ struct ShareTransferTests {
                 Self.respondPublicLinkUpdate(request, fileID: 123)
             case "MKCOL", "PUT":
                 #expect(path.hasPrefix(chunkPrefix))
+                #expect(request.request.value(forHTTPHeaderField: "OC-Total-Length") == String(fileSize))
+                let destination = request.request.value(forHTTPHeaderField: "Destination").flatMap(URL.init(string:))
+                #expect(destination?.lastPathComponent == "movie (2).mov")
                 request.respond(status: 201)
             case "MOVE":
                 #expect(path.hasPrefix(chunkPrefix))
@@ -303,7 +312,7 @@ struct ShareTransferTests {
                 #expect(destination?.lastPathComponent == "movie (2).mov")
                 #expect(destination?.deletingLastPathComponent().pathComponents == URL(string: "https://example.invalid" + root)?.pathComponents)
                 let headers = hasMoveReceipt ? ["OC-FileID": "00000123instance"] : [:]
-                request.respond(status: 201, headers: headers)
+                request.respond(status: moveResponse == .pending ? 202 : 201, headers: headers)
             case "POST":
                 #expect(hasMoveReceipt)
                 let body = Self.readBody(request.request)
@@ -316,7 +325,7 @@ struct ShareTransferTests {
             }
         }
         defer { fixture.cleanUp() }
-        let file = try fixture.file(size: 101 * 1024 * 1024)
+        let file = try fixture.file(size: fileSize)
         let uploaded = try await fixture.transfer.upload(file: file, named: "movie.mov", to: .root)
         #expect(uploaded.fileName == "movie (2).mov")
         if hasMoveReceipt {
@@ -477,7 +486,12 @@ struct ShareTransferTests {
                 userAgent: "ShareTransferTests",
                 canCreateLink: true
             )
-            transfer = try ShareTransfer(credentials: credentials, kit: kit, transferID: id)
+            transfer = try ShareTransfer(
+                credentials: credentials,
+                kit: kit,
+                transferID: id,
+                uploadConfiguration: configuration
+            )
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             ShareTransferHTTPStub.install(.init(start: start, stop: stop), for: host)
         }

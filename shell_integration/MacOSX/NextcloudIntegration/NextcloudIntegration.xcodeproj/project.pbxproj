@@ -56,6 +56,7 @@
 		AA5E0E182F5A000100662E00 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA5E0E082F5A000100662E00 /* Localizable.xcstrings */; };
 		AA5E0E192F5A000100662E00 /* NextcloudKit in Frameworks */ = {isa = PBXBuildFile; productRef = AA5E0E2A2F5A000100662E00 /* NextcloudKit */; };
 		AA5E0E1A2F5A000100662E00 /* ShareAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E0C2F5A000100662E00 /* ShareAttachment.swift */; };
+		AA5E0E1B2F5A000100662E00 /* ShareUploadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E0E2F5A000100662E00 /* ShareUploadSession.swift */; };
 		AA5E0E322F5A000100662E00 /* ShareExtensionBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5E0E302F5A000100662E00 /* ShareExtensionBroker.swift */; };
 		AA5E0E332F5A000100662E00 /* Broker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABF00032F4A000100662E00 /* Broker.swift */; };
 		AA5E0E342F5A000100662E00 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABF00022F4A000100662E00 /* main.swift */; };
@@ -171,6 +172,7 @@
 		AA5E0E0B2F5A000100662E00 /* ShareExtensionCredentialProtocol.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ShareExtensionCredentialProtocol.h; sourceTree = "<group>"; };
 		AA5E0E0C2F5A000100662E00 /* ShareAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareAttachment.swift; sourceTree = "<group>"; };
 		AA5E0E0D2F5A000100662E00 /* ShareExtensionPeerRequirement.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ShareExtensionPeerRequirement.h; sourceTree = "<group>"; };
+		AA5E0E0E2F5A000100662E00 /* ShareUploadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareUploadSession.swift; sourceTree = "<group>"; };
 		AA5E0E302F5A000100662E00 /* ShareExtensionBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionBroker.swift; sourceTree = "<group>"; };
 		AA5E0E312F5A000100662E00 /* ShareExtensionBroker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShareExtensionBroker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA5E0E3C2F5A000100662E00 /* ShareExtensionBrokerProtocol.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ShareExtensionBroker/ShareExtensionBrokerProtocol.h; sourceTree = SOURCE_ROOT; };
@@ -425,6 +427,7 @@
 				AA5E0E0C2F5A000100662E00 /* ShareAttachment.swift */,
 				AA5E0E022F5A000100662E00 /* ShareTarget.swift */,
 				AA5E0E042F5A000100662E00 /* ShareTransfer.swift */,
+				AA5E0E0E2F5A000100662E00 /* ShareUploadSession.swift */,
 				AA5E0E032F5A000100662E00 /* ShareViewController.swift */,
 				AA5E0E052F5A000100662E00 /* UploadModel.swift */,
 				AA5E0E062F5A000100662E00 /* UploadView.swift */,
@@ -929,6 +932,7 @@
 				AA5E0E1A2F5A000100662E00 /* ShareAttachment.swift in Sources */,
 				AA5E0E122F5A000100662E00 /* ShareTarget.swift in Sources */,
 				AA5E0E142F5A000100662E00 /* ShareTransfer.swift in Sources */,
+				AA5E0E1B2F5A000100662E00 /* ShareUploadSession.swift in Sources */,
 				AA5E0E132F5A000100662E00 /* ShareViewController.swift in Sources */,
 				AA5E0E152F5A000100662E00 /* UploadModel.swift in Sources */,
 				AA5E0E162F5A000100662E00 /* UploadView.swift in Sources */,
