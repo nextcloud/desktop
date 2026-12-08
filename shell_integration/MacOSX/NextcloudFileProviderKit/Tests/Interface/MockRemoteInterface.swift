@@ -600,6 +600,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// Overrides the directory where chunked uploads create their local chunk files.
     public var chunkUploadDirectory: URL?
 
+    /// Parent of the default local chunk directories, unique per instance so parallel tests never share chunk files.
+    public let chunkUploadBaseDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+
     /// Maps chunk upload identifiers to the directories used for their local chunk files.
     public var chunkUploadDirectories: [String: URL] = [:]
 
@@ -1090,7 +1094,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         // Create the local chunk directory used by the production adapter and populate it below.
         let fm = FileManager.default
-        let tempDirectoryUrl = chunkUploadDirectory ?? fm.temporaryDirectory
+        let tempDirectoryUrl = chunkUploadDirectory ?? chunkUploadBaseDirectory
             .appendingPathComponent(remoteChunkStoreFolderName, isDirectory: true)
         chunkUploadDirectories[remoteChunkStoreFolderName] = tempDirectoryUrl
         try! fm.createDirectory(atPath: tempDirectoryUrl.path, withIntermediateDirectories: true)
@@ -1226,7 +1230,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         let chunksDirectory = chunkUploadDirectories.removeValue(
             forKey: remoteChunkStoreFolderName
-        ) ?? FileManager.default.temporaryDirectory.appendingPathComponent(
+        ) ?? chunkUploadBaseDirectory.appendingPathComponent(
             remoteChunkStoreFolderName,
             isDirectory: true
         )
