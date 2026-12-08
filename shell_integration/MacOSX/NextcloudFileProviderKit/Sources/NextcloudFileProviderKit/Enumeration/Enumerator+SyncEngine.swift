@@ -192,8 +192,8 @@ extension Enumerator {
         )
 
         switch result {
-            case let .success(changes):
-                return (files, changes, nil)
+            case let .success(listing):
+                return (listing.metadatas, listing.changes, nil)
             case let .failure(error as NKError) where error == .staleRemoteRead:
                 return (nil, nil, error)
             case let .failure(error):

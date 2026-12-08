@@ -9,6 +9,29 @@ import NextcloudKit
 
 let defaultFileChunkSize = 104_857_600 // 100 MiB
 
+extension NKRequestOptions {
+    func withUploadHeaders(_ headers: [String: String]) -> NKRequestOptions {
+        NKRequestOptions(
+            endpoint: endpoint,
+            version: version,
+            customHeader: headers,
+            customUserAgent: customUserAgent,
+            contentType: contentType,
+            e2eToken: e2eToken,
+            timeout: timeout,
+            taskDescription: taskDescription,
+            createProperties: createProperties,
+            removeProperties: removeProperties,
+            checkInterceptor: checkInterceptor,
+            paginate: paginate,
+            paginateToken: paginateToken,
+            paginateOffset: paginateOffset,
+            paginateCount: paginateCount,
+            queue: queue
+        )
+    }
+}
+
 /// The per-item prefix shared by every chunked-upload identifier for a given item, so stale chunk
 /// bookkeeping from earlier versions of the same item can be swept without matching another item.
 func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -> String {
@@ -85,6 +108,7 @@ func upload(
     modificationDate: Date? = nil,
     options: NKRequestOptions = .init(queue: .global(qos: .utility)),
     creatingNewFile: Bool = false,
+    destinationEtag: String? = nil,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void = { _ in },
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
@@ -106,6 +130,7 @@ func upload(
             modificationDate: modificationDate,
             options: options,
             creatingNewFile: creatingNewFile,
+            destinationEtag: destinationEtag,
             log: log,
             requestHandler: { request in
                 cancellation.register(request: request)
@@ -135,6 +160,7 @@ private func performUpload(
     modificationDate: Date?,
     options: NKRequestOptions,
     creatingNewFile: Bool,
+    destinationEtag: String?,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void,
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
@@ -273,7 +299,18 @@ private func performUpload(
         let parentRemotePath = String(remotePath[..<lastSlash])
 
         if !parentRemotePath.isEmpty {
-            let (_, files, _, propfindError) = await remoteInterface.enumerate(remotePath: parentRemotePath, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: options, taskHandler: taskHandler)
+            let writeConditions = ["If-Match", "If-None-Match", "If"]
+            let headers = (options.customHeader ?? [:]).filter { !writeConditions.contains($0.key) }
+            let (_, files, _, propfindError) = await remoteInterface.enumerate(
+                remotePath: parentRemotePath,
+                depth: .target,
+                showHiddenFiles: true,
+                includeHiddenFiles: [],
+                requestBody: nil,
+                account: account,
+                options: options.withUploadHeaders(headers),
+                taskHandler: taskHandler
+            )
 
             guard !cancellation.isCancelled, !Task.isCancelled else {
                 return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))), nil)
@@ -373,6 +410,10 @@ private func performUpload(
                 headers["OC-Checksum"] = createAttempt.checksum
             }
             uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
+        } else if let destinationEtag {
+            var headers = options.customHeader ?? [:]
+            headers["If-Match"] = "\"\(destinationEtag)\""
+            uploadOptions = options.withUploadHeaders(headers)
         } else {
             uploadOptions = options
         }
@@ -489,7 +530,7 @@ private func performUpload(
         creationDate: creationDate,
         modificationDate: modificationDate,
         overwrite: !creatingNewFile || replacement != nil,
-        destinationEtag: replacement?.etag,
+        destinationEtag: creatingNewFile ? replacement?.etag : destinationEtag,
         account: account,
         options: options,
         currentNumChunksUpdateHandler: { _ in },
