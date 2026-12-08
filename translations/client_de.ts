@@ -169,7 +169,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="150"/>
         <source>Scroll to top</source>
-        <translation>Nach unten blättern</translation>
+        <translation>Nach oben blättern</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="179"/>
@@ -649,7 +649,7 @@
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
         <source>No emojis found</source>
-        <translation>Keine Emojie gefunden</translation>
+        <translation>Keine Emojis gefunden</translation>
     </message>
 </context>
 <context>
@@ -801,7 +801,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
         <source>Sensitivity labels</source>
-        <translation>Empfindlichkeits-Label</translation>
+        <translation>Vertraulichkeits-Label</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="246"/>
@@ -826,7 +826,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="229"/>
         <source>Select sensitivity label</source>
-        <translation>Empfindlichkeit-Label auswählen</translation>
+        <translation>Vertraulichkeits-Label auswählen</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="256"/>
@@ -4036,6 +4036,15 @@ Für fortgeschrittene Benutzer: Dieses Problem kann damit zusammenhängen, dass 
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
         <source>Files or folders matching a pattern will not be synchronized.
 
+End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
+
+Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
+        <source>Files or folders matching a pattern will not be synchronized.
+
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
         <translation>Dateien oder Ordner, die diesem Muster entsprechen, werden nicht synchronisiert.
 
@@ -4458,7 +4467,7 @@ Eine in der Befehlszeile angegebene Protokolldatei oder ein dort angegebenes Ver
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="475"/>
         <source>Ask again later</source>
-        <translation>Versuchen Sie es später erneut</translation>
+        <translation>Später erneut nachfragen</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="476"/>
@@ -4722,7 +4731,7 @@ Eine in der Befehlszeile angegebene Protokolldatei oder ein dort angegebenes Ver
     <message>
         <location filename="../src/gui/passwordinputdialog.ui" line="35"/>
         <source>Please enter a password for your share:</source>
-        <translation>Bitte vergeben sie für die Freigabe ein Passwort:</translation>
+        <translation>Bitte vergeben Sie für die Freigabe ein Passwort:</translation>
     </message>
 </context>
 <context>
@@ -5644,7 +5653,7 @@ Eine in der Befehlszeile angegebene Protokolldatei oder ein dort angegebenes Ver
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="232"/>
         <source>Copy private link to clipboard</source>
-        <translation>Privater Link in die Zwischenablage kopiert</translation>
+        <translation>Privaten Link in die Zwischenablage kopieren</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="235"/>
@@ -5714,7 +5723,7 @@ Eine in der Befehlszeile angegebene Protokolldatei oder ein dort angegebenes Ver
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="248"/>
         <source>Copy Private Link to Clipboard</source>
-        <translation>Privater Link in die Zwischenablage kopiert</translation>
+        <translation>Privaten Link in die Zwischenablage kopieren</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="249"/>
@@ -5864,7 +5873,7 @@ Server antwortete mit Fehler: %2</translation>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="85"/>
         <source>Common Name (CN):</source>
-        <translation>Gemeinsamer Name (CN):</translation>
+        <translation>Allgemeiner Name (CN):</translation>
     </message>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="86"/>
@@ -6191,7 +6200,7 @@ Server antwortete mit Fehler: %2</translation>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="247"/>
         <source>See below for errors</source>
-        <translation>Warnungen siehe unten</translation>
+        <translation>Fehler siehe unten</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="254"/>
@@ -6835,7 +6844,7 @@ Server antwortete mit Fehler: %2</translation>
     <message>
         <location filename="../src/gui/creds/webflowcredentials.cpp" line="152"/>
         <source>You have been logged out of your account %1 at %2. Please login again.</source>
-        <translation>Sie wurden von Ihrem Konto %1 als %2 abgemeldet. Bitte melden Sie sich erneut an.</translation>
+        <translation>Sie wurden von Ihrem Konto %1 auf %2 abgemeldet. Bitte melden Sie sich erneut an.</translation>
     </message>
 </context>
 <context>
