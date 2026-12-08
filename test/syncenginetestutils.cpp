@@ -14,11 +14,12 @@
 #include "gui/sharepermissions.h"
 #include "httplogger.h"
 
-#include <QJsonDocument>
+#include <QCryptographicHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QCryptographicHash>
+#include <QRegularExpression>
 
 #include <memory>
 #include <filesystem>
@@ -30,6 +31,27 @@
 #endif
 
 using namespace Qt::StringLiterals;
+
+bool hasCorrelatedHttpTrace(const QStringList &messages, const QString &requestId, QStringView method, int statusCode)
+{
+    const auto methodPattern = QRegularExpression{uR"(\b%1\b)"_s.arg(QRegularExpression::escape(method))};
+    const auto statusPattern = QRegularExpression{uR"(\b%1\b)"_s.arg(statusCode)};
+    auto sawRequest = false;
+    auto sawResponse = false;
+    for (auto message : messages) {
+        if (!message.contains(requestId)) {
+            continue;
+        }
+
+        message.remove(requestId);
+        if (message.contains(methodPattern)) {
+            const auto hasStatus = message.contains(statusPattern);
+            sawRequest |= !hasStatus;
+            sawResponse |= hasStatus;
+        }
+    }
+    return sawRequest && sawResponse;
+}
 
 PathComponents::PathComponents(const char *path)
     : PathComponents { QString::fromUtf8(path) }

@@ -72,6 +72,8 @@ class QSocket;
 
 namespace OCC {
 
+using namespace Qt::StringLiterals;
+
 Q_LOGGING_CATEGORY(lcApplication, "nextcloud.gui.application", QtInfoMsg)
 
 namespace {
@@ -237,10 +239,17 @@ Mac::FinderSyncXPC *Application::finderSyncXPC() const
 #endif
 
 Application::Application(int &argc, char **argv)
+    : Application(argc, argv, StartupMode::Desktop)
+{
+}
+
+Application::Application(int &argc, char **argv, StartupMode startupMode)
     : QApplication{argc, argv}
     , _gui(nullptr)
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    , _dbusService{KDBusService::StartupOption::Unique}
+    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(KDBusService::StartupOption::Unique) : nullptr)
+#else
+    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>() : nullptr)
 #endif
     , _theme(Theme::instance())
 {
@@ -282,8 +291,9 @@ Application::Application(int &argc, char **argv)
     setWindowIcon(_theme->applicationIcon());
 
     parseOptions(arguments());
+    _startupCommandLineOptions = summarizeCommandLineOptions();
     //no need to waste time;
-    if (_helpOnly || _versionOnly) {
+    if (_helpOnly || _versionOnly || startupMode == StartupMode::OptionsOnly) {
         return;
     }
 
@@ -293,11 +303,11 @@ Application::Application(int &argc, char **argv)
     }
 
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    if (!_dbusService.isRegistered()) {
+    if (!_singleInstanceService->isRegistered()) {
         return;
     }
 #else
-    if (!_singleApp.isPrimaryInstance()) {
+    if (!_singleInstanceService->isPrimaryInstance()) {
         return;
     }
 #endif
@@ -432,12 +442,10 @@ Application::Application(int &argc, char **argv)
     _shellExtensionsServer.reset(new ShellExtensionsServer);
 #endif
 
-#ifdef Q_OS_MACOS
-    connect(&_singleApp, &OCC::SingleInstanceManager::messageReceived, this, &Application::slotParseMessage);
-#elif defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    connect(&_dbusService, &KDBusService::activateRequested, this, &Application::slotActivateRequestedMessage);
+#if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
+    connect(_singleInstanceService.get(), &SingleInstanceService::activateRequested, this, &Application::slotActivateRequestedMessage);
 #else
-    connect(&_singleApp, &KDSingleApplication::messageReceived, this, &Application::slotParseMessage);
+    connect(_singleInstanceService.get(), &SingleInstanceService::messageReceived, this, &Application::slotParseMessage);
 #endif
 
     // create accounts and folders from a legacy desktop client or from the current config file
@@ -1009,7 +1017,33 @@ void Application::setupLogging()
                           << "version:" << _theme->version()
                           << "os:" << Utility::platformName()
                           << "platform:" << QApplication::platformName();
-    qCInfo(lcApplication) << "Arguments:" << qApp->arguments();
+    qCInfo(lcApplication) << "Command-line options:" << diagnosticCommandLineOptions();
+}
+
+const QStringList &Application::diagnosticCommandLineOptions() const
+{
+    return _startupCommandLineOptions;
+}
+
+QStringList Application::summarizeCommandLineOptions() const
+{
+    // Command-line values can contain credentials. Report only selected parsed flags.
+    auto options = QStringList{};
+    if (_backgroundMode) {
+        options.append(u"--background"_s);
+    }
+    if (_showLogWindow) {
+        options.append(u"--logwindow"_s);
+    }
+    if (_logFlush) {
+        options.append(u"--logflush"_s);
+    }
+    if (_debugMode) {
+        options.append(u"--debug"_s);
+    } else if (_logDebug) {
+        options.append(u"--logdebug"_s);
+    }
+    return options;
 }
 
 void Application::slotParseMessage(const QByteArray &message)
@@ -1239,7 +1273,7 @@ bool Application::isRunning() const
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     return false;
 #else
-    return !_singleApp.isPrimaryInstance();
+    return _singleInstanceService && !_singleInstanceService->isPrimaryInstance();
 #endif
 }
 
@@ -1250,7 +1284,7 @@ bool Application::sendMessage(const QString &message)
 
     return true;
 #else
-    return _singleApp.sendMessage(message.toLatin1());
+    return _singleInstanceService && _singleInstanceService->sendMessage(message.toLatin1());
 #endif
 }
 

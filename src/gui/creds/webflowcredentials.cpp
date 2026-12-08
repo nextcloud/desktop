@@ -5,14 +5,15 @@
 
 #include "webflowcredentials.h"
 
-#include "creds/httpcredentials.h"
-#include "creds/keychainchunk.h"
 #include "accessmanager.h"
 #include "account.h"
 #include "configfile.h"
+#include "creds/httpcredentials.h"
+#include "creds/keychainchunk.h"
+#include "httplogger.h"
+#include "networkjobs.h"
 #include "theme.h"
 #include "wizard/browserreauthwindow.h"
-#include "networkjobs.h"
 
 #include <QAuthenticator>
 #include <QNetworkAccessManager>
@@ -193,7 +194,8 @@ void WebFlowCredentials::slotAskFromUserCancelled() {
 bool WebFlowCredentials::stillValid(QNetworkReply *reply) {
     if (reply->error() != QNetworkReply::NoError) {
         qCWarning(lcWebFlowCredentials()) << reply->error();
-        qCWarning(lcWebFlowCredentials()) << reply->errorString();
+        const auto details = HttpLogger::isMetadataOnly(reply->request()) ? HttpLogger::requestLogContext(*reply) : reply->errorString();
+        qCWarning(lcWebFlowCredentials()) << details;
     }
     return (reply->error() != QNetworkReply::AuthenticationRequiredError);
 }
@@ -391,7 +393,11 @@ void WebFlowCredentials::slotAuthentication(QNetworkReply *reply, QAuthenticator
 }
 
 void WebFlowCredentials::slotFinished(QNetworkReply *reply) {
-    qCInfo(lcWebFlowCredentials()) << "request finished" << reply->request().url() << "with request id" << reply->request().rawHeader("X-Request-ID");
+    if (HttpLogger::isMetadataOnly(reply->request())) {
+        qCInfo(lcWebFlowCredentials()) << "request finished for" << HttpLogger::requestLogContext(*reply);
+    } else {
+        qCInfo(lcWebFlowCredentials()) << "request finished" << reply->request().url() << "with request id" << reply->request().rawHeader("X-Request-ID");
+    }
 
     if (reply->error() == QNetworkReply::NoError) {
         _credentialsValid = true;

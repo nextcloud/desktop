@@ -5,7 +5,7 @@
 
 #include "advancedsettings.h"
 
-#include "configfile.h"
+#include "application.h"
 #include "logger.h"
 
 #include <KZip>
@@ -20,10 +20,21 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <memory>
+
 using namespace Qt::StringLiterals;
 
 namespace OCC
 {
+
+class ApplicationTestAccess
+{
+public:
+    static std::unique_ptr<Application> createForCommandLineOptions(int &argc, char **argv)
+    {
+        return std::unique_ptr<Application>{new Application(argc, argv, Application::StartupMode::OptionsOnly)};
+    }
+};
 
 class AdvancedSettingsTestAccess
 {
@@ -44,6 +55,11 @@ class TestAdvancedSettings : public QObject
 
     QTemporaryDir _configDir;
     QTemporaryDir _temporaryLogRoot;
+    const QByteArray _startupSecret = "diagnostic-placeholder"_ba;
+    QList<QByteArray> _arguments;
+    QList<char *> _argv;
+    int _argc = 0;
+    std::unique_ptr<Application> _application;
 
     // Closes the next modal dialog once the event loop runs, so a message box cannot block the test.
     void closeNextModalDialog(bool &dialogShown)
@@ -70,36 +86,79 @@ private Q_SLOTS:
     void initTestCase()
     {
         Q_INIT_RESOURCE(resources);
+        Q_INIT_RESOURCE(theme);
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QVERIFY(_configDir.isValid());
-        ConfigFile::setConfDir(_configDir.path());
         QVERIFY(_temporaryLogRoot.isValid());
         QVERIFY(qputenv("TMPDIR", QFile::encodeName(_temporaryLogRoot.path())));
         QVERIFY(qputenv("TMP", QFile::encodeName(_temporaryLogRoot.path())));
         QCOMPARE(QDir::temp().canonicalPath(), QDir(_temporaryLogRoot.path()).canonicalPath());
+
+        _arguments = {
+            "AdvancedSettingsTest"_ba,
+            "-platform"_ba,
+            "offscreen"_ba,
+            "--background"_ba,
+            "-l"_ba,
+            "--logflush"_ba,
+            "--apppassword="_ba + _startupSecret,
+            "--confdir"_ba,
+            QFile::encodeName(_configDir.path()),
+            "--logfile"_ba,
+            QFile::encodeName(_configDir.filePath(u"client.log"_s)),
+        };
+        _argv.reserve(_arguments.size() + 1);
+        for (auto &argument : _arguments) {
+            _argv.append(argument.data());
+        }
+        _argv.append(nullptr);
+        _argc = static_cast<int>(_arguments.size());
+        _application = ApplicationTestAccess::createForCommandLineOptions(_argc, _argv.data());
     }
 
-    void chosenLocationReceivesTheArchive()
+    void chosenLocationReceivesRedactedStartupDiagnostics()
     {
-        QTemporaryDir destinationDir;
-        QVERIFY(destinationDir.isValid());
-        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto logger = Logger::instance();
+        const auto previousLogDebug = logger->logDebug();
+        const auto closeLog = qScopeGuard([logger, previousLogDebug] {
+            logger->setLogFile({});
+            logger->setLogDebug(previousLogDebug);
+        });
 
-        AdvancedSettings settings;
+        const auto forwardedOptions = QStringList{u"AdvancedSettingsTest"_s, u"--debug"_s};
+        QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotActivateRequestedMessage", Qt::DirectConnection, forwardedOptions, QString{}));
+        QVERIFY(_application->debugMode());
+
+        auto log = QFile{_configDir.filePath(u"client.log"_s)};
+        QVERIFY2(log.open(QIODevice::ReadOnly), qPrintable(log.errorString()));
+        const auto logContents = log.readAll();
+        QVERIFY(logContents.contains("--logwindow"_ba));
+        QVERIFY(!logContents.contains(_startupSecret));
+        log.close();
+
+        const auto destination = _configDir.filePath(u"diagnostics.zip"_s);
+        auto settings = AdvancedSettings{};
         AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
             completion(destination);
         });
-
         auto confirmationShown = false;
         closeNextModalDialog(confirmationShown);
         clickCreateDebugArchive(settings);
 
         QVERIFY(confirmationShown);
-        KZip zip(destination);
-        QVERIFY(zip.open(QIODevice::ReadOnly));
-        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
+        auto zip = KZip{destination};
+        QVERIFY2(zip.open(QIODevice::ReadOnly), qPrintable(zip.errorString()));
         QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
+        const auto parameters = zip.directory()->file(u"_client_parameters.txt"_s);
+        QVERIFY(parameters);
+        const auto data = parameters->data();
+        const auto options = data.split(' ');
+        QVERIFY(options.contains("--background"_ba));
+        QVERIFY(options.contains("--logwindow"_ba));
+        QVERIFY(options.contains("--logflush"_ba));
+        QVERIFY(!options.contains("--debug"_ba));
+        QVERIFY(!data.contains(_startupSecret));
     }
 
     // Like the macOS sandbox, which grants access to the chosen file only, nothing may be created or removed next to it.
@@ -131,7 +190,7 @@ private Q_SLOTS:
 
         KZip zip(destination);
         QVERIFY(zip.open(QIODevice::ReadOnly));
-        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
+        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
         QCOMPARE(QDir(destinationDir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{u"debug.zip"_s});
     }
 
@@ -288,5 +347,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestAdvancedSettings)
+QTEST_APPLESS_MAIN(TestAdvancedSettings)
 #include "testadvancedsettings.moc"

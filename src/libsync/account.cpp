@@ -14,6 +14,7 @@
 #include "configfile.h"
 #include "cookiejar.h"
 #include "creds/abstractcredentials.h"
+#include "httplogger.h"
 #include "networkjobs.h"
 #include "pushnotifications.h"
 #include "theme.h"
@@ -648,7 +649,7 @@ void Account::setCredentialSetting(const QString &key, const QVariant &value)
 void Account::slotHandleSslErrors(QNetworkReply *reply, QList<QSslError> errors)
 {
     QString out;
-    QDebug(&out) << "SSL-Errors happened for url " << reply->url().toString();
+    QDebug(&out) << "SSL errors for" << HttpLogger::requestLogContext(*reply);
     for (const auto &error : errors) {
         QDebug(&out) << "\tError in " << error.certificate() << ":"
                      << error.errorString() << "(" << error.error() << ")"
@@ -673,7 +674,7 @@ void Account::slotHandleSslErrors(QNetworkReply *reply, QList<QSslError> errors)
 
     QList<QSslCertificate> approvedCerts;
     if (_sslErrorHandler.isNull()) {
-        qCWarning(lcAccount) << out << "called without valid SSL error handler for account" << url();
+        qCWarning(lcAccount) << out << "called without valid SSL error handler for account";
         return;
     }
 
