@@ -424,15 +424,13 @@ struct Build: AsyncParsableCommand {
 
             let dSYMDestination = buildURL.appendingPathComponent("\(appName).app.dSYM")
 
-            if try Self.copyDSYMIfChanged(from: dSYM, to: dSYMDestination) {
+            // KDE Craft's __internalPostInstallHandleSymbols() packs each library's complete
+            // .dSYM bundle as a subdirectory under Contents/Resources/DWARF/ instead of placing
+            // the bare DWARF binary there. Flatten the copy back to the standard layout (see
+            // flattenDSYMBundle) as part of the copy, so the digest stamp is only written once
+            // the flattened bundle is complete.
+            if try Self.copyDSYMIfChanged(from: dSYM, to: dSYMDestination, afterCopy: { try flattenDSYMBundle(at: $0) }) {
                 Log.info("Copied main dSYM bundle to \"\(dSYMDestination.path)\"")
-
-                // KDE Craft's __internalPostInstallHandleSymbols() packs each
-                // library's complete .dSYM bundle as a subdirectory under
-                // Contents/Resources/DWARF/ instead of placing the bare DWARF binary
-                // there.  Flatten it back to the standard layout so that Spotlight
-                // can extract UUIDs and LLDB can resolve breakpoints.
-                try flattenDSYMBundle(at: dSYMDestination)
             } else {
                 Log.info("Main dSYM bundle at \"\(dSYMDestination.path)\" is up to date, skipping copy")
             }
@@ -604,9 +602,11 @@ struct Build: AsyncParsableCommand {
     /// mirrors the source. The source digest is kept in a stamp file next to the destination;
     /// a dSYM only changes when its binary is relinked, so warm builds skip the copy even
     /// though Craft hands the source bundle a fresh modification date on every build.
+    /// The stamp is written only after `afterCopy` (e.g. flattening) succeeded, so a failed
+    /// post-processing step is retried on the next build instead of being skipped.
     ///
     /// - Returns: `true` when a copy was made, `false` when it was skipped.
-    static func copyDSYMIfChanged(from source: URL, to destination: URL) throws -> Bool {
+    static func copyDSYMIfChanged(from source: URL, to destination: URL, afterCopy: (URL) throws -> Void = { _ in }) throws -> Bool {
         let fm = FileManager.default
         let stamp = URL(fileURLWithPath: destination.path + ".sha256")
         let digest = try SignedFileCache.subtreeDigest(of: source)
@@ -622,6 +622,7 @@ struct Build: AsyncParsableCommand {
         }
 
         try fm.copyItem(at: source, to: destination)
+        try afterCopy(destination)
         try? digest.write(to: stamp, atomically: true, encoding: .utf8)
         return true
     }

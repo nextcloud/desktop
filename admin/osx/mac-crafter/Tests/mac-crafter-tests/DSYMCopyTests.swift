@@ -60,4 +60,26 @@ struct DSYMCopyTests {
         #expect(try Build.copyDSYMIfChanged(from: source, to: destination) == true)
         #expect(try String(contentsOf: destination.appendingPathComponent("Contents/Resources/DWARF/Foo.app.dSYM"), encoding: .utf8) == "relinked-dwarf")
     }
+
+    @Test
+    func stampIsWrittenOnlyAfterPostCopySucceeds() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = try makeBundle("Foo.app.dSYM", contents: "dwarf", in: root)
+        let destination = root.appendingPathComponent("dest.app.dSYM")
+        let stamp = root.appendingPathComponent("dest.app.dSYM.sha256")
+
+        struct FlattenError: Error {}
+
+        #expect(throws: FlattenError.self) {
+            try Build.copyDSYMIfChanged(from: source, to: destination, afterCopy: { _ in throw FlattenError() })
+        }
+
+        // No stamp after a failed post-copy: the next build retries the copy instead of
+        // skipping it and leaving the destination unflattened.
+        #expect(FileManager.default.fileExists(atPath: stamp.path) == false)
+        #expect(try Build.copyDSYMIfChanged(from: source, to: destination) == true)
+        #expect(FileManager.default.fileExists(atPath: stamp.path))
+        #expect(try Build.copyDSYMIfChanged(from: source, to: destination) == false)
+    }
 }
