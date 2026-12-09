@@ -13,17 +13,24 @@ import UniformTypeIdentifiers
 ///
 /// The gates run before the account is looked at, which is what makes these tests possible without one: an extension with no account still reaches the gate, so the two cases are told apart by which error comes back. That ordering is deliberate and is asserted here, because moving a gate below the account guard would silently turn a blocked request into an authentication failure.
 ///
-/// The suite is serialized and clears the key after every test because the gates read the user defaults of whichever process they run in, which under test is this one. Tests running in parallel would otherwise block each other's extensions.
+/// An isolated preferences suite keeps the test settings local to each fixture.
 ///
 @Suite("Blocking synchronization", .serialized)
-struct BlockSyncTests {
+final class BlockSyncTests {
     ///
     /// The key as it is written by an administrator and read by the extension.
     ///
     static let key = "blockSync"
 
-    init() {
-        UserDefaults.standard.removeObject(forKey: Self.key)
+    private let suiteName = "com.nextcloud.BlockSyncTests.\(UUID().uuidString)"
+    private let globalDefaults: UserDefaults
+
+    init() throws {
+        globalDefaults = try #require(UserDefaults(suiteName: suiteName))
+    }
+
+    deinit {
+        globalDefaults.removePersistentDomain(forName: suiteName)
     }
 
     ///
@@ -34,7 +41,7 @@ struct BlockSyncTests {
     private func makeExtension() -> FileProviderExtension {
         let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(UUID().uuidString), displayName: "Test")
 
-        return FileProviderExtension(domain: domain)
+        return FileProviderExtension(domain: domain, ncKit: .shared, globalDefaults: globalDefaults)
     }
 
     ///
@@ -67,14 +74,14 @@ struct BlockSyncTests {
 
     @Test("The key blocks synchronization when it is set.")
     func setKeyBlocks() {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         #expect(makeExtension().blockSync)
     }
 
     @Test("An explicit negative reads the same as an absent key.")
     func explicitFalseDoesNotBlock() {
-        UserDefaults.standard.set(false, forKey: Self.key)
+        globalDefaults.set(false, forKey: Self.key)
 
         #expect(makeExtension().blockSync == false)
     }
@@ -84,7 +91,7 @@ struct BlockSyncTests {
     ///
     @Test("A value which is not a boolean does not block synchronization.")
     func malformedValueDoesNotBlock() {
-        UserDefaults.standard.set("yes please", forKey: Self.key)
+        globalDefaults.set("yes please", forKey: Self.key)
 
         #expect(makeExtension().blockSync == false)
     }
@@ -94,7 +101,7 @@ struct BlockSyncTests {
     ///
     @Test("Fetching contents is refused as unreachable rather than unauthenticated.")
     func fetchContentsIsRefused() async {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         let error = await withCheckedContinuation { continuation in
             _ = makeExtension().fetchContents(for: .rootContainer, version: nil, request: NSFileProviderRequest()) { _, _, error in
@@ -118,7 +125,7 @@ struct BlockSyncTests {
 
     @Test("Deleting an item is refused as unreachable.")
     func deleteItemIsRefused() async {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         let error = await withCheckedContinuation { continuation in
             _ = makeExtension().deleteItem(identifier: .rootContainer, baseVersion: NSFileProviderItemVersion(), request: NSFileProviderRequest()) { error in
@@ -134,7 +141,7 @@ struct BlockSyncTests {
     ///
     @Test("Providing an enumerator is refused as unreachable.")
     func enumeratorIsRefused() {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         #expect(throws: NSFileProviderError(.serverUnreachable)) {
             _ = try makeExtension().enumerator(for: .workingSet, request: NSFileProviderRequest())
@@ -153,7 +160,7 @@ struct BlockSyncTests {
     ///
     @Test("A refused request is not reported to the app as synchronization activity.")
     func refusedRequestIsNotReported() async {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         let fileProviderExtension = makeExtension()
         let proxy = SyncStatusCapturingAppProxy()
@@ -175,7 +182,7 @@ struct BlockSyncTests {
     ///
     @Test("Looking up an item is not refused.")
     func itemLookupIsNotRefused() async {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         let error = await withCheckedContinuation { continuation in
             _ = makeExtension().item(for: .rootContainer, request: NSFileProviderRequest()) { _, error in
@@ -191,19 +198,32 @@ struct BlockSyncTests {
     ///
     @Test("The value is shared by every domain rather than stored per domain.")
     func valueIsProcessGlobal() {
-        var defaults = FileProviderDomainDefaults(identifier: NSFileProviderDomainIdentifier("one"), log: FileProviderLogMock())
-        defaults.blockSync = true
+        let standard = FileProviderDomainDefaults(identifier: .init("standard"), log: FileProviderLogMock())
+        let originalValue = standard.blockSync
+        var defaults = FileProviderDomainDefaults(
+            identifier: .init("one"),
+            log: FileProviderLogMock(),
+            domainDefaults: globalDefaults,
+            globalDefaults: globalDefaults
+        )
+        defaults.blockSync = !(originalValue ?? false)
 
-        let other = FileProviderDomainDefaults(identifier: NSFileProviderDomainIdentifier("two"), log: FileProviderLogMock())
-        #expect(other.blockSync == true)
+        let other = FileProviderDomainDefaults(
+            identifier: .init("two"),
+            log: FileProviderLogMock(),
+            domainDefaults: globalDefaults,
+            globalDefaults: globalDefaults
+        )
+        #expect(other.blockSync == defaults.blockSync)
+        #expect(standard.blockSync == originalValue)
 
-        #expect(UserDefaults.standard.dictionary(forKey: "one")?[Self.key] == nil)
-        #expect(UserDefaults.standard.dictionary(forKey: "two")?[Self.key] == nil)
+        #expect(globalDefaults.dictionary(forKey: "one")?[Self.key] == nil)
+        #expect(globalDefaults.dictionary(forKey: "two")?[Self.key] == nil)
     }
 
     @Test("Creating an item is refused as unreachable.")
     func createItemIsRefused() async {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         let error = await withCheckedContinuation { continuation in
             _ = makeExtension().createItem(basedOn: StubItem(), fields: [], contents: nil, request: NSFileProviderRequest()) { _, _, _, error in
@@ -216,7 +236,7 @@ struct BlockSyncTests {
 
     @Test("Modifying an item is refused as unreachable.")
     func modifyItemIsRefused() async {
-        UserDefaults.standard.set(true, forKey: Self.key)
+        globalDefaults.set(true, forKey: Self.key)
 
         let error = await withCheckedContinuation { continuation in
             _ = makeExtension().modifyItem(StubItem(), baseVersion: NSFileProviderItemVersion(), changedFields: [], contents: nil, request: NSFileProviderRequest()) { _, _, _, error in
@@ -229,7 +249,7 @@ struct BlockSyncTests {
 
     @Test("Removing the value returns the extension to synchronizing.")
     func removingTheValueUnblocks() {
-        var defaults = FileProviderDomainDefaults(identifier: NSFileProviderDomainIdentifier("one"), log: FileProviderLogMock())
+        var defaults = FileProviderDomainDefaults(identifier: NSFileProviderDomainIdentifier("one"), log: FileProviderLogMock(), globalDefaults: globalDefaults)
         defaults.blockSync = true
         defaults.blockSync = nil
 
