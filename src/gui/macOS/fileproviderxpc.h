@@ -64,6 +64,7 @@ private:
     quint64 beginAccountSessionRequest(const QString &domainIdentifier);
     void restoreAccountSession(const QString &domainIdentifier);
     void sendAccountWithdrawal(QString domainIdentifier);
+    void stopBeforeConfiguring(QString domainIdentifier);
     void configureAccountSession(QString domainIdentifier, const QString &stopIdentifier = {});
 
     struct AccountWithdrawal {

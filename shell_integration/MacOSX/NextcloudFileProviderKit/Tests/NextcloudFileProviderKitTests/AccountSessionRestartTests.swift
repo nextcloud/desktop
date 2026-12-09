@@ -10,6 +10,56 @@ import NextcloudFileProviderKitMocks
 import Testing
 
 struct AccountSessionRestartTests {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func configuringADifferentBindingRequiresStopping(cold: Bool) async throws {
+        let id = UUID().uuidString.lowercased()
+        let host = id + ".invalid"
+        let account = Account(user: id, id: "server-user", serverUrl: "https://" + host, password: "working-password")
+        let replacement = Account(user: id, id: account.id, serverUrl: "https://new-" + host, password: "replacement-password")
+        let replacementDAV = try #require(URL(string: replacement.davFilesUrl + "/"))
+        let domain = NSFileProviderDomain(identifier: .init(id), displayName: "Account binding test")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
+        let databaseDirectory = directory.appendingPathComponent("database", isDirectory: true)
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.removeObject(forKey: id)
+            MockHTTPURLProtocol.removeHandlers(forHost: host)
+            MockHTTPURLProtocol.removeResponse(for: replacementDAV)
+        }
+
+        Self.acceptDAV(of: account, at: host)
+        MockHTTPURLProtocol.setResponse(for: replacementDAV, statusCode: 401, body: Data())
+
+        var provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
+        defer { provider.invalidate() }
+        try #require(await configure(provider, account: account) == nil)
+        let previous = try #require(provider.currentSession())
+        if cold {
+            provider.invalidate()
+            provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
+        }
+
+        let error = await configure(provider, account: replacement) as NSError?
+        #expect(error?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
+        #expect(error?.code == 1)
+        #expect(MockHTTPURLProtocol.requests(for: replacementDAV).isEmpty)
+
+        if cold {
+            #expect(provider.currentSession() == nil)
+            try #require(await configure(provider, account: account) == nil)
+            #expect(provider.currentSession()?.dbManager.storeIdentity == previous.dbManager.storeIdentity)
+        } else {
+            #expect(await configure(provider, account: account) == nil)
+            MockHTTPURLProtocol.setHandlers(forHost: host, start: { $0.respond(status: 401) }, stop: { _ in })
+            let refresh = Account(user: account.username, id: account.id, serverUrl: account.serverUrl, password: "wrong-password")
+            let refreshError = await configure(provider, account: refresh) as NSError?
+            #expect(refreshError == NSError(.invalidCredentials))
+            #expect(provider.currentSession() === previous)
+            #expect(previous.isOpen)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func restartWaitsForOldWorkAndSurvivesExtensionInvalidation() async throws {
         let id = UUID().uuidString.lowercased()
@@ -55,7 +105,8 @@ struct AccountSessionRestartTests {
                 completionHandler: { continuation.resume(returning: $0) }
             )
         }
-        #expect(cachedSetupError?.code == (NSFileProviderError(.serverUnreachable) as NSError).code)
+        #expect(cachedSetupError?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
+        #expect(cachedSetupError?.code == 1)
         #expect(restarted.currentSession() == nil)
 
         let newestStop = await stop(restarted)

@@ -11,7 +11,7 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
     var id = 1
     var identity: String
 
-    private struct RebindRequiresStopping: Error {}
+    struct RebindRequiresStopping: Error {}
 
     /// Scope both persisted paths and outstanding sync anchors to this domain account.
     static func bind(to account: Account, in db: Database, allowDAVRebind: Bool = true) throws -> String {
