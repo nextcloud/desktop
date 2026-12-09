@@ -1052,7 +1052,8 @@ import OSLog
                 account: account,
                 databaseDirectory: databaseDirectory,
                 fileProviderDomainIdentifier: domain.identifier,
-                log: log
+                log: log,
+                identifierSchemeForNewDomain: .uuid
             )
         } catch {
             // Without its database the domain stays unavailable; every request keeps failing until a later setup succeeds.
