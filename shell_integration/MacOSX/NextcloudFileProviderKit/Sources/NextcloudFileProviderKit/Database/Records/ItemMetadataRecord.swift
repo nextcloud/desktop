@@ -11,6 +11,16 @@ import GRDB
 ///
 /// Rows are read and written by the explicit conversion in `ItemMetadataRecord+Row.swift`: dates as seconds since the reference date, arrays as JSON text.
 ///
+/// The Swift `serverUrl` property contains the full URL of the folder that holds
+/// the item. The SQLite column `itemMetadata.serverUrl` instead stores a string
+/// relative to the account's Files or Trash root when the folder matches one.
+/// For example, with a Files root of
+/// `https://cloud.example.com/remote.php/dav/files/alice`, the folder URL
+/// `https://cloud.example.com/remote.php/dav/files/alice/Docs` is written as
+/// `files:/Docs`. The row decoder adds the root back before returning `serverUrl`.
+/// The `itemMetadata.path` column uses the same prefixes, but the decoder returns
+/// a NextcloudKit parent path such as `/remote.php/dav/files/alice/Docs/`.
+///
 /// The table's `revision`, `reportedRevision` and `scannedRemoteState` columns are deliberately absent here. The upsert assigns every column of this type on conflict, and all three must survive every rewrite of a row: a trigger raises `revision` on every write of a column of this type, `reportedRevision` is written only by `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite, and `scannedRemoteState` only by the working-set scan.
 ///
 struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, PersistableRecord {
@@ -62,6 +72,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     var quotaAvailableBytes: Int64
     var resourceType: String
     var richWorkspace: String?
+    /// The full folder URL used by callers. SQLite writes `storedServerUrl` instead.
     var serverUrl: String
     var session: String?
     var sessionError: String?
@@ -84,7 +95,9 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     var user: String
     var userId: String
 
-    /// NFC form of `serverUrl`, maintained by this type.
+    /// The SQLite lookup key for `storedServerUrl`, normalized to Unicode NFC.
+    /// For example, `files:/Cafe\u{0301}` becomes `files:/Café`. If the stored location
+    /// is a full URL, the key is the normalized form of that URL.
     var normalizedServerUrl: String
 
     /// NFC form of `fileName`, maintained by this type.
@@ -92,7 +105,6 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
 
     /// Columns whose stored value could not be decoded and were replaced by their empty value. Not stored; filled when a row is read.
     var unreadableColumns: [String] = []
-
     enum CodingKeys: String, CodingKey, ColumnExpression, CaseIterable {
         case ocId
         case account
@@ -166,6 +178,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     }
 
     init(_ value: any ItemMetadata) {
+        let paths = PersistedItemPaths.forMetadata(value)
         ocId = value.ocId
         account = value.account
         checksums = value.checksums
@@ -230,11 +243,30 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
         trashbinOriginalLocation = value.trashbinOriginalLocation
         trashbinDeletionTime = value.trashbinDeletionTime
         uploadDate = value.uploadDate
-        urlBase = value.urlBase
+        urlBase = paths.serverUrl
+        userId = paths.userId
         user = value.user
-        userId = value.userId
-        normalizedServerUrl = value.serverUrl.precomposedStringWithCanonicalMapping
+        if user.isEmpty,
+           value.urlBase != urlBase || value.userId != userId,
+           account.hasSuffix(" " + urlBase)
+        {
+            user = String(account.dropLast(paths.serverUrl.count + 1))
+        }
+        let storedServerUrl = paths.storedParent(for: value.serverUrl, fileName: value.fileName)
+        normalizedServerUrl = storedServerUrl.precomposedStringWithCanonicalMapping
         normalizedFileName = value.fileName.precomposedStringWithCanonicalMapping
+    }
+
+    var persistedPaths: PersistedItemPaths {
+        PersistedItemPaths(serverUrl: urlBase, userId: userId)
+    }
+
+    var storedServerUrl: String {
+        persistedPaths.storedParent(for: serverUrl, fileName: fileName)
+    }
+
+    var storedPath: String {
+        persistedPaths.storedPath(for: path)
     }
 
     /// The row as the value type handed to the rest of the extension.
@@ -246,7 +278,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     mutating func updateLocation(serverUrl: String, fileName: String) {
         self.serverUrl = serverUrl
         self.fileName = fileName
-        normalizedServerUrl = serverUrl.precomposedStringWithCanonicalMapping
+        normalizedServerUrl = storedServerUrl.precomposedStringWithCanonicalMapping
         normalizedFileName = fileName.precomposedStringWithCanonicalMapping
     }
 }

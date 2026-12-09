@@ -20,7 +20,7 @@ public extension FilesDatabaseManager {
 
         return read("Could not fetch the items below a directory.", [.url: directoryServerUrl]) { db in
             try ItemMetadataRecord
-                .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true))
+                .filter(hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true))
                 .fetchRecords(db, logger: logger)
                 .map(\.metadata)
         } ?? []
@@ -36,7 +36,7 @@ public extension FilesDatabaseManager {
 
         return read("Could not fetch the immediate children of a directory.", [.url: directoryServerUrl]) { db in
             try ItemMetadataRecord
-                .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
+                .filter(hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
                 .fetchRecords(db, logger: logger)
                 .map(\.metadata)
         } ?? []
@@ -55,8 +55,8 @@ public extension FilesDatabaseManager {
                 ItemMetadataRecord
                     .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
                     .filter(
-                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
-                            || ItemMetadataRecord.hasLocation(serverUrl: String(serverUrl[..<slash]), fileName: String(serverUrl[serverUrl.index(after: slash)...]))
+                        hasServerUrl(equalTo: serverUrl, includingDescendants: false)
+                            || hasLocation(serverUrl: String(serverUrl[..<slash]), fileName: String(serverUrl[serverUrl.index(after: slash)...]))
                     )
             )
             while let row = try rows.next() {
@@ -82,7 +82,7 @@ public extension FilesDatabaseManager {
                     ItemMetadataRecord.Columns.account == account
                         && ItemMetadataRecord.Columns.deleted == false
                         && ItemMetadataRecord.Columns.ocId != ocId
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false)
+                        && hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false)
                 )
                 .fetchCount(db)
         } ?? 0
@@ -113,7 +113,7 @@ public extension FilesDatabaseManager {
             try !ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.isEvictableFile
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
+                        && hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
                 )
                 .isEmpty(db)
         } ?? false
@@ -136,7 +136,7 @@ public extension FilesDatabaseManager {
             try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.isEvictableFile
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
+                        && hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
                 )
                 .select(ItemMetadataRecord.Columns.ocId, as: String.self)
                 .fetchAll(db)
@@ -154,7 +154,7 @@ public extension FilesDatabaseManager {
                     ItemMetadataRecord.Columns.directory == false
                         && ItemMetadataRecord.Columns.account == account
                         && ItemMetadataRecord.Columns.status < status.rawValue
-                        && ItemMetadataRecord.hasServerUrl(equalTo: remotePath, includingDescendants: true)
+                        && hasServerUrl(equalTo: remotePath, includingDescendants: true)
                 )
                 .select(ItemMetadataRecord.Columns.ocId, as: String.self)
                 .fetchAll(db)
@@ -259,7 +259,7 @@ public extension FilesDatabaseManager {
             let results = try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.Columns.account == directoryAccount
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryUrlPath, includingDescendants: true)
+                        && hasServerUrl(equalTo: directoryUrlPath, includingDescendants: true)
                 )
                 .fetchRecords(db, logger: logger)
 
@@ -324,7 +324,7 @@ public extension FilesDatabaseManager {
             }
             let missing = try ItemMetadataRecord
                 .filter(ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue)
-                .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
+                .filter(hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
                 .filter(ItemMetadataRecord.Columns.account == account)
                 .filter(ItemMetadataRecord.Columns.uploaded == true)
                 .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
@@ -400,7 +400,9 @@ extension FilesDatabaseManager {
         try writer.read { db in
             try checkLiveListingDirectory(ocId: ocId, path: path, in: db)
             let columns = ItemMetadataRecord.Columns.self
-            let paths = account.davResponseForms(of: path).map(\.precomposedStringWithCanonicalMapping)
+            let paths = account.davResponseForms(of: path)
+                .flatMap { [$0, persistedPaths.storedParent(for: $0)] }
+                .map(\.precomposedStringWithCanonicalMapping)
             let copies = ItemMetadataRecord.filter(
                 columns.account == account.ncKitAccount
                     && paths.contains(columns.normalizedServerUrl)
@@ -434,7 +436,7 @@ extension FilesDatabaseManager {
     /// Whether a live item with another identifier occupies the logical address, only a directory counting when `directoriesOnly`.
     func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String, directoriesOnly: Bool, in db: Database) throws -> Bool {
         var occupants = ItemMetadataRecord.filter(
-            ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
+            hasLocation(serverUrl: serverUrl, fileName: fileName)
                 && ItemMetadataRecord.Columns.deleted == false
                 && ItemMetadataRecord.Columns.ocId != ocId
         )
@@ -474,7 +476,7 @@ extension FilesDatabaseManager {
 
         let movesAlone = try !countsAsLive && ItemMetadataRecord
             .filter(
-                ItemMetadataRecord.hasLocation(serverUrl: stored.serverUrl, fileName: stored.fileName)
+                hasLocation(serverUrl: stored.serverUrl, fileName: stored.fileName)
                     && ItemMetadataRecord.Columns.directory == true
                     && ItemMetadataRecord.Columns.deleted == false
                     && ItemMetadataRecord.Columns.ocId != stored.ocId
@@ -497,13 +499,13 @@ extension FilesDatabaseManager {
     /// the descendants of the two directories cannot then be told apart.
     ///
     func parkDirectories(at serverUrl: String, fileName: String, otherThan ocId: String, in db: Database) throws {
-        guard try ItemMetadataRecord.filter(key: ocId).filter(ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)).fetchCount(db) == 0 else {
+        guard try ItemMetadataRecord.filter(key: ocId).filter(hasLocation(serverUrl: serverUrl, fileName: fileName)).fetchCount(db) == 0 else {
             return
         }
 
         let occupants = try ItemMetadataRecord
             .filter(
-                ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
+                hasLocation(serverUrl: serverUrl, fileName: fileName)
                     && ItemMetadataRecord.Columns.directory == true
                     && ItemMetadataRecord.Columns.ocId != ocId
             )
@@ -536,7 +538,7 @@ extension FilesDatabaseManager {
         let descendants = try ItemMetadataRecord
             .filter(
                 ItemMetadataRecord.Columns.account == directoryMetadata.account
-                    && ItemMetadataRecord.hasServerUrl(equalTo: oldDirectoryServerUrl, includingDescendants: true)
+                    && hasServerUrl(equalTo: oldDirectoryServerUrl, includingDescendants: true)
             )
             .fetchRecords(db, logger: logger)
 

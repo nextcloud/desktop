@@ -48,6 +48,42 @@ extension FilesDatabaseManager {
         return !item.retainsLocalUpload
     }
 
+    private func downloadListingMatches(_ listed: SendableItemMetadata, item: ItemMetadataRecord) -> Bool {
+        guard item.ocId.utf8.elementsEqual(listed.ocId.utf8) else { return false }
+
+        func usesCurrentDAVBinding(_ metadata: any ItemMetadata) -> Bool {
+            metadata.account.utf8.elementsEqual(account.ncKitAccount.utf8)
+                && metadata.urlBase.utf8.elementsEqual(account.serverUrl.utf8)
+                && metadata.userId.utf8.elementsEqual(account.id.utf8)
+        }
+
+        var parent = item.serverUrl
+        var listedParent = listed.serverUrl
+        // Only equate alternate DAV root spellings for rows with the same proven binding.
+        if parent != listedParent,
+           usesCurrentDAVBinding(item),
+           usesCurrentDAVBinding(listed)
+        {
+            let storedParent = account.storedDAVLocation(for: parent)
+            let storedListedParent = account.storedDAVLocation(for: listedParent)
+            if storedParent != parent, storedListedParent != listedParent {
+                parent = storedParent
+                listedParent = storedListedParent
+            }
+        }
+
+        if item.retainsLocalUpload {
+            return parent.utf8.elementsEqual(listedParent.utf8)
+                && item.fileName.utf8.elementsEqual(listed.fileName.utf8)
+                && item.etag.utf8.elementsEqual(listed.etag.utf8)
+        }
+
+        guard parent == listedParent else { return false }
+        // A depth-1 listing refreshes normal rows but leaves in-flight transfers untouched.
+        guard item.status == Status.normal.rawValue else { return true }
+        return item.account == listed.account && item.fileName == listed.fileName && item.etag == listed.etag
+    }
+
     /// Use listed server metadata for live children without undoing local deletions.
     func directoryDownloadMetadatas(_ metadatas: [SendableItemMetadata]) throws -> [SendableItemMetadata] {
         try writer.read { db in
@@ -117,6 +153,9 @@ extension FilesDatabaseManager {
                 if item.status == Status.uploadAwaitingReconciliation.rawValue || item.isPendingConflictCopy {
                     return nil
                 }
+                if let listedMetadata, !downloadListingMatches(listedMetadata, item: item) {
+                    return nil
+                }
                 if item.retainsLocalUpload {
                     // A guarded fetch can materialize server bytes while preserving the local upload state.
                     guard !item.downloaded || !item.hasPendingUpload,
@@ -124,24 +163,7 @@ extension FilesDatabaseManager {
                     else {
                         return nil
                     }
-                    if let listedMetadata {
-                        guard item.remotePath().utf8.elementsEqual(listedMetadata.remotePath().utf8),
-                              item.etag.utf8.elementsEqual(listedMetadata.etag.utf8)
-                        else { return nil }
-                    }
                     return item.metadata
-                }
-                if let listedMetadata {
-                    // A sibling's transfer may have given another listing time to update this row.
-                    guard item.serverUrl.precomposedStringWithCanonicalMapping == listedMetadata.serverUrl.precomposedStringWithCanonicalMapping else {
-                        return nil
-                    }
-                    // A depth-1 read refreshes normal rows and skips rows with unfinished transfers.
-                    if item.status == Status.normal.rawValue,
-                       item.etag != listedMetadata.etag || !item.hasSameLocation(as: listedMetadata)
-                    {
-                        return nil
-                    }
                 }
                 // A deleted package member is staged in memory until the whole folder succeeds.
                 if !item.deleted {
@@ -265,7 +287,7 @@ extension FilesDatabaseManager {
                     for metadata in items {
                         // Enumeration can leave an in-flight row at an address now occupied by another item.
                         let addressAvailable = try ItemMetadataRecord
-                            .filter(ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName))
+                            .filter(hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName))
                             .filter(ItemMetadataRecord.Columns.account == metadata.account && ItemMetadataRecord.Columns.ocId != metadata.ocId)
                             .filter(ItemMetadataRecord.Columns.deleted == false && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
                             .isEmpty(db)

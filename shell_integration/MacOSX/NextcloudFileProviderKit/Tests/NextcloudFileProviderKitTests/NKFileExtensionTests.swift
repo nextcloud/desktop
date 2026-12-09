@@ -4,7 +4,34 @@
 @preconcurrency import FileProvider
 @testable import NextcloudFileProviderKit
 import NextcloudKit
+import Testing
 import XCTest
+
+@Test func recognizesDAVRootReturnedWithBackendIDAsName() async throws {
+    let account = Account(
+        user: "login",
+        id: "backend-id",
+        serverUrl: "https://example.com//web%20root/",
+        password: "password"
+    )
+    var root = NKFile()
+    root.ocId = "dav-root-id"
+    root.directory = true
+    root.fileName = account.id
+    root.serverUrl = "https://example.com/web root/remote.php/dav/files"
+    root.urlBase = account.serverUrl
+    root.userId = account.id
+
+    let listing = try #require(await [root].toSendableDirectoryMetadata(
+        account: account,
+        directoryToRead: account.davFilesUrl
+    ))
+
+    #expect(listing.root.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue)
+    #expect(listing.root.directory)
+    #expect(listing.files.isEmpty)
+    #expect(listing.root.remotePath() == root.serverUrl + "/" + account.id)
+}
 
 final class NKFileExtensionsTests: NextcloudFileProviderKitTestCase {
     static let account = Account(user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd")

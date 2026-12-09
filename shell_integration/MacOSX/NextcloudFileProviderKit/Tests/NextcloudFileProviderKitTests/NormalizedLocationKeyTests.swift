@@ -157,10 +157,11 @@ final class NormalizedLocationKeyTests: XCTestCase {
     func testARowExcludedFromDeduplicationIsStillRepaired() throws {
         let manager = makeManager()
 
-        var tombstone = SendableItemMetadata.rawRow(ocId: "tombstone")
-        tombstone.account = Self.account.ncKitAccount
-        tombstone.serverUrl = Self.account.davFilesUrl + "/folder"
-        tombstone.fileName = "gone.txt"
+        var tombstone = metadata(
+            fileName: "gone.txt",
+            serverUrl: Self.account.davFilesUrl + "/folder",
+            ocId: "tombstone"
+        )
         tombstone.deleted = true
         try manager.insertForTesting(tombstone, normalizedServerUrl: "", normalizedFileName: "")
 
@@ -169,7 +170,7 @@ final class NormalizedLocationKeyTests: XCTestCase {
         let repaired = try XCTUnwrap(manager.normalizedLocationForTesting(ocId: "tombstone"))
 
         XCTAssertEqual(repaired.fileName, "gone.txt")
-        XCTAssertEqual(repaired.serverUrl, Self.account.davFilesUrl + "/folder")
+        XCTAssertEqual(repaired.serverUrl, "files:/folder")
     }
 
     /// Normalization is why the comparison can be an equality at all, since a decomposed name

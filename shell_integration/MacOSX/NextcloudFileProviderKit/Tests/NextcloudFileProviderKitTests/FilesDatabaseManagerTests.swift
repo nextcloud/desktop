@@ -331,7 +331,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testUpdateItemMetadatas() {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
         var metadata = SendableItemMetadata(ocId: "test", fileName: "test", account: account)
         metadata.downloaded = true
         metadata.uploaded = true
@@ -378,7 +378,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testUpdateRenamesDirectoryAndPropagatesToChildren() {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var rootMetadata = SendableItemMetadata(ocId: "root", fileName: "", account: Self.account)
         rootMetadata.directory = true
@@ -641,7 +641,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testTransitItemIsNotUpdated() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Simulate existing item in transit
         var transit = SendableItemMetadata(ocId: "transit1", fileName: "temp", account: account)
@@ -674,7 +674,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testTransitItemIsDeleted() {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Simulate existing item in transit
         var transit = SendableItemMetadata(ocId: "transit1", fileName: "temp", account: account)
@@ -1372,7 +1372,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedRetainedDuringDepth1ReadUpdate() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Create initial metadata with keepDownloaded = true
         var initialMetadata = SendableItemMetadata(ocId: "test-keep-downloaded", fileName: "test.txt", account: account)
@@ -1415,7 +1415,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedRetainedWithKeepExistingDownloadStateFalse() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Create initial metadata with keepDownloaded = true
         var initialMetadata = SendableItemMetadata(ocId: "test-keep-downloaded-false", fileName: "test.txt", account: account)
@@ -1448,7 +1448,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedRetainedInReadTargetMetadata() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Create existing metadata with keepDownloaded = true
         var existingMetadata = SendableItemMetadata(ocId: "read-target-test", fileName: "target.txt", account: account)
@@ -1479,7 +1479,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedNotInheritedWhenNoPinnedAncestor() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Create completely new metadata (not existing in database) with no
         // pinned ancestor: neither a parent row nor a pinned root container.
@@ -1506,7 +1506,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedInheritedFromPinnedParentForNewMetadata() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Parent folder under the user's home, pinned.
         var parentFolder = SendableItemMetadata(ocId: "pinned-parent", fileName: "pinned", account: account)
@@ -1541,7 +1541,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testPaginatedMetadataInheritsPinnedParentForNewItem() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Pinned parent folder.
         var parentFolder = SendableItemMetadata(ocId: "preserving-parent", fileName: "pinned", account: account)
@@ -1568,7 +1568,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testPaginatedMetadataDoesNotInheritFromUnpinnedParent() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Unpinned parent folder.
         var parentFolder = SendableItemMetadata(ocId: "unpinned-parent", fileName: "regular", account: account)
@@ -1593,7 +1593,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedRetainedWithMultipleItems() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var parentFolder = SendableItemMetadata(ocId: "pf", fileName: "pf", account: account)
         parentFolder.uploaded = true
@@ -1771,7 +1771,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testKeepDownloadedRetainedDuringUpdate() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // Create initial metadata with keepDownloaded = true
         var initialMetadata = SendableItemMetadata(ocId: "test-keep-downloaded", fileName: "test.txt", account: account)
@@ -1977,13 +1977,16 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     // MARK: - Logical-address deduplication
 
     func testAddItemMetadataEvictsLogicalDuplicateWithDifferentOcId() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let serverUrl = Self.account.davFilesUrl + "/folder"
 
-        var rowA = SendableItemMetadata(ocId: "A", fileName: "shared.txt", account: account)
+        var rowA = SendableItemMetadata(ocId: "A", fileName: "shared.txt", account: Self.account)
+        rowA.serverUrl = serverUrl
         rowA.syncTime = Date(timeIntervalSince1970: 1000)
         Self.dbManager.addItemMetadata(rowA)
+        XCTAssertEqual(Self.dbManager.normalizedLocationForTesting(ocId: "A")?.serverUrl, "files:/folder")
 
-        var rowB = SendableItemMetadata(ocId: "B", fileName: "shared.txt", account: account)
+        var rowB = SendableItemMetadata(ocId: "B", fileName: "shared.txt", account: Self.account)
+        rowB.serverUrl = serverUrl
         rowB.syncTime = Date(timeIntervalSince1970: 2000)
         Self.dbManager.addItemMetadata(rowB)
 
@@ -2001,7 +2004,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         // server-confirmed row at the same logical path. Persisting that tombstone
         // must NOT soft-delete the live sibling, or the freshly recreated file
         // vanishes from Finder.
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         // The live, server-confirmed row for the recreated file.
         var live = SendableItemMetadata(ocId: "104", fileName: "TEST 1.pdf", account: account)
@@ -2023,7 +2026,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testAddItemMetadataSameOcIdSameLogicalPathIsNormalUpsert() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var rowA = SendableItemMetadata(ocId: "A", fileName: "shared.txt", account: account)
         rowA.etag = "v1"
@@ -2038,7 +2041,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testDepth1ReadEvictsStaleLogicalSiblingOnFreshOcId() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var rootMetadata = SendableItemMetadata(ocId: "root", fileName: "", account: account)
         rootMetadata.directory = true
@@ -2076,7 +2079,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testDepth1ReadDoesNotEvictInFlightSibling() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var rootMetadata = SendableItemMetadata(ocId: "root", fileName: "", account: account)
         rootMetadata.directory = true
@@ -2313,7 +2316,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testEvictionRespectsLockFileOfLocalOrigin() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
         let fileName = "~$doc.docx"
 
         var localLock = SendableItemMetadata.rawRow(ocId: "local-lock")
@@ -2334,7 +2337,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testEvictedRowSurfacesInPendingWorkingSetChanges() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
         let anchor = Date()
 
         var preExisting = SendableItemMetadata.rawRow(ocId: "preExisting")
@@ -2358,7 +2361,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testPaginatedMetadataFallsBackOnOcIdRotation() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var original = SendableItemMetadata(ocId: "originalOcId", fileName: "rotated.txt", account: account)
         original.keepDownloaded = true
@@ -2436,7 +2439,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testPaginatedMetadataKeepsContentVersionForSameEtag() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
 
         var original = SendableItemMetadata(ocId: "item", fileName: "locked.txt", account: account)
         original.etag = "etag-after-lock"
@@ -2458,7 +2461,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     func testPaginatedMetadataFallbackDoesNotMergeWhenAlreadyDuplicated() throws {
-        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+        let account = Self.account
         let fileName = "duped.txt"
 
         var a1 = SendableItemMetadata.rawRow(ocId: "A1")

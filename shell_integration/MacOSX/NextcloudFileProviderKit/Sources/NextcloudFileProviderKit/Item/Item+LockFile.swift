@@ -94,7 +94,7 @@ extension Item {
             mountType: "",
             ownerId: account.id,
             ownerDisplayName: "",
-            path: parentItemRemotePath + "/" + targetFileName,
+            path: dbManager.persistedPaths.ncKitPath(forParentURL: parentItemRemotePath),
             serverUrl: parentItemRemotePath,
             size: 0,
             status: Status.normal.rawValue,

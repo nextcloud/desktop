@@ -103,11 +103,22 @@ public protocol ItemMetadata: Equatable {
 
 public extension ItemMetadata {
     /// Whether two metadata values identify the same account and remote path,
-    /// ignoring Unicode canonical-equivalence differences.
+    /// including the configured and DAV response spellings of the account's root.
     func hasSameLocation(as comparingMetadata: any ItemMetadata) -> Bool {
-        account == comparingMetadata.account
-            && serverUrl.precomposedStringWithCanonicalMapping == comparingMetadata.serverUrl.precomposedStringWithCanonicalMapping
-            && fileName.precomposedStringWithCanonicalMapping == comparingMetadata.fileName.precomposedStringWithCanonicalMapping
+        guard account == comparingMetadata.account, fileName == comparingMetadata.fileName else { return false }
+        if serverUrl == comparingMetadata.serverUrl {
+            return true
+        }
+
+        // Only compare normalized roots within the exact DAV binding of both rows.
+        guard account.utf8.elementsEqual(comparingMetadata.account.utf8),
+              urlBase.utf8.elementsEqual(comparingMetadata.urlBase.utf8),
+              userId.utf8.elementsEqual(comparingMetadata.userId.utf8)
+        else { return false }
+
+        let parent = Account.storedDAVLocation(for: serverUrl, serverUrl: urlBase, userId: userId)
+        let otherParent = Account.storedDAVLocation(for: comparingMetadata.serverUrl, serverUrl: urlBase, userId: userId)
+        return parent != serverUrl && otherParent != comparingMetadata.serverUrl && parent == otherParent
     }
 
     /// Whether this item has the given remote path, ignoring Unicode canonical-equivalence differences.
@@ -185,7 +196,7 @@ public extension ItemMetadata {
     }
 
     var isTrashed: Bool {
-        serverUrl.hasPrefix(urlBase + Account.webDavTrashUrlSuffix + userId + "/trash")
+        Account.isTrashLocation(Account.storedDAVLocation(for: serverUrl, serverUrl: urlBase, userId: userId))
     }
 
     mutating func apply(fileName: String) {

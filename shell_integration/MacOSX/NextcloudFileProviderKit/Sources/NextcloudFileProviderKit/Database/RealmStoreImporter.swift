@@ -173,7 +173,7 @@ enum RealmStoreImporter {
 
             for row in realm.objects(LegacyRealmItemMetadata.self) {
                 try autoreleasepool {
-                    var record = ItemMetadataRecord(row)
+                    var record = importedItem(row)
                     // The keys are copied as stored so the startup repair treats them exactly as it treated the Realm rows.
                     record.normalizedServerUrl = row.normalizedServerUrl
                     record.normalizedFileName = row.normalizedFileName
@@ -219,7 +219,7 @@ enum RealmStoreImporter {
                 try ChangeDeliveryItemRecord(
                     sessionId: row.sessionId,
                     sequence: row.sequence,
-                    metadataData: row.metadataData,
+                    metadataData: importedChangeMetadata(row.metadataData),
                     deleted: row.deleted
                 ).insert(db, onConflict: .ignore)
                 rows += 1
@@ -229,6 +229,25 @@ enum RealmStoreImporter {
 
             return rows
         }
+    }
+
+    private static func importedItem(_ metadata: any ItemMetadata) -> ItemMetadataRecord {
+        var record = ItemMetadataRecord(metadata)
+        // Older lock records stored the document URL where NextcloudKit stores the containing folder's path.
+        if record.isLockFileOfLocalOrigin, record.path.utf8.starts(with: (record.serverUrl + "/").utf8) {
+            let path = record.persistedPaths.ncKitPath(forParentURL: record.serverUrl)
+            if !path.isEmpty {
+                record.path = path
+            }
+        }
+        return record
+    }
+
+    private static func importedChangeMetadata(_ data: Data) throws -> Data {
+        guard let original = try? JSONDecoder().decode(SendableItemMetadata.self, from: data) else { return data }
+        let stored = ChangeDeliveryItemRecord.storedMetadata(importedItem(original))
+        guard stored != original else { return data }
+        return try JSONEncoder().encode(stored)
     }
 
     /// Whether a Realm open error names a condition which can pass, such as file access, permissions, a held file or a full disk, rather than an unusable file. The open can write, because the legacy configuration upgrades an older file in place.

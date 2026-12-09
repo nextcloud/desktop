@@ -122,7 +122,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
             }
 
             logger.debug("Providing enumerator for item with identifier.", [.item: enumeratedItemIdentifier, .name: enumeratedItemMetadata.fileName])
-            serverUrl = enumeratedItemMetadata.serverUrl + "/" + enumeratedItemMetadata.fileName
+            serverUrl = enumeratedItemMetadata.remotePath()
         }
 
         logger.info("Set up enumerator.", [.account: self.account.ncKitAccount, .url: serverUrl])
@@ -150,6 +150,10 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     // MARK: - Protocol methods
 
     public func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
+        guard dbManager.isForCurrentDAVAccount() else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+            return
+        }
         logger.info("Received enumerate items request for enumerator with user", [.account: account.ncKitAccount, .url: serverUrl])
 
         if enumeratedItemIdentifier == .trashContainer {
@@ -162,6 +166,10 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     }
 
     public func enumerateChanges(for observer: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
+        guard dbManager.isForCurrentDAVAccount() else {
+            observer.finishEnumeratingWithError(NSFileProviderError(.syncAnchorExpired))
+            return
+        }
         logger.debug("Enumerating changes (anchor: \(String(data: anchor.rawValue, encoding: .utf8) ?? "")).", [.url: serverUrl])
 
         let anchorKey = String(data: anchor.rawValue, encoding: .utf8) ?? ""
@@ -206,6 +214,6 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     }
 
     public func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-        completionHandler(currentAnchor)
+        completionHandler(dbManager.isForCurrentDAVAccount() ? currentAnchor : nil)
     }
 }

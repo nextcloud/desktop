@@ -3443,6 +3443,69 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(storedMetadata?.contentType, UTType.aliasFile.identifier)
     }
 
+    func testFetchDirectoryContentsFromEquivalentDAVRoot() async throws {
+        let account = Account(
+            user: "user",
+            id: "userId",
+            serverUrl: "https://example.test/instance//cloud",
+            password: "password"
+        )
+        let root = MockRemoteItem.rootItem(account: account)
+        root.remotePath = "https://example.test/instance/cloud" + Account.webDavFilesUrlSuffix + account.id
+        let contents = Data("Downloaded contents".utf8)
+
+        func addChild(_ name: String, to parent: MockRemoteItem, contents: Data? = nil) -> MockRemoteItem {
+            let child = MockRemoteItem(
+                identifier: UUID().uuidString,
+                versionIdentifier: "0",
+                name: name,
+                remotePath: parent.remotePath + "/" + name,
+                directory: contents == nil,
+                data: contents,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            child.parent = parent
+            parent.children.append(child)
+            return child
+        }
+
+        let folder = addChild("folder", to: root)
+        let nested = addChild("nested", to: folder)
+        let file = addChild("report #1.txt", to: nested, contents: contents)
+        let databaseDirectory = makeDatabaseDirectory()
+        defer { try? FileManager.default.removeItem(at: databaseDirectory) }
+        let manager = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: databaseDirectory,
+            fileProviderDomainIdentifier: NSFileProviderDomainIdentifier(UUID().uuidString),
+            log: FileProviderLogMock()
+        )
+        manager.addItemMetadata(folder.toItemMetadata(account: account))
+        let stored = try XCTUnwrap(manager.itemMetadata(ocId: folder.identifier))
+        XCTAssertEqual(stored.remotePath(), account.davFilesUrl + "/folder")
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let item = Item(
+            metadata: stored,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        let (localURL, fetched, error) = await item.fetchContents(dbManager: manager)
+
+        XCTAssertNil(error)
+        let destination = try XCTUnwrap(localURL)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        XCTAssertEqual(fetched?.itemIdentifier.rawValue, folder.identifier)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("nested").appendingPathComponent(file.name)), contents)
+        XCTAssertEqual(remote.downloadOperationCount, 1)
+        XCTAssertEqual(manager.itemMetadata(ocId: file.identifier)?.downloaded, true)
+    }
+
     func testFetchDirectoryContents() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         remoteInterface.injectMock(Self.account)

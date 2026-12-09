@@ -6,6 +6,33 @@ import Foundation
 import NextcloudKit
 
 extension NKFile {
+    /// Map either spelling of the Files root supplied by NextcloudKit to its listed URL.
+    private var listedFilesRootURL: String? {
+        let hasSyntheticName = fileName == NextcloudKit.shared.nkCommonInstance.rootFileName
+        let hasLegacyName = fileName.utf8.elementsEqual(userId.utf8)
+        guard hasSyntheticName || hasLegacyName else { return nil }
+
+        let rootURL = urlBase + Account.webDavFilesUrlSuffix + userId
+        return Account.davResponseForms(of: rootURL, below: urlBase).first { root in
+            (hasSyntheticName && root.utf8.elementsEqual(serverUrl.utf8))
+                || (hasLegacyName && root.utf8.elementsEqual("\(serverUrl)/\(fileName)".utf8))
+        }
+    }
+
+    fileprivate func representsDirectory(at url: String) -> Bool {
+        if fileName == NextcloudKit.shared.nkCommonInstance.rootFileName, serverUrl == url {
+            return true
+        }
+
+        guard let listedPath = listedFilesRootURL ?? (directory ? serverUrl + "/" + fileName : nil) else {
+            return false
+        }
+
+        return Account.davResponseForms(of: url, below: urlBase).contains {
+            $0.utf8.elementsEqual(listedPath.utf8)
+        }
+    }
+
     func fullUrlMatches(_ urlString: String) -> Bool {
         var fileUrl = serverUrl + "/" + fileName
         if fileUrl.last == "/" { // This is likely the root container, as it has no filename
@@ -24,21 +51,8 @@ extension NKFile {
 
         // Support for finding the correct filename for e2ee files should go here
 
-        let rootServerUrl = urlBase + Account.webDavFilesUrlSuffix + userId
         let rootFileName = NextcloudKit.shared.nkCommonInstance.rootFileName
-        let hasSyntheticRootName = fileName == rootFileName
-        let hasLegacyRootName = fileName.utf8.elementsEqual(userId.utf8)
-
-        // Keep the DAV parser's URL for the root so it matches the parent URL of its children.
-        let listedRootServerUrl: String? = if hasSyntheticRootName || hasLegacyRootName {
-            Account.davResponseForms(of: rootServerUrl, below: urlBase).first { root in
-                let matchesSyntheticRoot = hasSyntheticRootName && root.utf8.elementsEqual(serverUrl.utf8)
-                let matchesLegacyRoot = hasLegacyRootName && root.utf8.elementsEqual("\(serverUrl)/\(fileName)".utf8)
-                return matchesSyntheticRoot || matchesLegacyRoot
-            }
-        } else {
-            nil
-        }
+        let listedRootServerUrl = listedFilesRootURL
         let rootRequiresFixup = listedRootServerUrl != nil
         let ocId = rootRequiresFixup ? NSFileProviderItemIdentifier.rootContainer.rawValue : ocId
         let directory = rootRequiresFixup || directory
@@ -140,15 +154,7 @@ extension [NKFile] {
     /// Determine whether the given `NKFile` is the metadata object for the read remote directory.
     ///
     func isDirectoryToRead(_ file: NKFile, directoryToRead: String) -> Bool {
-        if file.serverUrl == directoryToRead, file.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName {
-            return true
-        }
-
-        if file.directory, directoryToRead == "\(file.serverUrl)/\(file.fileName)" {
-            return true
-        }
-
-        return false
+        file.representsDirectory(at: directoryToRead)
     }
 
     ///

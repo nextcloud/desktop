@@ -95,7 +95,7 @@ public extension Item {
         return error
     }
 
-    /// Download the folder at `directoryRemotePath` and its descendants.
+    /// Download the folder represented by `rootMetadata` and its descendants.
     /// `requestedFolderIsPackage` classifies that folder using the database row read by `beginDownload`.
     /// Inside packages, stage listed children whose rows are marked `deleted` for folder completion.
     private func fetchDirectoryContents(
@@ -129,12 +129,17 @@ public extension Item {
 
         progress.totalUnitCount = 1 // Add 1 for final procedures
 
-        let directoryRemotePath = rootMetadata.remotePath()
-        var remoteDirectories = [(metadata: rootMetadata, operation: operation, packageContents: requestedFolderIsPackage)]
+        var remoteDirectories = [(
+            metadata: rootMetadata,
+            operation: operation,
+            packageContents: requestedFolderIsPackage,
+            localURL: URL(fileURLWithPath: directoryLocalPath, isDirectory: true)
+        )]
         var downloadedFileOcIds: [String] = []
         while !remoteDirectories.isEmpty {
             let directory = remoteDirectories.removeFirst()
             let remoteDirectoryPath = directory.metadata.remotePath()
+            let directoryLocation = account.storedDAVLocation(for: remoteDirectoryPath)
             func readDirectory() async throws -> RemoteReadResult {
                 try checkFetchCancellation()
                 try dbManager.validateDownload(directory.operation)
@@ -187,10 +192,15 @@ public extension Item {
 
             for metadata in metadatas {
                 try checkFetchCancellation()
+                guard account.storedDAVLocation(for: metadata.serverUrl) == directoryLocation,
+                      !metadata.fileName.isEmpty,
+                      metadata.fileName != ".",
+                      metadata.fileName != "..",
+                      !metadata.fileName.contains("/")
+                else { throw NSFileProviderError(.cannotSynchronize) }
+
                 let remotePath = metadata.remotePath()
-                let relativePath =
-                    remotePath.replacingOccurrences(of: directoryRemotePath, with: "")
-                let childLocalPath = directoryLocalPath + relativePath
+                let childLocalURL = directory.localURL.appendingPathComponent(metadata.fileName, isDirectory: metadata.directory)
                 let childOperation = operation.childOperation(for: metadata.ocId)
 
                 guard let stagedMetadata = dbManager.beginDownload(
@@ -211,10 +221,11 @@ public extension Item {
                     remoteDirectories.append((
                         metadata: metadata,
                         operation: childOperation,
-                        packageContents: childPackageContents
+                        packageContents: childPackageContents,
+                        localURL: childLocalURL
                     ))
                     try FileManager.default.createDirectory(
-                        at: URL(fileURLWithPath: childLocalPath),
+                        at: childLocalURL,
                         withIntermediateDirectories: true,
                         attributes: nil
                     )
@@ -223,7 +234,7 @@ public extension Item {
 
                     let error = await downloadFileContents(
                         remotePath: remotePath,
-                        localPath: childLocalPath,
+                        localPath: childLocalURL.path,
                         itemIdentifier: identifier,
                         domain: domain,
                         progress: progress,
@@ -246,7 +257,7 @@ public extension Item {
                     // The server can list an alias as a generic file, so recheck known aliases when their ETag changes.
                     if stagedMetadata.etag != metadata.etag,
                        stagedMetadata.contentType == UTType.aliasFile.identifier,
-                       Self.hasAliasSignature(at: URL(fileURLWithPath: childLocalPath))
+                       Self.hasAliasSignature(at: childLocalURL)
                     {
                         downloadedMetadatas[metadata.ocId]?.contentType = UTType.aliasFile.identifier
                     }

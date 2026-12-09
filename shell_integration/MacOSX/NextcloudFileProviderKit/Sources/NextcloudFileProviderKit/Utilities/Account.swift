@@ -146,6 +146,70 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         }
     }
 
+    func storedDAVLocation(for url: String) -> String {
+        Self.storedDAVLocation(for: url, serverUrl: serverUrl, userId: id)
+    }
+
+    static func isStoredDAVLocation(_ location: String) -> Bool {
+        DAVLocation.allCases.contains { relativeSuffix(of: location, under: $0.rawValue) != nil }
+    }
+
+    static func isFilesRootLocation(_ location: String) -> Bool {
+        location == DAVLocation.files.rawValue || location == DAVLocation.files.rawValue + "/"
+    }
+
+    static func isTrashLocation(_ location: String) -> Bool {
+        relativeSuffix(of: location, under: DAVLocation.trash.rawValue) != nil
+    }
+
+    static func storedDAVLocation(for url: String, serverUrl: String, userId: String) -> String {
+        guard !userId.isEmpty else { return url }
+
+        for root in DAVLocation.allCases {
+            let rootURL = root.url(serverUrl: serverUrl, userId: userId)
+            for responseRoot in davResponseForms(of: rootURL, below: serverUrl) {
+                if let suffix = relativeSuffix(of: url, under: responseRoot),
+                   !suffix.split(separator: "/").contains("..")
+                {
+                    return root.rawValue + suffix
+                }
+            }
+        }
+
+        return url
+    }
+
+    static func remoteURL(forStoredDAVLocation location: String, serverUrl: String, userId: String) -> String {
+        for root in DAVLocation.allCases {
+            if let suffix = relativeSuffix(of: location, under: root.rawValue) {
+                return root.url(serverUrl: serverUrl, userId: userId) + suffix
+            }
+        }
+        return location
+    }
+
+    private static func relativeSuffix(of url: String, under root: String) -> String? {
+        if url.utf8.elementsEqual(root.utf8) {
+            return ""
+        }
+        guard url.utf8.starts(with: (root + "/").utf8) else { return nil }
+        return String(decoding: url.utf8.dropFirst(root.utf8.count), as: UTF8.self)
+    }
+
+    private enum DAVLocation: String, CaseIterable {
+        case files = "files:"
+        case trash = "trash:"
+
+        func url(serverUrl: String, userId: String) -> String {
+            switch self {
+                case .files:
+                    serverUrl + Account.webDavFilesUrlSuffix + userId
+                case .trash:
+                    serverUrl + Account.webDavTrashUrlSuffix + userId + "/trash"
+            }
+        }
+    }
+
     public init?(dictionary: [String: String]) {
         guard let username = dictionary[AccountDictUsernameKey],
               let id = dictionary[AccountDictIdKey],

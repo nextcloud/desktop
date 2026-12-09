@@ -541,6 +541,68 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: child.ocId) == stored)
         }
 
+        @Test(arguments: [false, true])
+        func directoryDownloadAcceptsEquivalentDAVParents(retainsUpload: Bool) throws {
+            let account = Account(user: "user", id: "userId", serverUrl: "https://bücher.de/instance/", password: "password")
+            let manager = DatabaseTestSuites.makeManager(account: account)
+            let fileName = "Re\u{0301}sume\u{0301}.txt"
+            let folder = "Re\u{0301}ports"
+            var child = DatabaseTestSuites.makeFile(
+                ocId: UUID().uuidString,
+                fileName: fileName,
+                serverUrl: account.davFilesUrl + "/" + folder,
+                account: account
+            )
+            child.etag = "server-version"
+            child.status = retainsUpload ? Status.uploadError.rawValue : Status.normal.rawValue
+            manager.addItemMetadata(child)
+            let stored = try #require(manager.itemMetadata(ocId: child.ocId))
+            let log = FileProviderLogMock()
+            let operation = DownloadOperation(ocId: child.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+            defer { _ = try? manager.finishDownload(operation, status: .normal, downloaded: false) }
+
+            let responseRoot = "https://xn--bcher-kva.de/instance" + Account.webDavFilesUrlSuffix + account.id
+            var listed = child
+            listed.serverUrl = responseRoot + "/" + folder
+
+            var stale = listed
+            stale.etag = "other-version"
+            #expect(manager.beginDownload(operation, listedMetadata: stale) == nil)
+            stale = listed
+            stale.ocId = "different-child"
+            #expect(manager.beginDownload(operation, listedMetadata: stale) == nil)
+            stale = listed
+            stale.serverUrl = "https://foreign.example/instance" + Account.webDavFilesUrlSuffix + account.id + "/" + folder
+            #expect(manager.beginDownload(operation, listedMetadata: stale) == nil)
+            stale = listed
+            stale.userId = "different-user-id"
+            #expect(manager.beginDownload(operation, listedMetadata: stale) == nil)
+            #expect(manager.itemMetadata(ocId: child.ocId) == stored)
+
+            let normalizedFolder = folder.precomposedStringWithCanonicalMapping
+            let normalizedFileName = fileName.precomposedStringWithCanonicalMapping
+            if retainsUpload {
+                var changedSpelling = listed
+                changedSpelling.serverUrl = responseRoot + "/" + normalizedFolder
+                #expect(manager.beginDownload(operation, listedMetadata: changedSpelling) == nil)
+                changedSpelling = listed
+                changedSpelling.apply(fileName: normalizedFileName)
+                #expect(manager.beginDownload(operation, listedMetadata: changedSpelling) == nil)
+            } else {
+                listed.serverUrl = responseRoot + "/" + normalizedFolder
+                listed.apply(fileName: normalizedFileName)
+            }
+
+            let admitted = try #require(manager.beginDownload(operation, listedMetadata: listed))
+            try manager.validateDownload(operation)
+            if retainsUpload {
+                #expect(admitted == stored)
+                #expect(manager.itemMetadata(ocId: child.ocId) == stored)
+            } else {
+                #expect(admitted.status == Status.downloading.rawValue)
+            }
+        }
+
         @Test func directoryDownloadCompletionRejectsReplacementAtListedPath() throws {
             let (root, children, metadatas) = try makeDirectoryDownloadOperations()
             let operations = [root] + children

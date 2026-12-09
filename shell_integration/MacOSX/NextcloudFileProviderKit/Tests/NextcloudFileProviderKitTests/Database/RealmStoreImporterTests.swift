@@ -29,7 +29,7 @@ struct RealmStoreImporterTests {
             directory.appendingPathComponent(domain.rawValue).appendingPathExtension(DatabaseSchema.fileExtension)
         }
 
-        func openManager() throws -> FilesDatabaseManager {
+        func openManager(account: Account = RealmStoreImporterTests.account) throws -> FilesDatabaseManager {
             try FilesDatabaseManager(account: account, databaseDirectory: directory, fileProviderDomainIdentifier: domain, log: FileProviderLogMock())
         }
 
@@ -64,7 +64,18 @@ struct RealmStoreImporterTests {
                 live.shareType = [0, 3]
                 live.chunkUploadId = "upload-1"
                 live.lockTime = Date(timeIntervalSinceReferenceDate: 790_000_001.5)
+                live.downloaded = true
+                live.keepDownloaded = true
                 realm.add(LegacyRealmItemMetadata(value: live))
+
+                var lock = DatabaseTestSuites.makeFile(
+                    ocId: "lock",
+                    fileName: ".~lock.document.odt#",
+                    serverUrl: account.davFilesUrl + "/Docs"
+                )
+                lock.isLockFileOfLocalOrigin = true
+                lock.path = lock.serverUrl + "/document.odt"
+                realm.add(LegacyRealmItemMetadata(value: lock))
 
                 var gone = DatabaseTestSuites.makeFile(ocId: "gone", fileName: "gone.txt")
                 gone.deleted = true
@@ -78,7 +89,8 @@ struct RealmStoreImporterTests {
                 realm.add(LegacyRealmPendingChunkUploadCleanup(uploadIdentifier: "cleanup-1"))
                 realm.add(LegacyRealmChangeDeliverySession(sessionId: "session", containerKey: "container", currentAnchorKey: "anchor", finalAnchorRawValue: Data([7]), incomplete: true, hardRemoveDeleted: true))
                 for sequence in [2, 0, 1] {
-                    realm.add(LegacyRealmChangeDeliveryItem(sessionId: "session", sequence: sequence, metadataData: Data([UInt8(sequence)]), deleted: sequence == 2))
+                    let data = sequence == 1 ? try JSONEncoder().encode(lock) : Data([UInt8(sequence)])
+                    realm.add(LegacyRealmChangeDeliveryItem(sessionId: "session", sequence: sequence, metadataData: data, deleted: sequence == 2))
                 }
             }
         }
@@ -126,6 +138,9 @@ struct RealmStoreImporterTests {
         #expect(session.finalAnchorRawValue == Data([7]))
         #expect(manager.changeDeliveryItems(sessionId: "session", fromSequence: 0, limit: 10)?.map(\.sequence) == [0, 1, 2])
         #expect(manager.changeDeliveryItems(sessionId: "session", fromSequence: 2, limit: 10)?.first?.deleted == true)
+        let queuedLock = try #require(manager.changeDeliveryItems(sessionId: "session", fromSequence: 1, limit: 1)?.first)
+        let queuedMetadata = try JSONDecoder().decode(SendableItemMetadata.self, from: queuedLock.metadataData)
+        #expect(queuedMetadata.path == "files:/Docs/")
 
         #expect(FileManager.default.fileExists(atPath: fixture.sqliteURL.path))
         #expect(fixture.exists() == false)
@@ -133,6 +148,33 @@ struct RealmStoreImporterTests {
         #expect(fixture.exists(".management") == false)
         #expect(fixture.exists(".note") == false)
         #expect(FileManager.default.fileExists(atPath: fixture.sqliteURL.path + RealmStoreImporter.stagingSuffix) == false)
+    }
+
+    @Test func importedItemsUseTheCurrentDAVBase() throws {
+        let fixture = Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try Self.writeLegacyStore(at: fixture)
+        let currentAccount = Account(
+            user: "new-login",
+            id: "new-id",
+            serverUrl: "https://new.example.com/cloud",
+            password: "password"
+        )
+
+        let manager = try fixture.openManager(account: currentAccount)
+
+        let live = try #require(manager.itemMetadata(ocId: "live"))
+        let stored = try #require(try manager.storedDAVPathsForTesting(ocId: "live"))
+        #expect(stored.serverUrl == "files:/Docs")
+        #expect(live.serverUrl == currentAccount.davFilesUrl + "/Docs")
+        #expect(live.account == currentAccount.ncKitAccount)
+        #expect(live.downloaded)
+        #expect(live.keepDownloaded)
+        #expect(live.syncTime == Self.preciseSyncTime)
+
+        let lock = try #require(manager.itemMetadata(ocId: "lock"))
+        #expect(lock.path == "/cloud/remote.php/dav/files/new-id/Docs/")
+        #expect(try manager.storedDAVPathsForTesting(ocId: lock.ocId)?.path == "files:/Docs/")
     }
 
     @Test func anOlderSchemaIsUpgradedByRealmBeforeTheCopy() throws {
