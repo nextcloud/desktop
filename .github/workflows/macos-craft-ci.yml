@@ -16,7 +16,7 @@ jobs:
     if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
     name: Craft and Dependencies
     timeout-minutes: 60
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, ARM64]
     env:
       CRAFT_TARGET: macos-clang-arm64
       CRAFT_MASTER_LOCATION: ${{ github.workspace }}/CraftMaster
