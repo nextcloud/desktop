@@ -185,18 +185,18 @@ extension FilesDatabaseManager {
                 fromSequence: session.nextSequence,
                 limit: endSequence - session.nextSequence,
                 in: db
-            ).compactMap { item -> (itemIdentifier: String, ocId: String, revision: Int64?)? in
+            ).compactMap { item -> (itemIdentifier: String, revision: Int64?)? in
                 guard item.deleted, let metadata = try? decoder.decode(SendableItemMetadata.self, from: item.metadataData) else {
                     return nil
                 }
-                return (itemIdentifier: metadata.itemIdentifier, ocId: metadata.ocId, revision: item.revision)
+                return (itemIdentifier: metadata.itemIdentifier, revision: item.revision)
             }
 
             if session.hardRemoveDeleted {
                 // Only the row state the batch captured is removed. A row written since, alive again or deleted anew, stays for the batch which carries that state, and so does the tombstone of a working-set deletion candidate, for the pass which decides it.
                 let standingTombstones = workingSetScanProgress.unrevived
                 for deletion in deletions {
-                    guard let revision = deletion.revision, !standingTombstones.contains(deletion.ocId) else {
+                    guard let revision = deletion.revision, !standingTombstones.contains(deletion.itemIdentifier) else {
                         continue
                     }
 

@@ -36,7 +36,7 @@ extension FilesDatabaseManager {
     ///   - db: The open database.
     ///   - now: Timestamp stamped on every evicted row so the change
     ///     surfaces through ``pendingWorkingSetChanges(since:)``.
-    ///   - preservingOcIds: Live occupants moving elsewhere in the same transaction.
+    ///   - preservingItemIdentifiers: Item identifiers of live occupants moving elsewhere in the same transaction.
     ///   - rejectInFlightEvictions: Reject a listing if an in-flight occupant cannot be moved.
     ///   - failedDownloadsReadStartedAt: A complete listing may replace a failed download older than its request.
     ///
@@ -47,7 +47,7 @@ extension FilesDatabaseManager {
         of incoming: any ItemMetadata,
         in db: Database,
         now: Date = Date(),
-        preservingOcIds: Set<String> = [],
+        preservingItemIdentifiers: Set<String> = [],
         rejectInFlightEvictions: Bool = false,
         failedDownloadsReadStartedAt: Date? = nil
     ) throws -> [String] {
@@ -81,7 +81,7 @@ extension FilesDatabaseManager {
 
         var evicted: [String] = []
 
-        for candidate in candidates where !preservingOcIds.contains(candidate.ocId) {
+        for candidate in candidates where !preservingItemIdentifiers.contains(candidate.itemIdentifier) {
             let failedBeforeListing = candidate.status == Status.downloadError.rawValue
                 && failedDownloadsReadStartedAt.map { candidate.syncTime <= $0 } == true
             if candidate.status != Status.normal.rawValue, !failedBeforeListing {

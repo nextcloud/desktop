@@ -14,9 +14,20 @@ extension FilesDatabaseManager {
     ///
     /// The listing with every server item identified as the system knows it.
     ///
-    /// Runs inside the write which stores the listing, so concurrent listings of a new item cannot mint two identifiers for it. A stored row at the listed location wins over one elsewhere, which is a move, and a live row over a deleted one.
+    /// Runs inside the write which stores the listing, so concurrent listings of a new item cannot mint two identifiers for it. An item mounted at several paths has a row for each, so each listed location takes the row of its own: the stored row at that location; else a row elsewhere, which then moves, a live one before a deleted one; else a new UUID. No two listed locations take the same row, and a row elsewhere is not taken while it is still listed at its own location.
     ///
-    func resolvingItemIdentifiers(of listing: [SendableItemMetadata], in db: Database) throws -> [SendableItemMetadata] {
+    /// - Parameters:
+    ///   - keptElsewhere: Item identifiers of rows the server still lists at their stored location, outside this listing.
+    ///   - listedWithoutStoredRow: The `ocId`s of listed items which had no live row when their stored locations were checked. A live row elsewhere of such an item was written since by a listing of another location, so it is not taken.
+    ///   - takesRowsElsewhere: Whether a listed location without a row of its own may take a row elsewhere at all.
+    ///
+    func resolvingItemIdentifiers(
+        of listing: [SendableItemMetadata],
+        keptElsewhere: Set<String> = [],
+        listedWithoutStoredRow: Set<String> = [],
+        takesRowsElsewhere: Bool = true,
+        in db: Database
+    ) throws -> [SendableItemMetadata] {
         let unresolved = Set(listing.filter(needsItemIdentifier).map(\.ocId))
 
         guard !unresolved.isEmpty else {
@@ -26,12 +37,19 @@ extension FilesDatabaseManager {
         var storedByOcId: [String: [ItemMetadataRecord]] = [:]
 
         for chunk in Array(unresolved).chunked(into: Self.inClauseChunkSize) {
-            for record in try ItemMetadataRecord.filter(chunk.contains(ItemMetadataRecord.Columns.ocId)).fetchRecords(db, logger: logger) {
+            let records = try ItemMetadataRecord
+                .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                .order(ItemMetadataRecord.Columns.deleted)
+                .fetchRecords(db, logger: logger)
+
+            for record in records {
                 storedByOcId[record.ocId, default: []].append(record)
             }
         }
 
-        var mintedByOcId: [String: String] = [:]
+        let listedByOcId = Dictionary(grouping: listing.filter { unresolved.contains($0.ocId) }, by: \.ocId)
+        var claimed = Set<String>()
+        var resolvedByOcId: [String: [SendableItemMetadata]] = [:]
 
         return listing.map { metadata in
             guard needsItemIdentifier(metadata) else {
@@ -39,28 +57,35 @@ extension FilesDatabaseManager {
             }
 
             var resolved = metadata
-            let stored = storedByOcId[metadata.ocId] ?? []
-            let atLocation = stored.first { $0.hasSameLocation(as: metadata) }
 
-            if let match = atLocation ?? stored.first(where: { !$0.deleted }) ?? stored.first {
-                resolved.itemIdentifier = match.itemIdentifier
-            } else {
-                resolved.itemIdentifier = mintedByOcId[metadata.ocId] ?? UUID().uuidString
-                mintedByOcId[metadata.ocId] = resolved.itemIdentifier
+            if let sameLocation = resolvedByOcId[metadata.ocId]?.first(where: { $0.hasSameLocation(as: metadata) }) {
+                resolved.itemIdentifier = sameLocation.itemIdentifier
+                return resolved
             }
 
+            let unclaimed = storedByOcId[metadata.ocId, default: []].filter { !claimed.contains($0.itemIdentifier) }
+            let match = unclaimed.first { $0.hasSameLocation(as: metadata) } ?? unclaimed.first { stored in
+                takesRowsElsewhere
+                    && !keptElsewhere.contains(stored.itemIdentifier)
+                    && !(listedWithoutStoredRow.contains(stored.ocId) && !stored.deleted)
+                    && listedByOcId[stored.ocId]?.contains { stored.hasSameLocation(as: $0) } != true
+            }
+
+            resolved.itemIdentifier = match?.itemIdentifier ?? UUID().uuidString
+            claimed.insert(resolved.itemIdentifier)
+            resolvedByOcId[metadata.ocId, default: []].append(resolved)
             return resolved
         }
     }
 
-    /// One server item identified as the system knows it, for an item stored outside a listing write, such as one the extension just created on the server.
+    /// One server item identified as the system knows it, for an item stored outside a listing write, such as one the extension just created on the server. Only a row at its location is reused, because a row elsewhere belongs to another mount of the same server item.
     func resolvingItemIdentifier(of metadata: SendableItemMetadata) -> SendableItemMetadata? {
         guard needsItemIdentifier(metadata) else {
             return metadata
         }
 
         return write("Could not identify a new item.", [.item: metadata.ocId]) { db in
-            try resolvingItemIdentifiers(of: [metadata], in: db).first
+            try resolvingItemIdentifiers(of: [metadata], takesRowsElsewhere: false, in: db).first
         } ?? nil
     }
 

@@ -95,9 +95,9 @@ extension Enumerator {
                     }
 
                     // A 404 alone cannot tell a deletion from a rename in place or a move of an ancestor, so the parent must be readable and no longer list the item, which a move to another parent also satisfies.
-                    let (parentListing, parentError) = await Self.listedIdentifiers(at: itemMetadata.serverUrl, depth: .targetAndDirectChildren, account: account, remoteInterface: remoteInterface)
+                    let (parentListing, parentError) = await Self.listedItems(at: itemMetadata.serverUrl, depth: .targetAndDirectChildren, account: account, remoteInterface: remoteInterface)
 
-                    guard parentError == .success, !parentListing.contains(itemMetadata.ocId) else {
+                    guard parentError == .success, !parentListing.contains(where: { $0.ocId == itemMetadata.ocId }) else {
                         logger.info("Not deleting an item whose parent could not confirm the deletion.", [.item: itemMetadata.ocId, .url: readPath, .error: parentError])
                         observer.finishEnumeratingChanges(upTo: anchor, moreComing: false)
                         return

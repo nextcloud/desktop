@@ -28,11 +28,11 @@ public struct ChangeSet: Sendable {
     public var deleted: [SendableItemMetadata]
 
     ///
-    /// The identifiers of the ``deleted`` items whose rows were tombstones before the listing: their deletion was concluded earlier and is reported again until a delivered batch acknowledges it.
+    /// The item identifiers of the ``deleted`` items whose rows were tombstones before the listing: their deletion was concluded earlier and is reported again until a delivered batch acknowledges it.
     ///
-    public var alreadyDeletedOcIds: Set<String>
+    public var alreadyDeletedItemIdentifiers: Set<String>
 
-    /// Moves that must be reported before a related pending upload can take a vacated name.
+    /// Moves that must be reported before a related pending upload can take a vacated name, as item identifiers keyed by the item identifier waiting for them.
     var pendingMovePredecessors: [String: Set<String>] = [:]
 
     /// This listing could not apply all listed changes while an upload was pending.
@@ -42,12 +42,12 @@ public struct ChangeSet: Sendable {
         created: [SendableItemMetadata] = [],
         updated: [SendableItemMetadata] = [],
         deleted: [SendableItemMetadata] = [],
-        alreadyDeletedOcIds: Set<String> = []
+        alreadyDeletedItemIdentifiers: Set<String> = []
     ) {
         self.created = created
         self.updated = updated
         self.deleted = deleted
-        self.alreadyDeletedOcIds = alreadyDeletedOcIds
+        self.alreadyDeletedItemIdentifiers = alreadyDeletedItemIdentifiers
     }
 
     ///
@@ -55,9 +55,9 @@ public struct ChangeSet: Sendable {
     ///
     /// Used by the working-set change enumeration to fold the changes discovered directly against the
     /// server together with the pending local changes re-derived from the database. Deletions take
-    /// precedence: any ocId present in a deletion list is never also reported as an update. Within
-    /// the updates and within the deletions, the first occurrence of each ocId wins. The resulting
-    /// ``created`` list is always empty — every surviving item is reported as an update.
+    /// precedence: any item identifier present in a deletion list is never also reported as an update.
+    /// Within the updates and within the deletions, the first occurrence of each item identifier wins.
+    /// The resulting ``created`` list is always empty — every surviving item is reported as an update.
     ///
     /// - Parameters:
     ///   - updatedLists: Update contributions, in priority order (earlier lists win on item identifier ties).

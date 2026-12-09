@@ -39,7 +39,7 @@ struct WorkingSetScanState {
     var tombstoningChains: Set<String> = []
 
     /// Rows of ``missing`` which were tombstones before this pass listed them. Their deletion was concluded earlier, so a pass which stopped early reports it instead of reviving the row.
-    var alreadyDeletedOcIds: Set<String> = []
+    var alreadyDeletedItemIdentifiers: Set<String> = []
 
     /// The canonical path and remote state at which each directory was first reached before this subtree began, keyed by identifier, shared with its siblings and never changed.
     private(set) var reachedBefore: [String: (path: String, remoteState: String)] = [:]
@@ -51,7 +51,7 @@ struct WorkingSetScanState {
     var createdAndUpdated: [SendableItemMetadata] = []
 
     /// Identifiers a listing of this pass returned; a tombstone with one of these was a move, not a deletion.
-    var survivingOcIds: Set<String> = []
+    var survivingItemIdentifiers: Set<String> = []
 
     /// Tombstones the listings wrote.
     var missing: [SendableItemMetadata] = []
@@ -73,10 +73,10 @@ struct WorkingSetScanState {
     var failedCount = 0
 
     /// Forget the state of a directory and its ancestors, so the next pass descends to it again from the root. The directory, whose listing did not come through, keeps the coverage of earlier passes.
-    mutating func forget(_ ocId: String, ancestors ancestorOcIds: [String]) {
-        forgotten.formUnion(ancestorOcIds)
-        forgotten.insert(ocId)
-        coverage[ocId] = coveredBefore[ocId] ?? 0
+    mutating func forget(_ itemIdentifier: String, ancestors ancestorItemIdentifiers: [String]) {
+        forgotten.formUnion(ancestorItemIdentifiers)
+        forgotten.insert(itemIdentifier)
+        coverage[itemIdentifier] = coveredBefore[itemIdentifier] ?? 0
     }
 
     ///
@@ -98,13 +98,13 @@ struct WorkingSetScanState {
         return subtree
     }
 
-    /// Record that `ocId` is reached at `path` in `remoteState`. Returns where and in which state it was first reached, when that was earlier in the pass.
-    mutating func markReached(_ ocId: String, path: String, remoteState: String) -> (path: String, remoteState: String)? {
-        if let earlier = reachedBefore[ocId] ?? reachedDirectories[ocId] {
+    /// Record that the directory `itemIdentifier` is reached at `path` in `remoteState`. Returns where and in which state it was first reached, when that was earlier in the pass.
+    mutating func markReached(_ itemIdentifier: String, path: String, remoteState: String) -> (path: String, remoteState: String)? {
+        if let earlier = reachedBefore[itemIdentifier] ?? reachedDirectories[itemIdentifier] {
             return earlier
         }
 
-        reachedDirectories[ocId] = (path, remoteState)
+        reachedDirectories[itemIdentifier] = (path, remoteState)
         return nil
     }
 
@@ -113,11 +113,11 @@ struct WorkingSetScanState {
         stoppedAtDeadline = stoppedAtDeadline || subtree.stoppedAtDeadline
         coverage.merge(subtree.coverage) { min($0, $1) }
         tombstoningChains.formUnion(subtree.tombstoningChains)
-        alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
+        alreadyDeletedItemIdentifiers.formUnion(subtree.alreadyDeletedItemIdentifiers)
         predecessors.merge(subtree.predecessors) { $0.union($1) }
         reachedDirectories.merge(subtree.reachedDirectories) { earlier, _ in earlier }
         createdAndUpdated.append(contentsOf: subtree.createdAndUpdated)
-        survivingOcIds.formUnion(subtree.survivingOcIds)
+        survivingItemIdentifiers.formUnion(subtree.survivingItemIdentifiers)
         missing.append(contentsOf: subtree.missing)
         reconciled.merge(subtree.reconciled) { _, fromSubtree in fromSubtree }
         forgotten.formUnion(subtree.forgotten)

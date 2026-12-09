@@ -53,14 +53,19 @@ struct WorkingSetScanTests {
         return file
     }
 
-    /// Store the item as the server has it, with the given local flags and a `syncTime` before the anchor.
+    /// Store the item as the server has it, with the given local flags and a `syncTime` before the anchor, under `itemIdentifier` when given.
     @discardableResult
-    private func seed(_ item: MockRemoteItem, downloaded: Bool = false, visited: Bool = false) -> SendableItemMetadata {
+    private func seed(
+        _ item: MockRemoteItem, downloaded: Bool = false, visited: Bool = false, as itemIdentifier: String? = nil, in manager: FilesDatabaseManager? = nil
+    ) -> SendableItemMetadata {
         var metadata = item.toItemMetadata(account: account)
+        if let itemIdentifier {
+            metadata.itemIdentifier = itemIdentifier
+        }
         metadata.downloaded = downloaded
         metadata.visitedDirectory = visited
         metadata.syncTime = oldSyncTime
-        manager.addItemMetadata(metadata)
+        (manager ?? self.manager).addItemMetadata(metadata)
         return metadata
     }
 
@@ -111,11 +116,14 @@ struct WorkingSetScanTests {
 
     /// One working-set change pass, recording the directories it lists.
     private func pass(
-        from anchor: NSFileProviderSyncAnchor? = nil, limits: WorkingSetScanLimits = .default, signalling signals: SignalCount? = nil
+        from anchor: NSFileProviderSyncAnchor? = nil,
+        limits: WorkingSetScanLimits = .default,
+        signalling signals: SignalCount? = nil,
+        in manager: FilesDatabaseManager? = nil
     ) async throws -> Pass {
         recorder.reset()
         let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager,
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager ?? self.manager,
             scanLimits: limits, changeNotificationInterface: signals.map { signals in MockChangeNotificationInterface { signals.increment() } },
             log: FileProviderLogMock()
         )
@@ -843,6 +851,83 @@ struct WorkingSetScanTests {
 
         parent.merge(subtree)
         #expect(Set(parent.reachedDirectories.keys) == ["a", "b", "x"])
+    }
+
+    // MARK: - Item identifiers
+
+    /// A domain which mints its own item identifiers, with one item shared into the folders `a` and `b` and stored as a row per mount.
+    private func mountTwice() -> (manager: FilesDatabaseManager, anchor: NSFileProviderSyncAnchor, a: MockRemoteItem, b: MockRemoteItem) {
+        let manager = DatabaseTestSuites.makeManager(identifierScheme: .uuid)
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        for (folder, itemIdentifier) in [(a, "mount-a"), (b, "mount-b")] {
+            let shared = makeFile("shared.png", in: folder)
+            shared.identifier = "shared"
+            seed(shared, as: itemIdentifier, in: manager)
+        }
+        seed(rootItem, visited: true, in: manager)
+        seed(a, visited: true, in: manager)
+        seed(b, visited: true, in: manager)
+        return (manager, Enumerator.syncAnchor(at: Date(timeIntervalSinceNow: -300), storeIdentity: manager.storeIdentity), a, b)
+    }
+
+    @Test func aMountTheServerNoLongerListsIsTheOnlyOneReportedDeleted() async throws {
+        let (manager, anchor, _, b) = mountTwice()
+
+        try b.removeChild(#require(b.children.first))
+        let unshared = try await pass(from: anchor, in: manager)
+
+        #expect(unshared.deleted == ["mount-b"], "The mount the server still lists at `a` does not keep the other one alive.")
+        #expect(manager.itemMetadata(NSFileProviderItemIdentifier("mount-a"))?.deleted == false)
+    }
+
+    @Test func everyMountOfAChangedItemIsReported() async throws {
+        let (manager, anchor, a, b) = mountTwice()
+
+        for folder in [a, b] {
+            try #require(folder.children.first).changeVersion(to: "shared-v2")
+        }
+        let changed = try await pass(from: anchor, in: manager)
+
+        #expect(changed.reported.isSuperset(of: ["mount-a", "mount-b"]))
+        #expect(changed.deleted.isEmpty)
+    }
+
+    @Test func aFolderMountedTwiceInOneFolderIsListedAndReconciledUnderEachMount() async throws {
+        let manager = DatabaseTestSuites.makeManager(identifierScheme: .uuid)
+        let a = makeFolder("a", in: rootItem)
+        seed(rootItem, visited: true, in: manager)
+        seed(a, visited: true, in: manager)
+        for (name, mount) in [("s1", "mount-1"), ("s2", "mount-2")] {
+            let folder = makeFolder(name, in: a)
+            folder.identifier = "shared"
+            let inner = makeFile("inner.txt", in: folder)
+            inner.identifier = "inner"
+            seed(folder, visited: true, as: mount, in: manager)
+            seed(inner, downloaded: true, as: "\(mount)-inner", in: manager)
+        }
+        let anchor = Enumerator.syncAnchor(at: Date(timeIntervalSinceNow: -300), storeIdentity: manager.storeIdentity)
+
+        try #require(a.children.last?.children.first).changeVersion(to: "inner-v2")
+        let changed = try await pass(from: anchor, in: manager)
+
+        #expect(changed.paths.contains("/a/s2"), "The second mount is listed although the same listing reached the first. Got: \(changed.paths)")
+        #expect(changed.reported.contains("mount-2-inner"))
+        #expect(try Set(#require(manager.scannedRemoteStates()).keys).isSuperset(of: ["a", "mount-1", "mount-2"]))
+    }
+
+    @Test func aMoveIsOrderedBeforeTheItemWaitingForItByItemIdentifier() throws {
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: FileProviderLogMock()
+        )
+        var moved = DatabaseTestSuites.makeFile(ocId: "moved", fileName: "a.txt")
+        moved.itemIdentifier = "moved-id"
+        var waiting = DatabaseTestSuites.makeFile(ocId: "waiting", fileName: "b.txt")
+        waiting.itemIdentifier = "waiting-id"
+
+        let ordered = enumerator.orderUpdatesAfterMoves([waiting, moved], after: ["waiting-id": ["moved-id"]])
+
+        #expect(ordered.map(\.itemIdentifier) == ["moved-id", "waiting-id"])
     }
 
     // MARK: - Policies

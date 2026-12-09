@@ -42,7 +42,7 @@ public extension FilesDatabaseManager {
         } ?? []
     }
 
-    /// The remote path of every row stored at `serverUrl` or directly below it, keyed by identifier, or `nil` when the read fails.
+    /// The remote path of every row stored at `serverUrl` or directly below it, keyed by item identifier, or `nil` when the read fails.
     func remotePathsStored(atOrDirectlyBelow serverUrl: String) -> [String: String]? {
         guard let slash = serverUrl.lastIndex(of: "/") else {
             return [:]
@@ -53,7 +53,7 @@ public extension FilesDatabaseManager {
             let rows = try Row.fetchCursor(
                 db,
                 ItemMetadataRecord
-                    .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
+                    .select(ItemMetadataRecord.Columns.itemIdentifier, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
                     .filter(
                         ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
                             || ItemMetadataRecord.hasLocation(serverUrl: String(serverUrl[..<slash]), fileName: String(serverUrl[serverUrl.index(after: slash)...]))
