@@ -9,9 +9,9 @@ import Testing
 import TestInterface
 
 ///
-/// How much work enumeration does: one folder listing with and without server pagination, working-set change passes over a browsed account, and one reconciliation of the items the system reports as materialised.
+/// How much work enumeration does: folder listings with and without server pagination, working-set and folder change passes over a browsed account, and one reconciliation of the items the system reports as materialised.
 ///
-/// The server is ``MockRemoteInterface`` in this process, so the figures cover this package's own work: requests decided, rows written, items reported. Each test checks its counts against ceilings measured on master; see "Performance tests" in the package README for how to change them.
+/// The server is ``MockRemoteInterface`` in this process, so the figures cover this package's own work: requests decided, rows written, items reported. Each test expects its counts exactly; see "Performance tests" in the package README for how to change them.
 ///
 @Suite(.serialized)
 struct EnumerationBenchmarks {
@@ -20,6 +20,9 @@ struct EnumerationBenchmarks {
     /// Files in the listed folder.
     static let flatFolderFileCount = 1200
 
+    /// Entries per server page, so a paged listing of the flat folder takes three pages.
+    static let pageSize = 500
+
     ///
     /// One listing of a flat folder without server pagination, into a database which knows only the folder (cold) or already holds every row (warm).
     ///
@@ -27,23 +30,24 @@ struct EnumerationBenchmarks {
     func containerListing(warm: Bool) async throws {
         let counts = try await measureFlatFolderListing(warm: warm, paged: false)
 
-        counts.expectWithin(warm
-            ? BenchmarkCounts(requests: 1, commits: 1, rowChanges: 0, reported: 1201)
-            : BenchmarkCounts(requests: 1, commits: 1, rowChanges: 1201, reported: 1201))
+        // One listing, one batch, every file reported but not the folder. The listing, the reported marks and the folder's scanned state commit separately.
+        // Cold: 1200 inserts, 1200 reported marks and 3 updates of the folder. Warm: the reported marks of all 1200 files again, and the folder's scanned state.
+        #expect(counts == (warm
+                ? BenchmarkCounts(requests: 1, commits: 3, rowChanges: 1201, reported: 1200, batches: 1)
+                : BenchmarkCounts(requests: 1, commits: 3, rowChanges: 2403, reported: 1200, batches: 1)))
     }
 
     ///
-    /// The same listing with server pagination, which this package requests from Nextcloud 31 on, in one page larger than the folder.
-    ///
-    /// A paged listing stores every row in a transaction of its own and reports the folder's children without the folder.
+    /// The same listing with server pagination, which this package requests from Nextcloud 31 on.
     ///
     @Test(arguments: [false, true])
     func pagedContainerListing(warm: Bool) async throws {
         let counts = try await measureFlatFolderListing(warm: warm, paged: true)
 
-        counts.expectWithin(warm
-            ? BenchmarkCounts(requests: 1, commits: 1201, rowChanges: 0, reported: 1200)
-            : BenchmarkCounts(requests: 1, commits: 1201, rowChanges: 1201, reported: 1200))
+        // 1200 files at 500 per page: 3 pages, each one request and one batch.
+        #expect(counts == (warm
+                ? BenchmarkCounts(requests: 3, commits: 8, rowChanges: 4803, reported: 1200, batches: 3)
+                : BenchmarkCounts(requests: 3, commits: 8, rowChanges: 2403, reported: 1200, batches: 3)))
     }
 
     private func measureFlatFolderListing(warm: Bool, paged: Bool) async throws -> BenchmarkCounts {
@@ -59,14 +63,16 @@ struct EnumerationBenchmarks {
         let remoteInterface = MockRemoteInterface(account: account, rootItem: root, pagination: paged)
 
         if paged {
-            // This package requests pages only from Nextcloud 31 on, and the mock reports 28.
-            remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: #""major": 28"#, with: #""major": 31"#)
+            // This package requests pages from Nextcloud 31 on and sends the server's token with follow-up pages from 31.0.11, 32.0.2 and 33 on; the mock reports 28.
+            for (key, value) in ["major": 33, "minor": 0, "micro": 0] {
+                remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: "\"\(key)\": [0-9]+", with: "\"\(key)\": \(value)", options: .regularExpression)
+            }
         }
 
         let recorder = EnumeratePathRecorder()
         recorder.record(on: remoteInterface)
         let capabilities = try #require(remoteInterface.directMockCapabilities())
-        try #require(capabilities.major == (paged ? 31 : 28))
+        try #require(capabilities.major == (paged ? 33 : 28))
         await RetrievedCapabilitiesActor.shared.setCapabilities(forAccount: account.ncKitAccount, capabilities: capabilities)
 
         func makeDatabase() throws -> (database: TemporaryDatabase, writes: DatabaseWriteCounter) {
@@ -92,17 +98,18 @@ struct EnumerationBenchmarks {
             prepare: { try shared ?? makeDatabase() },
             counts: { BenchmarkCounts(recorder: recorder, writes: $0.writes) },
             run: { pass in
-                // Only a paged listing uses the page size. One page larger than the folder keeps it to one page: for a second page this package sends its encoded page cursor as the server's token, which the mock rejects.
+                // Only a paged listing uses the page size.
                 let observer = try MockEnumerationObserver(enumerator: Enumerator(
                     enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier),
                     account: account,
                     remoteInterface: remoteInterface,
                     dbManager: pass.database.manager,
-                    pageSize: Self.flatFolderFileCount + 1,
+                    pageSize: Self.pageSize,
                     log: FileProviderLogMock()
                 ))
                 try await observer.enumerateItems()
-                return observer.items.count
+                #expect(Set(observer.items.map(\.itemIdentifier.rawValue)).isSuperset(of: folder.children.map(\.identifier)), "Every file of the folder must be reported.")
+                return Delivery(observer)
             },
             cleanUp: { pass in
                 if !warm {
@@ -124,12 +131,15 @@ struct EnumerationBenchmarks {
             counts: { $0.counts },
             run: { fixture in
                 let observer = try await fixture.runWorkingSetPass()
-                return observer.changedItems.count + observer.deletedItemIdentifiers.count
+                #expect(observer.changedItems.isEmpty && observer.deletedItemIdentifiers.isEmpty, "Nothing changed since the system received the rows.")
+                return Delivery(observer)
             },
             cleanUp: { $0.database.remove() }
         )
 
-        counts.expectWithin(BenchmarkCounts(requests: 21, commits: 26, rowChanges: 18, reported: 5))
+        // No folder has a scanned state recorded yet, so the pass lists all 40 listed folders and the 5 unlisted ones holding a download.
+        // Commits: 45 listings, 5 for the change-delivery session, 1 for the scanned states. Rows: 45 scanned states and 2 session rows.
+        #expect(counts == BenchmarkCounts(requests: 45, commits: 51, rowChanges: 47, reported: 0, batches: 1))
     }
 
     ///
@@ -151,11 +161,13 @@ struct EnumerationBenchmarks {
             counts: { $0.counts },
             run: { fixture in
                 let observer = try await fixture.runWorkingSetPass()
-                return observer.changedItems.count + observer.deletedItemIdentifiers.count
+                #expect(observer.changedItems.isEmpty && observer.deletedItemIdentifiers.isEmpty, "An idle pass must deliver nothing.")
+                return Delivery(observer)
             }
         )
 
-        counts.expectWithin(BenchmarkCounts(requests: 21, commits: 26, rowChanges: 18, reported: 5))
+        // The root listing shows nothing changed below it. Commits: 1 listing and 5 for the change-delivery session, which also changes the 3 rows.
+        #expect(counts == BenchmarkCounts(requests: 1, commits: 6, rowChanges: 3, reported: 0, batches: 1))
     }
 
     ///
@@ -178,12 +190,15 @@ struct EnumerationBenchmarks {
             counts: { $0.counts },
             run: { fixture in
                 let observer = try await fixture.runWorkingSetPass()
-                #expect(observer.changedItems.contains { $0.itemIdentifier.rawValue == fixture.changedFile.identifier }, "The changed file must be reported.")
-                return observer.changedItems.count + observer.deletedItemIdentifiers.count
+                #expect(Set(observer.changedItems.map(\.itemIdentifier.rawValue)) == fixture.changedFileAndFoldersAboveIt, "The changed file and the folders above it, whose etags changed with it, must be reported.")
+                #expect(observer.deletedItemIdentifiers.isEmpty)
+                return Delivery(observer)
             }
         )
 
-        counts.expectWithin(BenchmarkCounts(requests: 22, commits: 27, rowChanges: 33, reported: 10))
+        // The changed etags lead from the root through 3 folders to the file, which is reported along with those 3 folders.
+        // Commits: 4 listings, 5 for the change-delivery session, 1 for the scanned states.
+        #expect(counts == BenchmarkCounts(requests: 4, commits: 10, rowChanges: 24, reported: 4, batches: 1))
     }
 
     ///
@@ -197,21 +212,162 @@ struct EnumerationBenchmarks {
             pinned ? "WorkingSetPassWithNewFolderPinned" : "WorkingSetPassWithNewFolder",
             prepare: {
                 let fixture = try await BrowsedTreeFixture(scenario: "new-folder-\(pinned)")
-                try fixture.addFolderOnServer(pinningItsParent: pinned)
-                return fixture
+
+                do {
+                    // Settle first, so the counted pass shows only what the new folder costs.
+                    try await fixture.runWorkingSetPass()
+                    try await Benchmark.waitForNextSecond()
+                    try fixture.addFolderOnServer(pinningItsParent: pinned)
+                    return fixture
+                } catch {
+                    // Benchmark.measure cleans up only after prepare returned.
+                    fixture.database.remove()
+                    throw error
+                }
             },
             counts: { $0.counts },
             run: { fixture in
                 let observer = try await fixture.runWorkingSetPass()
+                let newFiles = (0 ..< BrowsedTreeFixture.filesPerFolder).map { "new-\($0).txt" }
+                let expected = fixture.changedFileAndFoldersAboveIt.subtracting([fixture.changedFile.identifier]).union(["New"]).union(pinned ? newFiles : [])
+                #expect(Set(observer.changedItems.map(\.itemIdentifier.rawValue)) == expected, "The new folder, the folders above it and, in a pinned parent, its files must be reported.")
                 #expect(fixture.recorder.paths.contains { $0.hasSuffix("/New") } == pinned, "Only a pinned parent has the new folder read in the same pass.")
-                return observer.changedItems.count + observer.deletedItemIdentifiers.count
+                return Delivery(observer)
             },
             cleanUp: { $0.database.remove() }
         )
 
-        counts.expectWithin(pinned
-            ? BenchmarkCounts(requests: 23, commits: 28, rowChanges: 49, reported: 15)
-            : BenchmarkCounts(requests: 22, commits: 27, rowChanges: 33, reported: 10))
+        // The listings from the root to the parent, and in a pinned parent the new folder too. Reported: the new folder, its parent and the 2 folders above, and in a pinned parent the 5 new files.
+        // Commits: one per listing, 5 for the change-delivery session, 1 for the scanned states.
+        #expect(counts == (pinned
+                ? BenchmarkCounts(requests: 5, commits: 11, rowChanges: 39, reported: 9, batches: 1)
+                : BenchmarkCounts(requests: 4, commits: 10, rowChanges: 23, reported: 4, batches: 1)))
+    }
+
+    ///
+    /// The first working-set pass after the system listed every visited folder, as Finder does on a walk through the tree, and the pass after it.
+    ///
+    /// A listing reconciles its folder when nothing below it is pending, so the passes need to read only what no listing covered.
+    ///
+    @Test(arguments: [false, true])
+    func workingSetPassAfterSystemWalk(idle: Bool) async throws {
+        let counts = try await Benchmark.measure(
+            idle ? "WorkingSetIdlePassAfterSystemWalk" : "WorkingSetFirstPassAfterSystemWalk",
+            prepare: {
+                let fixture = try await BrowsedTreeFixture(scenario: "system-walk-\(idle)")
+
+                do {
+                    try await walk(fixture)
+
+                    if idle {
+                        try await fixture.runWorkingSetPass()
+                        try await Benchmark.waitForNextSecond()
+                    }
+
+                    return fixture
+                } catch {
+                    // Benchmark.measure cleans up only after prepare returned.
+                    fixture.database.remove()
+                    throw error
+                }
+            },
+            counts: { $0.counts },
+            run: { fixture in
+                let observer = try await fixture.runWorkingSetPass()
+                #expect(observer.changedItems.isEmpty && observer.deletedItemIdentifiers.isEmpty, "Nothing changed on the server.")
+                return Delivery(observer)
+            },
+            cleanUp: { $0.database.remove() }
+        )
+
+        // The walk lists a folder before its subfolders, so it reconciles only the 27 bottom folders. The first pass lists the root, 3 + 9 folders above them and the 5 unlisted folders holding a download.
+        // Commits: one per listing, 5 for the change-delivery session, 1 for the scanned states. Rows: one scanned state per listing and 2 session rows.
+        #expect(counts == (idle
+                ? BenchmarkCounts(requests: 1, commits: 6, rowChanges: 3, reported: 0, batches: 1)
+                : BenchmarkCounts(requests: 18, commits: 24, rowChanges: 20, reported: 0, batches: 1)))
+    }
+
+    ///
+    /// The first pass after the system walk reads sibling folders together, as many at a time as the scan allows.
+    ///
+    @Test func workingSetPassReadsSiblingsTogether() async throws {
+        let fixture = try await BrowsedTreeFixture(scenario: "siblings-together")
+
+        defer {
+            fixture.database.remove()
+        }
+
+        try await walk(fixture)
+        fixture.recorder.reset()
+        let gate = ConcurrentCallGate(width: workingSetScanConcurrency)
+        let recorder = fixture.recorder
+        fixture.remoteInterface.enumerateHandler = {
+            // The root listing comes first and alone, so only the reads after it are held.
+            if recorder.count > 1 {
+                await gate.pass()
+            }
+        }
+
+        try await fixture.runWorkingSetPass()
+
+        #expect(await gate.peak == workingSetScanConcurrency)
+    }
+
+    private func walk(_ fixture: BrowsedTreeFixture) async throws {
+        for folder in fixture.visitedFolders {
+            let observer = try await fixture.listFolder(folder)
+            try #require(observer.error == nil)
+        }
+
+        try await Benchmark.waitForNextSecond()
+    }
+
+    // MARK: - Folder change passes
+
+    ///
+    /// A change enumeration of one listed folder, which the system asks for whenever Finder shows the folder, with and without a changed file in it.
+    ///
+    @Test(arguments: [false, true])
+    func folderChangePass(changed: Bool) async throws {
+        typealias Pass = (fixture: BrowsedTreeFixture, folder: MockRemoteItem, anchor: NSFileProviderSyncAnchor)
+
+        let counts = try await Benchmark.measure(
+            changed ? "FolderChangePassWithOneChangedFile" : "FolderChangePass",
+            prepare: { () async throws -> Pass in
+                let fixture = try await BrowsedTreeFixture(scenario: "folder-change-\(changed)")
+
+                do {
+                    let folder = try #require(fixture.changedFile.parent)
+                    let anchor = try fixture.makeEnumerator(for: NSFileProviderItemIdentifier(folder.identifier)).syncAnchor(at: Date())
+                    try await Benchmark.waitForNextSecond()
+
+                    if changed {
+                        fixture.changeFileOnServer()
+                    }
+
+                    return (fixture, folder, anchor)
+                } catch {
+                    // Benchmark.measure cleans up only after prepare returned.
+                    fixture.database.remove()
+                    throw error
+                }
+            },
+            counts: { $0.fixture.counts },
+            run: { pass in
+                let observer = try MockChangeObserver(enumerator: pass.fixture.makeEnumerator(for: NSFileProviderItemIdentifier(pass.folder.identifier)))
+                try await observer.enumerateChanges(from: pass.anchor)
+                let expected: Set<String> = changed ? [pass.fixture.changedFile.identifier, pass.folder.identifier] : []
+                #expect(Set(observer.changedItems.map(\.itemIdentifier.rawValue)) == expected, "Only the changed file and its folder, whose etag changed with it, must be reported.")
+                #expect(observer.deletedItemIdentifiers.isEmpty)
+                return Delivery(observer)
+            },
+            cleanUp: { $0.fixture.database.remove() }
+        )
+
+        // One listing of the folder. Commits: the listing and 5 for the change-delivery session. Reported: the changed file and the folder, whose etag changed with it.
+        #expect(counts == (changed
+                ? BenchmarkCounts(requests: 1, commits: 6, rowChanges: 11, reported: 2, batches: 1)
+                : BenchmarkCounts(requests: 1, commits: 6, rowChanges: 3, reported: 0, batches: 1)))
     }
 
     // MARK: - Materialised set
@@ -266,11 +422,12 @@ struct EnumerationBenchmarks {
 
                 #expect(materialized.isEmpty, "Every reported item is already stored as materialised.")
                 #expect(evicted == pass.orphans, "Exactly the downloads in unlisted folders are evicted; the fresh downloads wait for the system.")
-                return materialized.count + evicted.count
+                return Delivery(reported: materialized.count + evicted.count, batches: 1)
             },
             cleanUp: { $0.fixture.database.remove() }
         )
 
-        counts.expectWithin(BenchmarkCounts(requests: 0, commits: 1, rowChanges: 5, reported: 5))
+        // No request: the reconciliation works on the database alone, in one transaction. Reported: the 5 evicted downloads in unlisted folders.
+        #expect(counts == BenchmarkCounts(requests: 0, commits: 1, rowChanges: 10, reported: 5, batches: 1))
     }
 }

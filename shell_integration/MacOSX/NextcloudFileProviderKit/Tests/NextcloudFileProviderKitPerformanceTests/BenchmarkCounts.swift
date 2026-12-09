@@ -11,6 +11,9 @@ struct BenchmarkCounts: Hashable {
     /// PROPFIND requests sent to the server.
     var requests = 0
 
+    /// Those of the ``requests`` which asked for a whole subtree at once; each costs the server far more than a listing of one folder.
+    var deepRequests = 0
+
     /// Database transactions committed.
     var commits = 0
 
@@ -20,36 +23,61 @@ struct BenchmarkCounts: Hashable {
     /// Items reported to the system.
     var reported = 0
 
-    init(requests: Int = 0, commits: Int = 0, rowChanges: Int = 0, reported: Int = 0) {
+    /// Batches or pages the items were reported in; the system handles every one of them separately.
+    var batches = 0
+
+    init(requests: Int = 0, deepRequests: Int = 0, commits: Int = 0, rowChanges: Int = 0, reported: Int = 0, batches: Int = 0) {
         self.requests = requests
+        self.deepRequests = deepRequests
         self.commits = commits
         self.rowChanges = rowChanges
         self.reported = reported
+        self.batches = batches
     }
 
     ///
     /// The running totals of a fixture's request recorder and database, to subtract from a later reading.
     ///
     init(recorder: EnumeratePathRecorder, writes: DatabaseWriteCounter) {
-        self.init(requests: recorder.count, commits: writes.commits, rowChanges: writes.rowChanges())
+        self.init(
+            requests: recorder.count,
+            deepRequests: recorder.depths.count { $0 == .targetAndAllChildren },
+            commits: writes.commits,
+            rowChanges: writes.rowChanges()
+        )
     }
 
     static func - (lhs: Self, rhs: Self) -> Self {
         Self(
             requests: lhs.requests - rhs.requests,
+            deepRequests: lhs.deepRequests - rhs.deepRequests,
             commits: lhs.commits - rhs.commits,
             rowChanges: lhs.rowChanges - rhs.rowChanges,
-            reported: lhs.reported - rhs.reported
+            reported: lhs.reported - rhs.reported,
+            batches: lhs.batches - rhs.batches
         )
     }
+}
 
-    ///
-    /// Expect no count above its ceiling. A pull request which makes a count go up raises the ceiling and says why; one which makes it go down lowers it.
-    ///
-    func expectWithin(_ ceiling: Self, sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(requests <= ceiling.requests, "requests", sourceLocation: sourceLocation)
-        #expect(commits <= ceiling.commits, "commits", sourceLocation: sourceLocation)
-        #expect(rowChanges <= ceiling.rowChanges, "row changes", sourceLocation: sourceLocation)
-        #expect(reported <= ceiling.reported, "reported items", sourceLocation: sourceLocation)
+///
+/// What a pass delivered to the system.
+///
+struct Delivery {
+    let reported: Int
+    let batches: Int
+
+    init(_ observer: MockChangeObserver) {
+        reported = observer.changedItems.count + observer.deletedItemIdentifiers.count
+        batches = observer.finishes.count
+    }
+
+    init(_ observer: MockEnumerationObserver) {
+        reported = observer.items.count
+        batches = observer.observedPages.count
+    }
+
+    init(reported: Int, batches: Int) {
+        self.reported = reported
+        self.batches = batches
     }
 }

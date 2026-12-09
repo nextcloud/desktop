@@ -29,13 +29,18 @@ public struct TemporaryDatabase {
         domainIdentifier = NSFileProviderDomainIdentifier("test-\(UUID().uuidString)")
         self.defaults = defaults
 
-        manager = try FilesDatabaseManager(
-            account: account,
-            databaseDirectory: directory,
-            fileProviderDomainIdentifier: domainIdentifier,
-            log: FileProviderLogMock(),
-            defaults: defaults
-        )
+        do {
+            manager = try FilesDatabaseManager(
+                account: account,
+                databaseDirectory: directory,
+                fileProviderDomainIdentifier: domainIdentifier,
+                log: FileProviderLogMock(),
+                defaults: defaults
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
     }
 
     ///

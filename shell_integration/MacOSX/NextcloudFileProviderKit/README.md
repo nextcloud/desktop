@@ -54,46 +54,43 @@ swift package plugin --allow-writing-to-package-directory swiftformat --verbose 
 The `NextcloudFileProviderKitPerformanceTests` target counts how much work this package does, without a server or any setup.
 The production `Enumerator` and a real database run in the test process against `MockRemoteInterface`, which stands in for the server.
 
-Each scenario counts four things per pass:
+Each scenario counts per pass:
 
 - **requests:** PROPFIND requests sent to the server
+- **deep requests:** those of the requests which ask for a whole subtree at once
 - **commits:** database transactions committed
 - **row changes:** database rows inserted, updated or deleted
 - **reported:** items reported to the system
+- **batches:** batches or pages the items were reported in
 
-The counts are the same on every machine and in every build configuration, so a claim that a change does less work is held to them.
+The counts are the same on every machine, so a claim that a change does less work is held to them.
 The tests time nothing.
 
 #### What CI checks
 
-CI runs the target on every pull request.
-Each scenario checks that every pass did the same work and that no count is above its ceiling in `EnumerationBenchmarks.swift`.
+CI runs the target with every other test of this package.
+Each scenario checks that every pass did the same work and that each count equals the value in `EnumerationBenchmarks.swift`.
+A comment next to each expectation explains how its counts come about.
 
-- If your change makes a count go up, CI fails. Raise the ceiling in the same pull request and explain why in its description.
-- If your change makes a count go down, lower the ceiling to the new value. The diff then shows the numbers before and after.
+- If your change makes a count go up, CI fails. Change the expectation in the same pull request and explain why in its description.
+- If your change makes a count go down, CI fails too. Change the expectation to the new value, so the diff shows the counts before and after.
 
 #### Adding a scenario
 
-Write a `@Test` in the target that calls `Benchmark.measure` with a `prepare` that sets up one pass, a `run` that returns the number of items it reported, and a `cleanUp` that removes its `TemporaryDatabase`.
-Check the counts it returns with `expectWithin`.
-To find the ceilings, start with zeros and run `swift test --filter NextcloudFileProviderKitPerformanceTests`. Each failing expectation shows the count to put in its place.
-For working-set scenarios, start from `BrowsedTreeFixture`.
+Write a `@Test` in `EnumerationBenchmarks` that calls `Benchmark.measure` with a `prepare` that sets up one pass, a `run` that returns what the pass delivered to the system, and a `cleanUp` that removes its `TemporaryDatabase`.
+Expect its counts with `#expect(counts == BenchmarkCounts(...))`.
+To find the values, start with `BenchmarkCounts()` and run `swift test --filter NextcloudFileProviderKitPerformanceTests`. The failing expectation shows the counts.
+Check every count against what the scenario should do before you write it down, and explain it in a comment.
+For working-set and folder scenarios, start from `BrowsedTreeFixture`.
 
 #### What is not measured
 
-Automated performance tests are only useful when they are reproducible, and only what this package controls can be reproduced.
-Network conditions, server response times and how `fileproviderd`, the file provider daemon of macOS, takes in reported items are outside its control. They also differ from one run to the next, so the tests leave them out on purpose.
-
 The server is a mock in the same process, so there is no HTTP, no XML parsing, no network latency and no server work.
-The daemon is not involved either. Its work on the reported items is missing, and so is how often it asks for an enumeration.
-Network cost shows in the request count, which holds for any server. The daemon's cost shows only in the reported count.
-Listings paged by the server (Nextcloud 31 and later) are covered for one page only. For a second page this package sends its encoded page cursor as the server's token, which the mock rejects.
+The daemon, `fileproviderd`, is not involved either. Its work on the reported items is missing, and so is how often it asks for an enumeration.
 
-#### Claiming that users wait less
-
-The counts show that a change does less work, not how much sooner users see the result.
-If your pull request claims that users wait less, measure the installed app, built in release, against a real server, before and after your change.
-Nobody can repeat that measurement exactly, so describe it well enough for a reviewer to check it: client and server versions, folder sizes, network, how many runs you made and how much they varied.
+- The request count does not include how many entries each response holds.
+- The commit count does not show how durable a commit is, so a change between `NORMAL` and `FULL` synchronisation goes unnoticed.
+- Neither count shows processor time spent outside the database, such as a slower algorithm over the same rows.
 
 ### Localization
 

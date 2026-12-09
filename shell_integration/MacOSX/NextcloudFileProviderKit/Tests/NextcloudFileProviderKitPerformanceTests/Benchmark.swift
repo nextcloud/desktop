@@ -26,7 +26,7 @@ enum Benchmark {
     ///   - name: The scenario's name in failure messages.
     ///   - prepare: Uncounted setup for one pass, such as a fresh database or a change on the server.
     ///   - counts: The running totals of the pass's requests and database writes.
-    ///   - run: The counted pass; returns how many items it reported.
+    ///   - run: The counted pass; returns what it delivered to the system.
     ///   - cleanUp: After every pass, also when it failed.
     ///
     /// - Returns: The counts of one counted pass.
@@ -35,7 +35,7 @@ enum Benchmark {
         _ name: String,
         prepare: () async throws -> Pass,
         counts: (Pass) -> BenchmarkCounts,
-        run: (Pass) async throws -> Int,
+        run: (Pass) async throws -> Delivery,
         cleanUp: (Pass) -> Void = { _ in }
     ) async throws -> BenchmarkCounts {
         var passCounts: [BenchmarkCounts] = []
@@ -48,11 +48,12 @@ enum Benchmark {
             }
 
             let before = counts(state)
-            let reported = try await run(state)
+            let delivery = try await run(state)
             // The enumerator finishes its last batch on the main actor; that work belongs to the pass.
             await MainActor.run {}
             var difference = counts(state) - before
-            difference.reported = reported
+            difference.reported = delivery.reported
+            difference.batches = delivery.batches
 
             if pass >= warmUpCount {
                 passCounts.append(difference)
