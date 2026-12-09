@@ -432,6 +432,19 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="anonymizeDebugArchiveCheckBox">
+        <property name="toolTip">
+         <string>Replace user names, server addresses and file names in the logs and configuration. Turn off to include everything unchanged, including the sync journals.</string>
+        </property>
+        <property name="text">
+         <string>Anonymize logs</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="debugArchiveButton">
         <property name="text">
          <string>Create Debug Archive</string>
@@ -476,6 +489,7 @@
   <tabstop>moveFilesToTrashCheckBox</tabstop>
   <tabstop>showInExplorerNavigationPaneCheckBox</tabstop>
   <tabstop>ignoredFilesButton</tabstop>
+  <tabstop>anonymizeDebugArchiveCheckBox</tabstop>
   <tabstop>debugArchiveButton</tabstop>
  </tabstops>
  <resources/>
