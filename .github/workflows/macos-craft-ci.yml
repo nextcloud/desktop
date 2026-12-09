@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 60
     runs-on: [self-hosted, macOS, ARM64]
     env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       CRAFT_TARGET: macos-clang-arm64
       CRAFT_MASTER_LOCATION: ${{ github.workspace }}/CraftMaster
       CRAFT_MASTER_CONFIG: ${{ github.workspace }}/craftmaster.ini
@@ -35,11 +36,6 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Setup Xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: latest-stable
-      
       - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
