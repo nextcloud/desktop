@@ -342,17 +342,6 @@ public extension Item {
             return (nil, NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError))
         }
 
-        if options.contains(.mayAlreadyExist) {
-            // TODO: This needs to be properly handled with a check in the db
-            logger.info(
-                """
-                Not creating item: \(itemTemplate.itemIdentifier.rawValue)
-                as it may already exist
-                """
-            )
-            return (nil, NSFileProviderError(.cannotSynchronize))
-        }
-
         let parentItemIdentifier = itemTemplate.parentItemIdentifier
         let parentItemMetadata: SendableItemMetadata?
         var parentItemRemotePath: String
@@ -466,6 +455,22 @@ public extension Item {
 
         let fileNameLocalPath = url?.path ?? ""
         let newServerUrlFileName = parentItemRemotePath + "/" + itemTemplate.filename
+
+        // A domain identified by `ocId` creates a reimported item like any other.
+        if options.contains(.mayAlreadyExist), dbManager.identifierScheme == .uuid, let reimported = await matchReimported(
+            itemTemplate,
+            contents: url,
+            remotePath: newServerUrlFileName,
+            isFolder: itemTemplateIsFolder,
+            sourceMetadata: parentItemMetadata,
+            domain: domain,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            log: log
+        ) {
+            return reimported
+        }
 
         logger.debug(
             """

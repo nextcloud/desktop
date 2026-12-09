@@ -106,6 +106,12 @@ public final class FilesDatabaseManager: Sendable {
     /// Random identity of the open database file, minted on its first open. It is part of every sync anchor, so the anchors of a replaced file expire.
     let storeIdentity: String
 
+    /// The identity of the file this domain was served from before, when the open file replaced it: set aside as corrupt, reset after a downgrade, replaced by an import or deleted by hand. `nil` when the domain has no record of an earlier file.
+    let replacedStoreIdentity: String?
+
+    /// The settings of the domain; a setter rewrites its whole dictionary, which after the open happens only when a replacement must be reported again.
+    private nonisolated(unsafe) let domainDefaults: FileProviderDomainDefaults
+
     /// How this domain identifies its items to the system.
     public let identifierScheme: ItemIdentifierScheme
 
@@ -189,6 +195,11 @@ public final class FilesDatabaseManager: Sendable {
         let (openedWriter, openedStoreIdentity) = try Self.openDatabase(at: databaseLocation, label: fileProviderDomainIdentifier.rawValue, logger: logger)
         (writer, storeIdentity) = (openedWriter, openedStoreIdentity)
 
+        // Recorded on every open, so a replacement is reported by the first open of the new file only.
+        let lastSeenStoreIdentity = domainDefaults.lastSeenStoreIdentity
+        replacedStoreIdentity = lastSeenStoreIdentity == openedStoreIdentity ? nil : lastSeenStoreIdentity
+        domainDefaults.lastSeenStoreIdentity = openedStoreIdentity
+
         if let recordedScheme {
             identifierScheme = recordedScheme
         } else {
@@ -202,8 +213,24 @@ public final class FilesDatabaseManager: Sendable {
 
         logger.info("Opened metadata database.", [.url: databaseLocation.path, .name: "item identifiers: \(identifierScheme.rawValue)"])
         domainDefaults.latestSeenDatabaseVersion = StoreVersion.current
+        self.domainDefaults = domainDefaults
 
         repairPersistedLogicalAddresses()
+    }
+
+    /// Whether the open file replaced the one this domain was served from before.
+    var storeWasReplaced: Bool {
+        replacedStoreIdentity != nil
+    }
+
+    /// Record the replaced file as the one this domain was last served from, so the next open reports the replacement again.
+    func reportReplacementAgainOnNextOpen() {
+        guard let replacedStoreIdentity else {
+            return
+        }
+
+        var domainDefaults = domainDefaults
+        domainDefaults.lastSeenStoreIdentity = replacedStoreIdentity
     }
 
     // MARK: - Opening

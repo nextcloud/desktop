@@ -65,6 +65,16 @@ import OSLog
     private let makeDAVValidationSession: (NextcloudKit, Account, String) -> String
     var thumbnailFetcher = NextcloudFileProviderKit.fetchThumbnails
 
+    /// Asks the system to drop the item identifiers it knows below an item and to offer the items on disk again.
+    lazy var requestReimport: (NSFileProviderItemIdentifier, @escaping @Sendable (Error?) -> Void) -> Void = { [manager] identifier, completion in
+        guard let manager else {
+            completion(NSFileProviderError(.providerNotFound))
+            return
+        }
+
+        manager.reimportItems(below: identifier, completionHandler: completion)
+    }
+
     var ncAccount: Account?
     var dbManager: FilesDatabaseManager?
     var ignoredFiles: IgnoredFilesMatcher?
@@ -363,7 +373,7 @@ import OSLog
         basedOn itemTemplate: NSFileProviderItem,
         fields: NSFileProviderItemFields,
         contents url: URL?,
-        options _: NSFileProviderCreateItemOptions = [],
+        options: NSFileProviderCreateItemOptions = [],
         request: NSFileProviderRequest,
         completionHandler: @Sendable @escaping (
             NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?
@@ -409,6 +419,7 @@ import OSLog
                 basedOn: itemTemplate,
                 fields: fields,
                 contents: url,
+                options: options,
                 request: request,
                 domain: self.domain,
                 account: ncAccount,
@@ -429,8 +440,9 @@ import OSLog
             logger.debug("Calling item creation completion handler.", [.item: item?.itemIdentifier, .name: item?.filename, .error: error])
 
             await MainActor.run {
+                // Neither an item nor an error makes the system remove the item it offered.
                 completionHandler(
-                    item ?? itemTemplate,
+                    item ?? (error == nil ? nil : itemTemplate),
                     NSFileProviderItemFields(),
                     false,
                     error
@@ -1051,6 +1063,8 @@ import OSLog
 
         await MainActor.run {
             if let error = publishAccount(account, generation: generation, userAgent: userAgent) {
+                // The open recorded this file as seen; a later setup must still learn that it replaced another.
+                databaseManager.reportReplacementAgainOnNextOpen()
                 completionHandler?(NSError(error))
                 return
             }
@@ -1069,6 +1083,7 @@ import OSLog
                     createUploadJournalCleanup.setDatabase(databaseManager)
                 }
             }
+            reimportIfIdentifiersWereLost(databaseManager)
 
             ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier)
             signalAccountReady()

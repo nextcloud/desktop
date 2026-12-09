@@ -181,6 +181,7 @@ struct RealmStoreImporterTests {
         #expect(manager.itemMetadata(ocId: "stale") == nil)
         #expect(manager.itemMetadata(ocId: "live") != nil)
         #expect(manager.storeIdentity != earlier.storeIdentity)
+        #expect(manager.storeWasReplaced)
         #expect(fixture.exists() == false)
     }
 
