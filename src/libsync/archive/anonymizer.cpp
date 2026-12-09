@@ -78,17 +78,17 @@ namespace OCC
 {
 void Anonymizer::seedUser(const QString &user)
 {
-    if (user.isEmpty()) {
+    if (user.isEmpty() || _protectedValues.contains(user)) {
         return;
     }
-    addLiteralWithEncodedForm(user, tokenFor(user, Category::User), EdgeRule::None);
+    addLiteralWithEncodedForm(user, tokenFor(user, Category::User), edgeRuleForSeed(user));
 }
 
 void Anonymizer::seedServer(const QString &url)
 {
     const auto host = QUrl(url).host();
     const auto value = host.isEmpty() ? url : host;
-    if (value.isEmpty()) {
+    if (value.isEmpty() || _protectedValues.contains(value)) {
         return;
     }
     addLiteral(value, tokenFor(value, Category::Server));
@@ -138,10 +138,10 @@ void Anonymizer::seedName(const QString &name, const bool isDirectory)
 
 void Anonymizer::seedApplicationName(const QString &name)
 {
-    if (name.isEmpty()) {
+    if (name.isEmpty() || _protectedValues.contains(name)) {
         return;
     }
-    addLiteralWithEncodedForm(name, tokenFor(name, Category::Application), EdgeRule::None);
+    addLiteralWithEncodedForm(name, tokenFor(name, Category::Application), edgeRuleForSeed(name));
 }
 
 void Anonymizer::protect(const QString &value)
@@ -227,6 +227,16 @@ QMap<QString, QString> Anonymizer::mapping() const
         table.insert(it.key(), it.value());
     }
     return table;
+}
+
+// A single word such as "admin" must not be replaced inside "administrator", while an address, a full name or a
+// display name with spaces is specific enough to match anywhere.
+Anonymizer::EdgeRule Anonymizer::edgeRuleForSeed(const QString &value)
+{
+    const auto isSingleWord = std::ranges::none_of(value, [](const QChar character) {
+        return character == QLatin1Char('@') || character == QLatin1Char('.') || character.isSpace();
+    });
+    return isSingleWord ? EdgeRule::NonWord : EdgeRule::None;
 }
 
 QString Anonymizer::tokenFor(const QString &real, Category category)

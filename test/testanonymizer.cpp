@@ -353,6 +353,29 @@ private Q_SLOTS:
         QCOMPARE(hexadecimalUser.anonymizeText(QStringLiteral("addr fe80::dead:beef user dead")), QStringLiteral("addr 127.0.0.1 user user1"));
     }
 
+    void testSingleWordSeedNeedsWordBoundaries()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("admin"));
+        anonymizer.seedUser(QStringLiteral("jo@example.com"));
+        anonymizer.seedApplicationName(QStringLiteral("Cloud"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("administrator admin, /files/admin/ Clouds Cloud")),
+                 QStringLiteral("administrator user1, /files/user1/ Clouds app1"));
+        // An address is specific enough to match inside a longer word.
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("xjo@example.comx")), QStringLiteral("xuser2x"));
+    }
+
+    void testProtectedValueIsNotSeeded()
+    {
+        Anonymizer anonymizer;
+        anonymizer.protect(QStringLiteral("admin"));
+        anonymizer.seedUser(QStringLiteral("admin"));
+        anonymizer.seedApplicationName(QStringLiteral("admin"));
+        anonymizer.seedServer(QStringLiteral("admin"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("admin")), QStringLiteral("admin"));
+        QVERIFY(!anonymizer.mapping().contains(QStringLiteral("admin")));
+    }
+
     void testIpv4BeforeTrailingPunctuationIsScrubbed()
     {
         Anonymizer anonymizer;
