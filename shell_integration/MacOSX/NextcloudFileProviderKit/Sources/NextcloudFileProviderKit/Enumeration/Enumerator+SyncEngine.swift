@@ -352,6 +352,10 @@ extension Enumerator {
             return RemoteReadResult(error: .invalidData)
         }
 
+        guard await dbManager.perform({ $0.isForCurrentDAVAccount() }) else {
+            return RemoteReadResult(error: .staleRemoteRead)
+        }
+
         logger.debug("Starting to read server URL.", [.url: serverUrl])
 
         let options: NKRequestOptions = if let pageSettings {
@@ -418,6 +422,9 @@ extension Enumerator {
             [.url: serverUrl]
         )
 
+        guard await dbManager.perform({ $0.isForCurrentDAVAccount() }) else {
+            return RemoteReadResult(error: .staleRemoteRead)
+        }
         guard error == .success else {
             logger.error("Read of URL did fail.", [.error: error, .url: serverUrl])
             return RemoteReadResult(error: error)

@@ -7,7 +7,7 @@ import GRDB
 ///
 /// Predicates over the `itemMetadata` table which every lookup composes.
 ///
-/// Locations are compared on the normalized key columns, so callers pass raw strings and the normalization happens here, once. Dates are bound as the stored number, never as a `Date`, because a `Date` would be bound as text and never compare equal to a `REAL` column.
+/// Locations are compared on the normalized key columns, so callers pass stored locations and normalization happens here. Dates are bound as the stored number, never as a `Date`, because a `Date` would be bound as text and never compare equal to a `REAL` column.
 ///
 extension ItemMetadataRecord {
     typealias Columns = CodingKeys

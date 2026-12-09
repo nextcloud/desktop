@@ -83,8 +83,11 @@ extension FilesDatabaseManager {
     }
 
     private func rawLocationMatch(serverUrl: String, fileName: String, in db: Database) throws -> ItemMetadataRecord? {
-        try ItemMetadataRecord
-            .filter(ItemMetadataRecord.Columns.serverUrl == serverUrl && ItemMetadataRecord.Columns.fileName == fileName)
+        let location = persistedPaths.storedParent(for: serverUrl, fileName: fileName)
+        return try ItemMetadataRecord
+            .filter(locationPredicate(raw: serverUrl, stored: location) {
+                ItemMetadataRecord.Columns.serverUrl == $0 && ItemMetadataRecord.Columns.fileName == fileName
+            })
             .order(ItemMetadataRecord.Columns.deleted, ItemMetadataRecord.Columns.ocId)
             .fetchRecord(db, logger: logger)
     }

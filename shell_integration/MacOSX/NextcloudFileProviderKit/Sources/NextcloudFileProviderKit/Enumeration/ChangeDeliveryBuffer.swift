@@ -170,7 +170,7 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
         var deleted = [SendableItemMetadata]()
 
         for item in batch.items {
-            guard let metadata = try? decoder.decode(SendableItemMetadata.self, from: item.metadataData) else {
+            guard let storedMetadata = try? decoder.decode(SendableItemMetadata.self, from: item.metadataData) else {
                 // The batch is not delivered, so do not leave it reported.
                 logger.error("Could not decode change delivery item.")
                 dbManager.removeChangeDeliverySessions(containerKey: containerKey)
@@ -178,6 +178,7 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
                 return ([], [], false, nil, session.finalAnchorRawValue, nil)
             }
 
+            let metadata = ChangeDeliveryItemRecord.restoreMetadata(storedMetadata)
             if item.deleted {
                 deleted.append(metadata)
             } else {

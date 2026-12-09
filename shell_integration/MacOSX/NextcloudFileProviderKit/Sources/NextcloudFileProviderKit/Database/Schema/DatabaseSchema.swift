@@ -226,6 +226,13 @@ enum DatabaseSchema {
             }
         }
 
+        migrator.registerMigration("v2_dav_locations") { db in
+            try db.alter(table: StoreIdentityRecord.databaseTableName) { table in
+                table.add(column: "accountBinding", .blob)
+            }
+            try migrateDAVLocations(in: db)
+        }
+
         return migrator
     }
 }

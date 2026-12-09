@@ -265,7 +265,7 @@ extension FilesDatabaseManager {
                     for metadata in items {
                         // Enumeration can leave an in-flight row at an address now occupied by another item.
                         let addressAvailable = try ItemMetadataRecord
-                            .filter(ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName))
+                            .filter(hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName))
                             .filter(ItemMetadataRecord.Columns.account == metadata.account && ItemMetadataRecord.Columns.ocId != metadata.ocId)
                             .filter(ItemMetadataRecord.Columns.deleted == false && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
                             .isEmpty(db)
@@ -274,7 +274,7 @@ extension FilesDatabaseManager {
                         }
                         if activeDownloads[metadata.ocId]?.abandonedUpload == nil {
                             // Rebuild the row so its indexed location keys follow the listed path.
-                            try ItemMetadataRecord(metadata).upsertRow(db)
+                            try ItemMetadataRecord(metadata, domainAccount: account).upsertRow(db)
                         }
                     }
                     try operation.cancellation.checkCancellation()

@@ -18,7 +18,7 @@ Rows leave the database as ``SendableItemMetadata`` and the other value types; t
 ## Storage choices
 
 - Dates are stored as `REAL` seconds since the reference date, the same number a `Date` holds, so they round-trip exactly. Predicates bind that number, never a `Date`, because GRDB would bind a `Date` as text.
-- The location keys `normalizedServerUrl` and `normalizedFileName` hold the NFC form of the raw location. See <doc:UnicodePathNormalization>.
+- The `serverUrl` and `path` columns store paths relative to the domain's DAV files or trash root when the location can be resolved. When the database reads a row, it assembles the URL or path with the bound account's DAV base. The location keys `normalizedServerUrl` and `normalizedFileName` hold the NFC form of the stored location. See <doc:UnicodePathNormalization>.
 - Items below a directory are matched with a byte-wise range over the location index rather than a pattern, so names with pattern characters or different case never match by accident.
 - Array fields are stored as JSON text. Booleans are integers.
 - Recorded upload chunks are keyed by upload identifier and chunk number and returned in chunk order.
@@ -57,6 +57,8 @@ The store version and the store identity are part of every sync anchor, so after
 ## Store identity
 
 Every database file carries a random identity in its `storeIdentity` table, minted the first time the file is opened and read once per `FilesDatabaseManager`. Together with the store version it is part of every sync anchor the enumerators hand to the framework. An anchor from another file, whether that file was set aside as corrupt, removed after a downgrade or deleted by hand, is answered with `syncAnchorExpired`, so the framework re-enumerates the container instead of taking an empty store for a store without changes. Nothing is reimported, because the item identifiers are the server's `ocId` values and survive the replacement.
+
+When the domain opens with a different DAV binding, the database updates the account fields on its relative item rows, assigns a new store identity, and discards pending change batches from the previous binding in one transaction. The rows keep their item IDs and local state.
 
 ## Import from Realm
 

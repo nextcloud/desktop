@@ -1889,6 +1889,23 @@ struct EnumeratorPersistenceTests {
         )
     }
 
+    @Test(arguments: ["", "/folder"])
+    func rejectsStaleDAVReadBeforeSendingRequest(suffix: String) async {
+        let staleURL = account.davFilesUrl + "-old" + suffix
+        let result = await Enumerator.readServerUrl(
+            staleURL,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == .invalidData)
+        #expect(result.changes == nil)
+        #expect(remote.readOperationCount == 0)
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == false)
+    }
+
     private func readFolder() async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             folder.remotePath,

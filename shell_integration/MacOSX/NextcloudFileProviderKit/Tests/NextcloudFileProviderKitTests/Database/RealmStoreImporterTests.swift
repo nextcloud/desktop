@@ -29,7 +29,7 @@ struct RealmStoreImporterTests {
             directory.appendingPathComponent(domain.rawValue).appendingPathExtension(DatabaseSchema.fileExtension)
         }
 
-        func openManager() throws -> FilesDatabaseManager {
+        func openManager(account: Account = RealmStoreImporterTests.account) throws -> FilesDatabaseManager {
             try FilesDatabaseManager(account: account, databaseDirectory: directory, fileProviderDomainIdentifier: domain, log: FileProviderLogMock())
         }
 
@@ -64,6 +64,8 @@ struct RealmStoreImporterTests {
                 live.shareType = [0, 3]
                 live.chunkUploadId = "upload-1"
                 live.lockTime = Date(timeIntervalSinceReferenceDate: 790_000_001.5)
+                live.downloaded = true
+                live.keepDownloaded = true
                 realm.add(LegacyRealmItemMetadata(value: live))
 
                 var gone = DatabaseTestSuites.makeFile(ocId: "gone", fileName: "gone.txt")
@@ -133,6 +135,29 @@ struct RealmStoreImporterTests {
         #expect(fixture.exists(".management") == false)
         #expect(fixture.exists(".note") == false)
         #expect(FileManager.default.fileExists(atPath: fixture.sqliteURL.path + RealmStoreImporter.stagingSuffix) == false)
+    }
+
+    @Test func importedItemsUseTheCurrentDAVBase() throws {
+        let fixture = Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try Self.writeLegacyStore(at: fixture)
+        let currentAccount = Account(
+            user: "new-login",
+            id: "new-id",
+            serverUrl: "https://new.example.com/cloud",
+            password: "password"
+        )
+
+        let manager = try fixture.openManager(account: currentAccount)
+
+        let live = try #require(manager.itemMetadata(ocId: "live"))
+        let stored = try #require(try manager.storedDAVPathsForTesting(ocId: "live"))
+        #expect(stored.serverUrl == "files:/Docs")
+        #expect(live.serverUrl == currentAccount.davFilesUrl + "/Docs")
+        #expect(live.account == currentAccount.ncKitAccount)
+        #expect(live.downloaded)
+        #expect(live.keepDownloaded)
+        #expect(live.syncTime == Self.preciseSyncTime)
     }
 
     @Test func anOlderSchemaIsUpgradedByRealmBeforeTheCopy() throws {

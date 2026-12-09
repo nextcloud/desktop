@@ -12,13 +12,73 @@ import Testing
 /// This is the only place in the test target which touches the storage engine. Tests seed and inspect rows through these methods so that an engine change touches one file.
 ///
 extension FilesDatabaseManager {
+    /// Create a store as written before DAV addresses were made relative.
+    static func writeVersionOneStoreForTesting(at url: URL, metadata: [SendableItemMetadata]) throws -> String {
+        let queue = try DatabaseQueue(path: url.path)
+        try DatabaseSchema.migrator.migrate(queue, upTo: "v1_initial")
+
+        return try queue.write { db in
+            try db.execute(sql: "PRAGMA user_version = 1")
+
+            for item in metadata {
+                let arguments: StatementArguments = [
+                    item.ocId,
+                    item.account,
+                    item.user,
+                    item.userId,
+                    item.urlBase,
+                    item.serverUrl,
+                    item.serverUrl.precomposedStringWithCanonicalMapping,
+                    item.path,
+                    item.fileName,
+                    item.fileName,
+                    item.fileName.precomposedStringWithCanonicalMapping,
+                    item.fileName,
+                    item.etag,
+                    item.directory,
+                    item.visitedDirectory,
+                    item.downloaded,
+                    item.uploaded,
+                    item.keepDownloaded,
+                    item.creationDate.timeIntervalSinceReferenceDate,
+                    item.date.timeIntervalSinceReferenceDate,
+                    item.syncTime.timeIntervalSinceReferenceDate,
+                    item.trashbinDeletionTime.timeIntervalSinceReferenceDate,
+                    item.uploadDate.timeIntervalSinceReferenceDate
+                ]
+                try db.execute(
+                    sql: """
+                    INSERT INTO itemMetadata (
+                        ocId, account, user, userId, urlBase, serverUrl, normalizedServerUrl, path, fileName, fileNameView,
+                        normalizedFileName, name, etag, directory, visitedDirectory, downloaded, uploaded, keepDownloaded,
+                        creationDate, date, syncTime, trashbinDeletionTime, uploadDate
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: arguments
+                )
+            }
+
+            return try StoreIdentityRecord.ensure(in: db)
+        }
+    }
+
+    func storedDAVPathsForTesting(ocId: String) throws -> (serverUrl: String, normalizedServerUrl: String, path: String)? {
+        try writer.read { db in
+            try Row.fetchOne(
+                db,
+                sql: "SELECT serverUrl, normalizedServerUrl, path FROM itemMetadata WHERE ocId = ?",
+                arguments: [ocId]
+            ).map { ($0["serverUrl"], $0["normalizedServerUrl"], $0["path"]) }
+        }
+    }
+
     ///
     /// Store a row exactly as given, bypassing duplicate eviction and the inheritance of local flags.
     ///
     /// The normalized location keys are derived from the raw location unless overridden, which builds rows whose keys drifted.
     ///
     func insertForTesting(_ metadata: SendableItemMetadata, normalizedServerUrl: String? = nil, normalizedFileName: String? = nil) throws {
-        var record = ItemMetadataRecord(metadata)
+        var record = ItemMetadataRecord(metadata, domainAccount: account)
 
         if let normalizedServerUrl {
             record.normalizedServerUrl = normalizedServerUrl

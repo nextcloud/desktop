@@ -69,13 +69,17 @@ extension FilesDatabaseManager {
             return []
         }
 
+        let location = PersistedItemPaths.forMetadata(incoming, domainAccount: account)?
+            .storedParent(for: incoming.serverUrl, fileName: incoming.fileName) ?? incoming.serverUrl
         // Prepared once per connection: this runs for every row of a large directory write.
         let candidates = try ItemLogicalAddressRow.fetchAll(
             db.cachedStatement(sql: Self.logicalDuplicateCandidatesSQL),
             arguments: [
                 incoming.fileName.precomposedStringWithCanonicalMapping,
+                incoming.ocId,
                 incoming.serverUrl.precomposedStringWithCanonicalMapping,
-                incoming.ocId
+                location.precomposedStringWithCanonicalMapping,
+                incoming.account
             ]
         )
 
@@ -114,9 +118,10 @@ extension FilesDatabaseManager {
 
     /// Live, non-lock-file rows at a normalized location other than the given identifier, in the columns of ``ItemLogicalAddressRow``.
     private static let logicalDuplicateCandidatesSQL = """
-    SELECT ocId, serverUrl, fileName, normalizedServerUrl, normalizedFileName, deleted, isLockFileOfLocalOrigin, status, syncTime
+    SELECT ocId, account, serverUrl, fileName, normalizedServerUrl, normalizedFileName, deleted, isLockFileOfLocalOrigin, status, syncTime
     FROM itemMetadata
-    WHERE normalizedFileName = ? AND normalizedServerUrl = ? AND ocId <> ? AND deleted = 0 AND isLockFileOfLocalOrigin = 0
+    WHERE normalizedFileName = ? AND ocId <> ? AND deleted = 0 AND isLockFileOfLocalOrigin = 0
+        AND (normalizedServerUrl = ? OR (normalizedServerUrl = ? AND account = ?))
     """
 
     private static let softDeleteSQL = "UPDATE itemMetadata SET deleted = 1, syncTime = ? WHERE ocId = ?"
@@ -140,6 +145,7 @@ extension FilesDatabaseManager {
         struct LogicalKey: Hashable {
             let serverUrl: String
             let fileName: String
+            let account: String?
         }
 
         var drifted: [ItemLogicalAddressRow] = []
@@ -170,7 +176,8 @@ extension FilesDatabaseManager {
                 continue
             }
 
-            buckets[LogicalKey(serverUrl: serverUrl, fileName: fileName), default: []].append(row)
+            let account = PersistedItemPaths.isManagedParent(serverUrl) ? row.account : nil
+            buckets[LogicalKey(serverUrl: serverUrl, fileName: fileName, account: account), default: []].append(row)
         }
 
         let collisions = buckets.values.filter { $0.count > 1 }

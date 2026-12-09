@@ -84,7 +84,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     var user: String
     var userId: String
 
-    /// NFC form of `serverUrl`, maintained by this type.
+    /// NFC form of the stored parent location, maintained by this type.
     var normalizedServerUrl: String
 
     /// NFC form of `fileName`, maintained by this type.
@@ -92,6 +92,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
 
     /// Columns whose stored value could not be decoded and were replaced by their empty value. Not stored; filled when a row is read.
     var unreadableColumns: [String] = []
+    var storageUsesDAVLocations: Bool
 
     enum CodingKeys: String, CodingKey, ColumnExpression, CaseIterable {
         case ocId
@@ -165,7 +166,8 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
         case visitedDirectory
     }
 
-    init(_ value: any ItemMetadata) {
+    init(_ value: any ItemMetadata, domainAccount: Account? = nil) {
+        let paths = PersistedItemPaths.forMetadata(value, domainAccount: domainAccount)
         ocId = value.ocId
         account = value.account
         checksums = value.checksums
@@ -230,11 +232,28 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
         trashbinOriginalLocation = value.trashbinOriginalLocation
         trashbinDeletionTime = value.trashbinDeletionTime
         uploadDate = value.uploadDate
-        urlBase = value.urlBase
+        urlBase = paths?.serverUrl ?? value.urlBase
+        userId = paths?.userId ?? value.userId
         user = value.user
-        userId = value.userId
-        normalizedServerUrl = value.serverUrl.precomposedStringWithCanonicalMapping
+        if user.isEmpty, let paths, account.hasSuffix(" " + paths.serverUrl) {
+            user = String(account.dropLast(paths.serverUrl.count + 1))
+        }
+        storageUsesDAVLocations = paths != nil
+        let storedServerUrl = paths?.storedParent(for: value.serverUrl, fileName: value.fileName) ?? value.serverUrl
+        normalizedServerUrl = storedServerUrl.precomposedStringWithCanonicalMapping
         normalizedFileName = value.fileName.precomposedStringWithCanonicalMapping
+    }
+
+    var persistedPaths: PersistedItemPaths {
+        PersistedItemPaths(serverUrl: urlBase, userId: userId)
+    }
+
+    var storedServerUrl: String {
+        storageUsesDAVLocations ? persistedPaths.storedParent(for: serverUrl, fileName: fileName) : serverUrl
+    }
+
+    var storedPath: String {
+        storageUsesDAVLocations ? persistedPaths.storedPath(for: path) : path
     }
 
     /// The row as the value type handed to the rest of the extension.
@@ -246,7 +265,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     mutating func updateLocation(serverUrl: String, fileName: String) {
         self.serverUrl = serverUrl
         self.fileName = fileName
-        normalizedServerUrl = serverUrl.precomposedStringWithCanonicalMapping
+        normalizedServerUrl = storedServerUrl.precomposedStringWithCanonicalMapping
         normalizedFileName = fileName.precomposedStringWithCanonicalMapping
     }
 }
