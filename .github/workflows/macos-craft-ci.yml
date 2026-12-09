@@ -60,11 +60,13 @@ jobs:
 
       # tar keeps the symbolic links and executable permissions that a zipped artifact would lose
       - name: Archive Craft directories
+        if: ${{ !github.event.pull_request.draft }}
         shell: bash
         run: |
           tar -cPf - "${{ env.CRAFT_MASTER_LOCATION }}" "${{ github.workspace }}/craft-clone" "${{ github.workspace }}/${{ env.CRAFT_TARGET }}" | gzip -1 > craft.tar.gz
 
       - name: Upload Craft directories
+        if: ${{ !github.event.pull_request.draft }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: craft.tar.gz
