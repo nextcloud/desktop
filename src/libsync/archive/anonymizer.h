@@ -95,6 +95,7 @@ private:
         qsizetype end = 0;
     };
 
+    [[nodiscard]] static EdgeRule edgeRuleForSeed(const QString &value);
     [[nodiscard]] QString tokenFor(const QString &real, Category category);
     [[nodiscard]] QString anonymizeIps(const QString &text);
     [[nodiscard]] std::vector<IpMatch> findIpMatches(const QString &text, bool ipv6) const;

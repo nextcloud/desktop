@@ -82,8 +82,9 @@ void seedAnonymizer(OCC::Anonymizer &anonymizer)
     const auto stockHost = QStringLiteral("nextcloud.com");
 
     const auto theme = OCC::Theme::instance();
-    anonymizer.seedApplicationName(theme->appNameGUI());
+    // The stock name identifies nobody, so only a white label brand is hidden.
     if (theme->isBranded()) {
+        anonymizer.seedApplicationName(theme->appNameGUI());
         // The short name only leaks a brand; keep the generic "nextcloud" log category prefix readable.
         anonymizer.seedApplicationName(theme->appName());
     }
@@ -303,9 +304,13 @@ std::shared_ptr<StagedDebugArchive> collectCompleteDebugArchive(const QString &c
     return staged;
 }
 
-// The logger settings belong to the GUI thread, so the caller lists the log files and the worker only reads them.
-std::shared_ptr<StagedDebugArchive>
-stageDebugArchive(OCC::Anonymizer seededAnonymizer, const QList<LogFile> &logFiles, const QString &clientParameters, const QString &buildInfo)
+// The logger and the config file settings belong to the GUI thread, so the caller resolves the log files and the
+// config path and the worker only reads them.
+std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnonymizer,
+                                                      const QList<LogFile> &logFiles,
+                                                      const QString &configFilePath,
+                                                      const QString &clientParameters,
+                                                      const QString &buildInfo)
 {
     auto staged = createStagedArchive();
     if (!staged->errorMessage.isEmpty()) {
@@ -319,9 +324,8 @@ stageDebugArchive(OCC::Anonymizer seededAnonymizer, const QList<LogFile> &logFil
     auto &skippedFiles = staged->skippedFiles;
     const auto &stagingDir = *staged->stagingDirectory;
 
-    OCC::ConfigFile cfg;
     const auto configStaged = stagingDir.filePath(QStringLiteral("nextcloud.cfg"));
-    if (OCC::DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, cfg.configFile(), configStaged)) {
+    if (OCC::DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, configFilePath, configStaged)) {
         entries.append({configStaged, QStringLiteral("nextcloud.cfg")});
     } else {
         skippedFiles.append(QStringLiteral("nextcloud.cfg"));
@@ -672,6 +676,7 @@ void AdvancedSettings::slotCreateDebugArchive()
                     messageLines.append(tr("The lookup file could not be written, so anonymized names cannot be matched to real ones."));
                 }
                 messageLines.append(tr("Names of files that are not in the sync journal yet may still appear in the logs."));
+                messageLines.append(tr("Sync journals and other databases are not included. Turn off \"Anonymize logs\" to include them."));
                 messageLines.append(tr("Redact information deemed sensitive before sharing!"));
             } else {
                 //: %1 is the full path of the debug archive.
@@ -701,6 +706,7 @@ void AdvancedSettings::slotCreateDebugArchive()
     OCC::Anonymizer anonymizer;
     seedAnonymizer(anonymizer);
     const auto logFiles = debugArchiveLogFiles();
+    const auto configFilePath = ConfigFile().configFile();
 
     _ui->debugArchiveButton->setEnabled(false);
 
@@ -716,7 +722,7 @@ void AdvancedSettings::slotCreateDebugArchive()
     connect(journalNameCollector,
             &OCC::JournalNameCollector::finished,
             this,
-            [this, watcher, journalNameCollector, logFiles, clientParameters, buildInfo, anonymizer = std::move(anonymizer)]() mutable {
+            [this, watcher, journalNameCollector, logFiles, configFilePath, clientParameters, buildInfo, anonymizer = std::move(anonymizer)]() mutable {
                 if (!journalNameCollector->isComplete()) {
                     // Without every file name an anonymized archive could still show real names.
                     qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
@@ -729,11 +735,15 @@ void AdvancedSettings::slotCreateDebugArchive()
                                              "Try again, or turn off \"Anonymize logs\" to create a complete archive."));
                     return;
                 }
-                watcher->setFuture(QtConcurrent::run(
-                    [logFiles, clientParameters, buildInfo, anonymizer = std::move(anonymizer), journalNames = journalNameCollector->names()]() mutable {
-                        OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
-                        return stageDebugArchive(std::move(anonymizer), logFiles, clientParameters, buildInfo);
-                    }));
+                watcher->setFuture(QtConcurrent::run([logFiles,
+                                                      configFilePath,
+                                                      clientParameters,
+                                                      buildInfo,
+                                                      anonymizer = std::move(anonymizer),
+                                                      journalNames = journalNameCollector->names()]() mutable {
+                    OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
+                    return stageDebugArchive(std::move(anonymizer), logFiles, configFilePath, clientParameters, buildInfo);
+                }));
                 journalNameCollector->deleteLater();
             });
     journalNameCollector->start();

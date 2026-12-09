@@ -7,6 +7,7 @@
 
 #include "application.h"
 #include "logger.h"
+#include "theme.h"
 
 #include <KZip>
 
@@ -320,6 +321,13 @@ private Q_SLOTS:
         QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
         QVERIFY(QFile::exists(destination + u"-lookup.txt"_s));
         QVERIFY(_lastDialogText.contains(u"Redact information deemed sensitive before sharing!"_s));
+        QVERIFY(_lastDialogText.contains(u"databases are not included"_s));
+        // A stock name identifies nobody, so it is not replaced by a pseudonym.
+        if (!Theme::instance()->isBranded()) {
+            const auto buildInfo = zip.directory()->file(u"_client_buildinfo.txt"_s);
+            QVERIFY(buildInfo);
+            QVERIFY(!buildInfo->data().contains("app1"));
+        }
     }
 
     void anonymizedArchiveUsesTheLogFilesListedWhenTheButtonWasClicked()
