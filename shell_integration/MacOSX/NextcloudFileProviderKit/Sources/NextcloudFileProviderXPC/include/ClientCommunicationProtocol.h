@@ -8,6 +8,12 @@
 
 #import <Foundation/Foundation.h>
 
+static NSString *const FileProviderAccountSetupErrorDomain = @"com.nextcloud.desktopclient.FileProvider.AccountSetup";
+
+typedef NS_ENUM(NSInteger, FileProviderAccountSetupErrorCode) {
+    FileProviderAccountSetupErrorStopRequired = 1,
+};
+
 @protocol ClientCommunicationProtocol
 
 /**
@@ -27,7 +33,8 @@
 
 /**
  * @brief Validate and publish an account, replying with nil on success.
- * The restart identifier is required after a stop and can be nil when refreshing credentials for a live account.
+ * A missing restart identifier allows setup with the current DAV binding.
+ * FileProviderAccountSetupErrorStopRequired means that the app must stop the domain before configuring it.
  */
 - (void)configureAccountWithUser:(NSString *)user
                           userId:(NSString *)userId

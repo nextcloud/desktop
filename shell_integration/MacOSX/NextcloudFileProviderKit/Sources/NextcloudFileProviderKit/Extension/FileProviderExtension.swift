@@ -892,16 +892,32 @@ import OSLog
         }
     }
 
-    /// Only the request that acknowledged this stop can restart a stopped domain.
-    private func canConfigure(afterStop stopIdentifier: String?, in directory: URL) -> Bool {
+    /// Check the stop marker and the last known DAV binding under setupLock.
+    private func accountSetupError(for account: Account, afterStop stopIdentifier: String?, in directory: URL) -> NSError? {
+        let unavailable = NSFileProviderError(.serverUnreachable) as NSError
+        let stopRequired = NSError(domain: FileProviderAccountSetupErrorDomain, code: FileProviderAccountSetupErrorCode.stopRequired.rawValue)
         do {
             let recorded = try String(contentsOf: stoppedMarker(in: directory), encoding: .utf8)
-            return recorded == stopIdentifier
+            if recorded == stopIdentifier { return nil }
+            return stopIdentifier == nil ? stopRequired : unavailable
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return stopIdentifier == nil && !stopped
+            guard stopIdentifier == nil else { return unavailable }
+            if stopped { return stopRequired }
         } catch {
-            return false
+            return unavailable
         }
+
+        let activeAccount = accountSession?.account
+        if let serverUrl = activeAccount?.serverUrl ?? config.serverUrl,
+           let user = activeAccount?.username ?? config.user,
+           let userId = activeAccount?.id ?? config.userId,
+           !(serverUrl.utf8.elementsEqual(account.serverUrl.utf8)
+               && user.utf8.elementsEqual(account.username.utf8)
+               && userId.utf8.elementsEqual(account.id.utf8))
+        {
+            return stopRequired
+        }
+        return nil
     }
 
     /// Called with setupLock held. Private DAV validation can unwind independently of newer setup.
@@ -943,17 +959,12 @@ import OSLog
 
     private func performSetup(account: Account, generation: Int, userAgent: String, afterStop stopIdentifier: String?) async -> NSError? {
         let unavailable = NSFileProviderError(.serverUnreachable) as NSError
-        let initial = setupLock.withLock { () -> (allowed: Bool, current: AccountSyncSession?) in
-            guard !invalidated, self.generation == generation, let directory = lifecycleDirectory else { return (false, nil) }
-            guard canConfigure(afterStop: stopIdentifier, in: directory) else { return (false, nil) }
-            let current = accountSession
-            guard current == nil || current?.account.davFilesUrl == account.davFilesUrl,
-                  current == nil || current?.account.username == account.username
-            else { return (false, nil) }
-            return (true, current)
+        let initial = setupLock.withLock { () -> (error: NSError?, current: AccountSyncSession?) in
+            guard !invalidated, self.generation == generation, let directory = lifecycleDirectory else { return (unavailable, nil) }
+            return (accountSetupError(for: account, afterStop: stopIdentifier, in: directory), accountSession)
         }
-        guard initial.allowed else { return unavailable }
-        if initial.current?.account == account { return nil }
+        if let error = initial.error { return error }
+        if stopIdentifier == nil, initial.current?.account.password.utf8.elementsEqual(account.password.utf8) == true { return nil }
 
         let sessionKey = makeDAVValidationSession(ncKit, account, userAgent)
         defer { ncKit.removeDAVValidationSession(sessionKey) }
@@ -987,7 +998,7 @@ import OSLog
                   let lease = retainedLease ?? acquireLease(in: directory)
             else { return .failure(unavailable) }
 
-            guard canConfigure(afterStop: stopIdentifier, in: directory) else { return .failure(unavailable) }
+            if let error = accountSetupError(for: account, afterStop: stopIdentifier, in: directory) { return .failure(error) }
 
             // A Finder retry uses cached credentials. It can reopen only the current DAV binding.
             let mayRebind = stopIdentifier != nil
@@ -1019,6 +1030,11 @@ import OSLog
                 if !mayRebind, let previous = initial.current {
                     accountSession = AccountSyncSession(account: previous.account, dbManager: previous.dbManager, lease: lease)
                     createUploadJournalCleanup.setDatabase(previous.dbManager)
+                }
+                if case let .openFailed(_, underlying)? = error as? FilesDatabaseManager.OpenError,
+                   underlying is StoreIdentityRecord.RebindRequiresStopping
+                {
+                    return .failure(NSError(domain: FileProviderAccountSetupErrorDomain, code: FileProviderAccountSetupErrorCode.stopRequired.rawValue))
                 }
                 return .failure((error as NSError).domain == NSError(.credentialStorageUnavailable).domain
                     ? error as NSError : NSError(.databaseUnavailable))

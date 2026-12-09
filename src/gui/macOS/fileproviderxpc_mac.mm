@@ -64,7 +64,6 @@ FileProviderXPC::~FileProviderXPC()
 void FileProviderXPC::disconnectFromFileProviderDomain(const QString &fileProviderDomainIdentifier)
 {
     _accountSessionRequests.remove(fileProviderDomainIdentifier);
-    _activeAccountBindings.remove(fileProviderDomainIdentifier);
     _accountSetupRetries.remove(fileProviderDomainIdentifier);
     const auto clientCommConnection = _clientCommConnections.take(fileProviderDomainIdentifier);
     [(__bridge_transfer NSXPCConnection *)clientCommConnection.xpcConnection invalidate];
@@ -83,6 +82,10 @@ void FileProviderXPC::connectToFileProviderDomains()
     qCInfo(lcFileProviderXPC) << "Connecting to file provider domains.";
 
     disconnectFromFileProviderDomains();
+    _unreachableFileProviderDomains.clear();
+    _activeAccountBindings.removeIf([](auto it) {
+        return !AccountManager::instance()->accountFromFileProviderDomainIdentifier(it.key());
+    });
 
     const auto managers = FileProviderXPCUtils::getDomainManagers();
     const auto fpServices = FileProviderXPCUtils::getFileProviderServices(managers);
@@ -213,17 +216,20 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString fileProviderD
     }
 
     _accountSetupRetries.insert(fileProviderDomainIdentifier);
-    const auto binding = accountBinding(*accountState->account());
-    if (_activeAccountBindings.value(fileProviderDomainIdentifier) == binding) {
+    const auto active = _activeAccountBindings.constFind(fileProviderDomainIdentifier);
+    if (active == _activeAccountBindings.cend() || *active == accountBinding(*accountState->account())) {
         configureAccountSession(fileProviderDomainIdentifier);
-        return;
+    } else {
+        stopBeforeConfiguring(fileProviderDomainIdentifier);
     }
+}
 
+void FileProviderXPC::stopBeforeConfiguring(const QString fileProviderDomainIdentifier)
+{
     const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
     const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
     const auto owner = QPointer(this);
     const auto request = beginAccountSessionRequest(fileProviderDomainIdentifier);
-    _activeAccountBindings.remove(fileProviderDomainIdentifier);
     [service stopAccountSessionForgettingPassword:NO
                                 completionHandler:^(NSString *stopIdentifier) {
                                     QMetaObject::invokeMethod(
@@ -290,10 +296,6 @@ void FileProviderXPC::configureAccountSession(const QString domainIdentifier, co
 
                                 if (error) {
                                     qCWarning(lcFileProviderXPC) << "File provider did not accept account configuration for" << domainIdentifier << error;
-                                    if (!resumeStoppedSession && [error.domain isEqualToString:NSFileProviderErrorDomain]
-                                        && error.code == NSFileProviderErrorServerUnreachable) {
-                                        owner->_activeAccountBindings.remove(domainIdentifier);
-                                    }
                                 } else {
                                     owner->_activeAccountBindings.insert(domainIdentifier, binding);
                                     owner->_accountSetupRetries.remove(domainIdentifier);
@@ -304,6 +306,9 @@ void FileProviderXPC::configureAccountSession(const QString domainIdentifier, co
                                     owner->authenticateFileProviderDomain(domainIdentifier);
                                 } else if (!error) {
                                     FileProvider::instance()->domainManager()->signalEnumeratorChanged(current->account().data());
+                                } else if (!resumeStoppedSession && [error.domain isEqualToString:FileProviderAccountSetupErrorDomain]
+                                           && error.code == FileProviderAccountSetupErrorStopRequired) {
+                                    owner->stopBeforeConfiguring(domainIdentifier);
                                 }
                             },
                             Qt::QueuedConnection);

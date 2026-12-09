@@ -62,6 +62,7 @@ private:
     //! Returns whether the extension answered on the new connection.
     bool reconnectFileProviderDomain(const QString &fileProviderDomainIdentifier);
     quint64 beginAccountSessionRequest(const QString &domainIdentifier, const std::function<void()> &onTimeout = {});
+    void stopBeforeConfiguring(QString domainIdentifier);
     void configureAccountSession(QString domainIdentifier, const QString &stopIdentifier = {});
 
     QHash<QString, quint64> _accountSessionRequests;

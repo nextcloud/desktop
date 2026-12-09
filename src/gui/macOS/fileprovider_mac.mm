@@ -82,15 +82,8 @@ void FileProvider::configureXPC()
         return;
     }
 
-    _xpc = std::make_unique<FileProviderXPC>();
-
-    if (_xpc) {
-        qCInfo(lcMacFileProvider) << "Initialised file provider XPC.";
-        _xpc->connectToFileProviderDomains();
-        _xpc->authenticateFileProviderDomains();
-    } else {
-        qCWarning(lcMacFileProvider) << "Could not initialise file provider XPC.";
-    }
+    _xpc->connectToFileProviderDomains();
+    _xpc->authenticateFileProviderDomains();
 }
 
 std::optional<bool> FileProvider::fileProviderDomainHasDirtyUserData(const QString &fileProviderDomainIdentifier)
