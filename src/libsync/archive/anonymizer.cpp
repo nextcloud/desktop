@@ -13,6 +13,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <optional>
 
 namespace
 {
@@ -80,7 +81,7 @@ void Anonymizer::seedUser(const QString &user)
     if (user.isEmpty()) {
         return;
     }
-    addLiteral(user, tokenFor(user, Category::User));
+    addLiteralWithEncodedForm(user, tokenFor(user, Category::User), EdgeRule::None);
 }
 
 void Anonymizer::seedServer(const QString &url)
@@ -105,7 +106,7 @@ void Anonymizer::seedPath(const QString &path)
     if (token == trimmedPath) {
         return; // empty, "/" or only generic segments, nothing to hide
     }
-    addLiteral(trimmedPath, token, EdgeRule::NonWord);
+    addLiteralWithEncodedForm(trimmedPath, token, EdgeRule::NonWord, "/");
 
     // Logs on Windows may print the same path with native separators, so keep them in the token too.
     auto backslashPath = trimmedPath;
@@ -114,6 +115,12 @@ void Anonymizer::seedPath(const QString &path)
         auto backslashToken = token;
         backslashToken.replace(QLatin1Char('/'), QLatin1Char('\\'));
         addLiteral(backslashPath, backslashToken, EdgeRule::NonWord);
+
+        // QDebug prints every backslash of a string twice.
+        const auto doubleBackslashes = [](QString text) {
+            return text.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+        };
+        addLiteral(doubleBackslashes(backslashPath), doubleBackslashes(backslashToken), EdgeRule::NonWord);
     }
 }
 
@@ -126,12 +133,7 @@ void Anonymizer::seedName(const QString &name, const bool isDirectory)
     const auto token = tokenFor(name, isDirectory ? Category::Directory : Category::File);
     // A dotted name is a file like "photo.jpeg" and rarely prose; a plain word such as "data" needs a delimiter.
     const auto edgeRule = name.contains(QLatin1Char('.')) ? EdgeRule::NonWord : EdgeRule::Delimiter;
-    addLiteral(name, token, edgeRule);
-
-    const auto percentEncodedName = QString::fromLatin1(QUrl::toPercentEncoding(name));
-    if (percentEncodedName != name) {
-        addLiteral(percentEncodedName, token, edgeRule);
-    }
+    addLiteralWithEncodedForm(name, token, edgeRule);
 }
 
 void Anonymizer::seedApplicationName(const QString &name)
@@ -139,7 +141,7 @@ void Anonymizer::seedApplicationName(const QString &name)
     if (name.isEmpty()) {
         return;
     }
-    addLiteral(name, tokenFor(name, Category::Application));
+    addLiteralWithEncodedForm(name, tokenFor(name, Category::Application), EdgeRule::None);
 }
 
 void Anonymizer::protect(const QString &value)
@@ -165,10 +167,26 @@ QString Anonymizer::anonymizeText(const QString &text)
     result.reserve(text.size());
     qsizetype copiedUntil = 0;
     qsizetype position = 0;
+    // Only looked up once a seeded literal matches, so lines without one do not pay for a second IP scan.
+    std::optional<std::vector<IpMatch>> ipSpans;
     while (position < text.size()) {
         QString token;
         const auto matchLength = _firstCharacters.test(text.at(position).unicode()) ? longestMatchAt(text, position, token) : 0;
         if (matchLength == 0) {
+            ++position;
+            continue;
+        }
+
+        // A literal may swallow a whole IP address but must not cut one, or the rest of it is no longer recognised.
+        if (!ipSpans) {
+            ipSpans = findIpSpans(text);
+        }
+        const auto matchEnd = position + matchLength;
+        const auto cutsIpAddress = std::ranges::any_of(*ipSpans, [position, matchEnd](const IpMatch &span) {
+            const auto overlaps = span.start < matchEnd && span.end > position;
+            return overlaps && !(position <= span.start && matchEnd >= span.end);
+        });
+        if (cutsIpAddress) {
             ++position;
             continue;
         }
@@ -246,6 +264,17 @@ QString Anonymizer::tokenFor(const QString &real, Category category)
     return token;
 }
 
+void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &token, const EdgeRule edgeRule, const QByteArray &keptCharacters)
+{
+    addLiteral(real, token, edgeRule);
+
+    // Request URLs in logs spell special characters as %XX, for example "alice%40example.com".
+    const auto percentEncoded = QString::fromLatin1(QUrl::toPercentEncoding(real, keptCharacters));
+    if (percentEncoded != real) {
+        addLiteral(percentEncoded, token, edgeRule);
+    }
+}
+
 void Anonymizer::addLiteral(const QString &real, const QString &token, const EdgeRule edgeRule)
 {
     auto nodeIndex = 0;
@@ -317,50 +346,70 @@ bool Anonymizer::hasValidEdges(const QString &text, const qsizetype start, const
     return bothNonWord && (isPathSeparator(before) || isPathSeparator(after));
 }
 
-QString Anonymizer::anonymizeIps(const QString &text)
+std::vector<Anonymizer::IpMatch> Anonymizer::findIpMatches(const QString &text, const bool ipv6) const
 {
-    static const QRegularExpression ipv4(QStringLiteral(R"((?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]))"));
+    static const QRegularExpression ipv4Pattern(QStringLiteral(R"((?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]))"));
     // Broad IPv6 candidate; validated below so log timestamps like 12:34:56 are left alone.
     // Require non identifier boundaries so C++ scope operators like Foo::Bar are not matched.
-    static const QRegularExpression ipv6(
+    static const QRegularExpression ipv6Pattern(
         QStringLiteral(R"((?<![0-9A-Za-z_:])(?:[0-9A-Fa-f]{0,4}:){2,}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4})(?![0-9A-Za-z_]))"));
 
-    const auto replaceAll = [this](const QString &input, const QRegularExpression &re, bool validate) {
+    std::vector<IpMatch> matches;
+    auto iterator = (ipv6 ? ipv6Pattern : ipv4Pattern).globalMatch(text);
+    while (iterator.hasNext()) {
+        const auto match = iterator.next();
+        const auto candidate = match.captured();
+        if (candidate.startsWith(QLatin1String("127.0.0.")) || _protectedValues.contains(candidate)) {
+            continue; // loopback or a token we already generated, or a protected value such as a version number shaped like an IP
+        }
+        if (ipv6) {
+            // The candidate holds hex digits, colons and an optional dotted IPv4 tail, so any non colon counts.
+            const auto hasHexDigit = candidate.count(QLatin1Char(':')) != candidate.size();
+            if (!hasHexDigit || !isIpv6Address(candidate)) {
+                continue; // a timestamp, or the empty "::" address which carries nothing
+            }
+        }
+        matches.push_back({match.capturedStart(), match.capturedEnd()});
+    }
+    return matches;
+}
+
+std::vector<Anonymizer::IpMatch> Anonymizer::findIpSpans(const QString &text) const
+{
+    auto spans = findIpMatches(text, true);
+    // An IPv4 tail inside an IPv6 address is part of that address.
+    for (const auto &ipv4Match : findIpMatches(text, false)) {
+        const auto insideIpv6 = std::ranges::any_of(spans, [&ipv4Match](const IpMatch &span) {
+            return span.start < ipv4Match.end && span.end > ipv4Match.start;
+        });
+        if (!insideIpv6) {
+            spans.push_back(ipv4Match);
+        }
+    }
+    return spans;
+}
+
+QString Anonymizer::anonymizeIps(const QString &text)
+{
+    const auto replaceMatches = [this](const QString &input, const bool ipv6) {
+        const auto matches = findIpMatches(input, ipv6);
+        if (matches.empty()) {
+            return input;
+        }
+
         QString output;
         output.reserve(input.size());
         qsizetype lastEnd = 0;
-        auto it = re.globalMatch(input);
-        while (it.hasNext()) {
-            const auto match = it.next();
-            const auto candidate = match.captured();
-            output.append(QStringView{input}.mid(lastEnd, match.capturedStart() - lastEnd));
-            lastEnd = match.capturedEnd();
-
-            if (candidate.startsWith(QLatin1String("127.0.0."))) {
-                output.append(candidate); // loopback or a token we already generated
-                continue;
-            }
-            if (_protectedValues.contains(candidate)) {
-                output.append(candidate); // protected value, e.g. a version number shaped like an IP
-                continue;
-            }
-            if (validate) {
-                // The candidate holds hex digits, colons and an optional dotted IPv4 tail, so any non colon counts.
-                const auto hasHexDigit = candidate.count(QLatin1Char(':')) != candidate.size();
-                if (!hasHexDigit || !isIpv6Address(candidate)) {
-                    output.append(candidate); // a timestamp, or the empty "::" address which carries nothing
-                    continue;
-                }
-            }
-            output.append(tokenFor(candidate, Category::Ip));
+        for (const auto &match : matches) {
+            output.append(QStringView{input}.mid(lastEnd, match.start - lastEnd));
+            output.append(tokenFor(input.mid(match.start, match.end - match.start), Category::Ip));
+            lastEnd = match.end;
         }
         output.append(QStringView{input}.mid(lastEnd));
         return output;
     };
 
-    auto result = replaceAll(text, ipv6, true);
-    result = replaceAll(result, ipv4, false);
-    return result;
+    return replaceMatches(replaceMatches(text, true), false);
 }
 
 } // namespace OCC

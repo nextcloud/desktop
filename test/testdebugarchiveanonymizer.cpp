@@ -348,6 +348,27 @@ private Q_SLOTS:
         QVERIFY(outputText.contains(QLatin1String("user1")));
     }
 
+#ifndef Q_OS_WIN
+    void testLookupTableIsOwnerOnly()
+    {
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        const auto destinationPath = temporaryDir.filePath(QStringLiteral("archive-lookup.txt"));
+        constexpr auto groupAndOthers = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther;
+
+        // An existing world readable file keeps its permissions unless they are reset.
+        QFile existingFile(destinationPath);
+        QVERIFY(existingFile.open(QIODevice::WriteOnly));
+        existingFile.close();
+        QVERIFY(existingFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther));
+
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("username"));
+        QVERIFY(DebugArchiveAnonymizer::writeLookupTable(anonymizer, destinationPath));
+        QVERIFY(!(QFile::permissions(destinationPath) & groupAndOthers));
+    }
+#endif
+
     void testAnonymizeLogToGzipDestination_data()
     {
         QTest::addColumn<bool>("gzipSource");
