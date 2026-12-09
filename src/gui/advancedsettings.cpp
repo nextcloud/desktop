@@ -38,6 +38,7 @@
 #include <KZip>
 
 #include <QAbstractButton>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
@@ -233,13 +234,30 @@ struct DebugArchiveResult {
     QStringList skippedFiles;
 };
 
+constexpr auto stagingDirectoryPrefix = "debug-archive"_L1;
+constexpr auto stagingDirectoryPattern = "debug-archive.*"_L1;
+constexpr auto staleStagingDirectoryAge = std::chrono::hours(24);
+
+// A crash or kill leaves its staging folder behind. The age limit keeps the folder of a run that is still going.
+void removeStaleStagingDirectories(const QDir &cacheDirectory)
+{
+    const auto staleBefore = QDateTime::currentDateTime().addSecs(-std::chrono::duration_cast<std::chrono::seconds>(staleStagingDirectoryAge).count());
+    const auto candidates = cacheDirectory.entryInfoList(QStringList{QString(stagingDirectoryPattern)}, QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const auto &candidate : candidates) {
+        if (candidate.lastModified() < staleBefore) {
+            QDir(candidate.absoluteFilePath()).removeRecursively();
+        }
+    }
+}
+
 std::shared_ptr<StagedDebugArchive> createStagedArchive()
 {
     auto staged = std::make_shared<StagedDebugArchive>();
     // Staged logs can be large and the system temp folder is often a small tmpfs, so the cache folder comes first.
     const auto cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (!cacheDirectory.isEmpty() && QDir().mkpath(cacheDirectory)) {
-        staged->stagingDirectory = std::make_shared<QTemporaryDir>(QDir(cacheDirectory).filePath(u"debug-archive"_s));
+        removeStaleStagingDirectories(QDir(cacheDirectory));
+        staged->stagingDirectory = std::make_shared<QTemporaryDir>(QDir(cacheDirectory).filePath(QString(stagingDirectoryPrefix)));
     }
     if (!staged->stagingDirectory || !staged->stagingDirectory->isValid()) {
         staged->stagingDirectory = std::make_shared<QTemporaryDir>();
