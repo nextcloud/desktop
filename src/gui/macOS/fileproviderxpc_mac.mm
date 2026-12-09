@@ -332,6 +332,44 @@ bool FileProviderXPC::processFileIdsChanged(const QString &fileProviderDomainIde
     return processed;
 }
 
+void FileProviderXPC::itemIdentifierForOcId(const QString &fileProviderDomainIdentifier,
+                                            const QString &ocId,
+                                            const QString &remotePath,
+                                            const std::function<void(const QString &itemIdentifier)> &completionHandler) const
+{
+    const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
+    const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+    const auto domainIdentifier = fileProviderDomainIdentifier;
+    const auto handler = completionHandler;
+
+    // The reply and the timeout both arrive on the main queue, so only the first of them is delivered.
+    __block auto delivered = false;
+    const auto deliver = ^(NSString *const itemIdentifier) {
+        if (delivered) {
+            return;
+        }
+        delivered = true;
+        handler(QString::fromNSString(itemIdentifier));
+    };
+
+    if (service == nil) {
+        qCWarning(lcFileProviderXPC) << "Could not get service for file provider domain" << domainIdentifier;
+        dispatch_async(dispatch_get_main_queue(), ^{ deliver(nil); });
+        return;
+    }
+
+    [service itemIdentifierForOcId:ocId.toNSString()
+                        remotePath:remotePath.toNSString()
+                 completionHandler:^(NSString *const itemIdentifier) { dispatch_async(dispatch_get_main_queue(), ^{ deliver(itemIdentifier); }); }];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, semaphoreWaitDelta), dispatch_get_main_queue(), ^{
+        if (!delivered) {
+            qCWarning(lcFileProviderXPC) << "Timed out while looking up an item identifier in file provider domain" << domainIdentifier;
+        }
+        deliver(nil);
+    });
+}
+
 void FileProviderXPC::setIgnoreList() const
 {
     ExcludedFiles ignoreList;

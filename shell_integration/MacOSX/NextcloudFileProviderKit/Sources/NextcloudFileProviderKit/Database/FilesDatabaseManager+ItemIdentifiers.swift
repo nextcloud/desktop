@@ -89,6 +89,28 @@ extension FilesDatabaseManager {
         } ?? nil
     }
 
+    ///
+    /// The item identifier the system knows for the server item `ocId`, for a caller which knows the item only from the server.
+    ///
+    /// - Parameter remotePath: The path of the item relative to the account's files root. It picks the mount of an item mounted at several paths.
+    /// - Returns: The identifier of the live row of `ocId` at `remotePath`, else of another live row of `ocId`, else `nil`.
+    ///
+    public func itemIdentifier(ocId: String, remotePath: String) -> String? {
+        let remoteUrl = account.davFilesUrl + "/" + remotePath
+
+        return read("Could not look up the item identifier of a server item.", [.item: ocId, .url: remoteUrl]) { db in
+            if let atPath = try itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: remoteUrl, in: db), atPath.ocId == ocId, !atPath.deleted {
+                return atPath.itemIdentifier
+            }
+
+            guard let live = try itemMetadata(ocId: ocId, in: db), !live.deleted else {
+                return nil
+            }
+
+            return live.itemIdentifier
+        } ?? nil
+    }
+
     /// Whether `metadata` still carries the placeholder identifier of a server conversion in a domain which mints its own. The root and trash containers keep their system identifiers, and a lock file of local origin keeps the one the system gave it.
     private func needsItemIdentifier(_ metadata: SendableItemMetadata) -> Bool {
         identifierScheme == .uuid

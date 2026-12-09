@@ -84,4 +84,9 @@ extension FileProviderExtension: ClientCommunicationProtocol {
         notifyChange()
         completionHandler(true)
     }
+
+    public func itemIdentifier(forOcId ocId: String, remotePath: String, completionHandler: @escaping (String?) -> Void) {
+        logger.debug("Item identifier of a server item is requested.", [.item: ocId, .url: remotePath])
+        completionHandler(dbManager?.itemIdentifier(ocId: ocId, remotePath: remotePath))
+    }
 }
