@@ -236,7 +236,14 @@ struct DebugArchiveResult {
 std::shared_ptr<StagedDebugArchive> createStagedArchive()
 {
     auto staged = std::make_shared<StagedDebugArchive>();
-    staged->stagingDirectory = std::make_shared<QTemporaryDir>();
+    // Staged logs can be large and the system temp folder is often a small tmpfs, so the cache folder comes first.
+    const auto cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (!cacheDirectory.isEmpty() && QDir().mkpath(cacheDirectory)) {
+        staged->stagingDirectory = std::make_shared<QTemporaryDir>(QDir(cacheDirectory).filePath(u"debug-archive"_s));
+    }
+    if (!staged->stagingDirectory || !staged->stagingDirectory->isValid()) {
+        staged->stagingDirectory = std::make_shared<QTemporaryDir>();
+    }
     if (!staged->stagingDirectory->isValid()) {
         staged->errorMessage = QObject::tr("Could not create a temporary staging directory!");
     }
@@ -640,20 +647,26 @@ void AdvancedSettings::slotCreateDebugArchive()
     const auto clientParameters = application ? application->diagnosticCommandLineOptions().join(u' ') : QString();
     const auto buildInfo = Theme::instance()->aboutInfo() + u"\n\n"_s + Theme::instance()->aboutDetails();
 
+    const auto buttonText = _ui->debugArchiveButton->text();
+    const auto enableButton = [buttonText](QAbstractButton *button) {
+        button->setEnabled(true);
+        button->setText(buttonText);
+    };
+
     // The chosen file can only be written while the save panel completion runs, so the files are collected first.
-    const auto offerLocation = [this](const std::shared_ptr<StagedDebugArchive> &staged) {
+    const auto offerLocation = [this, enableButton](const std::shared_ptr<StagedDebugArchive> &staged) {
         if (!staged->errorMessage.isEmpty()) {
-            _ui->debugArchiveButton->setEnabled(true);
+            enableButton(_ui->debugArchiveButton);
             QMessageBox::critical(this, tr("Failed to create debug archive"), staged->errorMessage);
             return;
         }
 
         const QPointer<AdvancedSettings> settings(this);
-        _debugArchiveLocationPicker([settings, staged](const QString &destination) {
+        _debugArchiveLocationPicker([settings, staged, enableButton](const QString &destination) {
             if (!settings) {
                 return;
             }
-            settings->_ui->debugArchiveButton->setEnabled(true);
+            enableButton(settings->_ui->debugArchiveButton);
             if (destination.isEmpty()) {
                 return;
             }
@@ -708,7 +721,9 @@ void AdvancedSettings::slotCreateDebugArchive()
     const auto logFiles = debugArchiveLogFiles();
     const auto configFilePath = ConfigFile().configFile();
 
+    // Anonymizing every log can take a while, so the button says what is going on until the save panel opens.
     _ui->debugArchiveButton->setEnabled(false);
+    _ui->debugArchiveButton->setText(tr("Preparing debug archive..."));
 
     auto watcher = new QFutureWatcher<std::shared_ptr<StagedDebugArchive>>(this);
     connect(watcher, &QFutureWatcher<std::shared_ptr<StagedDebugArchive>>::finished, this, [watcher, offerLocation]() {
@@ -722,13 +737,21 @@ void AdvancedSettings::slotCreateDebugArchive()
     connect(journalNameCollector,
             &OCC::JournalNameCollector::finished,
             this,
-            [this, watcher, journalNameCollector, logFiles, configFilePath, clientParameters, buildInfo, anonymizer = std::move(anonymizer)]() mutable {
+            [this,
+             enableButton,
+             watcher,
+             journalNameCollector,
+             logFiles,
+             configFilePath,
+             clientParameters,
+             buildInfo,
+             anonymizer = std::move(anonymizer)]() mutable {
                 if (!journalNameCollector->isComplete()) {
                     // Without every file name an anonymized archive could still show real names.
                     qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
                     watcher->deleteLater();
                     journalNameCollector->deleteLater();
-                    _ui->debugArchiveButton->setEnabled(true);
+                    enableButton(_ui->debugArchiveButton);
                     QMessageBox::critical(this,
                                           tr("Debug Archive Not Created"),
                                           tr("The file names in the sync journals could not be read, so the names cannot be anonymized. "

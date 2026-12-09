@@ -330,6 +330,39 @@ private Q_SLOTS:
         }
     }
 
+    void anonymizedArchiveStagesInCacheFolderAndShowsProgressUntilLocationIsChosen()
+    {
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+
+        AdvancedSettings settings;
+        const auto button = settings.findChild<QAbstractButton *>(u"debugArchiveButton"_s);
+        QVERIFY(button);
+        const auto originalText = button->text();
+
+        auto buttonTextWhenPickerOpened = QString();
+        auto buttonEnabledWhenPickerOpened = true;
+        auto stagingFoldersWhenPickerOpened = 0;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&](const auto &completion) {
+            buttonTextWhenPickerOpened = button->text();
+            buttonEnabledWhenPickerOpened = button->isEnabled();
+            stagingFoldersWhenPickerOpened = static_cast<int>(QDir(cacheDirectory).entryList({u"debug-archive.*"_s}, QDir::Dirs | QDir::NoDotAndDotDot).size());
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        QVERIFY(buttonTextWhenPickerOpened != originalText);
+        QVERIFY(!buttonEnabledWhenPickerOpened);
+        QVERIFY(stagingFoldersWhenPickerOpened >= 1);
+        QCOMPARE(button->text(), originalText);
+        QVERIFY(button->isEnabled());
+    }
+
     void anonymizedArchiveUsesTheLogFilesListedWhenTheButtonWasClicked()
     {
         QTemporaryDir clickedLogDir;
