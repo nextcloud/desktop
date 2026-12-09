@@ -371,7 +371,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         var metadata = child.toItemMetadata(account: Self.account)
         metadata.hasPreview = true
         Self.dbManager.addItemMetadata(metadata)
-        Self.dbManager.removeItemMetadata(ocId: directory.identifier)
+        Self.dbManager.removeItemMetadata(itemIdentifier: directory.identifier)
         let item = Item(
             metadata: metadata,
             parentItemIdentifier: NSFileProviderItemIdentifier(directory.identifier),
@@ -730,7 +730,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         defer { removeDownloadedContents(remoteInterface: remoteInterface) }
         let (task, progress) = try await startFetchWaitingForCancellation(item: item, remoteInterface: remoteInterface)
         defer { progress.cancel() }
-        dbManager.removeItemMetadata(ocId: remoteItem.identifier)
+        dbManager.removeItemMetadata(itemIdentifier: remoteItem.identifier)
         XCTAssertNil(dbManager.itemMetadata(ocId: remoteItem.identifier))
 
         progress.cancel()
@@ -806,8 +806,8 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         for newerFails in [false, true] {
             let (_, _, remoteItem) = makeFetchItem()
             let log = FileProviderLogMock()
-            let first = DownloadOperation(ocId: remoteItem.identifier, cancellation: NetworkOperationCancellation(log: log), log: log)
-            let second = DownloadOperation(ocId: remoteItem.identifier, cancellation: NetworkOperationCancellation(log: log), log: log)
+            let first = DownloadOperation(itemIdentifier: remoteItem.identifier, cancellation: NetworkOperationCancellation(log: log), log: log)
+            let second = DownloadOperation(itemIdentifier: remoteItem.identifier, cancellation: NetworkOperationCancellation(log: log), log: log)
             let dbManager = Self.dbManager
             _ = try XCTUnwrap(dbManager.beginDownload(first))
             _ = try XCTUnwrap(dbManager.beginDownload(second))
@@ -922,7 +922,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                 removeDownloadedContents(remoteInterface: secondRemote)
             }
             if removeRow {
-                Self.dbManager.removeItemMetadata(ocId: remoteItem.identifier)
+                Self.dbManager.removeItemMetadata(itemIdentifier: remoteItem.identifier)
             } else {
                 var metadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItem.identifier))
                 metadata.deleted = true
@@ -1554,7 +1554,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             } else {
                 remoteInterface.downloadHandler = {
                     XCTAssertNotNil(Self.dbManager.renameDirectoryAndPropagateToChildren(
-                        ocId: directoryId,
+                        itemIdentifier: directoryId,
                         newServerUrl: parentPath,
                         newFileName: ordinaryFolderName
                     ))
@@ -1657,8 +1657,8 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             }
 
             do {
-                XCTAssertTrue(dbManager.beginItemModification(ocId: itemId))
-                defer { dbManager.endItemModification(ocId: itemId) }
+                XCTAssertTrue(dbManager.beginItemModification(itemIdentifier: itemId))
+                defer { dbManager.endItemModification(itemIdentifier: itemId) }
                 let activeUpload = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
 
                 let (url, _, error) = await item.fetchContents(dbManager: dbManager)
@@ -1674,10 +1674,10 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                 if isDirectory, remoteInterface?.downloadDestinationURL?.lastPathComponent != childName {
                     return
                 }
-                let started = dbManager.beginItemModification(ocId: itemId)
+                let started = dbManager.beginItemModification(itemIdentifier: itemId)
                 XCTAssertFalse(started)
                 if started {
-                    dbManager.endItemModification(ocId: itemId)
+                    dbManager.endItemModification(itemIdentifier: itemId)
                 }
             }
             let (url, _, error) = await item.fetchContents(dbManager: dbManager)
@@ -1981,7 +1981,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                 remoteInterface.downloadCompletionHandler = {
                     guard remoteInterface.downloadOperationCount == 1 else { return }
                     if removeRow {
-                        Self.dbManager.removeItemMetadata(ocId: childIdentifier)
+                        Self.dbManager.removeItemMetadata(itemIdentifier: childIdentifier)
                     } else {
                         guard var metadata = Self.dbManager.itemMetadata(ocId: childIdentifier) else {
                             XCTFail("Enumeration must have stored the second child")
@@ -2225,7 +2225,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                 removeDownloadedContents(remoteInterface: remoteInterface)
             }
             if removeRow {
-                dbManager.removeItemMetadata(ocId: remoteItem.identifier)
+                dbManager.removeItemMetadata(itemIdentifier: remoteItem.identifier)
             } else {
                 var metadata = try XCTUnwrap(dbManager.itemMetadata(ocId: remoteItem.identifier))
                 metadata.deleted = true
@@ -2733,7 +2733,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         let dbManager = Self.dbManager
         let metadata = directory.toNKFile().toItemMetadata()
         dbManager.addItemMetadata(metadata)
-        dbManager.removeItemMetadata(ocId: parentDirectory.identifier)
+        dbManager.removeItemMetadata(itemIdentifier: parentDirectory.identifier)
         let item = Item(
             metadata: metadata,
             parentItemIdentifier: NSFileProviderItemIdentifier(parentDirectory.identifier),
@@ -2969,7 +2969,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             }
             XCTAssertEqual(remoteInterface.readOperationCount, 1)
             XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: directory.identifier))
-            Self.dbManager.removeItemMetadata(ocId: directory.identifier)
+            Self.dbManager.removeItemMetadata(itemIdentifier: directory.identifier)
         }
     }
 

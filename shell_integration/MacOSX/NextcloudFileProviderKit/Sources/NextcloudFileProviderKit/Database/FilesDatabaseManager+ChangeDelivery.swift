@@ -185,11 +185,11 @@ extension FilesDatabaseManager {
                 fromSequence: session.nextSequence,
                 limit: endSequence - session.nextSequence,
                 in: db
-            ).compactMap { item -> (ocId: String, revision: Int64?)? in
+            ).compactMap { item -> (itemIdentifier: String, ocId: String, revision: Int64?)? in
                 guard item.deleted, let metadata = try? decoder.decode(SendableItemMetadata.self, from: item.metadataData) else {
                     return nil
                 }
-                return (ocId: metadata.ocId, revision: item.revision)
+                return (itemIdentifier: metadata.itemIdentifier, ocId: metadata.ocId, revision: item.revision)
             }
 
             if session.hardRemoveDeleted {
@@ -201,7 +201,7 @@ extension FilesDatabaseManager {
                     }
 
                     let stillDeleted = ItemMetadataRecord
-                        .filter(key: deletion.ocId)
+                        .filter(key: deletion.itemIdentifier)
                         .filter(ItemMetadataRecord.Columns.deleted == true && ItemMetadataRecord.revisionColumn == revision)
                     for directory in try stillDeleted.filter(ItemMetadataRecord.Columns.directory == true).fetchRecords(db, logger: logger) {
                         try removeRowsBelow(deletedDirectory: directory, in: db)
@@ -209,9 +209,9 @@ extension FilesDatabaseManager {
                     try stillDeleted.deleteAll(db)
                 }
             } else {
-                for chunk in deletions.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
+                for chunk in deletions.map(\.itemIdentifier).chunked(into: Self.inClauseChunkSize) {
                     try ItemMetadataRecord
-                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                        .filter(keys: chunk)
                         .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true))
                 }
             }
@@ -288,10 +288,10 @@ extension FilesDatabaseManager {
             .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
             .fetchRecords(db, logger: logger)
             .filter { !$0.isAtHoldingPath }
-            .map(\.ocId)
+            .map(\.itemIdentifier)
 
         for chunk in removable.chunked(into: Self.inClauseChunkSize) {
-            try ItemMetadataRecord.filter(chunk.contains(ItemMetadataRecord.Columns.ocId)).deleteAll(db)
+            try ItemMetadataRecord.filter(keys: chunk).deleteAll(db)
         }
     }
 

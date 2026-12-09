@@ -357,8 +357,25 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// The stored rows for the given item identifiers, keyed by item identifier, with identifiers without a row absent, or `nil` when the read failed.
+    func itemMetadatas(itemIdentifiers: [String]) -> [String: SendableItemMetadata]? {
+        read("Could not look up item metadata by item identifiers.") { db in
+            var rows: [String: SendableItemMetadata] = [:]
+
+            for chunk in itemIdentifiers.chunked(into: Self.inClauseChunkSize) {
+                for record in try ItemMetadataRecord.filter(keys: chunk).fetchRecords(db, logger: logger) {
+                    rows[record.itemIdentifier] = record.metadata
+                }
+            }
+
+            return rows
+        }
+    }
+
     public func itemMetadata(_ identifier: NSFileProviderItemIdentifier) -> SendableItemMetadata? {
-        itemMetadata(ocId: identifier.rawValue)
+        read("Could not look up item metadata.", [.item: identifier.rawValue]) { db in
+            try self.itemMetadata(itemIdentifier: identifier.rawValue, in: db)?.metadata
+        } ?? nil
     }
 
     /// Look up metadata for a server operation, skipping deleted items and pending conflict copies.
@@ -443,8 +460,16 @@ public final class FilesDatabaseManager: Sendable {
 
     // MARK: - Lookup workers
 
+    func itemMetadata(itemIdentifier: String, in db: Database) throws -> ItemMetadataRecord? {
+        try ItemMetadataRecord.filter(key: itemIdentifier).fetchRecord(db, logger: logger)
+    }
+
+    /// A row of the server item `ocId`, a live one before a deleted one. Several rows share an `ocId` when the item is mounted at more than one path.
     func itemMetadata(ocId: String, in db: Database) throws -> ItemMetadataRecord? {
-        try ItemMetadataRecord.filter(key: ocId).fetchRecord(db, logger: logger)
+        try ItemMetadataRecord
+            .filter(ItemMetadataRecord.Columns.ocId == ocId)
+            .order(ItemMetadataRecord.Columns.deleted)
+            .fetchRecord(db, logger: logger)
     }
 
     func itemMetadatas(ocIds: [String], in db: Database) throws -> [String: ItemMetadataRecord] {
@@ -537,7 +562,7 @@ public final class FilesDatabaseManager: Sendable {
             return parent.keepDownloaded
         }
 
-        if let root = try itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue, in: db) {
+        if let root = try itemMetadata(itemIdentifier: NSFileProviderItemIdentifier.rootContainer.rawValue, in: db) {
             return root.keepDownloaded
         }
 
@@ -567,7 +592,7 @@ public final class FilesDatabaseManager: Sendable {
             return try write(durability: .full) { db in
                 guard let attemptID = attempted.session,
                       !attemptID.isEmpty,
-                      var current = try itemMetadata(ocId: attempted.ocId, in: db),
+                      var current = try itemMetadata(itemIdentifier: attempted.itemIdentifier, in: db),
                       !current.deleted,
                       current.isUpload || current.awaitsUploadVerification,
                       current.session == attemptID,
@@ -609,7 +634,7 @@ public final class FilesDatabaseManager: Sendable {
                     if let existing = try itemMetadata(ocId: uploadedOcId, in: db), !existing.deleted {
                         guard existing.hasSameLocation(as: current),
                               !existing.hasPendingUpload,
-                              !hasActiveItemModification(ocId: uploadedOcId)
+                              !hasActiveItemModification(itemIdentifier: existing.itemIdentifier)
                         else { throw CocoaError(.fileWriteUnknown) }
                     }
                     var recovered = current
@@ -633,7 +658,7 @@ public final class FilesDatabaseManager: Sendable {
             guard let preparedLocalVersion else { throw error }
             logger.error("Could not store accepted upload metadata.", [.item: attempted.ocId, .error: error])
             write("Could not settle the accepted upload attempt.", [.item: attempted.ocId]) { db in
-                guard var current = try itemMetadata(ocId: attempted.ocId, in: db),
+                guard var current = try itemMetadata(itemIdentifier: attempted.itemIdentifier, in: db),
                       !current.deleted,
                       current.status == Status.uploading.rawValue,
                       current.session == attempted.session
@@ -777,7 +802,7 @@ public final class FilesDatabaseManager: Sendable {
             guard readStartedAt != nil,
                   !isLockFileName(incoming.fileName),
                   let recovery = existing.uploadRecovery,
-                  !hasActiveItemModification(ocId: existing.ocId)
+                  !hasActiveItemModification(itemIdentifier: existing.itemIdentifier)
             else { return nil }
             relocated.session = recovery.makeSessionIdentifier()
         } else {
@@ -1158,7 +1183,7 @@ public final class FilesDatabaseManager: Sendable {
                 ? listedChildren
                 : listedChildren.filter { !plan.withheldIncomingOcIds.contains($0.ocId) }[...]
             let placesReadTarget = try readTargetMetadata.map { target in
-                try target.directory && (!preserveDeletedTarget || itemMetadata(ocId: target.ocId, in: db)?.deleted != true)
+                try target.directory && (!preserveDeletedTarget || itemMetadata(itemIdentifier: target.itemIdentifier, in: db)?.deleted != true)
             } ?? false
 
             // Keep a displaced folder's children separate before comparing the listed folder's children.
@@ -1242,7 +1267,7 @@ public final class FilesDatabaseManager: Sendable {
 
             // Its placement moves the stored row of the folder read, so whether that row moves is taken first to report the move.
             let readTargetMoved = try placesReadTarget && readTargetMetadata.map { target in
-                try target.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue && directoryMetadata(ocId: target.ocId, in: db).map { !$0.hasSameLocation(as: target) } == true
+                try target.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue && directoryMetadata(itemIdentifier: target.itemIdentifier, in: db).map { !$0.hasSameLocation(as: target) } == true
             } == true
 
             // The folder read is placed first, so its own descendants are below it before its listed subfolders are placed.
@@ -1271,7 +1296,7 @@ public final class FilesDatabaseManager: Sendable {
                     readTargetMetadata.visitedDirectory = true
                 }
 
-                if let existing = try itemMetadata(ocId: readTargetMetadata.ocId, in: db) {
+                if let existing = try itemMetadata(itemIdentifier: readTargetMetadata.itemIdentifier, in: db) {
                     // A folder fetch publishes a deleted directory only after its downloads succeed.
                     let canUpdateTarget = !preserveDeletedTarget || !existing.deleted
 
@@ -1324,7 +1349,7 @@ public final class FilesDatabaseManager: Sendable {
 
             // A working-set scan reconciles missing children after checking the other folders.
             if persistDeletions {
-                for chunk in metadatasToDelete.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
+                for chunk in metadatasToDelete.map(\.itemIdentifier).chunked(into: Self.inClauseChunkSize) {
                     try ItemMetadataRecord
                         .filter(keys: chunk)
                         .updateAll(
@@ -1578,7 +1603,7 @@ public final class FilesDatabaseManager: Sendable {
                   !received.ocId.isEmpty,
                   !storedAtPath.directory,
                   !storedAtPath.isUpload,
-                  !hasActiveItemModification(ocId: storedAtPath.ocId),
+                  !hasActiveItemModification(itemIdentifier: storedAtPath.itemIdentifier),
                   !isStaleConflictListing(for: storedAtPath, readStartedAt: readStartedAt),
                   storedAtPath.syncTime <= readStartedAt,
                   isWorkingSetUploadLocation(storedAtPath)
@@ -1638,7 +1663,7 @@ public final class FilesDatabaseManager: Sendable {
                         && target != nil
                         && readStartedAt != nil
                         && !fetchingDirectoryContents
-                        && !hasActiveItemModification(ocId: ocId)
+                        && !hasActiveItemModification(itemIdentifier: existing.itemIdentifier)
                     let moved = reconcileRejectedUpload(existing, to: incoming, keepExistingDownloadState: true, readStartedAt: readStartedAt)
                         ?? relocatedFailedUpload(
                             existing,
@@ -1764,7 +1789,7 @@ public final class FilesDatabaseManager: Sendable {
         status: Status
     ) -> SendableItemMetadata? {
         write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
-            guard var record = try itemMetadata(ocId: metadata.ocId, in: db) else {
+            guard var record = try itemMetadata(itemIdentifier: metadata.itemIdentifier, in: db) else {
                 logger.debug("Cannot update the status of a missing item.", [.item: metadata.ocId])
                 return nil
             }
@@ -1807,7 +1832,7 @@ public final class FilesDatabaseManager: Sendable {
     /// - Returns: The metadata for the saved attempt or the existing verification session. Returns `nil` if the item is gone or the session cannot be replaced.
     /// - Throws: An upload reconciliation error when the destination or base version is stale, or a database error.
     func beginContentUpload(
-        ocId: String,
+        itemIdentifier: String,
         destinationURL: String,
         baseVersion: Data,
         allowsFirstSyncUpload: Bool = false,
@@ -1815,7 +1840,7 @@ public final class FilesDatabaseManager: Sendable {
         conflictCopyAttempt: (verifiedDigest: String, localDigest: String)? = nil
     ) throws -> SendableItemMetadata? {
         try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: ocId, in: db), !item.deleted else { return nil }
+            guard var item = try itemMetadata(itemIdentifier: itemIdentifier, in: db), !item.deleted else { return nil }
             try validateContentUpload(
                 item,
                 at: destinationURL,
@@ -1866,9 +1891,9 @@ public final class FilesDatabaseManager: Sendable {
     /// Mark the first destination write before allowing the request to leave the client.
     ///
     /// - Returns: The new upload session ID to use when recording the result.
-    func markConflictCopyDestinationStarted(ocId: String, stagingSession: String, destinationURL: String) throws -> String {
+    func markConflictCopyDestinationStarted(itemIdentifier: String, stagingSession: String, destinationURL: String) throws -> String {
         try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: ocId, in: db),
+            guard var item = try itemMetadata(itemIdentifier: itemIdentifier, in: db),
                   !item.deleted,
                   item.isPendingConflictCopy,
                   item.session == stagingSession,
@@ -1890,7 +1915,7 @@ public final class FilesDatabaseManager: Sendable {
         allowsFirstSyncUpload: Bool
     ) throws {
         try writer.read { db in
-            guard let item = try itemMetadata(ocId: metadata.ocId, in: db), !item.deleted else {
+            guard let item = try itemMetadata(itemIdentifier: metadata.itemIdentifier, in: db), !item.deleted else {
                 throw NSFileProviderError(.cannotSynchronize)
             }
             try validateContentUpload(
@@ -1961,7 +1986,7 @@ public final class FilesDatabaseManager: Sendable {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
             guard let attemptID = attempted.session,
                   !attemptID.isEmpty,
-                  var record = try itemMetadata(ocId: attempted.ocId, in: db),
+                  var record = try itemMetadata(itemIdentifier: attempted.itemIdentifier, in: db),
                   !record.deleted,
                   record.isUpload || record.awaitsUploadVerification,
                   record.session == attemptID
@@ -2018,7 +2043,7 @@ public final class FilesDatabaseManager: Sendable {
     /// Mark the pending upload as deleted while holding the item reservation. The row must still match `expected`.
     func discardPendingUploadWhileModifying(_ expected: SendableItemMetadata) throws {
         try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: expected.ocId, in: db),
+            guard var item = try itemMetadata(itemIdentifier: expected.itemIdentifier, in: db),
                   item.retainsLocalUpload,
                   item.metadata == expected
             else { throw NSFileProviderError(.cannotSynchronize) }
@@ -2057,7 +2082,7 @@ public final class FilesDatabaseManager: Sendable {
                     if try self.localTransferOccupyingLocation(of: received, in: db) != nil {
                         throw NKError.staleRemoteRead
                     }
-                    let existing = try self.itemMetadata(ocId: received.ocId, in: db)
+                    let existing = try self.itemMetadata(itemIdentifier: received.itemIdentifier, in: db)
                     if let existing, existing.isPendingConflictCopy, !existing.deleted {
                         throw NKError.staleRemoteRead
                     }
@@ -2142,7 +2167,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// - Parameter durability: ``WriteDurability/full`` unless the flags only mirror the system's materialized set, which the next reconciliation pass rebuilds.
     ///
-    func setMaterializationStates(_ states: [(ocId: String, downloaded: Bool?, visitedDirectory: Bool?)], durability: WriteDurability = .full) {
+    func setMaterializationStates(_ states: [(itemIdentifier: String, downloaded: Bool?, visitedDirectory: Bool?)], durability: WriteDurability = .full) {
         guard !states.isEmpty else { return }
 
         write("Failed to update the materialization state of item metadata records.", durability: durability) { db in
@@ -2160,7 +2185,7 @@ public final class FilesDatabaseManager: Sendable {
                 guard !assignments.isEmpty else { continue }
 
                 try ItemMetadataRecord
-                    .filter(key: state.ocId)
+                    .filter(key: state.itemIdentifier)
                     .updateAll(db, assignments)
             }
         }
@@ -2313,7 +2338,7 @@ public final class FilesDatabaseManager: Sendable {
         var toWrite = metadata
         var unchangedSince: Int64?
 
-        let existing = try itemMetadata(ocId: metadata.ocId, in: db)
+        let existing = try itemMetadata(itemIdentifier: metadata.itemIdentifier, in: db)
         if existing?.deleted != false, try isClaimedConflictCopy(metadata.ocId) {
             noteDeferredChange()
             return nil
@@ -2396,7 +2421,7 @@ public final class FilesDatabaseManager: Sendable {
                     // on its own, and the reported mark moves with it.
                     let unchangedRevision = try revision(itemIdentifier: toWrite.itemIdentifier, in: db)
                     try ItemMetadataRecord
-                        .filter(key: toWrite.ocId)
+                        .filter(key: toWrite.itemIdentifier)
                         .updateAll(db, ItemMetadataRecord.Columns.syncTime.set(to: max(toWrite.syncTime, existing.syncTime).timeIntervalSinceReferenceDate))
                     toWrite.syncTime = max(toWrite.syncTime, existing.syncTime)
                     if let unchangedRevision {
@@ -2459,17 +2484,17 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// Mark an item as deleted.
     ///
-    /// This is a soft delete and does not actually delete data for which there is ``removeItemMetadata(ocId:)``.
+    /// This is a soft delete and does not actually delete data for which there is ``removeItemMetadata(itemIdentifier:)``.
     ///
     /// - Parameters:
-    ///     - ocId: The unique identifier of the item.
+    ///     - itemIdentifier: The unique identifier of the item.
     ///
-    @discardableResult public func deleteItemMetadata(ocId: String) -> Bool {
-        write("Could not mark item as deleted.", [.item: ocId]) { db in
+    @discardableResult public func deleteItemMetadata(itemIdentifier: String) -> Bool {
+        write("Could not mark item as deleted.", [.item: itemIdentifier]) { db in
             try ItemMetadataRecord
-                .filter(key: ocId)
+                .filter(key: itemIdentifier)
                 .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true))
-            logger.debug("Marked item as deleted.", [.item: ocId])
+            logger.debug("Marked item as deleted.", [.item: itemIdentifier])
             return true
         } ?? false
     }
@@ -2477,27 +2502,27 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// Hard delete an item.
     ///
-    /// Unlike ``deleteItemMetadata(ocId:)``, this actually deletes a data record.
+    /// Unlike ``deleteItemMetadata(itemIdentifier:)``, this actually deletes a data record.
     ///
     /// - Parameters:
-    ///     - ocId: The unique identifier of the item.
+    ///     - itemIdentifier: The unique identifier of the item.
     ///
-    public func removeItemMetadata(ocId: String) {
-        write("Could not remove item metadata.", [.item: ocId]) { db in
-            _ = try ItemMetadataRecord.deleteOne(db, key: ocId)
-            logger.debug("Removed item metadata from database.", [.item: ocId])
+    public func removeItemMetadata(itemIdentifier: String) {
+        write("Could not remove item metadata.", [.item: itemIdentifier]) { db in
+            _ = try ItemMetadataRecord.deleteOne(db, key: itemIdentifier)
+            logger.debug("Removed item metadata from database.", [.item: itemIdentifier])
         }
     }
 
-    public func renameItemMetadata(ocId: String, newServerUrl: String, newFileName: String) {
-        write("Could not rename filename of item metadata with ocID: \(ocId) to proposed name \(newFileName) at proposed serverUrl \(newServerUrl).") { db in
-            try renameItemMetadata(ocId: ocId, newServerUrl: newServerUrl, newFileName: newFileName, in: db)
+    public func renameItemMetadata(itemIdentifier: String, newServerUrl: String, newFileName: String) {
+        write("Could not rename filename of item metadata with item identifier \(itemIdentifier) to proposed name \(newFileName) at proposed serverUrl \(newServerUrl).") { db in
+            try renameItemMetadata(itemIdentifier: itemIdentifier, newServerUrl: newServerUrl, newFileName: newFileName, in: db)
         }
     }
 
-    func renameItemMetadata(ocId: String, newServerUrl: String, newFileName: String, in db: Database) throws {
-        guard var itemMetadata = try itemMetadata(ocId: ocId, in: db) else {
-            logger.error("Could not find an item with ocID \(ocId) to rename to \(newFileName)")
+    func renameItemMetadata(itemIdentifier: String, newServerUrl: String, newFileName: String, in db: Database) throws {
+        guard var itemMetadata = try itemMetadata(itemIdentifier: itemIdentifier, in: db) else {
+            logger.error("Could not find an item with item identifier \(itemIdentifier) to rename to \(newFileName)")
             return
         }
 
@@ -2516,7 +2541,7 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     func reconcileCompletedMove(
-        ocId: String,
+        itemIdentifier: String,
         sourcePath: String,
         newServerUrl: String,
         newFileName: String,
@@ -2525,7 +2550,7 @@ public final class FilesDatabaseManager: Sendable {
         try await writer.writeWithoutTransaction { db in
             try self.writeTransaction(in: db, durability: .full) { db in
                 guard !isCancelled() else { throw CancellationError() }
-                guard var metadata = try self.itemMetadata(ocId: ocId, in: db)?.metadata, !metadata.deleted else {
+                guard var metadata = try self.itemMetadata(itemIdentifier: itemIdentifier, in: db)?.metadata, !metadata.deleted else {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
                 if metadata.hasSameRemotePath(as: newServerUrl + "/" + newFileName) {
@@ -2571,7 +2596,7 @@ public final class FilesDatabaseManager: Sendable {
             return nil
         }
 
-        return NSFileProviderItemIdentifier(parentDirectoryMetadata.ocId)
+        return NSFileProviderItemIdentifier(parentDirectoryMetadata.itemIdentifier)
     }
 
     public func parentItemIdentifierWithRemoteFallback(
@@ -2609,7 +2634,7 @@ public final class FilesDatabaseManager: Sendable {
 
             return nil
         }
-        return NSFileProviderItemIdentifier(parentMetadata.ocId)
+        return NSFileProviderItemIdentifier(parentMetadata.itemIdentifier)
     }
 
     ///

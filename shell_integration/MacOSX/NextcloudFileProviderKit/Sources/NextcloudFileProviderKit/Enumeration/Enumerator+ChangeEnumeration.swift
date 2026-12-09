@@ -55,9 +55,9 @@ extension Enumerator {
             changeBuffer.reset()
 
             // A listing can have moved or parked the folder since this enumerator was created, so its row says where to read it now.
-            let enumeratedOcId = enumeratedItemMetadata?.ocId
+            let storedItemIdentifier = enumeratedItemMetadata.map { NSFileProviderItemIdentifier($0.itemIdentifier) }
             let currentItem = await dbManager.perform { manager in
-                enumeratedOcId.flatMap { manager.itemMetadata(ocId: $0) }
+                storedItemIdentifier.flatMap { manager.itemMetadata($0) }
             }
             let readPath = currentItem?.remotePath() ?? serverUrl
 
@@ -78,7 +78,7 @@ extension Enumerator {
                        !directory.visitedDirectory
                     {
                         await dbManager.perform {
-                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                            $0.setMaterializationStates([(itemIdentifier: directory.itemIdentifier, downloaded: nil, visitedDirectory: true)])
                         }
                     }
                     changeNotificationInterface?.notifyChange()
@@ -105,14 +105,14 @@ extension Enumerator {
 
                     if itemMetadata.directory {
                         guard dbManager.deleteDirectoryAndSubdirectoriesMetadata(
-                            ocId: itemMetadata.ocId,
+                            itemIdentifier: itemMetadata.itemIdentifier,
                             preservingPendingUploadsFor: itemMetadata
                         ) != nil else {
                             observer.finishEnumeratingChanges(upTo: anchor, moreComing: false)
                             return
                         }
                     } else {
-                        dbManager.deleteItemMetadata(ocId: itemMetadata.ocId)
+                        dbManager.deleteItemMetadata(itemIdentifier: itemMetadata.itemIdentifier)
                     }
 
                     // A single deletion — small enough to report directly without buffering.

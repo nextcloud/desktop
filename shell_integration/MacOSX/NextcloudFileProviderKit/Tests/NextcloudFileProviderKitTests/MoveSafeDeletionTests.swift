@@ -58,7 +58,7 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(inUploadChild)
 
         let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(
-            ocId: "upload-dir"
+            itemIdentifier: "upload-dir"
         )
 
         XCTAssertNotNil(deleted)
@@ -101,7 +101,7 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(dir)
         try Self.dbManager.insertForTesting(uploadErrorChild)
 
-        let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "uperr-dir")
+        let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "uperr-dir")
 
         XCTAssertNotNil(deleted)
         let deletedOcIds = deleted?.map(\.ocId) ?? []
@@ -132,7 +132,7 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(dlErrorChild)
 
         let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(
-            ocId: "dl-err-dir"
+            itemIdentifier: "dl-err-dir"
         )
 
         XCTAssertNotNil(deleted)
@@ -166,7 +166,7 @@ final class MoveSafeDeletionTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(normalChild)
         try Self.dbManager.insertForTesting(lockFile)
 
-        let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "lock-del-dir")
+        let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "lock-del-dir")
 
         XCTAssertNotNil(deleted)
         let deletedOcIds = deleted?.map(\.ocId) ?? []

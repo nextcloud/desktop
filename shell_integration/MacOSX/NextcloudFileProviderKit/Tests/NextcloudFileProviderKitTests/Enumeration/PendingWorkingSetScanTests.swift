@@ -181,7 +181,7 @@ struct PendingWorkingSetScanTests {
             remote.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
                 guard path == rootPath, depth == .targetAndDirectChildren else { return }
                 #expect(manager.renameDirectoryAndPropagateToChildren(
-                    ocId: folderID,
+                    itemIdentifier: folderID,
                     newServerUrl: rootPath,
                     newFileName: newFolderName
                 ) != nil)
@@ -196,7 +196,7 @@ struct PendingWorkingSetScanTests {
             case .pendingEdit:
                 #expect(!deletedFolder)
                 #expect(storedFolder?.deleted == false)
-                #expect(manager.itemMetadata(ocId: child.ocId) == child)
+                #expect(manager.itemMetadata(ocId: child.itemIdentifier) == child)
             case .movedWhileCheckingParent:
                 #expect(!deletedFolder)
                 #expect(storedFolder?.fileName == newFolderName)

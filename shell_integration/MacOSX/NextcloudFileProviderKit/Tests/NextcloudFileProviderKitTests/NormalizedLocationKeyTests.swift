@@ -201,7 +201,7 @@ final class NormalizedLocationKeyTests: XCTestCase {
         let serverUrl = Self.account.davFilesUrl + "/folder"
         manager.addItemMetadata(metadata(fileName: "before.txt", serverUrl: serverUrl, ocId: "renamed"))
 
-        manager.renameItemMetadata(ocId: "renamed", newServerUrl: serverUrl, newFileName: "after.txt")
+        manager.renameItemMetadata(itemIdentifier: "renamed", newServerUrl: serverUrl, newFileName: "after.txt")
 
         XCTAssertNil(
             manager.itemMetadata(account: Self.account.ncKitAccount, locatedAtRemoteUrl: serverUrl + "/" + "before.txt"),

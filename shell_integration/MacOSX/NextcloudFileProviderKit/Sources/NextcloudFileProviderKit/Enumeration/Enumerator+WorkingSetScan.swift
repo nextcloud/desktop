@@ -649,13 +649,13 @@ extension Enumerator {
             if recreated {
                 logger.debug("A deleted directory was recreated under its name; only the old directory is reported.", [.item: missing.ocId, .url: missing.remotePath()])
                 if dbManager.itemMetadata(ocId: missing.ocId)?.deleted != true {
-                    dbManager.deleteItemMetadata(ocId: missing.ocId)
+                    dbManager.deleteItemMetadata(itemIdentifier: missing.itemIdentifier)
                 }
                 deletions.append(tombstone)
                 continue
             }
 
-            guard let subtree = dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: missing.ocId, stampingSyncTime: now) else {
+            guard let subtree = dbManager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: missing.itemIdentifier, stampingSyncTime: now) else {
                 deletions.append(tombstone)
                 continue
             }

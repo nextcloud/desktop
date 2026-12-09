@@ -9,27 +9,27 @@ import os
 extension FilesDatabaseManager {
     private static let itemModifications = OSAllocatedUnfairLock(initialState: [String: Set<String>]())
 
-    func beginItemModification(ocId: String) -> Bool {
+    func beginItemModification(itemIdentifier: String) -> Bool {
         // Check both kinds of transfer ownership while holding the download lock.
         Self.downloadOperations.withLock { downloads in
-            guard downloads[storeIdentity]?[ocId] == nil else { return false }
+            guard downloads[storeIdentity]?[itemIdentifier] == nil else { return false }
             return Self.itemModifications.withLock { modifications in
-                modifications[storeIdentity, default: []].insert(ocId).inserted
+                modifications[storeIdentity, default: []].insert(itemIdentifier).inserted
             }
         }
     }
 
-    func endItemModification(ocId: String) {
+    func endItemModification(itemIdentifier: String) {
         Self.itemModifications.withLock { modifications in
-            modifications[storeIdentity]?.remove(ocId)
+            modifications[storeIdentity]?.remove(itemIdentifier)
             if modifications[storeIdentity]?.isEmpty == true {
                 modifications.removeValue(forKey: storeIdentity)
             }
         }
     }
 
-    func hasActiveItemModification(ocId: String) -> Bool {
-        Self.itemModifications.withLock { $0[storeIdentity]?.contains(ocId) == true }
+    func hasActiveItemModification(itemIdentifier: String) -> Bool {
+        Self.itemModifications.withLock { $0[storeIdentity]?.contains(itemIdentifier) == true }
     }
 
     private func canDownloadDeletedPackageMember(_ item: ItemMetadataRecord) -> Bool {
@@ -43,7 +43,7 @@ extension FilesDatabaseManager {
             return item.metadata == abandoned
                 && item.remotePath().utf8.elementsEqual(started.remotePath.utf8)
                 && item.etag.utf8.elementsEqual(started.etag.utf8)
-                && !hasActiveItemModification(ocId: item.ocId)
+                && !hasActiveItemModification(itemIdentifier: item.itemIdentifier)
         }
         return !item.retainsLocalUpload
     }
@@ -52,7 +52,7 @@ extension FilesDatabaseManager {
     func directoryDownloadMetadatas(_ metadatas: [SendableItemMetadata]) throws -> [SendableItemMetadata] {
         try writer.read { db in
             try metadatas.compactMap { metadata in
-                guard let existing = try itemMetadata(ocId: metadata.ocId, in: db) else {
+                guard let existing = try itemMetadata(itemIdentifier: metadata.itemIdentifier, in: db) else {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
                 return existing.deleted ? nil : metadata
@@ -65,7 +65,7 @@ extension FilesDatabaseManager {
         guard !metadatas.isEmpty else { return }
         try Self.downloadOperations.withLock { operations in
             guard let activeDownloads = operations[storeIdentity],
-                  let started = activeDownloads[operation.ocId],
+                  let started = activeDownloads[operation.itemIdentifier],
                   started.operation.identifier == operation.identifier
             else {
                 throw NSFileProviderError(.cannotSynchronize)
@@ -73,19 +73,19 @@ extension FilesDatabaseManager {
             try write(durability: .full) { db in
                 try operation.cancellation.checkCancellation()
                 // A rename can land after the listing commits. Retry before inserting members at the old path.
-                guard let directory = try directoryMetadata(ocId: operation.ocId, in: db),
+                guard let directory = try directoryMetadata(itemIdentifier: operation.itemIdentifier, in: db),
                       directory.deleted == started.wasDeleted,
                       directory.hasSameRemotePath(as: started.remotePath)
                 else {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
                 for metadata in metadatas {
-                    guard let existing = try itemMetadata(ocId: metadata.ocId, in: db) else {
+                    guard let existing = try itemMetadata(itemIdentifier: metadata.itemIdentifier, in: db) else {
                         try insertItemMetadata(metadata, in: db)
                         continue
                     }
                     if existing.deleted,
-                       activeDownloads[metadata.ocId] != nil || !canDownloadDeletedPackageMember(existing)
+                       activeDownloads[metadata.itemIdentifier] != nil || !canDownloadDeletedPackageMember(existing)
                     {
                         throw NSFileProviderError(.cannotSynchronize)
                     }
@@ -102,15 +102,15 @@ extension FilesDatabaseManager {
         listedMetadata: SendableItemMetadata? = nil,
         allowsDeletedPackageMember: Bool = false
     ) -> SendableItemMetadata? {
-        let ocId = operation.ocId
+        let itemIdentifier = operation.itemIdentifier
         let (metadata, supersededOperation): (SendableItemMetadata?, DownloadOperation?) = Self.downloadOperations.withLock { operations in
-            guard !hasActiveItemModification(ocId: ocId) else { return (nil, nil) }
-            let metadata = write("Could not start download in database.", [.item: ocId]) { db -> SendableItemMetadata? in
-                guard var item = try itemMetadata(ocId: ocId, in: db) else { return nil }
+            guard !hasActiveItemModification(itemIdentifier: itemIdentifier) else { return (nil, nil) }
+            let metadata = write("Could not start download in database.", [.item: itemIdentifier]) { db -> SendableItemMetadata? in
+                guard var item = try itemMetadata(itemIdentifier: itemIdentifier, in: db) else { return nil }
                 if item.deleted {
                     guard allowsDeletedPackageMember,
                           listedMetadata != nil,
-                          operations[storeIdentity]?[ocId] == nil,
+                          operations[storeIdentity]?[itemIdentifier] == nil,
                           canDownloadDeletedPackageMember(item)
                     else { return nil }
                 }
@@ -153,8 +153,8 @@ extension FilesDatabaseManager {
                 return item.metadata
             } ?? nil
             guard let metadata else { return (nil, nil) }
-            let supersededOperation = operations[storeIdentity]?[ocId]?.operation
-            operations[storeIdentity, default: [:]][ocId] = (
+            let supersededOperation = operations[storeIdentity]?[itemIdentifier]?.operation
+            operations[storeIdentity, default: [:]][itemIdentifier] = (
                 operation,
                 metadata.etag,
                 metadata.remotePath(),
@@ -173,13 +173,13 @@ extension FilesDatabaseManager {
     /// Check a staged download without publishing or releasing its ownership.
     func validateDownload(_ operation: DownloadOperation) throws {
         try Self.downloadOperations.withLock { operations in
-            guard let started = operations[storeIdentity]?[operation.ocId],
+            guard let started = operations[storeIdentity]?[operation.itemIdentifier],
                   started.operation.identifier == operation.identifier
             else {
                 throw NSFileProviderError(.cannotSynchronize)
             }
             try writer.read { db in
-                guard let item = try itemMetadata(ocId: operation.ocId, in: db),
+                guard let item = try itemMetadata(itemIdentifier: operation.itemIdentifier, in: db),
                       item.deleted == started.wasDeleted,
                       downloadMetadataIsCurrent(item, for: started)
                 else {
@@ -199,7 +199,7 @@ extension FilesDatabaseManager {
         try Self.downloadOperations.withLock { operations in
             let downloads = [operation] + children
             guard let activeDownloads = operations[storeIdentity],
-                  downloads.allSatisfy({ activeDownloads[$0.ocId]?.operation.identifier == $0.identifier })
+                  downloads.allSatisfy({ activeDownloads[$0.itemIdentifier]?.operation.identifier == $0.identifier })
             else {
                 throw NSFileProviderError(.cannotSynchronize)
             }
@@ -209,16 +209,16 @@ extension FilesDatabaseManager {
                     // Cancellation can arrive while this transaction waits for the writer.
                     try operation.cancellation.checkCancellation()
                     let items = try downloads.map { download in
-                        guard let started = activeDownloads[download.ocId],
-                              let item = try itemMetadata(ocId: download.ocId, in: db),
+                        guard let started = activeDownloads[download.itemIdentifier],
+                              let item = try itemMetadata(itemIdentifier: download.itemIdentifier, in: db),
                               item.deleted == started.wasDeleted
                         else {
                             if download.identifier == operation.identifier {
-                                throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: NSFileProviderItemIdentifier(operation.ocId))
+                                throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: NSFileProviderItemIdentifier(operation.itemIdentifier))
                             }
                             throw NSFileProviderError(.cannotSynchronize)
                         }
-                        guard let listed = metadatas[download.ocId],
+                        guard let listed = metadatas[download.itemIdentifier],
                               listed.account == item.account,
                               downloadMetadataIsCurrent(item, for: started),
                               !started.wasDeleted || canDownloadDeletedPackageMember(item)
@@ -266,13 +266,13 @@ extension FilesDatabaseManager {
                         // Enumeration can leave an in-flight row at an address now occupied by another item.
                         let addressAvailable = try ItemMetadataRecord
                             .filter(ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName))
-                            .filter(ItemMetadataRecord.Columns.account == metadata.account && ItemMetadataRecord.Columns.ocId != metadata.ocId)
+                            .filter(ItemMetadataRecord.Columns.account == metadata.account && ItemMetadataRecord.Columns.itemIdentifier != metadata.itemIdentifier)
                             .filter(ItemMetadataRecord.Columns.deleted == false && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
                             .isEmpty(db)
                         guard addressAvailable else {
                             throw NSFileProviderError(.cannotSynchronize)
                         }
-                        if activeDownloads[metadata.ocId]?.abandonedUpload == nil {
+                        if activeDownloads[metadata.itemIdentifier]?.abandonedUpload == nil {
                             // Rebuild the row so its indexed location keys follow the listed path.
                             try ItemMetadataRecord(metadata).upsertRow(db)
                         }
@@ -280,16 +280,16 @@ extension FilesDatabaseManager {
                     try operation.cancellation.checkCancellation()
                     // Register before commit so reconciliation protects these rows until File Provider confirms them.
                     for download in downloads {
-                        pendingMaterializations.recordDownloaded(NSFileProviderItemIdentifier(download.ocId))
+                        pendingMaterializations.recordDownloaded(NSFileProviderItemIdentifier(download.itemIdentifier))
                     }
                     return items[0]
                 }
             } catch {
-                logger.error("Could not finish directory download in database.", [.item: operation.ocId, .error: error])
+                logger.error("Could not finish directory download in database.", [.item: operation.itemIdentifier, .error: error])
                 throw error
             }
             for download in downloads {
-                operations[storeIdentity]?.removeValue(forKey: download.ocId)
+                operations[storeIdentity]?.removeValue(forKey: download.itemIdentifier)
             }
             if operations[storeIdentity]?.isEmpty == true {
                 operations.removeValue(forKey: storeIdentity)
@@ -307,10 +307,10 @@ extension FilesDatabaseManager {
         error: String? = nil,
         contentType: String? = nil
     ) throws -> SendableItemMetadata {
-        let ocId = operation.ocId
+        let itemIdentifier = operation.itemIdentifier
         let statusValue = status.rawValue
         return try Self.downloadOperations.withLock { operations in
-            guard let started = operations[storeIdentity]?[ocId],
+            guard let started = operations[storeIdentity]?[itemIdentifier],
                   started.operation.identifier == operation.identifier
             else {
                 throw NSFileProviderError(.cannotSynchronize)
@@ -319,7 +319,7 @@ extension FilesDatabaseManager {
             var releaseOwnership = !downloaded
             defer {
                 if releaseOwnership {
-                    operations[storeIdentity]?.removeValue(forKey: ocId)
+                    operations[storeIdentity]?.removeValue(forKey: itemIdentifier)
                     if operations[storeIdentity]?.isEmpty == true {
                         operations.removeValue(forKey: storeIdentity)
                     }
@@ -331,10 +331,10 @@ extension FilesDatabaseManager {
                     if downloaded {
                         try operation.cancellation.checkCancellation()
                     }
-                    guard var item = try itemMetadata(ocId: ocId, in: db),
+                    guard var item = try itemMetadata(itemIdentifier: itemIdentifier, in: db),
                           item.deleted == started.wasDeleted
                     else {
-                        throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: NSFileProviderItemIdentifier(ocId))
+                        throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: NSFileProviderItemIdentifier(itemIdentifier))
                     }
                     if started.wasDeleted {
                         // Only folder completion can publish a deleted package member.
@@ -355,7 +355,7 @@ extension FilesDatabaseManager {
                         if downloaded {
                             // A restart before the system receives the contents must leave the fetch retryable.
                             try operation.cancellation.checkCancellation()
-                            pendingMaterializations.recordDownloaded(NSFileProviderItemIdentifier(ocId))
+                            pendingMaterializations.recordDownloaded(NSFileProviderItemIdentifier(itemIdentifier))
                         }
                         return item.metadata
                     }
@@ -371,14 +371,14 @@ extension FilesDatabaseManager {
                     try item.upsertRow(db)
                     if downloaded {
                         try operation.cancellation.checkCancellation()
-                        pendingMaterializations.recordDownloaded(NSFileProviderItemIdentifier(ocId))
+                        pendingMaterializations.recordDownloaded(NSFileProviderItemIdentifier(itemIdentifier))
                     }
                     return item.metadata
                 }
                 releaseOwnership = true
                 return metadata
             } catch {
-                logger.error("Could not finish download in database.", [.item: ocId, .error: error])
+                logger.error("Could not finish download in database.", [.item: itemIdentifier, .error: error])
                 throw error
             }
         }

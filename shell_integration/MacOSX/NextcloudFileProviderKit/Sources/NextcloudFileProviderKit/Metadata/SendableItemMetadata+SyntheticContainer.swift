@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import FileProvider
 import Foundation
 
 ///
@@ -17,7 +18,7 @@ extension SendableItemMetadata {
     /// survive the synthesis.
     ///
     mutating func mergePersistedSyntheticContainerState(dbManager: FilesDatabaseManager) {
-        guard let existing = dbManager.itemMetadata(ocId: ocId) else { return }
+        guard let existing = dbManager.itemMetadata(NSFileProviderItemIdentifier(itemIdentifier)) else { return }
 
         keepDownloaded = existing.keepDownloaded
         downloaded = existing.downloaded

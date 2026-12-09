@@ -27,17 +27,17 @@
 /// Batched by ``AncestorRefreshCoalescer``, so callers only take a short lock.
 ///
 func refreshRemoveDownloadVisibility(
-    forAncestorsOfFileOcIds ocIds: Set<String>,
+    forAncestorsOfFileItemIdentifiers itemIdentifiers: Set<String>,
     domain: NSFileProviderDomainIdentifier,
     manager: NSFileProviderManager,
     dbManager: FilesDatabaseManager,
     logger: FileProviderLogger
 ) {
-    guard !ocIds.isEmpty else { return }
+    guard !itemIdentifiers.isEmpty else { return }
 
     AncestorRefreshCoalescer.shared(for: domain).enqueue(
-        ocIds: ocIds,
-        ancestors: { dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: $0) },
+        itemIdentifiers: itemIdentifiers,
+        ancestors: { dbManager.ancestorContainerIdentifiers(ofFileItemIdentifiers: $0) },
         nudge: { try await manager.requestModification(of: [.lastUsedDate], forItemWithIdentifier: $0) },
         log: logger.log
     )

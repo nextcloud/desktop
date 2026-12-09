@@ -390,7 +390,7 @@ struct EnumeratedDirectoryReconciliationTests {
         // While the server answers the last page from the cache of the listing at the old path, a listing of the root stores x renamed, with its ETag and permissions.
         let parentPath = try #require(manager.itemMetadata(ocId: x.identifier)).serverUrl
         paginating.enumerateHandler = { [manager, ocId = x.identifier] in
-            _ = manager.renameDirectoryAndPropagateToChildren(ocId: ocId, newServerUrl: parentPath, newFileName: "y")
+            _ = manager.renameDirectoryAndPropagateToChildren(itemIdentifier: ocId, newServerUrl: parentPath, newFileName: "y")
         }
         try? await observer.enumerateItemsPage(page: #require(observer.page))
 

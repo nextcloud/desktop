@@ -118,7 +118,7 @@ extension FilesDatabaseManager {
             }
 
             try ItemMetadataRecord
-                .filter(key: directory.ocId)
+                .filter(key: directory.itemIdentifier)
                 .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: state))
             return true
         } ?? false

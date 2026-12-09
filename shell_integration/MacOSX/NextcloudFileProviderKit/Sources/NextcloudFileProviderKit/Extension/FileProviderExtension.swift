@@ -706,7 +706,7 @@ import OSLog
             // A fetch that preserves pending upload recovery waits for this confirmation.
             let changed = materialized.union(evicted)
             if let self, !changed.isEmpty {
-                refreshRemoveDownloadVisibility(forAncestorsOfFileOcIds: Set(changed.map(\.rawValue)), domain: domain.identifier, manager: manager, dbManager: dbManager, logger: logger)
+                refreshRemoveDownloadVisibility(forAncestorsOfFileItemIdentifiers: Set(changed.map(\.rawValue)), domain: domain.identifier, manager: manager, dbManager: dbManager, logger: logger)
             }
             completionHandler()
         }
@@ -757,6 +757,17 @@ import OSLog
         refreshFrameworkCacheIfExtensionVersionChanged()
     }
 
+    /// Identifiers of the live items whose cached state the system refreshes after an extension update. The root and trash containers are left out.
+    static func cacheRefreshIdentifiers(_ items: [SendableItemMetadata]) -> [NSFileProviderItemIdentifier] {
+        items
+            .filter { metadata in
+                !metadata.deleted
+                    && metadata.itemIdentifier != NSFileProviderItemIdentifier.rootContainer.rawValue
+                    && metadata.itemIdentifier != NSFileProviderItemIdentifier.trashContainer.rawValue
+            }
+            .map { NSFileProviderItemIdentifier($0.itemIdentifier) }
+    }
+
     ///
     /// On the first launch after the extension bundle's `CFBundleShortVersionString` changes, walk every non-deleted item in the database and call `NSFileProviderManager.requestModification(of: [.lastUsedDate], forItemWithIdentifier:)` for each.
     ///
@@ -798,15 +809,9 @@ import OSLog
             return
         }
 
-        let items = dbManager
-            .itemMetadatas(account: ncAccount.ncKitAccount)
-            .filter { metadata in
-                !metadata.deleted
-                    && metadata.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                    && metadata.ocId != NSFileProviderItemIdentifier.trashContainer.rawValue
-            }
+        let identifiers = Self.cacheRefreshIdentifiers(dbManager.itemMetadatas(account: ncAccount.ncKitAccount))
 
-        logger.info("Extension version changed from \"\(lastSeenVersion ?? "<nil>")\" to \"\(currentVersion)\". Requesting metadata refresh for \(items.count) item(s).")
+        logger.info("Extension version changed from \"\(lastSeenVersion ?? "<nil>")\" to \"\(currentVersion)\". Requesting metadata refresh for \(identifiers.count) item(s).")
 
         // Fire-and-forget: each `requestModification` returns quickly after scheduling the
         // framework's modifyItem call. Sequential awaits keep the request-queue throughput
@@ -817,9 +822,7 @@ import OSLog
                 return
             }
 
-            for metadata in items {
-                let identifier = NSFileProviderItemIdentifier(metadata.ocId)
-
+            for identifier in identifiers {
                 do {
                     try await manager.requestModification(of: [.lastUsedDate], forItemWithIdentifier: identifier)
                 } catch {

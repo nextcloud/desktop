@@ -475,7 +475,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(reported?.filename, original.fileName)
         XCTAssertEqual(remoteItem.data, contents)
         XCTAssertEqual(activeRemote.uploadOperationCount, 1)
-        XCTAssertFalse(dbManager.hasActiveItemModification(ocId: original.ocId))
+        XCTAssertFalse(dbManager.hasActiveItemModification(itemIdentifier: original.ocId))
     }
 
     func testCancellationDuringSuccessfulChunkAssemblyPersistsModifiedItem() async throws {

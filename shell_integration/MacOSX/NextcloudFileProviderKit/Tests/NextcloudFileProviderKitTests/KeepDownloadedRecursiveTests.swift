@@ -294,7 +294,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
         // Original recursive enable: every then-known descendant gets flagged.
         let folderMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "folder-1"))
         _ = try Self.dbManager.set(keepDownloaded: true, for: folderMetadata)
-        for child in Self.dbManager.childItems(directoryMetadata: folderMetadata) where child.ocId != "late-cousin" {
+        for child in Self.dbManager.childItems(directoryMetadata: folderMetadata) where child.itemIdentifier != "late-cousin" {
             _ = try Self.dbManager.set(keepDownloaded: true, for: child)
         }
         // Sanity: the late cousin still has no flag.

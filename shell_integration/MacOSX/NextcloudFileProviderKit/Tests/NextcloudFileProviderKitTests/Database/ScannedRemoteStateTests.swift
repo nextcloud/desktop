@@ -76,7 +76,7 @@ extension DatabaseTestSuites {
             changed.etag = "changed"
             manager.addItemMetadata(changed)
             _ = manager.persistPaginatedMetadata(target: nil, children: [changed])
-            manager.renameItemMetadata(ocId: "a", newServerUrl: changed.serverUrl, newFileName: "renamed")
+            manager.renameItemMetadata(itemIdentifier: "a", newServerUrl: changed.serverUrl, newFileName: "renamed")
 
             #expect(manager.scannedRemoteStateForTesting(ocId: "a") == "a-state", "The record's upsert does not touch the column.")
         }
@@ -165,8 +165,8 @@ extension DatabaseTestSuites {
             manager.markReported([changed])
             changed.etag = "changed"
             manager.addItemMetadata(changed)
-            manager.deleteItemMetadata(ocId: "reported")
-            manager.deleteItemMetadata(ocId: "changed")
+            manager.deleteItemMetadata(itemIdentifier: "reported")
+            manager.deleteItemMetadata(itemIdentifier: "changed")
 
             manager.reviveTombstones(ocIds: ["reported", "changed"])
 
@@ -203,7 +203,7 @@ extension DatabaseTestSuites {
             try manager.insertForTesting(DatabaseTestSuites.makeFile(ocId: "d-file", fileName: "d", serverUrl: root))
             #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == false, "A file cannot hold the old directory's children.")
 
-            manager.deleteItemMetadata(ocId: "d-file")
+            manager.deleteItemMetadata(itemIdentifier: "d-file")
             try manager.insertForTesting(makeDirectory(ocId: "d-new", fileName: "d"))
 
             #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == true)

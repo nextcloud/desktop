@@ -42,7 +42,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
     }
 
     public var itemIdentifier: NSFileProviderItemIdentifier {
-        NSFileProviderItemIdentifier(metadata.ocId)
+        NSFileProviderItemIdentifier(metadata.itemIdentifier)
     }
 
     public var capabilities: NSFileProviderItemCapabilities {

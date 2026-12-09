@@ -242,7 +242,7 @@ extension FilesDatabaseManager {
             db.afterNextTransaction { db in
                 try? db.inTransaction {
                     _ = try self.renameDirectoryAndPropagateToChildren(
-                        ocId: ocId,
+                        itemIdentifier: ocId,
                         newServerUrl: newServerUrl,
                         newFileName: newFileName,
                         in: db

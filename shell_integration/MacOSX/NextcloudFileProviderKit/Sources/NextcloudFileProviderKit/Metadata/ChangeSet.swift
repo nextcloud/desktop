@@ -60,18 +60,18 @@ public struct ChangeSet: Sendable {
     /// ``created`` list is always empty — every surviving item is reported as an update.
     ///
     /// - Parameters:
-    ///   - updatedLists: Update contributions, in priority order (earlier lists win on ocId ties).
+    ///   - updatedLists: Update contributions, in priority order (earlier lists win on item identifier ties).
     ///   - deletedLists: Deletion contributions, in priority order.
     ///
     public init(mergingUpdated updatedLists: [[SendableItemMetadata]], deleted deletedLists: [[SendableItemMetadata]]) {
         let deletedById = Dictionary(
-            deletedLists.flatMap(\.self).map { ($0.ocId, $0) },
+            deletedLists.flatMap(\.self).map { ($0.itemIdentifier, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         var seenUpdates = Set<String>()
         let mergedUpdates = updatedLists.flatMap(\.self).filter { metadata in
-            guard deletedById[metadata.ocId] == nil else { return false }
-            return seenUpdates.insert(metadata.ocId).inserted
+            guard deletedById[metadata.itemIdentifier] == nil else { return false }
+            return seenUpdates.insert(metadata.itemIdentifier).inserted
         }
         self.init(created: [], updated: mergedUpdates, deleted: Array(deletedById.values))
     }

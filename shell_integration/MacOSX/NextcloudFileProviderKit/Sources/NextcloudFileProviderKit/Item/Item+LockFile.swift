@@ -221,7 +221,7 @@ extension Item {
     func deleteLockFile(domain: NSFileProviderDomain? = nil, dbManager: FilesDatabaseManager) async -> Error? {
         // Always drop the local lock metadata first so it is never orphaned, even when the
         // server lacks the locking capability or the guarded document cannot be determined.
-        dbManager.deleteItemMetadata(ocId: metadata.ocId)
+        dbManager.deleteItemMetadata(itemIdentifier: metadata.itemIdentifier)
 
         guard await Self.assertRequiredCapabilities(account: account, remoteInterface: remoteInterface, logger: logger) else {
             logger.info("Server does not support locking; removed local lock metadata without contacting the server.", [.name: metadata.fileName])

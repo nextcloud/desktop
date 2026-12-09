@@ -1070,7 +1070,7 @@ struct WorkingSetScanTests {
         seed(f, downloaded: true)
         // The system deleted f before the pass, as `Item.delete` does: the server removes it and the row is a tombstone.
         s.removeChild(f)
-        #expect(manager.deleteItemMetadata(ocId: "f"))
+        #expect(manager.deleteItemMetadata(itemIdentifier: "f"))
         // g goes on the server only, so the pass's own listing of p tombstones it; p's listing outlasts the budget, so q is not started.
         p.removeChild(g)
         remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]

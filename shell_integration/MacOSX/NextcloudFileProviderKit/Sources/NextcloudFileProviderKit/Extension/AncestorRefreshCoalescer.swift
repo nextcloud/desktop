@@ -5,7 +5,7 @@
 import Foundation
 import os
 
-/// Batches the ocIds of files whose materialization state changed and nudges each of their ancestor containers once per window.
+/// Batches the itemIdentifiers of files whose materialization state changed and nudges each of their ancestor containers once per window.
 final class AncestorRefreshCoalescer: @unchecked Sendable {
     private static let sharedByDomain = OSAllocatedUnfairLock(initialState: [NSFileProviderDomainIdentifier: AncestorRefreshCoalescer]())
 
@@ -28,7 +28,7 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
 
     private let waitForWindow: @Sendable () async -> Void
     private let lock = NSLock()
-    private var pendingOcIds = Set<String>()
+    private var pendingItemIdentifiers = Set<String>()
     private var drainTask: Task<Void, Never>?
 
     /// Bumped by every new drain and by ``cancel()``, so a drain holding an older value owns nothing.
@@ -38,9 +38,9 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
         self.waitForWindow = waitForWindow
     }
 
-    /// Accumulate the given ocIds and, unless a drain is already running, start one with the closures given here.
+    /// Accumulate the given itemIdentifiers and, unless a drain is already running, start one with the closures given here.
     func enqueue(
-        ocIds: Set<String>,
+        itemIdentifiers: Set<String>,
         ancestors: @escaping @Sendable (Set<String>) -> Set<NSFileProviderItemIdentifier>,
         nudge: @escaping @Sendable (NSFileProviderItemIdentifier) async throws -> Void,
         log: any FileProviderLogging
@@ -48,7 +48,7 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        pendingOcIds.formUnion(ocIds)
+        pendingItemIdentifiers.formUnion(itemIdentifiers)
 
         guard drainTask == nil else { return }
 
@@ -60,7 +60,7 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
         }
     }
 
-    /// Stop the drain after the nudge it may have in flight, because its closures belong to the extension instance being invalidated, and leave the pending ocIds to the next drain.
+    /// Stop the drain after the nudge it may have in flight, because its closures belong to the extension instance being invalidated, and leave the pending itemIdentifiers to the next drain.
     func cancel() {
         lock.lock()
         drainGeneration &+= 1
@@ -107,8 +107,8 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
 
         guard drainGeneration == generation else { return [] }
 
-        let claimed = pendingOcIds
-        pendingOcIds.removeAll()
+        let claimed = pendingItemIdentifiers
+        pendingItemIdentifiers.removeAll()
 
         return claimed
     }
@@ -119,10 +119,10 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
         defer { lock.unlock() }
 
         guard drainGeneration == generation else {
-            pendingOcIds.formUnion(claimed)
+            pendingItemIdentifiers.formUnion(claimed)
             return true
         }
-        guard pendingOcIds.isEmpty else { return false }
+        guard pendingItemIdentifiers.isEmpty else { return false }
 
         drainTask = nil
 

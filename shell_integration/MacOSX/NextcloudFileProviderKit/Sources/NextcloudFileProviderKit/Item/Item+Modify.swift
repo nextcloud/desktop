@@ -103,11 +103,11 @@ public extension Item {
         progress: Progress,
         dbManager: FilesDatabaseManager
     ) async -> (Item?, Error?) {
-        let ocId = itemIdentifier.rawValue
-        guard dbManager.beginItemModification(ocId: ocId) else {
+        let rawItemIdentifier = itemIdentifier.rawValue
+        guard dbManager.beginItemModification(itemIdentifier: rawItemIdentifier) else {
             return (nil, Self.uploadVerificationRetryError(progress: progress))
         }
-        defer { dbManager.endItemModification(ocId: ocId) }
+        defer { dbManager.endItemModification(itemIdentifier: rawItemIdentifier) }
         return await moveWhileModifying(
             newFileName: newFileName,
             newParentItemIdentifier: newParentItemIdentifier,
@@ -132,8 +132,8 @@ public extension Item {
         progress: Progress,
         dbManager: FilesDatabaseManager
     ) async -> (Item?, Error?) {
-        let ocId = itemIdentifier.rawValue
-        guard let current = dbManager.itemMetadata(ocId: ocId),
+        let rawItemIdentifier = itemIdentifier.rawValue
+        guard let current = dbManager.itemMetadata(itemIdentifier),
               !current.deleted,
               current.hasSameLocation(as: metadata),
               !current.isPendingConflictCopy,
@@ -228,19 +228,19 @@ public extension Item {
 
             if contentType.conforms(to: .directory) {
                 _ = dbManager.renameDirectoryAndPropagateToChildren(
-                    ocId: ocId,
+                    itemIdentifier: rawItemIdentifier,
                     newServerUrl: newParentItemRemotePath,
                     newFileName: newFileName
                 )
             } else {
                 dbManager.renameItemMetadata(
-                    ocId: ocId,
+                    itemIdentifier: rawItemIdentifier,
                     newServerUrl: newParentItemRemotePath,
                     newFileName: newFileName
                 )
             }
 
-            guard let storedMetadata = dbManager.itemMetadata(ocId: ocId) else {
+            guard let storedMetadata = dbManager.itemMetadata(itemIdentifier) else {
                 logger.error("Could not acquire the moved item's metadata.", [.item: itemIdentifier])
                 return (
                     nil,
@@ -282,7 +282,7 @@ public extension Item {
             let source = await readSourceFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
             guard source.error == .success else { return (nil, source.error) }
             guard let file = source.file,
-                  file.ocId == itemIdentifier.rawValue,
+                  file.ocId == metadata.ocId,
                   !file.directory,
                   let etag = etagForConditionalWrite(file.etag)
             else { return (nil, .staleRemoteRead) }
@@ -390,7 +390,7 @@ public extension Item {
             throw NSFileProviderError(.cannotSynchronize)
         }
         let sourceId = try await identifier(at: sourcePath)
-        let ocId = itemIdentifier.rawValue
+        let ocId = metadata.ocId
 
         if sourceId == ocId, destinationId != ocId {
             logger.info("Confirmed the move destination is occupied by another item.", [.item: itemIdentifier, .url: destinationPath])
@@ -404,7 +404,7 @@ public extension Item {
 
         do {
             return try await dbManager.reconcileCompletedMove(
-                ocId: ocId,
+                itemIdentifier: itemIdentifier.rawValue,
                 sourcePath: sourcePath,
                 newServerUrl: newParentItemRemotePath,
                 newFileName: newFileName,
@@ -568,7 +568,7 @@ public extension Item {
         dbManager: FilesDatabaseManager,
         appProxy: (any AppProtocol)? = nil
     ) async -> (Item?, Error?) {
-        let ocId = itemIdentifier.rawValue
+        let rawItemIdentifier = itemIdentifier.rawValue
         let newCreationDate = itemTarget.creationDate ?? creationDate
         let newContentModificationDate = itemTarget.contentModificationDate ?? contentModificationDate
 
@@ -579,11 +579,11 @@ public extension Item {
 
         let nativeFailOnConflict = Self.usesNativeConflictHandling(options)
         let hasUnknownBase = baseVersion.contentVersion == NSFileProviderItemVersion.beforeFirstSyncComponent
-        let requiresSourceVerification = dbManager.itemMetadata(ocId: ocId)?.requiresSourceVerificationForMutation == true
+        let requiresSourceVerification = dbManager.itemMetadata(itemIdentifier)?.requiresSourceVerificationForMutation == true
         var metadata: SendableItemMetadata
         do {
             guard let started = try dbManager.beginContentUpload(
-                ocId: ocId,
+                itemIdentifier: rawItemIdentifier,
                 destinationURL: remotePath,
                 baseVersion: baseVersion.contentVersion,
                 allowsFirstSyncUpload: !nativeFailOnConflict
@@ -669,7 +669,7 @@ public extension Item {
                         }
                         do {
                             guard let started = try dbManager.beginContentUpload(
-                                ocId: ocId,
+                                itemIdentifier: rawItemIdentifier,
                                 destinationURL: remotePath,
                                 baseVersion: baseVersion.contentVersion,
                                 replacingVerificationSession: session,
@@ -730,7 +730,7 @@ public extension Item {
             usingRemoteInterface: remoteInterface,
             withAccount: account,
             inChunksSized: forcedChunkSize,
-            forItemWithIdentifier: ocId,
+            forItemWithIdentifier: rawItemIdentifier,
             dbManager: dbManager,
             progress: progress,
             creationDate: newCreationDate,
@@ -742,7 +742,7 @@ public extension Item {
             progressHandler: { $0.copyCurrentStateToProgress(progress) },
             destinationWriteStartHandler: {
                 let session = try stagingSession.map {
-                    try dbManager.markConflictCopyDestinationStarted(ocId: ocId, stagingSession: $0, destinationURL: remotePath)
+                    try dbManager.markConflictCopyDestinationStarted(itemIdentifier: rawItemIdentifier, stagingSession: $0, destinationURL: remotePath)
                 }
                 destinationWrite.withLock { $0 = (true, session) }
             }
@@ -755,7 +755,7 @@ public extension Item {
         if let error = response?.failure?.underlyingError {
             logger.error(
                 """
-                Could not upload item \(ocId)
+                Could not upload item \(rawItemIdentifier)
                 with filename: \(filename),
                 received error: \(error.errorCode),
                 \(error.errorDescription)
@@ -895,7 +895,7 @@ public extension Item {
                   !receivedOcId.isEmpty,
                   receivedOcId != metadata.ocId
         {
-            logger.error("Completed upload response referred to a different file.", [.item: ocId])
+            logger.error("Completed upload response referred to a different file.", [.item: rawItemIdentifier])
             dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: verificationError.localizedDescription,
@@ -907,7 +907,7 @@ public extension Item {
         }
 
         guard let completedETag = verifiedVersion?.etag ?? etagForConditionalWrite(response?.etag) else {
-            logger.error("The upload response did not include a usable ETag.", [.item: ocId])
+            logger.error("The upload response did not include a usable ETag.", [.item: rawItemIdentifier])
             dbManager.recordUploadFailure(
                 metadata,
                 errorDescription: verificationError.localizedDescription,
@@ -965,14 +965,14 @@ public extension Item {
                 signalUploadReconciliation(for: domain)
                 return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
-            logger.error("Could not record the completed upload.", [.item: ocId, .error: error])
+            logger.error("Could not record the completed upload.", [.item: rawItemIdentifier, .error: error])
             return (nil, verificationError)
         }
 
         if needsMetadataRefresh {
             signalUploadReconciliation(for: domain)
         }
-        logger.info("Recorded the completed upload.", [.item: ocId, .name: filename])
+        logger.info("Recorded the completed upload.", [.item: rawItemIdentifier, .name: filename])
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: newMetadata.contentType)
 
@@ -1026,14 +1026,14 @@ public extension Item {
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil
     ) async -> (Item?, Error?) {
         let changesRemoteItem = !changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])
-        if changesRemoteItem, !dbManager.beginItemModification(ocId: itemIdentifier.rawValue) {
+        if changesRemoteItem, !dbManager.beginItemModification(itemIdentifier: itemIdentifier.rawValue) {
             // File Provider retries this error without waiting for a domain signal.
             let cancelled = progress.isCancelled || Task.isCancelled
             return (nil, CocoaError(cancelled ? .userCancelled : .fileWriteUnknown))
         }
         defer {
             if changesRemoteItem {
-                dbManager.endItemModification(ocId: itemIdentifier.rawValue)
+                dbManager.endItemModification(itemIdentifier: itemIdentifier.rawValue)
             }
         }
 
@@ -1203,7 +1203,7 @@ public extension Item {
         } else if newParentItemIdentifier == .trashContainer {
             newParentItemRemoteUrl = account.trashUrl
         } else {
-            guard let parentItemMetadata = dbManager.directoryMetadata(ocId: newParentItemIdentifier.rawValue) else {
+            guard let parentItemMetadata = dbManager.directoryMetadata(itemIdentifier: newParentItemIdentifier.rawValue) else {
                 logger.error("Not modifying item, could not find metadata for target parentItemIdentifier \"\(newParentItemIdentifier.rawValue)\"!", [.item: modifiedItem])
                 return (
                     nil,

@@ -40,7 +40,7 @@ extension FilesDatabaseManager {
     ///   - rejectInFlightEvictions: Reject a listing if an in-flight occupant cannot be moved.
     ///   - failedDownloadsReadStartedAt: A complete listing may replace a failed download older than its request.
     ///
-    /// - Returns: The `ocId` values of rows that were soft-deleted.
+    /// - Returns: The item identifiers of rows that were soft-deleted.
     ///
     @discardableResult
     func evictLogicalDuplicates(
@@ -75,7 +75,7 @@ extension FilesDatabaseManager {
             arguments: [
                 incoming.fileName.precomposedStringWithCanonicalMapping,
                 incoming.serverUrl.precomposedStringWithCanonicalMapping,
-                incoming.ocId
+                incoming.itemIdentifier
             ]
         )
 
@@ -98,8 +98,8 @@ extension FilesDatabaseManager {
                 continue
             }
 
-            try db.cachedStatement(sql: Self.softDeleteSQL).execute(arguments: [now.timeIntervalSinceReferenceDate, candidate.ocId])
-            evicted.append(candidate.ocId)
+            try db.cachedStatement(sql: Self.softDeleteSQL).execute(arguments: [now.timeIntervalSinceReferenceDate, candidate.itemIdentifier])
+            evicted.append(candidate.itemIdentifier)
 
             logger.info("Evicted logical duplicate.", [
                 .item: candidate.ocId,
@@ -112,14 +112,14 @@ extension FilesDatabaseManager {
         return evicted
     }
 
-    /// Live, non-lock-file rows at a normalized location other than the given identifier, in the columns of ``ItemLogicalAddressRow``.
+    /// Live, non-lock-file rows at a normalized location other than the given item identifier, in the columns of ``ItemLogicalAddressRow``.
     private static let logicalDuplicateCandidatesSQL = """
-    SELECT ocId, serverUrl, fileName, normalizedServerUrl, normalizedFileName, deleted, isLockFileOfLocalOrigin, status, syncTime
+    SELECT itemIdentifier, ocId, serverUrl, fileName, normalizedServerUrl, normalizedFileName, deleted, isLockFileOfLocalOrigin, status, syncTime
     FROM itemMetadata
-    WHERE normalizedFileName = ? AND normalizedServerUrl = ? AND ocId <> ? AND deleted = 0 AND isLockFileOfLocalOrigin = 0
+    WHERE normalizedFileName = ? AND normalizedServerUrl = ? AND itemIdentifier <> ? AND deleted = 0 AND isLockFileOfLocalOrigin = 0
     """
 
-    private static let softDeleteSQL = "UPDATE itemMetadata SET deleted = 1, syncTime = ? WHERE ocId = ?"
+    private static let softDeleteSQL = "UPDATE itemMetadata SET deleted = 1, syncTime = ? WHERE itemIdentifier = ?"
 
     ///
     /// One-shot startup pass that rewrites drifted normalized location keys and soft-deletes rows
@@ -190,7 +190,7 @@ extension FilesDatabaseManager {
 
         for row in drifted {
             try ItemMetadataRecord
-                .filter(key: row.ocId)
+                .filter(key: row.itemIdentifier)
                 .updateAll(
                     db,
                     ItemMetadataRecord.Columns.normalizedServerUrl.set(to: row.serverUrl.precomposedStringWithCanonicalMapping),
@@ -223,7 +223,7 @@ extension FilesDatabaseManager {
                 .syncTime: winner.syncTime
             ])
 
-            for candidate in group where candidate.ocId != winner.ocId {
+            for candidate in group where candidate.itemIdentifier != winner.itemIdentifier {
                 if candidate.status != Status.normal.rawValue {
                     logger.error("Startup deduplication: skipped in-flight logical duplicate.", [
                         .item: candidate.ocId,
@@ -235,7 +235,7 @@ extension FilesDatabaseManager {
                     continue
                 }
 
-                try db.cachedStatement(sql: Self.softDeleteSQL).execute(arguments: [now.timeIntervalSinceReferenceDate, candidate.ocId])
+                try db.cachedStatement(sql: Self.softDeleteSQL).execute(arguments: [now.timeIntervalSinceReferenceDate, candidate.itemIdentifier])
                 evicted += 1
 
                 logger.info("Startup deduplication: evicted duplicate.", [

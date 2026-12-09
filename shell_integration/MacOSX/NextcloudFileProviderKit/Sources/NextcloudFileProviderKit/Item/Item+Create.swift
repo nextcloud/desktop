@@ -365,13 +365,13 @@ public extension Item {
             // per-item toggles onto the synthesised root metadata: the root
             // container can itself be pinned.
             parentKeepDownloaded = dbManager
-                .itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)?
+                .itemMetadata(.rootContainer)?
                 .keepDownloaded ?? false
             parentItemRemotePath = account.davFilesUrl
             parentItemRelativePath = "/"
         } else {
             guard let parentMetadata = dbManager.directoryMetadata(
-                ocId: parentItemIdentifier.rawValue
+                itemIdentifier: parentItemIdentifier.rawValue
             ) else {
                 logger.error(
                     """

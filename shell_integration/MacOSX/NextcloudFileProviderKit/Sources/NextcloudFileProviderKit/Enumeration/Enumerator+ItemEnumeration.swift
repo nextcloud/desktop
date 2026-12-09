@@ -35,7 +35,7 @@ extension Enumerator {
 
         let materialisedItems = storedMaterialisedItems
             .filter { !$0.deleted }
-            .sorted { $0.ocId < $1.ocId }
+            .sorted { $0.itemIdentifier < $1.itemIdentifier }
 
         let offset = Self.itemPageOffset(from: page)
         let pageSize = effectiveBatchSize(suggested: observer.suggestedPageSize)
@@ -207,7 +207,7 @@ extension Enumerator {
                     if visitsForTheFirstTime, let directory = enumeratedItemMetadata, directory.directory {
                         await dbManager.perform {
                             guard !isCancelled() else { return }
-                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                            $0.setMaterializationStates([(itemIdentifier: directory.itemIdentifier, downloaded: nil, visitedDirectory: true)])
                         }
                         forgetReconciledAncestors()
                     }
