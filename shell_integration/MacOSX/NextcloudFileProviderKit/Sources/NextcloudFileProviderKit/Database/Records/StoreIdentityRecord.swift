@@ -11,8 +11,10 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
     var id = 1
     var identity: String
 
+    private struct RebindRequiresStopping: Error {}
+
     /// Scope both persisted paths and outstanding sync anchors to this domain account.
-    static func bind(to account: Account, in db: Database) throws -> String {
+    static func bind(to account: Account, in db: Database, allowDAVRebind: Bool = true) throws -> String {
         let identity = try ensure(in: db)
         let binding = try JSONEncoder().encode([
             account.ncKitAccount,
@@ -23,6 +25,8 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
         if previous == binding {
             return identity
         }
+
+        guard allowDAVRebind || previous == nil else { throw RebindRequiresStopping() }
 
         try db.execute(
             sql: """
@@ -55,6 +59,8 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
         } else {
             false
         }
+
+        guard allowDAVRebind || (!reboundRows && !reboundDelivery) else { throw RebindRequiresStopping() }
 
         if let previous {
             let previousBinding = try JSONDecoder().decode([String].self, from: previous)
@@ -97,7 +103,7 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
             let differentAccount = !metadata.account.utf8.elementsEqual(account.ncKitAccount.utf8)
                 || !metadata.urlBase.utf8.elementsEqual(account.serverUrl.utf8)
                 || !metadata.userId.utf8.elementsEqual(account.id.utf8)
-            if (managed || snapshot.deleted), differentAccount {
+            if managed || snapshot.deleted, differentAccount {
                 return true
             }
         }

@@ -16,8 +16,8 @@ struct FileProviderRemoteActionsTests {
         let domain = NSFileProviderDomain(identifier: .init(UUID().uuidString), displayName: "Remote actions test")
         let provider = FileProviderExtension(domain: domain, ncKit: NextcloudKit())
         defer { provider.invalidate() }
-        provider.ncAccount = account
-        provider.dbManager = manager
+        let session = AccountSyncSession(account: account, dbManager: manager)
+        provider.syncSession = session
         let service = FPUIExtensionServiceSource(fpExtension: provider)
 
         var original = DatabaseTestSuites.makeFile(ocId: "original", fileName: "report.txt", account: account)
@@ -68,5 +68,16 @@ struct FileProviderRemoteActionsTests {
             let result = try await nextTestValue(from: replies)
             #expect(result == expectedError.rawValue)
         }
+
+        session.close()
+        #expect(await service.itemServerPath(identifier: identifier) == nil)
+        #expect(await service.credentials().count == 0)
+
+        let (replies, reply) = AsyncStream<Int>.makeStream()
+        _ = provider.performAction(identifier: .openInBrowser, onItemsWithIdentifiers: [identifier]) { error in
+            reply.yield((error as NSError?)?.code ?? 0)
+            reply.finish()
+        }
+        #expect(try await nextTestValue(from: replies) == NSFileProviderError.Code.serverUnreachable.rawValue)
     }
 }

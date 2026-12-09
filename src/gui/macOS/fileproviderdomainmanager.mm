@@ -13,6 +13,7 @@
 #include <QLatin1StringView>
 #include <QList>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QUuid>
 
 #include "config.h"
@@ -96,7 +97,7 @@ public:
     /**
      * @brief Reconnect a specific file provider domain.
      */
-    void reconnect(NSFileProviderDomain *domain)
+    void reconnect(NSFileProviderDomain *domain, const bool signalChanges = true)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Attempt to reconnect domain" << domain.identifier;
         NSFileProviderManager *const manager = [NSFileProviderManager managerForDomain:domain];
@@ -107,7 +108,7 @@ public:
         const auto reconnected = FileProviderUtils::waitForFileProviderRequest("reconnecting domain", ^(FileProviderUtils::RequestReplyHandler reply) {
             [manager reconnectWithCompletionHandler:^(NSError *error) { reply(nil, error); }];
         });
-        if (reconnected) {
+        if (reconnected && signalChanges) {
             signalEnumerator(domain);
         }
     }
@@ -692,7 +693,13 @@ void FileProviderDomainManager::reconnectFileProviderDomainForAccount(const Acco
         return;
     }
 
-    d->reconnect(domain);
+    const auto fileProvider = qobject_cast<FileProvider *>(parent());
+    const auto xpc = fileProvider ? fileProvider->xpc() : nullptr;
+    d->reconnect(domain, !xpc);
+    if (xpc) {
+        xpc->setIgnoreList();
+        xpc->authenticateFileProviderDomain(account->fileProviderDomainIdentifier());
+    }
 }
 
 void FileProviderDomainManager::slotAccountStateChanged(const AccountState * const accountState)
@@ -721,9 +728,21 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
     case AccountState::RedirectDetected:
     case AccountState::NeedToSignTermsOfService:
     {
-        // Disconnect File Provider domain while unauthenticated
         const auto trReason = tr("This account is not authenticated. Please check your account state in the %1 application.").arg(APPLICATION_NAME);
-        disconnectFileProviderDomainForAccount(accountState, trReason);
+        const auto fileProvider = qobject_cast<FileProvider *>(parent());
+        if (const auto xpc = fileProvider ? fileProvider->xpc() : nullptr) {
+            const auto owner = QPointer(this);
+            const auto watchedAccount = QPointer(accountState);
+            xpc->unauthenticateFileProviderDomain(accountState->account()->fileProviderDomainIdentifier(),
+                                                  state == AccountState::SignedOut,
+                                                  [owner, watchedAccount, trReason] {
+                                                      if (owner && watchedAccount && !watchedAccount->isConnected()) {
+                                                          owner->disconnectFileProviderDomainForAccount(watchedAccount, trReason);
+                                                      }
+                                                  });
+        } else {
+            disconnectFileProviderDomainForAccount(accountState, trReason);
+        }
         break;
     }
     case AccountState::Connected:

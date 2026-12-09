@@ -33,6 +33,50 @@ import os
 /// `SyncAnchor` extension; turning metadata into observer callbacks lives in `ObserverReporting`.
 ///
 public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
+    final class AccountReadCancellation: @unchecked Sendable {
+        private let lock = NSLock()
+        private let tasks = NSHashTable<URLSessionTask>.weakObjects()
+        private var cancelled = false
+
+        var isCancelled: Bool {
+            lock.withLock { cancelled }
+        }
+
+        func register(_ task: URLSessionTask) {
+            let cancelNow = lock.withLock {
+                if !cancelled {
+                    tasks.add(task)
+                }
+                return cancelled
+            }
+            if cancelNow {
+                task.cancel()
+            }
+        }
+
+        func cancel() {
+            let activeTasks = lock.withLock {
+                cancelled = true
+                let activeTasks = tasks.allObjects
+                tasks.removeAllObjects()
+                return activeTasks
+            }
+            activeTasks.forEach { $0.cancel() }
+        }
+    }
+
+    struct AccountEnumeration: Sendable {
+        let operation: AccountSyncSession.Operation
+        let reads: AccountReadCancellation
+    }
+
+    /// Each task that derives, reports or acknowledges this request inherits the same permit.
+    @TaskLocal static var accountEnumeration: AccountEnumeration?
+
+    static var enumerationStopped: Bool {
+        accountEnumeration?.reads.isCancelled == true
+    }
+
     let enumeratedItemIdentifier: NSFileProviderItemIdentifier
     /// Internal (not private) so the concern-specific extensions in sibling files can read it.
     let enumeratedItemMetadata: SendableItemMetadata?
@@ -43,6 +87,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
 
     let domain: NSFileProviderDomain?
     let dbManager: FilesDatabaseManager
+    let accountSession: AccountSyncSession?
 
     // Internal (not private) so the change-enumeration extensions in sibling files can read these.
     let currentAnchor: NSFileProviderSyncAnchor
@@ -81,7 +126,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
         identifier == .rootContainer || identifier == .trashContainer || identifier == .workingSet
     }
 
-    public init(
+    public convenience init(
         enumeratedItemIdentifier: NSFileProviderItemIdentifier,
         account: Account,
         remoteInterface: RemoteInterface,
@@ -92,10 +137,37 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
         changeNotificationInterface: ChangeNotificationInterface? = nil,
         log: any FileProviderLogging
     ) throws {
+        try self.init(
+            enumeratedItemIdentifier: enumeratedItemIdentifier,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            domain: domain,
+            pageSize: pageSize,
+            scanLimits: scanLimits,
+            changeNotificationInterface: changeNotificationInterface,
+            accountSession: nil,
+            log: log
+        )
+    }
+
+    init(
+        enumeratedItemIdentifier: NSFileProviderItemIdentifier,
+        account: Account,
+        remoteInterface: RemoteInterface,
+        dbManager: FilesDatabaseManager,
+        domain: NSFileProviderDomain? = nil,
+        pageSize: Int = 1000,
+        scanLimits: WorkingSetScanLimits = .default,
+        changeNotificationInterface: ChangeNotificationInterface? = nil,
+        accountSession: AccountSyncSession?,
+        log: any FileProviderLogging
+    ) throws {
         self.enumeratedItemIdentifier = enumeratedItemIdentifier
         self.remoteInterface = remoteInterface
         self.account = account
         self.dbManager = dbManager
+        self.accountSession = accountSession
         currentAnchor = Self.syncAnchor(at: Date(), storeIdentity: dbManager.storeIdentity)
         self.domain = domain
         self.scanLimits = scanLimits
@@ -150,6 +222,14 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     // MARK: - Protocol methods
 
     public func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
+        withAccountAdmission(onStopped: {
+            observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+        }) {
+            dispatchItemEnumeration(for: observer, startingAt: page)
+        }
+    }
+
+    private func dispatchItemEnumeration(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
         guard dbManager.isForCurrentDAVAccount() else {
             observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
             return
@@ -166,6 +246,14 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     }
 
     public func enumerateChanges(for observer: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
+        withAccountAdmission(onStopped: {
+            observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+        }) {
+            dispatchChangeEnumeration(for: observer, from: anchor)
+        }
+    }
+
+    private func dispatchChangeEnumeration(for observer: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
         guard dbManager.isForCurrentDAVAccount() else {
             observer.finishEnumeratingWithError(NSFileProviderError(.syncAnchorExpired))
             return
@@ -214,6 +302,21 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     }
 
     public func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-        completionHandler(dbManager.isForCurrentDAVAccount() ? currentAnchor : nil)
+        withAccountAdmission(onStopped: { completionHandler(nil) }) {
+            completionHandler(dbManager.isForCurrentDAVAccount() ? currentAnchor : nil)
+        }
+    }
+
+    private func withAccountAdmission(onStopped: () -> Void, perform work: () -> Void) {
+        guard let accountSession else {
+            work()
+            return
+        }
+        let reads = AccountReadCancellation()
+        guard let operation = accountSession.begin(cancellation: { reads.cancel() }) else {
+            onStopped()
+            return
+        }
+        Self.$accountEnumeration.withValue(AccountEnumeration(operation: operation, reads: reads), operation: work)
     }
 }

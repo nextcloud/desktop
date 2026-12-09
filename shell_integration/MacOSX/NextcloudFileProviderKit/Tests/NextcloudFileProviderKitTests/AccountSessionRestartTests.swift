@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+@preconcurrency import Alamofire
+import FileProvider
+import Foundation
+@testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
+@testable import NextcloudKit
+import Testing
+
+struct AccountSessionRestartTests {
+    @Test(.timeLimit(.minutes(1)))
+    func restartWaitsForOldWorkAndSurvivesExtensionInvalidation() async throws {
+        let id = UUID().uuidString.lowercased()
+        let oldHost = "old-" + id + ".invalid"
+        let newHost = "new-" + id + ".invalid"
+        let account = Account(user: id, id: "server-user", serverUrl: "https://" + oldHost, password: "old-password")
+        let replacement = Account(user: id, id: account.id, serverUrl: "https://" + newHost, password: "new-password")
+        let domain = NSFileProviderDomain(identifier: .init(id), displayName: "Account restart test")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
+        let databaseDirectory = directory.appendingPathComponent("database", isDirectory: true)
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.removeObject(forKey: id)
+            MockHTTPURLProtocol.removeHandlers(forHost: oldHost)
+            MockHTTPURLProtocol.removeHandlers(forHost: newHost)
+        }
+
+        Self.acceptDAV(of: account, at: oldHost)
+        Self.acceptDAV(of: replacement, at: newHost)
+        let provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
+        let setupError = await configure(provider, account: account)
+        try #require(setupError == nil)
+        let previous = try #require(provider.currentSession())
+        let mutation = try #require(previous.begin())
+        defer { mutation.finish() }
+
+        // The stop closes admission immediately, but an outstanding write prevents a successful reply.
+        let stoppedWhileWriting = await stop(provider)
+        #expect(stoppedWhileWriting == nil)
+        #expect(provider.currentSession() == nil)
+        #expect(previous.begin() == nil)
+        mutation.finish()
+        let firstStop = await stop(provider)
+        let firstToken = try #require(firstStop)
+        provider.invalidate()
+
+        let restarted = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
+        defer { restarted.invalidate() }
+        let cachedSetupError: NSError? = await withCheckedContinuation { continuation in
+            restarted.setupDomainAccount(
+                user: account.username, userId: account.id, serverUrl: account.serverUrl, password: account.password,
+                completionHandler: { continuation.resume(returning: $0) }
+            )
+        }
+        #expect(cachedSetupError?.code == (NSFileProviderError(.serverUnreachable) as NSError).code)
+        #expect(restarted.currentSession() == nil)
+
+        let newestStop = await stop(restarted)
+        let newestToken = try #require(newestStop)
+        try #require(newestToken != firstToken)
+
+        let staleError = await configure(restarted, account: replacement, afterStop: firstToken)
+        #expect((staleError as? NSFileProviderError)?.code == .serverUnreachable)
+        #expect(restarted.currentSession() == nil)
+
+        let replacementError = await configure(restarted, account: replacement, afterStop: newestToken)
+        try #require(replacementError == nil)
+        let current = try #require(restarted.currentSession())
+        #expect(current.account == replacement)
+        #expect(current.dbManager.databaseURL == previous.dbManager.databaseURL)
+        #expect(current.dbManager.storeIdentity != previous.dbManager.storeIdentity)
+        #expect(previous.begin() == nil)
+    }
+
+    private static func makeExtension(domain: NSFileProviderDomain, databaseDirectory: URL) -> FileProviderExtension {
+        FileProviderExtension(
+            domain: domain,
+            ncKit: NextcloudKit(),
+            databaseDirectory: databaseDirectory,
+            makeDAVValidationSession: { remote, account, userAgent in
+                let key = UUID().uuidString
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.protocolClasses = [MockHTTPURLProtocol.self]
+                remote.nkCommonInstance.nksessions.append(NKSession(
+                    nkCommonInstance: remote.nkCommonInstance,
+                    urlBase: account.serverUrl,
+                    user: account.username,
+                    userId: account.id,
+                    password: account.password,
+                    account: key,
+                    userAgent: userAgent,
+                    groupIdentifier: "",
+                    httpMaximumConnectionsPerHost: 1,
+                    httpMaximumConnectionsPerHostInDownload: 1,
+                    httpMaximumConnectionsPerHostInUpload: 1,
+                    sessionDataOverride: Alamofire.Session(configuration: configuration)
+                ))
+                return key
+            },
+            saveAccountCredentials: { _, _, bind in try bind() }
+        )
+    }
+
+    private static func acceptDAV(of account: Account, at host: String) {
+        let root = URL(string: account.davFilesUrl)?.path ?? ""
+        let body = Data("""
+        <d:multistatus xmlns:d="DAV:">
+          <d:response>
+            <d:href>\(root)/</d:href>
+            <d:propstat>
+              <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+        </d:multistatus>
+        """.utf8)
+        MockHTTPURLProtocol.setHandlers(
+            forHost: host,
+            start: { request in request.respond(status: 207, body: body) },
+            stop: { _ in }
+        )
+    }
+
+    private func configure(_ provider: FileProviderExtension, account: Account, afterStop: String? = nil) async -> Error? {
+        await withCheckedContinuation { continuation in
+            provider.configureAccount(
+                withUser: account.username, userId: account.id, serverUrl: account.serverUrl, password: account.password,
+                userAgent: "FileProvider-test", afterStop: afterStop, completionHandler: { continuation.resume(returning: $0) }
+            )
+        }
+    }
+
+    private func stop(_ provider: FileProviderExtension) async -> String? {
+        await withCheckedContinuation { continuation in
+            provider.stopAccountSessionForgettingPassword(false, completionHandler: { continuation.resume(returning: $0) })
+        }
+    }
+}

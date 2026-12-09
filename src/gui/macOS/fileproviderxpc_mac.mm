@@ -6,7 +6,9 @@
 #include "common/utility.h"
 #include "fileproviderxpc.h"
 
+#include <QCoreApplication>
 #include <QLoggingCategory>
+#include <QPointer>
 
 #include "csync/csync_exclude.h"
 
@@ -25,12 +27,18 @@ namespace {
     constexpr int64_t semaphoreWaitDelta = 1000000000; // 1 seconds
     constexpr auto reachableRetryTimeout = 300; // seconds
     constexpr auto reachabilityCheckInterval = std::chrono::seconds(15);
+    constexpr auto accountSessionReplyTimeout = std::chrono::seconds(30);
 
     //! The states in which the app takes the account back from the extension.
     bool accountWithdrawnFromExtension(const OCC::AccountState::State state)
     {
         return state == OCC::AccountState::SignedOut || state == OCC::AccountState::AskingCredentials || state == OCC::AccountState::RedirectDetected
             || state == OCC::AccountState::NeedToSignTermsOfService;
+    }
+
+    QStringList accountBinding(const OCC::Account &account)
+    {
+        return {account.credentials()->user(), account.davUser(), OCC::Mac::FileProviderXPCUtils::urlForFileProviderXPC(account.url())};
     }
 }
 
@@ -55,6 +63,9 @@ FileProviderXPC::~FileProviderXPC()
 
 void FileProviderXPC::disconnectFromFileProviderDomain(const QString &fileProviderDomainIdentifier)
 {
+    _accountSessionRequests.remove(fileProviderDomainIdentifier);
+    _activeAccountBindings.remove(fileProviderDomainIdentifier);
+    _accountSetupRetries.remove(fileProviderDomainIdentifier);
     const auto clientCommConnection = _clientCommConnections.take(fileProviderDomainIdentifier);
     [(__bridge_transfer NSXPCConnection *)clientCommConnection.xpcConnection invalidate];
     (void)CFBridgingRelease(clientCommConnection.clientCommunicationService);
@@ -72,6 +83,10 @@ void FileProviderXPC::connectToFileProviderDomains()
     qCInfo(lcFileProviderXPC) << "Connecting to file provider domains.";
 
     disconnectFromFileProviderDomains();
+    const auto domainWasRemoved = [](auto it) {
+        return !AccountManager::instance()->accountFromFileProviderDomainIdentifier(it.key());
+    };
+    _accountWithdrawals.removeIf(domainWasRemoved);
 
     const auto managers = FileProviderXPCUtils::getDomainManagers();
     const auto fpServices = FileProviderXPCUtils::getFileProviderServices(managers);
@@ -91,8 +106,21 @@ void FileProviderXPC::checkFileProviderDomains()
 {
     for (const auto &accountState : AccountManager::instance()->accounts()) {
         const auto fileProviderDomainIdentifier = accountState->account()->fileProviderDomainIdentifier();
-        if (!fileProviderDomainIdentifier.isEmpty()) {
-            (void)fileProviderDomainReachable(fileProviderDomainIdentifier);
+        if (fileProviderDomainIdentifier.isEmpty()) {
+            continue;
+        }
+
+        if (!fileProviderDomainReachable(fileProviderDomainIdentifier) || _accountSessionRequests.contains(fileProviderDomainIdentifier)) {
+            continue;
+        }
+
+        if (_accountWithdrawals.contains(fileProviderDomainIdentifier)) {
+            sendAccountWithdrawal(fileProviderDomainIdentifier);
+        } else if (!accountWithdrawnFromExtension(accountState->state())) {
+            const auto binding = _activeAccountBindings.value(fileProviderDomainIdentifier);
+            if (_accountSetupRetries.contains(fileProviderDomainIdentifier) || (!binding.isEmpty() && binding != accountBinding(*accountState->account()))) {
+                authenticateFileProviderDomain(fileProviderDomainIdentifier);
+            }
         }
     }
 }
@@ -131,11 +159,13 @@ bool FileProviderXPC::reconnectFileProviderDomain(const QString &fileProviderDom
     for (const auto &domainIdentifier : clientCommConnections.keys()) {
         disconnectFromFileProviderDomain(domainIdentifier);
         _clientCommConnections.insert(domainIdentifier, clientCommConnections.value(domainIdentifier));
-        authenticateFileProviderDomain(domainIdentifier);
     }
 
     if (!clientCommConnections.isEmpty()) {
         setIgnoreList();
+    }
+    for (const auto &domainIdentifier : clientCommConnections.keys()) {
+        restoreAccountSession(domainIdentifier);
     }
 
     return clientCommConnections.contains(fileProviderDomainIdentifier);
@@ -145,12 +175,35 @@ void FileProviderXPC::authenticateFileProviderDomains()
 {
     qCInfo(lcFileProviderXPC) << "Authenticating file provider domains...";
 
+    setIgnoreList();
     for (const auto &fileProviderDomainIdentifier : _clientCommConnections.keys()) {
-        authenticateFileProviderDomain(fileProviderDomainIdentifier);
+        restoreAccountSession(fileProviderDomainIdentifier);
     }
 }
 
-void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProviderDomainIdentifier) const
+void FileProviderXPC::restoreAccountSession(const QString &domainIdentifier)
+{
+    if (_accountWithdrawals.contains(domainIdentifier)) {
+        sendAccountWithdrawal(domainIdentifier);
+    } else {
+        authenticateFileProviderDomain(domainIdentifier);
+    }
+}
+
+quint64 FileProviderXPC::beginAccountSessionRequest(const QString &domainIdentifier)
+{
+    const auto request = ++_nextAccountSessionRequest;
+    _accountSessionRequests.insert(domainIdentifier, request);
+    QTimer::singleShot(accountSessionReplyTimeout, this, [this, domainIdentifier, request] {
+        if (_accountSessionRequests.value(domainIdentifier) == request) {
+            _accountSessionRequests.remove(domainIdentifier);
+            qCWarning(lcFileProviderXPC) << "Timed out waiting for account session reply for" << domainIdentifier;
+        }
+    });
+    return request;
+}
+
+void FileProviderXPC::authenticateFileProviderDomain(const QString fileProviderDomainIdentifier)
 {
     const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
 
@@ -159,73 +212,190 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProvider
         return;
     }
 
-    connect(accountState.data(), &AccountState::stateChanged, this, &FileProviderXPC::slotAccountStateChanged, Qt::UniqueConnection);
-
     if (accountWithdrawnFromExtension(accountState->state())) {
-        // The account reaches the extension through slotAccountStateChanged once it is connected again.
-        qCInfo(lcFileProviderXPC) << "Not authenticating file provider domain" << fileProviderDomainIdentifier << "while its account is signed out.";
+        unauthenticateFileProviderDomain(fileProviderDomainIdentifier, accountState->state() == AccountState::SignedOut);
+        return;
+    }
+
+    if (_accountWithdrawals.remove(fileProviderDomainIdentifier)) {
+        _accountSessionRequests.remove(fileProviderDomainIdentifier);
+    }
+
+    if (!_clientCommConnections.contains(fileProviderDomainIdentifier)) {
+        reconnectFileProviderDomain(fileProviderDomainIdentifier);
+        return;
+    }
+
+    // A pending stop reads the latest account before starting. A pending configure checks for updates on reply.
+    if (_accountSessionRequests.contains(fileProviderDomainIdentifier) && _accountSetupRetries.contains(fileProviderDomainIdentifier)) {
+        return;
+    }
+
+    _accountSetupRetries.insert(fileProviderDomainIdentifier);
+    const auto binding = accountBinding(*accountState->account());
+    if (_activeAccountBindings.value(fileProviderDomainIdentifier) == binding) {
+        configureAccountSession(fileProviderDomainIdentifier);
+        return;
+    }
+
+    const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
+    const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+    const auto owner = QPointer(this);
+    const auto request = beginAccountSessionRequest(fileProviderDomainIdentifier);
+    _activeAccountBindings.remove(fileProviderDomainIdentifier);
+    [service stopAccountSessionForgettingPassword:NO
+                                completionHandler:^(NSString *stopIdentifier) {
+                                    QMetaObject::invokeMethod(
+                                        QCoreApplication::instance(),
+                                        [owner, fileProviderDomainIdentifier, request, stopIdentifier] {
+                                            if (!owner || owner->_accountSessionRequests.value(fileProviderDomainIdentifier) != request) {
+                                                return;
+                                            }
+
+                                            if (stopIdentifier == nil) {
+                                                owner->_accountSessionRequests.remove(fileProviderDomainIdentifier);
+                                                return;
+                                            }
+
+                                            owner->configureAccountSession(fileProviderDomainIdentifier, QString::fromNSString(stopIdentifier));
+                                        },
+                                        Qt::QueuedConnection);
+                                }];
+}
+
+void FileProviderXPC::configureAccountSession(const QString domainIdentifier, const QString &stopIdentifier)
+{
+    const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+    if (!accountState || accountWithdrawnFromExtension(accountState->state())) {
+        _accountSessionRequests.remove(domainIdentifier);
+        _accountSetupRetries.remove(domainIdentifier);
         return;
     }
 
     const auto account = accountState->account();
+    const auto binding = accountBinding(*account);
     const auto credentials = account->credentials();
-    NSString *const user = credentials->user().toNSString();
-    NSString *const userId = account->davUser().toNSString();
-    NSString *const serverUrl = FileProviderXPCUtils::urlForFileProviderXPC(account->url()).toNSString();
+    NSString *const user = binding.at(0).toNSString();
+    NSString *const userId = binding.at(1).toNSString();
+    NSString *const serverUrl = binding.at(2).toNSString();
     NSString *const password = credentials->password().toNSString();
-    NSString *const passwordDescription = password.length > 0 ? @"SOME PASSWORD" : @"EMPTY PASSWORD";
     NSString *const userAgent = QString::fromUtf8(Utility::userAgentString()).toNSString();
 
-    const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
-    const auto clientCommService = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+    const auto clientCommConnection = _clientCommConnections.value(domainIdentifier);
+    const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+    const auto owner = QPointer(this);
+    const auto request = beginAccountSessionRequest(domainIdentifier);
+    const auto resumeStoppedSession = !stopIdentifier.isNull();
+    [service configureAccountWithUser:user
+                               userId:userId
+                            serverUrl:serverUrl
+                             password:password
+                            userAgent:userAgent
+                            afterStop:resumeStoppedSession ? stopIdentifier.toNSString() : nil
+                    completionHandler:^(NSError *error) {
+                        QMetaObject::invokeMethod(
+                            QCoreApplication::instance(),
+                            [owner, domainIdentifier, request, binding, password, resumeStoppedSession, error] {
+                                if (!owner || owner->_accountSessionRequests.value(domainIdentifier) != request) {
+                                    return;
+                                }
 
-    qCInfo(lcFileProviderXPC) << "Authenticating file provider domain with identifier"
-                              << fileProviderDomainIdentifier
-                              << "as"
-                              << user
-                              << "on"
-                              << serverUrl
-                              << "with"
-                              << passwordDescription;
+                                owner->_accountSessionRequests.remove(domainIdentifier);
+                                const auto current = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+                                if (!current || accountWithdrawnFromExtension(current->state())) {
+                                    owner->_accountSetupRetries.remove(domainIdentifier);
+                                    return;
+                                }
 
-    [clientCommService configureAccountWithUser:user
-                                         userId:userId
-                                      serverUrl:serverUrl
-                                       password:password
-                                      userAgent:userAgent];
+                                if (error) {
+                                    qCWarning(lcFileProviderXPC) << "File provider did not accept account configuration for" << domainIdentifier << error;
+                                    if (!resumeStoppedSession && [error.domain isEqualToString:NSFileProviderErrorDomain]
+                                        && error.code == NSFileProviderErrorServerUnreachable) {
+                                        owner->_activeAccountBindings.remove(domainIdentifier);
+                                    }
+                                } else {
+                                    owner->_activeAccountBindings.insert(domainIdentifier, binding);
+                                    owner->_accountSetupRetries.remove(domainIdentifier);
+                                }
+
+                                if (accountBinding(*current->account()) != binding
+                                    || current->account()->credentials()->password() != QString::fromNSString(password)) {
+                                    owner->authenticateFileProviderDomain(domainIdentifier);
+                                } else if (!error) {
+                                    FileProvider::instance()->domainManager()->signalEnumeratorChanged(current->account().data());
+                                }
+                            },
+                            Qt::QueuedConnection);
+                    }];
 }
 
-void FileProviderXPC::unauthenticateFileProviderDomain(const QString &fileProviderDomainIdentifier) const
+void FileProviderXPC::unauthenticateFileProviderDomain(const QString fileProviderDomainIdentifier,
+                                                       const bool forgetPassword,
+                                                       const std::function<void()> onOffline)
 {
-    qCInfo(lcFileProviderXPC) << "Unauthenticating file provider domain with identifier" << fileProviderDomainIdentifier;
-    const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
-    const auto clientCommService = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
-    [clientCommService removeAccountConfig];
-}
-
-void FileProviderXPC::slotAccountStateChanged(const AccountState::State state) const
-{
-    const auto slotSender = dynamic_cast<AccountState*>(sender());
-    Q_ASSERT(slotSender);
-    const auto fileProviderDomainId = slotSender->account()->fileProviderDomainIdentifier();
-
-    if (accountWithdrawnFromExtension(state)) {
-        // Notify File Provider that it should show the not authenticated message
-        unauthenticateFileProviderDomain(fileProviderDomainId);
-    } else if (state == AccountState::Connected) {
-        // Provide credentials
-        authenticateFileProviderDomain(fileProviderDomainId);
-        // Push the ignore list alongside credentials — the extension rejects
-        // `modifyItem` and friends with `.notAuthenticated` as long as its
-        // `ignoredFiles` is still `nil`, so a domain that comes online after
-        // startup needs both halves of the configuration, not just the one.
-        setIgnoreList();
+    if (fileProviderDomainIdentifier.isEmpty()) {
+        return;
     }
-    // In the other states File Provider will by itself figure out the connection issue.
+
+    _accountSetupRetries.remove(fileProviderDomainIdentifier);
+    _activeAccountBindings.remove(fileProviderDomainIdentifier);
+    const auto wasPending = _accountWithdrawals.contains(fileProviderDomainIdentifier);
+    auto &withdrawal = _accountWithdrawals[fileProviderDomainIdentifier];
+    if (!wasPending || (forgetPassword && !withdrawal.forgetPassword)) {
+        _accountSessionRequests.remove(fileProviderDomainIdentifier);
+    }
+    withdrawal.forgetPassword = withdrawal.forgetPassword || forgetPassword;
+    if (onOffline) {
+        withdrawal.onOffline = onOffline;
+    }
+    sendAccountWithdrawal(fileProviderDomainIdentifier);
+}
+
+void FileProviderXPC::sendAccountWithdrawal(const QString domainIdentifier)
+{
+    const auto withdrawal = _accountWithdrawals.constFind(domainIdentifier);
+    if (withdrawal == _accountWithdrawals.cend() || _accountSessionRequests.contains(domainIdentifier)) {
+        return;
+    }
+
+    const auto clientCommConnection = _clientCommConnections.value(domainIdentifier);
+    const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+    if (service == nil) {
+        return;
+    }
+
+    const auto request = beginAccountSessionRequest(domainIdentifier);
+    const auto owner = QPointer(this);
+    [service stopAccountSessionForgettingPassword:withdrawal->forgetPassword
+                                completionHandler:^(NSString *stopIdentifier) {
+                                    QMetaObject::invokeMethod(
+                                        QCoreApplication::instance(),
+                                        [owner, domainIdentifier, request, stopIdentifier] {
+                                            if (!owner || owner->_accountSessionRequests.value(domainIdentifier) != request) {
+                                                return;
+                                            }
+
+                                            owner->_accountSessionRequests.remove(domainIdentifier);
+                                            if (stopIdentifier == nil) {
+                                                return;
+                                            }
+
+                                            // Disconnection can prevent the app from reaching the extension to retry.
+                                            const auto completed = owner->_accountWithdrawals.take(domainIdentifier);
+                                            if (completed.onOffline) {
+                                                completed.onOffline();
+                                            }
+                                        },
+                                        Qt::QueuedConnection);
+                                }];
 }
 
 bool FileProviderXPC::fileProviderDomainReachable(const QString &fileProviderDomainIdentifier)
 {
+    if (_accountSessionRequests.contains(fileProviderDomainIdentifier)) {
+        return true;
+    }
+
     const auto lastUnreachableTime = _unreachableFileProviderDomains.value(fileProviderDomainIdentifier);
     if (lastUnreachableTime.isValid() && lastUnreachableTime.secsTo(QDateTime::currentDateTime()) < ::reachableRetryTimeout) {
         qCDebug(lcFileProviderXPC) << "File provider extension was unreachable less than five minutes ago. Not checking again.";

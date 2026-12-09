@@ -68,8 +68,8 @@ struct AccountSetupCredentialTests {
             fileProviderDomainIdentifier: domain.identifier,
             log: FileProviderLogMock()
         )
-        provider.dbManager = database
-        try #require(provider.publishAccount(account, generation: provider.setupGeneration, userAgent: "FileProvider-test") == nil)
+        provider.syncSession = AccountSyncSession(account: account, dbManager: database)
+        try #require(provider.keychain.savePassword(account.password, for: account.username))
 
         let response = Data("""
         <d:multistatus xmlns:d="DAV:">

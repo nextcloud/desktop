@@ -3,7 +3,7 @@
 
 @preconcurrency import FileProvider
 import Foundation
-import NextcloudFileProviderKit
+@testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudKit
 import TestInterface
@@ -152,6 +152,45 @@ final class MaterialisedEnumerationObserverTests: NextcloudFileProviderKitTestCa
         XCTAssertNil(retainedEnumerator)
         XCTAssertEqual(completionCount, 1)
         XCTAssertTrue(dbManager.itemMetadata(ocId: file.ocId)?.downloaded == true)
+    }
+
+    func testStoppingAccountCancelsStalledMaterializedEnumeration() async throws {
+        let dbManager = try makeDatabaseManager()
+        let downloaded = downloadedFile(ocId: "downloaded")
+        var dataless = downloadedFile(ocId: "dataless")
+        dataless.downloaded = false
+        [downloaded, dataless].forEach { dbManager.addItemMetadata($0) }
+
+        let session = AccountSyncSession(account: Self.account, dbManager: dbManager)
+        let enumerator = MockEnumerator(account: Self.account, dbManager: dbManager, remoteInterface: MockRemoteInterface(account: Self.account))
+        let nextPage = NSFileProviderPage(Data("stalled-page".utf8))
+        let item = materializedItem(dataless)
+        enumerator.enumerateItemsHandler = { observer, page in
+            if page != nextPage {
+                observer.didEnumerate([item])
+                observer.finishEnumerating(upTo: nextPage)
+            }
+        }
+
+        var completionCount = 0
+        let observer = MaterializedEnumerationObserver(account: Self.account, dbManager: dbManager, log: FileProviderLogMock()) { materialized, evicted in
+            completionCount += 1
+            XCTAssertTrue(materialized.isEmpty)
+            XCTAssertTrue(evicted.isEmpty)
+        }
+        observer.enumerateItems(using: enumerator, accountSession: session)
+        XCTAssertEqual(enumerator.enumeratedPages, [NSFileProviderPage(Data()), nextPage])
+        XCTAssertEqual(completionCount, 0)
+
+        let stopped = await session.stop(timeout: .zero)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(enumerator.invalidationCount, 1)
+        observer.didEnumerate([item])
+        observer.finishEnumerating(upTo: nil)
+
+        XCTAssertEqual(completionCount, 1)
+        XCTAssertEqual(dbManager.itemMetadata(ocId: downloaded.ocId)?.downloaded, true)
+        XCTAssertEqual(dbManager.itemMetadata(ocId: dataless.ocId)?.downloaded, false)
     }
 
     /// A failed continuation page preserves download flags and completes materialized-item enumeration without reporting changes.

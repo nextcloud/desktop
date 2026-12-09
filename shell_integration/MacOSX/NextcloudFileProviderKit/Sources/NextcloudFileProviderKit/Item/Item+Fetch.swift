@@ -292,7 +292,8 @@ public extension Item {
         domain: NSFileProviderDomain?,
         progress: Progress,
         dbManager: FilesDatabaseManager,
-        cancellation: NetworkOperationCancellation
+        cancellation: NetworkOperationCancellation,
+        accountSession: AccountSyncSession? = nil
     ) async -> (URL?, Item?, Error?) {
         guard !progress.isCancelled, !Task.isCancelled else {
             return (nil, nil, CocoaError(.userCancelled))
@@ -497,7 +498,8 @@ public extension Item {
                     domain: domain.identifier,
                     manager: manager,
                     dbManager: dbManager,
-                    logger: logger
+                    logger: logger,
+                    accountSession: accountSession
                 )
             }
         }

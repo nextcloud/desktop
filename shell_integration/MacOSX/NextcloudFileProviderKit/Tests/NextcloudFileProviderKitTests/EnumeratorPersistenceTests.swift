@@ -2630,4 +2630,69 @@ struct EnumeratorPersistenceTests {
             log: FileProviderLogMock()
         )
     }
+
+    @Test func stoppingAccountCancelsListingAndWaitsForItsReply() async throws {
+        file.versionIdentifier = "file-v2"
+        let (requestStarted, reportRequestStarted) = AsyncStream<Void>.makeStream()
+        let (resumeRead, releaseRead) = AsyncStream<Void>.makeStream()
+        defer { releaseRead.finish() }
+
+        let networkSession = URLSession(configuration: .ephemeral)
+        defer { networkSession.invalidateAndCancel() }
+        let url = try #require(URL(string: folder.remotePath))
+        let (networkTask, networkCompletion) = observedNetworkTask(in: networkSession, url: url)
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, taskHandler in taskHandler(networkTask) }
+        remote.enumerateHandler = {
+            reportRequestStarted.yield(())
+            reportRequestStarted.finish()
+            for await _ in resumeRead {}
+        }
+
+        let oldSession = AccountSyncSession(account: account, dbManager: manager)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            accountSession: oldSession,
+            log: FileProviderLogMock()
+        )
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let observer = MockChangeObserver(enumerator: enumerator)
+        let listing = Task {
+            try? await observer.enumerateChanges(from: anchor)
+        }
+        defer { listing.cancel() }
+        try #require(try await nextTestValue(from: requestStarted, timeout: progressCancellationTimeout) != nil)
+
+        #expect(await !oldSession.stop(timeout: .zero))
+        #expect(try await nextTestValue(from: networkCompletion, timeout: progressCancellationTimeout) == NSURLErrorCancelled)
+
+        let rejected = MockChangeObserver(enumerator: enumerator)
+        await #expect(throws: NSFileProviderError(.serverUnreachable)) {
+            try await rejected.enumerateChanges(from: anchor)
+        }
+        #expect(remote.readOperationCount == 1)
+
+        releaseRead.finish()
+        #expect(await oldSession.stop(timeout: progressCancellationTimeout))
+        _ = try await testTaskValue(of: listing, timeout: progressCancellationTimeout)
+        #expect(observer.changedItems.isEmpty)
+        #expect(observer.deletedItemIdentifiers.isEmpty)
+
+        let replacement = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            accountSession: AccountSyncSession(account: account, dbManager: manager),
+            log: FileProviderLogMock()
+        )
+        remote.enumerateCallHandler = nil
+        remote.enumerateHandler = nil
+        let resumed = MockChangeObserver(enumerator: replacement)
+        try await resumed.enumerateChanges(from: anchor)
+        #expect(remote.readOperationCount == 2)
+        #expect(resumed.changedItems.contains { $0.itemIdentifier.rawValue == file.identifier })
+    }
 }

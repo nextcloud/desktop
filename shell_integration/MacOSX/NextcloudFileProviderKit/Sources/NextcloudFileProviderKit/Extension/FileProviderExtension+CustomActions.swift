@@ -5,18 +5,26 @@
 import OSLog
 
 extension FileProviderExtension: NSFileProviderCustomAction {
-    public func performAction(identifier actionIdentifier: NSFileProviderExtensionActionIdentifier, onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier], completionHandler: @Sendable @escaping ((any Error)?) -> Void) -> Progress {
+    public func performAction(identifier actionIdentifier: NSFileProviderExtensionActionIdentifier, onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier], completionHandler reply: @Sendable @escaping ((any Error)?) -> Void) -> Progress {
+        guard let session = currentSession() else {
+            reply(NSFileProviderError(.notAuthenticated))
+            return Progress()
+        }
+        guard let operation = session.begin() else {
+            reply(NSFileProviderError(.serverUnreachable))
+            return Progress()
+        }
+
+        let dbManager = session.dbManager
+        let completionHandler: @Sendable (Error?) -> Void = { error in
+            defer { operation.finish() }
+            reply(error)
+        }
         switch actionIdentifier {
             case .fileActions:
                 guard let itemIdentifier = itemIdentifiers.first else {
                     logger.error("Failed to get first item identifier for file actions action.")
                     completionHandler(NSFileProviderError(.noSuchItem))
-                    return Progress()
-                }
-
-                guard let dbManager else {
-                    logger.error("Cannot fetch metadata for item file actions due to database manager not being available.", [.item: itemIdentifier])
-                    completionHandler(NSFileProviderError(.cannotSynchronize))
                     return Progress()
                 }
 
@@ -26,9 +34,16 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                 }
 
                 Task {
-                    guard let userVisibleURL = try await manager?.getUserVisibleURL(for: itemIdentifier) else {
-                        logger.error("Failed to get user-visible URL for item.", [.item: itemIdentifier])
-                        completionHandler(NSFileProviderError(.noSuchItem))
+                    let userVisibleURL: URL
+                    do {
+                        guard let url = try await manager?.getUserVisibleURL(for: itemIdentifier) else {
+                            completionHandler(NSFileProviderError(.noSuchItem))
+                            return
+                        }
+                        userVisibleURL = url
+                    } catch {
+                        logger.error("Failed to get user-visible URL for item.", [.item: itemIdentifier, .error: error])
+                        completionHandler(error)
                         return
                     }
 
@@ -50,12 +65,6 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                 guard let itemIdentifier = itemIdentifiers.first else {
                     logger.error("Failed to get first item identifier for open in browser action.")
                     completionHandler(NSFileProviderError(.noSuchItem))
-                    return Progress()
-                }
-
-                guard let dbManager else {
-                    logger.error("Cannot fetch metadata for open in browser action due to database manager not being available.", [.item: itemIdentifier])
-                    completionHandler(NSFileProviderError(.cannotSynchronize))
                     return Progress()
                 }
 
@@ -85,12 +94,6 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                     return Progress()
                 }
 
-                guard let dbManager else {
-                    logger.error("Cannot fetch metadata for copy internal link action due to database manager not being available.", [.item: itemIdentifier])
-                    completionHandler(NSFileProviderError(.cannotSynchronize))
-                    return Progress()
-                }
-
                 guard let metadata = dbManager.itemMetadataForRemoteAction(itemIdentifier) else {
                     logger.error("Failed to get metadata for copy internal link action.", [.item: itemIdentifier])
                     completionHandler(NSFileProviderError(.noSuchItem))
@@ -111,14 +114,14 @@ extension FileProviderExtension: NSFileProviderCustomAction {
 
                 return Progress()
             case .keepDownloaded:
-                return performKeepDownloadedAction(keepDownloaded: true, onItemsWithIdentifiers: itemIdentifiers, completionHandler: completionHandler)
+                return performKeepDownloadedAction(keepDownloaded: true, onItemsWithIdentifiers: itemIdentifiers, session: session, completionHandler: completionHandler)
             case .evictAutomatically:
-                return performKeepDownloadedAction(keepDownloaded: false, onItemsWithIdentifiers: itemIdentifiers, completionHandler: completionHandler)
+                return performKeepDownloadedAction(keepDownloaded: false, onItemsWithIdentifiers: itemIdentifiers, session: session, completionHandler: completionHandler)
             case .evict, .evictDescendants:
                 // Same handler for both — the folder variant exists only to carry
                 // a folder-appropriate menu label ("Remove downloaded items").
                 // `evictItem` recurses into a directory's contents (#10085).
-                return performEvictAction(onItemsWithIdentifiers: itemIdentifiers, completionHandler: completionHandler)
+                return performEvictAction(onItemsWithIdentifiers: itemIdentifiers, session: session, completionHandler: completionHandler)
             default:
                 logger.error("Unsupported action: \(actionIdentifier.rawValue)")
                 completionHandler(NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError))
@@ -129,19 +132,11 @@ extension FileProviderExtension: NSFileProviderCustomAction {
     private func performKeepDownloadedAction(
         keepDownloaded: Bool,
         onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier],
+        session: AccountSyncSession,
         completionHandler: @Sendable @escaping ((any Error)?) -> Void
     ) -> Progress {
-        guard let ncAccount else {
-            logger.error("Not setting keep offline for items, account not set up yet.")
-            completionHandler(NSFileProviderError(.notAuthenticated))
-            return Progress()
-        }
-        guard let dbManager else {
-            logger.error("Not setting keep offline for items as database is unreachable.")
-            completionHandler(NSFileProviderError(.cannotSynchronize))
-            return Progress()
-        }
-
+        let ncAccount = session.account
+        let dbManager = session.dbManager
         let progress = Progress()
 
         // If there are no items, complete successfully immediately.
@@ -200,18 +195,13 @@ extension FileProviderExtension: NSFileProviderCustomAction {
     /// - For a **file**: to honour the user's explicit gesture even on a pinned file, we first clear its keep-downloaded flag — which flips `contentPolicy` back to `.inherited` and signals the framework — and then evict it.
     /// - For a **directory** (including the root): we evict each *evictable* (downloaded, non-pinned) descendant file individually rather than calling `evictItem` on the directory. This leaves individually-pinned descendants materialized (honouring the explicit per-item choice), never asks the framework to evict strict-pinned content (so it cannot hit -2008), and does not rely on `evictItem` recursing into a directory or the root pseudo-container.
     ///
-    private func performEvictAction(onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier], completionHandler: @Sendable @escaping ((any Error)?) -> Void) -> Progress {
-        guard let ncAccount else {
-            logger.error("Not removing downloads because account is not set up yet.")
-            completionHandler(NSFileProviderError(.notAuthenticated))
-            return Progress()
-        }
-
-        guard let dbManager else {
-            logger.error("Not removing downloads because database is unreachable.")
-            completionHandler(NSFileProviderError(.cannotSynchronize))
-            return Progress()
-        }
+    private func performEvictAction(
+        onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier],
+        session: AccountSyncSession,
+        completionHandler: @Sendable @escaping ((any Error)?) -> Void
+    ) -> Progress {
+        let ncAccount = session.account
+        let dbManager = session.dbManager
 
         guard let manager else {
             logger.error("Not removing downloads because file provider manager is not available.")

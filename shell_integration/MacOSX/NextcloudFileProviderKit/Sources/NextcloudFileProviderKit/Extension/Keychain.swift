@@ -108,32 +108,80 @@ struct Keychain {
     /// - Returns: `nil` in case of any error or the password not being found.
     ///
     func getPassword(for account: String) -> String? {
-        guard let query = Self.lookupQuery(service: service, account: account) else {
-            logger.error("Cannot look up a password without domain identifier and account.", [.account: account, .domain: service])
+        do {
+            guard let data = try passwordData(for: account) else {
+                logger.info("No password found in keychain.", [.account: account, .domain: service])
+                return nil
+            }
+
+            guard let password = String(data: data, encoding: .utf8) else {
+                logger.error("Unexpected password data in keychain.", [.account: account, .domain: service])
+                return nil
+            }
+
+            logger.debug("Found password in keychain.", [.account: account, .domain: service])
+            return password
+        } catch {
+            logger.error("Failed to look up password in keychain.", [.account: account, .domain: service, .error: error])
             return nil
+        }
+    }
+
+    private func passwordData(for account: String) throws -> Data? {
+        guard let query = Self.lookupQuery(service: service, account: account) else {
+            throw NSError(.credentialStorageUnavailable)
         }
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-
-        guard status != errSecItemNotFound else {
-            logger.info("No password found in keychain.", [.account: account, .domain: service])
+        if status == errSecItemNotFound {
             return nil
         }
-
         guard status == errSecSuccess else {
-            logger.error("Failed to look up password in keychain.", [.account: account, .domain: service, .error: Self.statusError(status)])
-            return nil
+            throw Self.statusError(status)
+        }
+        guard let data = item as? Data else {
+            throw NSError(.credentialStorageUnavailable)
+        }
+        return data
+    }
+
+    /// Save the replacement password before changing the database and undo the save if the database write fails.
+    func withSavedPassword<Result>(
+        for account: String,
+        saving save: () -> Bool,
+        perform: () throws -> Result
+    ) throws -> Result {
+        guard let query = Self.itemQuery(service: service, account: account) else {
+            throw NSError(.credentialStorageUnavailable)
+        }
+        let previousData: Data?
+        do {
+            previousData = try passwordData(for: account)
+        } catch {
+            logger.error("Could not read the previous password before saving its replacement.", [.account: account, .domain: service, .error: error])
+            throw NSError(.credentialStorageUnavailable)
         }
 
-        guard let data = item as? Data, let password = String(data: data, encoding: .utf8) else {
-            logger.error("Unexpected password data in keychain.", [.account: account, .domain: service])
-            return nil
+        guard save() else { throw NSError(.credentialStorageUnavailable) }
+
+        do {
+            return try perform()
+        } catch {
+            if let previousData {
+                let attributes = [kSecValueData as String: previousData]
+                let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+                if status != errSecSuccess {
+                    logger.error("Could not restore the previous password.", [.account: account, .domain: service, .error: Self.statusError(status)])
+                }
+            } else {
+                let status = SecItemDelete(query as CFDictionary)
+                if status != errSecSuccess, status != errSecItemNotFound {
+                    logger.error("Could not remove the replacement password.", [.account: account, .domain: service, .error: Self.statusError(status)])
+                }
+            }
+            throw error
         }
-
-        logger.debug("Found password in keychain.", [.account: account, .domain: service])
-
-        return password
     }
 
     ///
