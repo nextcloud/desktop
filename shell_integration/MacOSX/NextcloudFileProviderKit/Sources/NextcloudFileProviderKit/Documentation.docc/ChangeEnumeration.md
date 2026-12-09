@@ -405,9 +405,10 @@ The working-set scan is covered by the `Working-set scan` suite in
 which counts the listings of each pass on a mock server, and its per-directory
 state by the `Scanned remote state` suite in
 `Tests/NextcloudFileProviderKitTests/Database/ScannedRemoteStateTests.swift`.
-`EnumeratorBenchmarkTests.testBenchmarkWorkingSetScanPasses` asserts the
-request count of an idle pass and of one changed leaf file on a larger tree
-and reports the timings when `NCFPK_BENCHMARKS=1` is set.
+`EnumerationBenchmarks` in `Tests/NextcloudFileProviderKitPerformanceTests`
+counts the requests, database writes and reported items of working-set and
+folder change passes over a browsed tree, and checks that the scan reads
+sibling folders together.
 
 These tests exercise the delivery logic in the package. A signed macOS build
 is still required to verify the interaction with the real `fileproviderd`.
