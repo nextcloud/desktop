@@ -245,30 +245,33 @@ QString Anonymizer::tokenFor(const QString &real, Category category)
         return existing.value();
     }
 
+    // A pseudonym equal to its own real value would leave the name readable, so the counter moves on.
     QString token;
-    switch (category) {
-    case Category::User:
-        token = QStringLiteral("user%1").arg(++_userCounter);
-        break;
-    case Category::Server:
-        token = QStringLiteral("server%1.example").arg(++_serverCounter);
-        break;
-    case Category::Application:
-        token = QStringLiteral("app%1").arg(++_appCounter);
-        break;
-    case Category::Ip:
-        token = QStringLiteral("127.0.0.%1").arg(++_ipCounter);
-        break;
-    case Category::Directory:
-        token = QStringLiteral("dir_%1").arg(++_dirCounter);
-        break;
-    case Category::File: {
-        const auto dot = real.lastIndexOf(QLatin1Char('.'));
-        const auto extension = dot > 0 ? real.mid(dot) : QString();
-        token = QStringLiteral("file_%1%2").arg(++_fileCounter).arg(extension);
-        break;
-    }
-    }
+    do {
+        switch (category) {
+        case Category::User:
+            token = QStringLiteral("user%1").arg(++_userCounter);
+            break;
+        case Category::Server:
+            token = QStringLiteral("server%1.example").arg(++_serverCounter);
+            break;
+        case Category::Application:
+            token = QStringLiteral("app%1").arg(++_appCounter);
+            break;
+        case Category::Ip:
+            token = QStringLiteral("127.0.0.%1").arg(++_ipCounter);
+            break;
+        case Category::Directory:
+            token = QStringLiteral("dir_%1").arg(++_dirCounter);
+            break;
+        case Category::File: {
+            const auto dot = real.lastIndexOf(QLatin1Char('.'));
+            const auto extension = dot > 0 ? real.mid(dot) : QString();
+            token = QStringLiteral("file_%1%2").arg(++_fileCounter).arg(extension);
+            break;
+        }
+        }
+    } while (token == real);
 
     _values.insert(real, token);
     return token;
