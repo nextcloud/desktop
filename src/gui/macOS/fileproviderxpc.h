@@ -65,7 +65,12 @@ private:
     void restoreAccountSession(const QString &domainIdentifier);
     void sendAccountWithdrawal(QString domainIdentifier);
     void stopBeforeConfiguring(QString domainIdentifier);
-    void configureAccountSession(QString domainIdentifier, const QString &stopIdentifier = {});
+    void configureAccountSession(QString domainIdentifier, QString stopIdentifier = {});
+
+    struct AccountRestart {
+        QString stopIdentifier;
+        QStringList binding;
+    };
 
     struct AccountWithdrawal {
         bool forgetPassword = false;
@@ -74,6 +79,7 @@ private:
 
     QHash<QString, quint64> _accountSessionRequests;
     QHash<QString, QStringList> _activeAccountBindings;
+    QHash<QString, AccountRestart> _accountRestarts;
     QHash<QString, AccountWithdrawal> _accountWithdrawals;
     QSet<QString> _accountSetupRetries;
     quint64 _nextAccountSessionRequest = 0;

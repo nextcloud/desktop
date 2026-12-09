@@ -12,6 +12,8 @@ static NSString *const FileProviderAccountSetupErrorDomain = @"com.nextcloud.des
 
 typedef NS_ENUM(NSInteger, FileProviderAccountSetupErrorCode) {
     FileProviderAccountSetupErrorStopRequired = 1,
+    FileProviderAccountSetupErrorTimedOut = 2,
+    FileProviderAccountSetupErrorInvalidStopIdentifier = 3,
 };
 
 @protocol ClientCommunicationProtocol

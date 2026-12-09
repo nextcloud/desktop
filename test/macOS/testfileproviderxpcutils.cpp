@@ -268,7 +268,10 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 @property (nonatomic, copy) void (^pendingStopReply)(NSString *);
 @property (nonatomic, copy) NSString *configureStopIdentifier;
 @property (nonatomic, strong) NSError *configurationErrorWithoutStop;
+@property (nonatomic, strong) NSError *configurationErrorAfterStop;
+@property (nonatomic, assign) BOOL suppressConfigurationReply;
 @property (nonatomic, assign) NSUInteger configurationRequestCount;
+@property (nonatomic, assign) NSUInteger stopRequestCount;
 @property (nonatomic, assign) BOOL forgetPasswordOnStop;
 @property (nonatomic, assign) BOOL passwordDeletionReply;
 @property (nonatomic, assign) BOOL suppressPasswordDeletionReply;
@@ -305,6 +308,7 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 
 - (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(NSString *))completionHandler
 {
+    ++self.stopRequestCount;
     self.forgetPasswordOnStop = forgetPassword;
     if (self.deferStopReply) {
         self.pendingStopReply = completionHandler;
@@ -323,8 +327,11 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 {
     ++self.configurationRequestCount;
     self.configureStopIdentifier = stopIdentifier;
-    if (!stopIdentifier && self.configurationErrorWithoutStop) {
-        completionHandler(self.configurationErrorWithoutStop);
+    if (self.suppressConfigurationReply) {
+        return;
+    }
+    if (const auto error = stopIdentifier ? self.configurationErrorAfterStop : self.configurationErrorWithoutStop) {
+        completionHandler(error);
         return;
     }
     [self configureAccountWithUser:user userId:userId serverUrl:serverUrl password:password userAgent:userAgent];
@@ -1647,6 +1654,85 @@ private Q_SLOTS:
         QTRY_COMPARE(QString::fromNSString(extension.serverUrl), u"https://replacement.example.test"_s);
         QCOMPARE(QString::fromNSString(extension.configureStopIdentifier), u"acknowledged-stop"_s);
         QTRY_COMPARE(manager.signalCount, NSUInteger{2});
+    }
+
+    void configurationRetryReusesTheAcknowledgedStop_data()
+    {
+        QTest::addColumn<bool>("reconnect");
+        QTest::newRow("DAV validation times out") << false;
+        QTest::newRow("XPC disconnects before the reply") << true;
+    }
+
+    void configurationRetryReusesTheAcknowledgedStop()
+    {
+        QFETCH(bool, reconnect);
+        installDomainLookupMocks();
+        const auto accountState = addTestAccount(u"registered-domain"_s);
+        const auto manager = installRegisteredDomain();
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager);
+
+        OCC::Mac::FileProviderXPC owner;
+        owner.connectToFileProviderDomains();
+        owner.authenticateFileProviderDomains();
+        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
+
+        extension.deferStopReply = YES;
+        if (reconnect) {
+            extension.suppressConfigurationReply = YES;
+        } else {
+            extension.configurationErrorAfterStop =
+                [NSError errorWithDomain:FileProviderAccountSetupErrorDomain code:FileProviderAccountSetupErrorTimedOut userInfo:nil];
+        }
+        accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
+        owner.authenticateFileProviderDomains();
+        QVERIFY(extension.pendingStopReply != nil);
+        extension.pendingStopReply(@"acknowledged-stop");
+        extension.pendingStopReply = nil;
+        QTRY_COMPARE(extension.configurationRequestCount, NSUInteger{2});
+        QCOMPARE(QString::fromNSString(extension.configureStopIdentifier), u"acknowledged-stop"_s);
+        QCOMPARE(manager.signalCount, NSUInteger{1});
+        QCoreApplication::processEvents();
+
+        auto retryExtension = extension;
+        if (reconnect) {
+            retryExtension = serveExtension(manager);
+            retryExtension.deferStopReply = YES;
+            owner.connectToFileProviderDomains();
+            owner.authenticateFileProviderDomains();
+            QCOMPARE(retryExtension.configurationRequestCount, NSUInteger{1});
+            QCOMPARE(retryExtension.stopRequestCount, NSUInteger{0});
+        } else {
+            extension.configurationErrorAfterStop = nil;
+            QVERIFY(QMetaObject::invokeMethod(&owner, "checkFileProviderDomains"));
+            QCOMPARE(retryExtension.configurationRequestCount, NSUInteger{3});
+        }
+        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
+        QCOMPARE(QString::fromNSString(retryExtension.configureStopIdentifier), u"acknowledged-stop"_s);
+        QTRY_COMPARE(manager.signalCount, NSUInteger{2});
+    }
+
+    void invalidStopTokenRetriesOrdinaryConfigurationBeforeStoppingAgain()
+    {
+        installDomainLookupMocks();
+        const auto accountState = addTestAccount(u"registered-domain"_s);
+        const auto manager = installRegisteredDomain();
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager);
+
+        OCC::Mac::FileProviderXPC owner;
+        owner.connectToFileProviderDomains();
+        owner.authenticateFileProviderDomains();
+        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
+
+        extension.configurationErrorAfterStop =
+            [NSError errorWithDomain:FileProviderAccountSetupErrorDomain code:FileProviderAccountSetupErrorInvalidStopIdentifier userInfo:nil];
+        accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
+        owner.authenticateFileProviderDomains();
+        QTRY_COMPARE(manager.signalCount, NSUInteger{2});
+        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{3});
+        QVERIFY(extension.configureStopIdentifier == nil);
     }
 
     void withdrawalSupersedesAnInFlightAccountStop()
