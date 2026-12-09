@@ -105,11 +105,13 @@ class TestAdvancedSettings : public QObject
     void acceptDialogsAsTheyAppear()
     {
         _dialogsAccepted = 0;
+        _lastDialogText.clear();
         _dialogAcceptor.start();
     }
 
     QTimer _dialogAcceptor;
     int _dialogsAccepted = 0;
+    QString _lastDialogText;
 
 private Q_SLOTS:
     void initTestCase()
@@ -149,6 +151,9 @@ private Q_SLOTS:
         connect(&_dialogAcceptor, &QTimer::timeout, this, [this] {
             if (const auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
                 ++_dialogsAccepted;
+                if (const auto messageBox = qobject_cast<QMessageBox *>(dialog)) {
+                    _lastDialogText = messageBox->text();
+                }
                 dialog->accept();
             }
         });
@@ -314,6 +319,43 @@ private Q_SLOTS:
         QVERIFY(!zip.directory()->entry(u"logs/client.log"_s));
         QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
         QVERIFY(QFile::exists(destination + u"-lookup.txt"_s));
+        QVERIFY(_lastDialogText.contains(u"Redact information deemed sensitive before sharing!"_s));
+    }
+
+    void anonymizedArchiveUsesTheLogFilesListedWhenTheButtonWasClicked()
+    {
+        QTemporaryDir clickedLogDir;
+        QTemporaryDir laterLogDir;
+        QVERIFY(clickedLogDir.isValid() && laterLogDir.isValid());
+        for (const auto &path : {clickedLogDir.filePath(u"clicked.log"_s), laterLogDir.filePath(u"later.log"_s)}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("content\n");
+        }
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto previousLogDir = Logger::instance()->logDir();
+        Logger::instance()->setLogDir(clickedLogDir.path());
+        const auto restoreLogDir = qScopeGuard([&previousLogDir] {
+            Logger::instance()->setLogDir(previousLogDir);
+        });
+
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        // The worker must not look at the logger again, so a change while it runs has no effect.
+        Logger::instance()->setLogDir(laterLogDir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        KZip zip(destination);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        QVERIFY(zip.directory()->entry(u"logs/clicked.log.gz"_s));
+        QVERIFY(!zip.directory()->entry(u"logs/later.log.gz"_s));
     }
 
     void anonymizedArchiveLeavesEarlierArchivesAndLookupFilesOut()

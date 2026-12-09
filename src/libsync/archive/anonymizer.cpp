@@ -273,6 +273,13 @@ void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &t
     if (percentEncoded != real) {
         addLiteral(percentEncoded, token, edgeRule);
     }
+
+    // QDebug and QSettings write a quote or a backslash inside a quoted string with a leading backslash.
+    if (real.contains(QLatin1Char('\\')) || real.contains(QLatin1Char('"'))) {
+        auto escaped = real;
+        escaped.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('"'), QLatin1String("\\\""));
+        addLiteral(escaped, token, edgeRule);
+    }
 }
 
 void Anonymizer::addLiteral(const QString &real, const QString &token, const EdgeRule edgeRule)
@@ -348,7 +355,7 @@ bool Anonymizer::hasValidEdges(const QString &text, const qsizetype start, const
 
 std::vector<Anonymizer::IpMatch> Anonymizer::findIpMatches(const QString &text, const bool ipv6) const
 {
-    static const QRegularExpression ipv4Pattern(QStringLiteral(R"((?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]))"));
+    static const QRegularExpression ipv4Pattern(QStringLiteral(R"((?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\w|\.\d))"));
     // Broad IPv6 candidate; validated below so log timestamps like 12:34:56 are left alone.
     // Require non identifier boundaries so C++ scope operators like Foo::Bar are not matched.
     static const QRegularExpression ipv6Pattern(

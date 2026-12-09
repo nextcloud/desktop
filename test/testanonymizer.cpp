@@ -353,6 +353,24 @@ private Q_SLOTS:
         QCOMPARE(hexadecimalUser.anonymizeText(QStringLiteral("addr fe80::dead:beef user dead")), QStringLiteral("addr 127.0.0.1 user user1"));
     }
 
+    void testIpv4BeforeTrailingPunctuationIsScrubbed()
+    {
+        Anonymizer anonymizer;
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("connect to 192.168.1.5. done, 10.0.0.1, (10.0.0.2) 10.0.0.3:80")),
+                 QStringLiteral("connect to 127.0.0.1. done, 127.0.0.2, (127.0.0.3) 127.0.0.4:80"));
+        // Five numbers are a version string, not an address.
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("version 1.2.3.4.5")), QStringLiteral("version 1.2.3.4.5"));
+    }
+
+    void testSeedNameReplacesQDebugEscapedForm()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("My \"Doc\".txt"), false);
+        anonymizer.seedName(QStringLiteral("a\\b.txt"), false);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"My \\\"Doc\\\".txt\" \"a\\\\b.txt\"")), QStringLiteral("\"file_1.txt\" \"file_2.txt\""));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("My \"Doc\".txt a\\b.txt")), QStringLiteral("file_1.txt file_2.txt"));
+    }
+
     void testSeededServerAddressIsReplacedAsWhole()
     {
         Anonymizer anonymizer;
