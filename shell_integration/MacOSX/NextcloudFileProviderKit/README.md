@@ -65,12 +65,13 @@ Each scenario counts per pass:
 
 The counts are the same on every machine, so a claim that a change does less work is held to them.
 The tests time nothing.
+One more test checks how many sibling folders a working-set pass reads at once.
 
 #### What CI checks
 
 CI runs the target with every other test of this package.
 Each scenario checks that every pass did the same work and that each count equals the value in `EnumerationBenchmarks.swift`.
-A comment next to each expectation explains how its counts come about.
+A comment next to each expectation explains what makes up its counts.
 
 - If your change makes a count go up, CI fails. Change the expectation in the same pull request and explain why in its description.
 - If your change makes a count go down, CI fails too. Change the expectation to the new value, so the diff shows the counts before and after.

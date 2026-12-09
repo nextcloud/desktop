@@ -44,7 +44,8 @@ struct EnumerationBenchmarks {
     func pagedContainerListing(warm: Bool) async throws {
         let counts = try await measureFlatFolderListing(warm: warm, paged: true)
 
-        // 1200 files at 500 per page: 3 pages, each one request and one batch.
+        // 1200 files at 500 per page: 3 pages, each one request and one batch. Commits: each page, the reported marks of each page, the folder's scanned state, and one transaction which changes nothing.
+        // Cold: 1201 inserts, the folder's among them, 1200 reported marks and 2 updates of the folder. Warm: per file its syncTime stamp, the revision bump this triggers and two reported marks, and the folder's updates.
         #expect(counts == (warm
                 ? BenchmarkCounts(requests: 3, commits: 8, rowChanges: 4803, reported: 1200, batches: 3)
                 : BenchmarkCounts(requests: 3, commits: 8, rowChanges: 2403, reported: 1200, batches: 3)))
@@ -166,7 +167,7 @@ struct EnumerationBenchmarks {
             }
         )
 
-        // The root listing shows nothing changed below it. Commits: 1 listing and 5 for the change-delivery session, which also changes the 3 rows.
+        // The root listing shows nothing changed below it. Commits: 1 listing, which changes nothing, and 5 for the change-delivery session. Rows: the session's.
         #expect(counts == BenchmarkCounts(requests: 1, commits: 6, rowChanges: 3, reported: 0, batches: 1))
     }
 
@@ -197,7 +198,7 @@ struct EnumerationBenchmarks {
         )
 
         // The changed etags lead from the root through 3 folders to the file, which is reported along with those 3 folders.
-        // Commits: 4 listings, 5 for the change-delivery session, 1 for the scanned states.
+        // Commits: 4 listings, 5 for the change-delivery session, 1 for the scanned states. Rows: the 5 changed rows, the scanned states, the session and the items it delivers.
         #expect(counts == BenchmarkCounts(requests: 4, commits: 10, rowChanges: 24, reported: 4, batches: 1))
     }
 

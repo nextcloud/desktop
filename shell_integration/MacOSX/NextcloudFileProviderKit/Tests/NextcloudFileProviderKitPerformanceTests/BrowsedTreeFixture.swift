@@ -11,7 +11,7 @@ import TestInterface
 ///
 /// A browsed account: a server tree three folder levels deep, and a database which knows it the way the extension would after the user browsed it.
 ///
-/// Every folder was listed, so it is a visited directory. The first file of one bottom folder in ten was downloaded, and so was one file in each of a few folders that were never listed. About a fifth of the rows are materialised, so a working-set scan has real decisions to make. The system already holds every row, so none is a pending change.
+/// Every folder was listed, so it is a visited directory. The first file of one bottom folder in ten was downloaded, and so was one file in each of a few folders that were never listed. About a quarter of the rows, the listed folders and the downloaded files, are materialised, so a working-set scan has real decisions to make. The system already holds every row, so none is a pending change.
 ///
 /// The shape and its names are deterministic, so every run and every revision works on the same data.
 ///
@@ -24,6 +24,9 @@ final class BrowsedTreeFixture {
 
     static let filesPerFolder = 5
     static let downloadedFolderStride = 10
+
+    /// A listing budget no pass comes near, so a slow machine cannot end a pass early and change its counts.
+    static let scanLimits = WorkingSetScanLimits(listingBudget: .seconds(3600), resumeDelay: .zero)
 
     let account: Account
     let remoteInterface: MockRemoteInterface
@@ -204,6 +207,7 @@ final class BrowsedTreeFixture {
             account: account,
             remoteInterface: remoteInterface,
             dbManager: database.manager,
+            scanLimits: Self.scanLimits,
             log: FileProviderLogMock()
         )
     }
