@@ -114,6 +114,11 @@ public extension Item {
         // view, so set `visitedDirectory` to keep future change scans covering it
         // (nextcloud/desktop#9688, #10681).
         directory.visitedDirectory = true
+
+        guard let directory = dbManager.resolvingItemIdentifier(of: directory) else {
+            return (nil, NSFileProviderError(.cannotSynchronize))
+        }
+
         dbManager.addItemMetadata(directory)
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: directory.contentType)
@@ -289,7 +294,9 @@ public extension Item {
             userId: account.id
         )
 
-        guard dbManager.saveCreatedFile(newMetadata, attempt: createAttempt) else {
+        guard let newMetadata = dbManager.resolvingItemIdentifier(of: newMetadata),
+              dbManager.saveCreatedFile(newMetadata, attempt: createAttempt)
+        else {
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
 

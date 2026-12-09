@@ -24,6 +24,7 @@ public struct FileProviderDomainDefaults {
         case debugLoggingEnabled
         case blockSync
         case latestSeenDatabaseVersion
+        case itemIdentifierScheme
     }
 
     ///
@@ -91,6 +92,23 @@ public struct FileProviderDomainDefaults {
                 internalConfig[ConfigKey.latestSeenDatabaseVersion.rawValue] = newValue
             } else {
                 internalConfig.removeValue(forKey: ConfigKey.latestSeenDatabaseVersion.rawValue)
+            }
+        }
+    }
+
+    ///
+    /// How this domain identifies its items to the system, recorded when its metadata database is first opened and never changed afterwards.
+    ///
+    public var itemIdentifierScheme: ItemIdentifierScheme? {
+        get {
+            (internalConfig[ConfigKey.itemIdentifierScheme.rawValue] as? String).flatMap(ItemIdentifierScheme.init(rawValue:))
+        }
+
+        set {
+            if let newValue {
+                internalConfig[ConfigKey.itemIdentifierScheme.rawValue] = newValue.rawValue
+            } else {
+                internalConfig.removeValue(forKey: ConfigKey.itemIdentifierScheme.rawValue)
             }
         }
     }

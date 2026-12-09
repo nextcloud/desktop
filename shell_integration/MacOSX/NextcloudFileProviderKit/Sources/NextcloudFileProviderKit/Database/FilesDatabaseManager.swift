@@ -19,7 +19,7 @@ public final class FilesDatabaseManager: Sendable {
         hasPendingUploads: Bool,
         withheldIncomingOcIds: Set<String>,
         discardedOriginalIds: Set<String>,
-        localCopyIdsByServerId: [String: String],
+        localCopyIdsByServerId: [String: (ocId: String, itemIdentifier: String)],
         conflictCopies: [SendableItemMetadata]
     )
 
@@ -106,6 +106,9 @@ public final class FilesDatabaseManager: Sendable {
     /// Random identity of the open database file, minted on its first open. It is part of every sync anchor, so the anchors of a replaced file expire.
     let storeIdentity: String
 
+    /// How this domain identifies its items to the system.
+    public let identifierScheme: ItemIdentifierScheme
+
     /// Location of the database file, `nil` when the database lives in memory.
     let databaseURL: URL?
 
@@ -129,10 +132,11 @@ public final class FilesDatabaseManager: Sendable {
     ///     - fileProviderDomainIdentifier: The domain whose data this database holds; also names the file.
     ///     - log: The log to write to.
     ///     - defaults: Where the domain's settings, including the last seen store version, are kept.
+    ///     - identifierSchemeForNewDomain: How to identify items when the domain has no history: no recorded scheme, no database or Realm files and no recorded versions.
     ///
     /// - Throws: ``OpenError`` when no usable database can be opened. The caller must not set the domain up with a substitute, because nothing written to one would survive, and the next attempt may well succeed.
     ///
-    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard) throws {
+    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard, identifierSchemeForNewDomain: ItemIdentifierScheme = .ocId) throws {
         self.account = account
         logger = FileProviderLogger(category: "FilesDatabaseManager", log: log)
 
@@ -149,6 +153,18 @@ public final class FilesDatabaseManager: Sendable {
         databaseURL = databaseLocation
 
         var domainDefaults = FileProviderDomainDefaults(identifier: fileProviderDomainIdentifier, log: log, defaults: defaults)
+
+        // Decided before anything below can remove the files which show the domain existed before.
+        var recordedScheme = domainDefaults.itemIdentifierScheme
+        let domainHasHistory = domainDefaults.latestSeenDatabaseVersion != nil
+            || domainDefaults.lastSeenExtensionVersion != nil
+            || Self.hasStoreFiles(in: databaseDirectory, named: fileProviderDomainIdentifier.rawValue)
+
+        if recordedScheme == nil, !domainHasHistory {
+            recordedScheme = identifierSchemeForNewDomain
+            domainDefaults.itemIdentifierScheme = identifierSchemeForNewDomain
+        }
+
         let seenVersion = max(domainDefaults.latestSeenDatabaseVersion ?? 0, StoreVersionGuard.recordedVersion(at: databaseLocation) ?? 0)
 
         switch StoreVersionGuard.decide(seen: seenVersion) {
@@ -170,14 +186,34 @@ public final class FilesDatabaseManager: Sendable {
             throw OpenError.importFailed(realmLocation)
         }
 
-        (writer, storeIdentity) = try Self.openDatabase(at: databaseLocation, label: fileProviderDomainIdentifier.rawValue, logger: logger)
-        logger.info("Opened metadata database.", [.url: databaseLocation.path])
+        let (openedWriter, openedStoreIdentity) = try Self.openDatabase(at: databaseLocation, label: fileProviderDomainIdentifier.rawValue, logger: logger)
+        (writer, storeIdentity) = (openedWriter, openedStoreIdentity)
+
+        if let recordedScheme {
+            identifierScheme = recordedScheme
+        } else {
+            // A domain from before the scheme was recorded. Rows identified otherwise than by their ocId show it mints its own identifiers.
+            let mintsIdentifiers = (try? openedWriter.read { db in
+                try !ItemMetadataRecord.filter(ItemMetadataRecord.Columns.itemIdentifier != ItemMetadataRecord.Columns.ocId).isEmpty(db)
+            }) ?? false
+            identifierScheme = mintsIdentifiers ? .uuid : .ocId
+            domainDefaults.itemIdentifierScheme = identifierScheme
+        }
+
+        logger.info("Opened metadata database.", [.url: databaseLocation.path, .name: "item identifiers: \(identifierScheme.rawValue)"])
         domainDefaults.latestSeenDatabaseVersion = StoreVersion.current
 
         repairPersistedLogicalAddresses()
     }
 
     // MARK: - Opening
+
+    /// Whether any file of the domain's metadata database, or of the Realm database before it, exists, including files set aside or left by an import.
+    private static func hasStoreFiles(in directory: URL, named name: String) -> Bool {
+        let prefix = name + "."
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return entries.contains { $0.hasPrefix(prefix) }
+    }
 
     static func configuration(label: String) -> Configuration {
         var configuration = Configuration()
@@ -1115,6 +1151,8 @@ public final class FilesDatabaseManager: Sendable {
         isCancelled: @Sendable @escaping () -> Bool = { false }
     ) throws -> (metadatas: [SendableItemMetadata], changes: ChangeSet) {
         try write(durability: .relaxed) { db in
+            let resolvedMetadatas = try resolvingItemIdentifiers(of: updatedMetadatas, in: db)
+
             if let confirmedFinderDirectory {
                 try checkLiveListingDirectory(
                     ocId: confirmedFinderDirectory.ocId,
@@ -1125,7 +1163,7 @@ public final class FilesDatabaseManager: Sendable {
             }
             if let storedAtListingStart {
                 let listedByOcId = Dictionary(
-                    updatedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
+                    resolvedMetadatas.filter { storedAtListingStart.paths[$0.ocId] != nil }.map { ($0.ocId, $0) },
                     uniquingKeysWith: { first, _ in first }
                 )
 
@@ -1158,7 +1196,7 @@ public final class FilesDatabaseManager: Sendable {
             // Folder fetches preserve deleted package members and publish the listed metadata after downloading.
             let fetchingDirectoryContents = preserveDeletedTarget && persistDeletions
             let plan = try planListingMerge(
-                updatedMetadatas,
+                resolvedMetadatas,
                 account: account,
                 serverUrl: serverUrl,
                 readStartedAt: readStartedAt,
@@ -1166,10 +1204,10 @@ public final class FilesDatabaseManager: Sendable {
                 presentsDownloadRenames: !persistDeletions,
                 in: db
             )
-            if fetchingDirectoryContents, updatedMetadatas.contains(where: { plan.localCopyIdsByServerId[$0.ocId] != nil }) {
+            if fetchingDirectoryContents, resolvedMetadatas.contains(where: { plan.localCopyIdsByServerId[$0.ocId] != nil }) {
                 throw NKError.staleRemoteRead
             }
-            let updatedMetadatas = updatedMetadatas
+            let updatedMetadatas = resolvedMetadatas
                 .filter { !plan.discardedOriginalIds.contains($0.ocId) }
                 .map { conflictCopyListingMetadata($0, localCopyIdsByServerId: plan.localCopyIdsByServerId) }
             let movingOcIds = plan.movingOcIds
@@ -1488,10 +1526,11 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// Keep the synthetic item visible until the receipt's bytes are verified.
-    private func conflictCopyListingMetadata(_ received: SendableItemMetadata, localCopyIdsByServerId: [String: String]) -> SendableItemMetadata {
-        guard !received.directory, let localCopyId = localCopyIdsByServerId[received.ocId] else { return received }
+    private func conflictCopyListingMetadata(_ received: SendableItemMetadata, localCopyIdsByServerId: [String: (ocId: String, itemIdentifier: String)]) -> SendableItemMetadata {
+        guard !received.directory, let localCopy = localCopyIdsByServerId[received.ocId] else { return received }
         var metadata = received
-        metadata.ocId = localCopyId
+        metadata.ocId = localCopy.ocId
+        metadata.itemIdentifier = localCopy.itemIdentifier
         return metadata
     }
 
@@ -1532,7 +1571,7 @@ public final class FilesDatabaseManager: Sendable {
         var existingById = try itemMetadatas(ocIds: listing.map(\.ocId), in: db)
         let serverIdsWithoutLiveRecords = Set(listing.lazy.filter { !$0.directory && existingById[$0.ocId]?.deleted != false }.map(\.ocId))
         let pendingCopiesByServerId = try pendingConflictCopiesByServerId(account: account, for: serverIdsWithoutLiveRecords, in: db)
-        let localCopyIdsByServerId = pendingCopiesByServerId.mapValues(\.ocId)
+        let localCopyIdsByServerId = pendingCopiesByServerId.mapValues { (ocId: $0.ocId, itemIdentifier: $0.itemIdentifier) }
         for copy in pendingCopiesByServerId.values {
             existingById[copy.ocId] = copy
         }
@@ -2078,6 +2117,7 @@ public final class FilesDatabaseManager: Sendable {
             do {
                 return try self.writeTransaction(in: db, durability: .full) { db in
                     guard !isCancelled() else { throw CancellationError() }
+                    let received = try self.resolvingItemIdentifiers(of: [received], in: db)[0]
 
                     if try self.localTransferOccupyingLocation(of: received, in: db) != nil {
                         throw NKError.staleRemoteRead
@@ -2256,6 +2296,9 @@ public final class FilesDatabaseManager: Sendable {
         do {
             let saved = try write(durability: .relaxed) { db in
                 guard !isCancelled() else { throw CancellationError() }
+                let resolved = try resolvingItemIdentifiers(of: (target.map { [$0] } ?? []) + children, in: db)
+                let target = target == nil ? nil : resolved.first
+                let children = Array(resolved.dropFirst(target == nil ? 0 : 1))
                 if let expectedDirectory {
                     let verifiedFirstTarget = target?.directory == true && target?.ocId == expectedDirectory.ocId
                     try checkLiveListingDirectory(
