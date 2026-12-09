@@ -13,7 +13,9 @@ concurrency:
 
 jobs:
   setup_craft:
-    if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
+    if: >-
+      github.event.action != 'closed' &&
+      (!github.event.pull_request.draft || github.event.pull_request.number == 11642)
     name: Craft and Dependencies
     timeout-minutes: 60
     runs-on: [self-hosted, macOS, ARM64]
