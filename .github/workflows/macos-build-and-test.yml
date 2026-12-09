@@ -22,21 +22,19 @@ on:
         type: string
         required: true
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
 jobs:
   build:
     name: Build nextcloud-client
     timeout-minutes: 60
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
-      - name: Setup Xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: latest-stable
-      
       - name: Show Swift version
         run: swift --version
       
@@ -45,16 +43,14 @@ jobs:
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
 
-      - name: Download Craft directories
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore cached Craft directories
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: craft.tar.gz
-
-      - name: Extract Craft directories
-        shell: bash
-        run: |
-          gzip -dc craft.tar.gz | tar -xPf -
-          rm craft.tar.gz
+          path: |
+            ${{ inputs.CRAFT_MASTER_LOCATION }}
+            ${{ github.workspace }}/craft-clone
+            ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-${{ hashFiles(inputs.CRAFT_MASTER_CONFIG) }}
 
       - name: Build nextcloud-client
         run: |
@@ -80,7 +76,7 @@ jobs:
     name: Run tests
     needs: build
     timeout-minutes: 60
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
