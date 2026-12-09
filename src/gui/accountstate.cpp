@@ -142,6 +142,7 @@ void AccountState::setState(State state)
             Q_EMIT isConnectedChanged();
         }
         if (_state == Connected) {
+            _signOutRequested = false;
             resetRetryCount();
         }
     }
@@ -192,8 +193,14 @@ bool AccountState::isSignedOut() const
     return _state == SignedOut;
 }
 
+bool AccountState::shouldForgetCredentials() const
+{
+    return _signOutRequested || isSignedOut();
+}
+
 void AccountState::signOutByUi()
 {
+    _signOutRequested = true;
     account()->credentials()->forgetSensitiveData();
     account()->clearCookieJar();
     setState(SignedOut);

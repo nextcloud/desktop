@@ -215,7 +215,7 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString fileProviderD
     }
 
     if (accountWithdrawnFromExtension(accountState->state())) {
-        unauthenticateFileProviderDomain(fileProviderDomainIdentifier, accountState->state() == AccountState::SignedOut);
+        unauthenticateFileProviderDomain(fileProviderDomainIdentifier, accountState->shouldForgetCredentials());
         return;
     }
 

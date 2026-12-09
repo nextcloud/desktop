@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QNetworkAccessManager>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
@@ -22,6 +23,7 @@
 #include "account.h"
 #include "accountmanager.h"
 #include "configfile.h"
+#include "cookiejar.h"
 #include "macOS/fileprovider.h"
 #include "macOS/fileproviderdomainmanager.h"
 #include "macOS/fileprovideritemmetadata.h"
@@ -1733,6 +1735,55 @@ private Q_SLOTS:
         QCOMPARE(extension.stopRequestCount, NSUInteger{1});
         QCOMPARE(extension.configurationRequestCount, NSUInteger{3});
         QVERIFY(extension.configureStopIdentifier == nil);
+    }
+
+    void withdrawingADisconnectedAccountForgetsPasswordOnExplicitLogout_data()
+    {
+        QTest::addColumn<bool>("alreadyConnectedToExtension");
+        QTest::addColumn<bool>("explicitLogout");
+        QTest::newRow("log out on existing XPC connection") << true << true;
+        QTest::newRow("discover extension after logout") << false << true;
+        QTest::newRow("request credentials on existing XPC connection") << true << false;
+        QTest::newRow("discover extension while asking for credentials") << false << false;
+    }
+
+    void withdrawingADisconnectedAccountForgetsPasswordOnExplicitLogout()
+    {
+        QFETCH(bool, alreadyConnectedToExtension);
+        QFETCH(bool, explicitLogout);
+        installDomainLookupMocks();
+        const auto accountState = addTestAccount(u"registered-domain"_s);
+        const auto makeNetworkAccessManager = [] {
+            const auto networkAccessManager = new QNetworkAccessManager;
+            networkAccessManager->setCookieJar(new OCC::CookieJar);
+            return networkAccessManager;
+        };
+        accountState->account()->setCredentials(new CredentialsStub(u"alice"_s, u"password"_s, makeNetworkAccessManager));
+        const auto manager = installRegisteredDomain();
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager);
+        if (alreadyConnectedToExtension) {
+            restartFileProvider();
+            OCC::Mac::FileProvider::instance()->configureXPC();
+        }
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+
+        QCOMPARE(accountState->state(), OCC::AccountState::Disconnected);
+        if (explicitLogout) {
+            accountState->signOutByUi();
+        } else {
+            accountState->handleInvalidCredentials();
+        }
+        QCOMPARE(accountState->state(), OCC::AccountState::AskingCredentials);
+        if (!alreadyConnectedToExtension) {
+            restartFileProvider();
+            OCC::Mac::FileProvider::instance()->configureXPC();
+        }
+
+        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
+        QCOMPARE(extension.forgetPasswordOnStop, explicitLogout ? YES : NO);
     }
 
     void withdrawalSupersedesAnInFlightAccountStop()

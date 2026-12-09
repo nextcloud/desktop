@@ -733,13 +733,14 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
         if (const auto xpc = fileProvider ? fileProvider->xpc() : nullptr) {
             const auto owner = QPointer(this);
             const auto watchedAccount = QPointer(accountState);
-            xpc->unauthenticateFileProviderDomain(accountState->account()->fileProviderDomainIdentifier(),
-                                                  state == AccountState::SignedOut,
-                                                  [owner, watchedAccount, trReason] {
-                                                      if (owner && watchedAccount && !watchedAccount->isConnected()) {
-                                                          owner->disconnectFileProviderDomainForAccount(watchedAccount, trReason);
-                                                      }
-                                                  });
+            xpc->unauthenticateFileProviderDomain(
+                accountState->account()->fileProviderDomainIdentifier(),
+                accountState->shouldForgetCredentials(),
+                [owner, watchedAccount, trReason] {
+                    if (owner && watchedAccount && !watchedAccount->isConnected()) {
+                        owner->disconnectFileProviderDomainForAccount(watchedAccount, trReason);
+                    }
+                });
         } else {
             disconnectFileProviderDomainForAccount(accountState, trReason);
         }

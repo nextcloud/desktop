@@ -97,6 +97,9 @@ public:
 
     bool isSignedOut() const;
 
+    /// Whether consumers should discard cached credentials while the account is unauthenticated.
+    bool shouldForgetCredentials() const;
+
     AccountAppList appList() const;
     AccountApp* findApp(const QString &appId) const;
 
@@ -221,6 +224,7 @@ private:
     ConnectionStatus _lastConnectionValidatorStatus = ConnectionStatus::Undefined;
     QStringList _connectionErrors;
     bool _waitingForNewCredentials = false;
+    bool _signOutRequested = false;
     QDateTime _timeOfLastETagCheck;
     QPointer<ConnectionValidator> _connectionValidator;
     bool _networkRetryPending = false;
