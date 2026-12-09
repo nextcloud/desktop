@@ -302,7 +302,9 @@ std::shared_ptr<StagedDebugArchive> collectCompleteDebugArchive(const QString &c
     return staged;
 }
 
-std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnonymizer, const QString &clientParameters, const QString &buildInfo)
+// The logger settings belong to the GUI thread, so the caller lists the log files and the worker only reads them.
+std::shared_ptr<StagedDebugArchive>
+stageDebugArchive(OCC::Anonymizer seededAnonymizer, const QList<LogFile> &logFiles, const QString &clientParameters, const QString &buildInfo)
 {
     auto staged = createStagedArchive();
     if (!staged->errorMessage.isEmpty()) {
@@ -324,7 +326,7 @@ std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnon
         skippedFiles.append(QStringLiteral("nextcloud.cfg"));
     }
 
-    for (const auto &logFile : debugArchiveLogFiles()) {
+    for (const auto &logFile : logFiles) {
         const auto &logInfo = logFile.fileInfo;
         if (isDebugArchiveOutput(logInfo)) {
             continue;
@@ -661,6 +663,7 @@ void AdvancedSettings::slotCreateDebugArchive()
                     messageLines.append(tr("The lookup file could not be written, so anonymized names cannot be matched to real ones."));
                 }
                 messageLines.append(tr("Names of files that are not in the sync journal yet may still appear in the logs."));
+                messageLines.append(tr("Redact information deemed sensitive before sharing!"));
             } else {
                 //: %1 is the full path of the debug archive.
                 messageLines.append(tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
@@ -688,6 +691,7 @@ void AdvancedSettings::slotCreateDebugArchive()
     // Accounts and folders belong to the GUI thread, so seed them here and hand the result to the worker.
     OCC::Anonymizer anonymizer;
     seedAnonymizer(anonymizer);
+    const auto logFiles = debugArchiveLogFiles();
 
     _ui->debugArchiveButton->setEnabled(false);
 
@@ -703,7 +707,7 @@ void AdvancedSettings::slotCreateDebugArchive()
     connect(journalNameCollector,
             &OCC::JournalNameCollector::finished,
             this,
-            [this, watcher, journalNameCollector, clientParameters, buildInfo, anonymizer = std::move(anonymizer)]() mutable {
+            [this, watcher, journalNameCollector, logFiles, clientParameters, buildInfo, anonymizer = std::move(anonymizer)]() mutable {
                 if (!journalNameCollector->isComplete()) {
                     // Without every file name an anonymized archive could still show real names.
                     qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
@@ -717,9 +721,9 @@ void AdvancedSettings::slotCreateDebugArchive()
                     return;
                 }
                 watcher->setFuture(QtConcurrent::run(
-                    [clientParameters, buildInfo, anonymizer = std::move(anonymizer), journalNames = journalNameCollector->names()]() mutable {
+                    [logFiles, clientParameters, buildInfo, anonymizer = std::move(anonymizer), journalNames = journalNameCollector->names()]() mutable {
                         OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
-                        return stageDebugArchive(std::move(anonymizer), clientParameters, buildInfo);
+                        return stageDebugArchive(std::move(anonymizer), logFiles, clientParameters, buildInfo);
                     }));
                 journalNameCollector->deleteLater();
             });
