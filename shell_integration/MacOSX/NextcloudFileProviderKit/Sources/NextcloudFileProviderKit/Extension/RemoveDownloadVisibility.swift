@@ -31,14 +31,26 @@ func refreshRemoveDownloadVisibility(
     domain: NSFileProviderDomainIdentifier,
     manager: NSFileProviderManager,
     dbManager: FilesDatabaseManager,
-    logger: FileProviderLogger
+    logger: FileProviderLogger,
+    accountSession: AccountSyncSession? = nil
 ) {
     guard !ocIds.isEmpty else { return }
 
-    AncestorRefreshCoalescer.shared(for: domain).enqueue(
+    let coalescer = accountSession?.ancestorRefreshCoalescer ?? .shared(for: domain)
+    coalescer.enqueue(
         ocIds: ocIds,
-        ancestors: { dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: $0) },
-        nudge: { try await manager.requestModification(of: [.lastUsedDate], forItemWithIdentifier: $0) },
+        ancestors: {
+            let operation = accountSession?.begin()
+            guard accountSession == nil || operation != nil else { return [] }
+            defer { operation?.finish() }
+            return dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: $0)
+        },
+        nudge: {
+            let operation = accountSession?.begin()
+            guard accountSession == nil || operation != nil else { return }
+            defer { operation?.finish() }
+            try await manager.requestModification(of: [.lastUsedDate], forItemWithIdentifier: $0)
+        },
         log: logger.log
     )
 }

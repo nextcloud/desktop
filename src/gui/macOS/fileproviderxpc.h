@@ -8,8 +8,11 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QSet>
+#include <QStringList>
 #include <QTimer>
 
+#include <functional>
 #include <optional>
 
 #include "accountstate.h"
@@ -39,13 +42,12 @@ public:
 public Q_SLOTS:
     void connectToFileProviderDomains();
     void authenticateFileProviderDomains();
-    void authenticateFileProviderDomain(const QString &fileProviderDomainIdentifier) const;
-    void unauthenticateFileProviderDomain(const QString &fileProviderDomainIdentifier) const;
+    void authenticateFileProviderDomain(QString fileProviderDomainIdentifier);
+    void unauthenticateFileProviderDomain(QString fileProviderDomainIdentifier, bool forgetPassword, std::function<void()> onOffline = {});
 
     void setIgnoreList() const;
 
 private Q_SLOTS:
-    void slotAccountStateChanged(AccountState::State state) const;
     //! Reconnect and authenticate every domain whose extension stopped answering, as after a restart of fileproviderd.
     void checkFileProviderDomains();
 
@@ -59,6 +61,13 @@ private:
     //! Replace the connection to a domain's extension and send it the account and the ignore list again.
     //! Returns whether the extension answered on the new connection.
     bool reconnectFileProviderDomain(const QString &fileProviderDomainIdentifier);
+    quint64 beginAccountSessionRequest(const QString &domainIdentifier, const std::function<void()> &onTimeout = {});
+    void configureAccountSession(QString domainIdentifier, const QString &stopIdentifier = {});
+
+    QHash<QString, quint64> _accountSessionRequests;
+    QHash<QString, QStringList> _activeAccountBindings;
+    QSet<QString> _accountSetupRetries;
+    quint64 _nextAccountSessionRequest = 0;
 
     //! keys are File Provider domain identifiers
     FileProviderXPCUtils::ClientCommunicationConnections _clientCommConnections;

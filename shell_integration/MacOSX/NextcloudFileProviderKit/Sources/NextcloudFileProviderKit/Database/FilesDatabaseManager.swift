@@ -132,7 +132,7 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// - Throws: ``OpenError`` when no usable database can be opened. The caller must not set the domain up with a substitute, because nothing written to one would survive, and the next attempt may well succeed.
     ///
-    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard) throws {
+    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard, allowDAVRebind: Bool = true, saveCredentials: ((() throws -> String) throws -> String)? = nil) throws {
         self.account = account
         logger = FileProviderLogger(category: "FilesDatabaseManager", log: log)
 
@@ -172,7 +172,9 @@ public final class FilesDatabaseManager: Sendable {
             at: databaseLocation,
             label: fileProviderDomainIdentifier.rawValue,
             account: account,
-            logger: logger
+            logger: logger,
+            allowDAVRebind: allowDAVRebind,
+            saveCredentials: saveCredentials
         )
         logger.info("Opened metadata database.", [.url: databaseLocation.path])
         domainDefaults.latestSeenDatabaseVersion = StoreVersion.current
@@ -194,11 +196,12 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// A file SQLite reports as corrupt is set aside and replaced. Any other failure, such as a busy or full disk, keeps the file untouched and is thrown, so the next start can try again.
     ///
-    private static func openDatabase(at url: URL, label: String, account: Account, logger: FileProviderLogger) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+    private static func openDatabase(at url: URL, label: String, account: Account, logger: FileProviderLogger, allowDAVRebind: Bool, saveCredentials: ((() throws -> String) throws -> String)?) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         do {
-            return try openPool(at: url, label: label, account: account)
+            return try openPool(at: url, label: label, account: account, allowDAVRebind: allowDAVRebind, saveCredentials: saveCredentials)
         } catch {
             guard isCorruptionError(error) else {
+                if (error as NSError).domain == NSError(.credentialStorageUnavailable).domain { throw error }
                 logger.fault("Could not open the metadata database.", [.url: url.path, .error: error])
                 throw OpenError.openFailed(url, underlying: error)
             }
@@ -209,7 +212,7 @@ public final class FilesDatabaseManager: Sendable {
         setAsideUnreadableDatabase(at: url, logger: logger)
 
         do {
-            return try openPool(at: url, label: label, account: account)
+            return try openPool(at: url, label: label, account: account, allowDAVRebind: allowDAVRebind, saveCredentials: saveCredentials)
         } catch {
             logger.fault("Could not open a fresh metadata database.", [.url: url.path, .error: error])
             throw OpenError.openFailed(url, underlying: error)
@@ -224,13 +227,16 @@ public final class FilesDatabaseManager: Sendable {
         return [ResultCode.SQLITE_CORRUPT, .SQLITE_NOTADB].contains(databaseError.resultCode.primaryResultCode)
     }
 
-    private static func openPool(at url: URL, label: String, account: Account) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+    private static func openPool(at url: URL, label: String, account: Account, allowDAVRebind: Bool, saveCredentials: ((() throws -> String) throws -> String)?) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         let pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
         try DatabaseSchema.migrator.migrate(pool)
-        let storeIdentity = try pool.write { db in
-            try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
-            return try StoreIdentityRecord.bind(to: account, in: db)
+        let bind = {
+            try pool.write { db in
+                try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
+                return try StoreIdentityRecord.bind(to: account, in: db, allowDAVRebind: allowDAVRebind)
+            }
         }
+        let storeIdentity = if let saveCredentials { try saveCredentials(bind) } else { try bind() }
         return (pool, storeIdentity)
     }
 

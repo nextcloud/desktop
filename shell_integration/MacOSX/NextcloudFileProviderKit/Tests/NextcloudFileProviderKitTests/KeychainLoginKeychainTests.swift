@@ -129,7 +129,8 @@ final class KeychainLoginKeychainTests: Sendable {
         try plantDecoy()
         let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
         let ext = FileProviderExtension(domain: domain)
-        ext.ncAccount = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "x")
+        let current = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "x")
+        ext.syncSession = try AccountSyncSession(account: current, dbManager: FilesDatabaseManager(account: current, databaseDirectory: FileManager.default.temporaryDirectory, fileProviderDomainIdentifier: domain.identifier, log: ext.log))
         #expect(ext.keychain.savePassword("x", for: account))
 
         ext.removeAccountConfig()
@@ -139,47 +140,17 @@ final class KeychainLoginKeychainTests: Sendable {
         #expect(LoginKeychainFixture.password(service: decoyService, account: account) == "decoy-secret")
     }
 
-    @Test(arguments: [false, true])
-    func removalSupersedesSetupsStartedBeforeIt(signOut: Bool) {
-        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
-        let ext = FileProviderExtension(domain: domain)
-        let setupAccount = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "x")
-        let staleGeneration = ext.setupGeneration
-
-        if signOut {
-            ext.removeAccountConfig()
-        } else {
-            ext.deletePassword(completionHandler: nil)
+    @Test func failedDatabaseBindingRestoresThePassword() throws {
+        let keychain = makeKeychain(service: service)
+        try #require(keychain.savePassword("original", for: account))
+        #expect(throws: CocoaError(.fileWriteUnknown)) {
+            try keychain.withSavedPassword(for: account, saving: {
+                keychain.savePassword("replacement", for: account)
+            }) {
+                throw CocoaError(.fileWriteUnknown)
+            }
         }
-
-        // A setup queued or authenticating before the removal neither stores nor publishes its account.
-        let staleError = ext.publishAccount(setupAccount, generation: staleGeneration, userAgent: "FileProvider-test")
-        #expect(staleError == .missingAccountInformation)
-        #expect(LoginKeychainFixture.count(service: service) == 0)
-        #expect(ext.ncAccount == nil)
-
-        // A setup started afterwards works as usual.
-        #expect(ext.publishAccount(setupAccount, generation: ext.setupGeneration, userAgent: "FileProvider-test") == nil)
-        #expect(LoginKeychainFixture.password(service: service, account: account) == "x")
-        #expect(ext.ncAccount == setupAccount)
-    }
-
-    @Test func failedKeychainWritePreservesThePublishedAccount() throws {
-        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
-        let ext = FileProviderExtension(domain: domain)
-        defer { UserDefaults.standard.removeObject(forKey: service) }
-        let original = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "x")
-        try #require(ext.publishAccount(original, generation: ext.setupGeneration, userAgent: "FileProvider-test") == nil)
-
-        let replacement = Account(user: renamedAccount, id: renamedAccount, serverUrl: "https://new.mock.nc.com", password: "")
-        let error = ext.publishAccount(replacement, generation: ext.setupGeneration, userAgent: "FileProvider-test")
-
-        #expect(error == .credentialStorageUnavailable)
-        #expect(ext.ncAccount == original)
-        #expect(ext.config.serverUrl == original.serverUrl)
-        #expect(ext.config.user == original.username)
-        #expect(ext.config.userId == original.id)
-        #expect(ext.keychain.getPassword(for: account) == original.password)
+        #expect(keychain.getPassword(for: account) == "original")
     }
 
     @Test func deletePasswordRequestRepliesAfterDeletion() throws {

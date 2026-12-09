@@ -448,13 +448,15 @@ extension NextcloudKit: RemoteInterface {
     func tryAuthenticationAttempt(
         account: Account,
         sessionKey: String,
-        options: NKRequestOptions = .init()
+        options: NKRequestOptions = .init(),
+        taskHandler: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> AuthenticationAttemptResultState {
         let (_, files, response, error) = await readFileOrFolderAsync(
             serverUrlFileName: account.davFilesUrl + "/",
             depth: EnumerateDepth.target.rawValue,
             account: sessionKey,
-            options: options
+            options: options,
+            taskHandler: taskHandler
         )
 
         guard error == .success else {

@@ -105,6 +105,41 @@ struct NetworkOperationCancellationTests {
     }
 
     @Test
+    func drainingResumesAnUploadAndPreventsFurtherPausing() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let host = UUID().uuidString.lowercased() + ".example.invalid"
+        MockHTTPURLProtocol.setHandlers(forHost: host, start: { _ in }, stop: { _ in })
+        defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
+        let session = Session(configuration: configuration, startRequestsImmediately: false)
+        let request = session.upload(Data(), to: "https://" + host + "/file")
+        let lateRequest = session.upload(Data(), to: "https://" + host + "/late")
+        defer {
+            request.cancel()
+            lateRequest.cancel()
+        }
+
+        let progress = Progress()
+        await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { cancellation in
+            cancellation.register(request: request)
+            let pause = progress.pausingHandler
+            #expect(pause != nil)
+            pause?()
+            #expect(request.isSuspended)
+
+            cancellation.prepareForDrain()
+            #expect(request.isResumed)
+            pause?()
+            #expect(request.isResumed)
+
+            cancellation.register(request: lateRequest)
+            #expect(progress.pausingHandler == nil)
+            #expect(!lateRequest.isSuspended)
+            #expect(!lateRequest.isCancelled)
+        }
+    }
+
+    @Test
     func requestRegisteredAfterCancellationIsCancelled() async throws {
         let (cancelledRequests, continuation) = AsyncStream<ObjectIdentifier>.makeStream()
         defer { continuation.finish() }

@@ -20,6 +20,23 @@
  */
 - (void)hasDirtyUserDataWithCompletionHandler:(void(^)(BOOL hasDirtyUserData))completionHandler;
 
+/**
+ * @brief Take the account offline and return a restart identifier once its previous operations have stopped.
+ */
+- (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(NSString *_Nullable stopIdentifier))completionHandler;
+
+/**
+ * @brief Validate and publish an account, replying with nil on success.
+ * The restart identifier is required after a stop and can be nil when refreshing credentials for a live account.
+ */
+- (void)configureAccountWithUser:(NSString *)user
+                          userId:(NSString *)userId
+                       serverUrl:(NSString *)serverUrl
+                        password:(NSString *)password
+                       userAgent:(NSString *)userAgent
+                       afterStop:(NSString *_Nullable)stopIdentifier
+               completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+
 - (void)configureAccountWithUser:(NSString *)user
                           userId:(NSString *)userId
                        serverUrl:(NSString *)serverUrl
@@ -29,7 +46,7 @@
 /**
  * @brief Clear the in-memory account and delete the stored password.
  *
- * The main app sends this when the account is signed out, needs credentials again, is redirected or must accept the terms of service.
+ * Retained for compatibility with versions of the main app which do not acknowledge account stops.
  */
 - (void)removeAccountConfig;
 

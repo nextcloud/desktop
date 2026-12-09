@@ -63,9 +63,14 @@ extension Enumerator {
                 return
             }
 
+            guard !Self.enumerationStopped else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+                return
+            }
+
             let (_, capabilities, _, error) = await remoteInterface.currentCapabilities(account: account)
 
-            guard let capabilities, error == .success else {
+            guard !Self.enumerationStopped, let capabilities, error == .success else {
                 logger.error("Could not acquire capabilities, cannot check trash.", [.error: error])
                 observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
                 return
@@ -99,6 +104,11 @@ extension Enumerator {
                 return
             }
 
+            guard !Self.enumerationStopped else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+                return
+            }
+
             // Continuation of an in-progress drain: serve the next buffered batch without re-listing the
             // remote trash (re-deriving after per-batch soft-deletes would re-report the wrong subset).
             let isPrimed = readDeliveryState(reportingTo: observer) {
@@ -118,7 +128,7 @@ extension Enumerator {
 
             let (_, capabilities, _, error) = await remoteInterface.currentCapabilities(account: account)
 
-            guard let capabilities, error == .success else {
+            guard !Self.enumerationStopped, let capabilities, error == .success else {
                 logger.error("Could not acquire capabilities, cannot check trash.", [.error: error])
                 observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
                 return
@@ -135,6 +145,7 @@ extension Enumerator {
 
             let domain = domain
             let enumeratedItemIdentifier = enumeratedItemIdentifier
+            let reads = Self.accountEnumeration?.reads
 
             let (_, trashedItems, _, trashReadError) = await remoteInterface.listingTrashAsync(
                 filename: nil,
@@ -142,6 +153,7 @@ extension Enumerator {
                 account: account.ncKitAccount,
                 options: .init(),
                 taskHandler: { task in
+                    reads?.register(task)
                     if let domain {
                         NSFileProviderManager(for: domain)?.register(
                             task,

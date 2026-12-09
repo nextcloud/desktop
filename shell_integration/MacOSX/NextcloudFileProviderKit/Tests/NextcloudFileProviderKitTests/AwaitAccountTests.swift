@@ -16,9 +16,14 @@ struct AwaitAccountTests {
         user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd"
     )
 
+    private func publishTestSession(in provider: FileProviderExtension) throws {
+        let db = try FilesDatabaseManager(account: Self.account, databaseDirectory: FileManager.default.temporaryDirectory, fileProviderDomainIdentifier: provider.domain.identifier, log: provider.log)
+        provider.syncSession = AccountSyncSession(account: Self.account, dbManager: db)
+    }
+
     private func makeExtension() -> FileProviderExtension {
         let domain = NSFileProviderDomain(
-            identifier: NSFileProviderDomainIdentifier("test-domain-await-account"),
+            identifier: NSFileProviderDomainIdentifier(UUID().uuidString),
             displayName: "Test"
         )
         return FileProviderExtension(domain: domain)
@@ -87,7 +92,7 @@ struct AwaitAccountTests {
     ///
     @Test func returnsImmediatelyWhenAccountIsAlreadySetUp() async throws {
         let ext = makeExtension()
-        ext.ncAccount = Self.account
+        try publishTestSession(in: ext)
 
         let account = try await ext.awaitAccount(timeoutNanoseconds: 0)
 
@@ -104,7 +109,7 @@ struct AwaitAccountTests {
         async let awaited = ext.awaitAccount(timeoutNanoseconds: 10_000_000_000)
 
         try await Task.sleep(for: .milliseconds(200))
-        ext.ncAccount = Self.account
+        try publishTestSession(in: ext)
         ext.signalAccountReady()
 
         let account = try await awaited
@@ -139,7 +144,7 @@ struct AwaitAccountTests {
         async let third = ext.awaitAccount(timeoutNanoseconds: 10_000_000_000)
 
         try await Task.sleep(for: .milliseconds(200))
-        ext.ncAccount = Self.account
+        try publishTestSession(in: ext)
         ext.signalAccountReady()
 
         let results = try await [first, second, third]

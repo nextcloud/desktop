@@ -35,9 +35,31 @@ extension FileProviderExtension: ClientCommunicationProtocol {
         setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password, userAgent: userAgent)
     }
 
+    public func stopAccountSessionForgettingPassword(_ forgettingPassword: Bool, completionHandler: (@Sendable (String?) -> Void)?) {
+        stopSyncSession(forgettingPassword: forgettingPassword, completionHandler: completionHandler)
+    }
+
+    public func configureAccount(
+        withUser user: String?,
+        userId: String?,
+        serverUrl: String?,
+        password: String?,
+        userAgent: String?,
+        afterStop stopIdentifier: String?,
+        completionHandler: (@Sendable (Error?) -> Void)?
+    ) {
+        guard let user, let userId, let serverUrl, let password, let userAgent else {
+            completionHandler?(NSError(.missingAccountInformation))
+            return
+        }
+        setupDomainAccount(
+            user: user, userId: userId, serverUrl: serverUrl, password: password, userAgent: userAgent,
+            afterStop: stopIdentifier, completionHandler: { completionHandler?($0) }
+        )
+    }
+
     public func removeAccountConfig() {
         logger.info("Received request to remove account data.")
-        dbManager = nil
         removeAccount()
     }
 
@@ -58,6 +80,12 @@ extension FileProviderExtension: ClientCommunicationProtocol {
             return
         }
 
+        guard let session = currentSession(), let operation = session.begin() else {
+            completionHandler(true)
+            return
+        }
+        defer { operation.finish() }
+
         guard fileIds.isEmpty == false else {
             logger.info("Received file change notification without file IDs. Signalling enumerator.")
             notifyChange()
@@ -65,16 +93,9 @@ extension FileProviderExtension: ClientCommunicationProtocol {
             return
         }
 
-        guard let dbManager else {
-            logger.info("Received file ID changes before database setup. Signalling enumerator.")
-            notifyChange()
-            completionHandler(true)
-            return
-        }
-
         let changedFileIds = Set(fileIds.map(\.stringValue))
 
-        guard dbManager.containsAnyItemMetadata(fileIds: changedFileIds) else {
+        guard session.dbManager.containsAnyItemMetadata(fileIds: changedFileIds) else {
             logger.debug("Ignoring file ID changes because no locally known metadata matched.")
             completionHandler(true)
             return

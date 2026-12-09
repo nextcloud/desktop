@@ -7,7 +7,7 @@ import Foundation
 ///
 /// The custom `NSFileProviderEnumerationObserver` implementation to process materialized items enumerated by the system.
 ///
-public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumerationObserver {
+public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumerationObserver, @unchecked Sendable {
     let logger: FileProviderLogger
     public let account: Account
     let dbManager: FilesDatabaseManager
@@ -21,6 +21,7 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
     private let enumerationLock = NSLock()
     private var enumerator: (any NSFileProviderEnumerator)?
     private var finished = false
+    private var operation: AccountSyncSession.Operation?
 
     public required init(account: Account, dbManager: FilesDatabaseManager, log: any FileProviderLogging, completionHandler: @escaping (_ materialized: Set<NSFileProviderItemIdentifier>, _ evicted: Set<NSFileProviderItemIdentifier>) -> Void) {
         self.account = account
@@ -32,11 +33,21 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
 
     /// Lists every page from the system's materialized-item enumerator, then completes once.
     public func enumerateItems(using enumerator: any NSFileProviderEnumerator) {
-        let canStart = enumerationLock.withLock {
-            guard !finished, self.enumerator == nil else { return false }
+        enumerateItems(using: enumerator, accountSession: nil)
+    }
+
+    func enumerateItems(using enumerator: any NSFileProviderEnumerator, accountSession: AccountSyncSession?) {
+        let (canStart, refused) = enumerationLock.withLock {
+            guard !finished, self.enumerator == nil else { return (false, false) }
+            let operation = accountSession?.begin(cancellation: { [weak self] in
+                self?.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+            })
+            guard accountSession == nil || operation != nil else { return (false, true) }
+            self.operation = operation
             self.enumerator = enumerator
-            return true
+            return (true, false)
         }
+        if refused { finishEnumeratingWithError(NSFileProviderError(.serverUnreachable)) }
         guard canStart else { return }
         enumerator.enumerateItems(for: self, startingAt: NSFileProviderPage(Data()))
     }
@@ -55,30 +66,34 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
             activeEnumerator?.enumerateItems(for: self, startingAt: nextPage)
             return
         }
-        guard let identifiers = completeEnumeration() else { return }
+        guard let (identifiers, operation) = completeEnumeration() else { return }
+        defer { operation?.finish() }
         logger.debug("Handling enumerated materialized items.")
         handleEnumeratedItems(identifiers, account: account, dbManager: dbManager, completionHandler: completionHandler)
     }
 
     public func finishEnumeratingWithError(_ error: Error) {
-        guard completeEnumeration() != nil else { return }
+        guard let (_, operation) = completeEnumeration() else { return }
+        defer { operation?.finish() }
         logger.error("Finishing enumeration with error.", [.error: error])
         // An incomplete enumeration is not evidence that missing items were evicted.
         // Do not reconcile against a partial snapshot on failure.
         completionHandler([], [])
     }
 
-    private func completeEnumeration() -> Set<NSFileProviderItemIdentifier>? {
-        let result = enumerationLock.withLock { () -> (Set<NSFileProviderItemIdentifier>, (any NSFileProviderEnumerator)?)? in
+    private func completeEnumeration() -> (Set<NSFileProviderItemIdentifier>, AccountSyncSession.Operation?)? {
+        let result = enumerationLock.withLock { () -> (Set<NSFileProviderItemIdentifier>, (any NSFileProviderEnumerator)?, AccountSyncSession.Operation?)? in
             guard !finished else { return nil }
             finished = true
-            let result = (enumeratedItems, enumerator)
+            let result = (enumeratedItems, enumerator, operation)
             enumeratedItems.removeAll()
             enumerator = nil
+            operation = nil
             return result
         }
-        result?.1?.invalidate()
-        return result?.0
+        guard let (identifiers, enumerator, operation) = result else { return nil }
+        enumerator?.invalidate()
+        return (identifiers, operation)
     }
 
     func handleEnumeratedItems(_ identifiers: Set<NSFileProviderItemIdentifier>, account: Account, dbManager: FilesDatabaseManager, completionHandler: @escaping (_ materialized: Set<NSFileProviderItemIdentifier>, _ evicted: Set<NSFileProviderItemIdentifier>) -> Void) {
