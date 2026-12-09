@@ -4041,7 +4041,11 @@ For advanced users: this issue might be related to multiple sync database files 
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>符合模式的檔案或資料夾將不會同步。
+
+在模式末尾加上 /，即可僅比對資料夾。例如，Cache/ 會忽略任何目錄層級中名為 Cache 的資料夾及其所有內容。
+
+若允許刪除的項目妨礙目錄的移除，這些項目將會被刪除。這對處理中繼資料尤其有用。</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
