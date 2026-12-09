@@ -14,15 +14,15 @@ extension DatabaseTestSuites {
         let manager = DatabaseTestSuites.makeManager()
 
         @Test func theExclusionLookupThrowsInsteadOfAnsweringNotExcluded() throws {
-            manager.markItemAsExcludedFromSync(ocId: "excluded")
-            #expect(try manager.excludedFromSyncMarkerExists(ocId: "excluded"))
+            manager.markItemAsExcludedFromSync(itemIdentifier: "excluded")
+            #expect(try manager.excludedFromSyncMarkerExists(itemIdentifier: "excluded"))
 
             try manager.breakTableForTesting(ExcludedFromSyncItemRecord.databaseTableName)
 
             #expect(throws: (any Error).self) {
-                try manager.excludedFromSyncMarkerExists(ocId: "excluded")
+                try manager.excludedFromSyncMarkerExists(itemIdentifier: "excluded")
             }
-            #expect(manager.isItemExcludedFromSync(ocId: "excluded") == false, "The non-throwing form keeps answering false.")
+            #expect(manager.isItemExcludedFromSync(itemIdentifier: "excluded") == false, "The non-throwing form keeps answering false.")
         }
 
         @Test func chunksAreAssumedToRemainWhenTheLookupFails() throws {

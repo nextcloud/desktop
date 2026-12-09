@@ -108,6 +108,7 @@ struct RealmStoreImporterTests {
         let manager = try fixture.openManager()
 
         let live = try #require(manager.itemMetadata(ocId: "live"))
+        #expect(live.itemIdentifier == "live")
         #expect(live.fileName == "re\u{0301}sume\u{0301}.pdf")
         #expect(live.syncTime == Self.preciseSyncTime)
         #expect(live.lockTime == Date(timeIntervalSinceReferenceDate: 790_000_001.5))
@@ -115,7 +116,7 @@ struct RealmStoreImporterTests {
         #expect(live.shareType == [0, 3])
         #expect(manager.normalizedLocationForTesting(ocId: "live")?.fileName == "résumé.pdf".precomposedStringWithCanonicalMapping)
         #expect(manager.itemMetadata(ocId: "gone")?.deleted == true)
-        #expect(manager.isItemExcludedFromSync(ocId: "excluded"))
+        #expect(manager.isItemExcludedFromSync(itemIdentifier: "excluded"))
         #expect(manager.remoteFileChunks(uploadId: "upload-1")?.map(\.fileName) == ["1", "2"])
         #expect(manager.pendingChunkUploadCleanupIdentifiers() == ["cleanup-1"])
         #expect(try manager.writer.read { db in try PendingCreateUploadRecord.fetchCount(db) } == 0)

@@ -171,6 +171,31 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "same")?.etag == "changed")
         }
 
+        @Test func upsertConflictsOnTheItemIdentifier() throws {
+            var metadata = DatabaseTestSuites.makeFile(ocId: "server", fileName: "file.txt")
+            metadata.itemIdentifier = "local"
+            try manager.insertForTesting(metadata)
+
+            metadata.ocId = "restored"
+            try manager.insertForTesting(metadata)
+
+            let rows = try manager.writer.read { db in
+                try Row.fetchAll(db, sql: "SELECT itemIdentifier, ocId FROM itemMetadata").map { [$0["itemIdentifier"] as String, $0["ocId"] as String] }
+            }
+            #expect(rows == [["local", "restored"]], "The row of the item identifier takes the new ocId.")
+        }
+
+        @Test func aDistinctItemIdentifierSurvivesTheEncodedForm() throws {
+            var metadata = makeFullMetadata()
+            let plain = try JSONDecoder().decode(SendableItemMetadata.self, from: JSONEncoder().encode(metadata))
+            #expect(plain.itemIdentifier == metadata.ocId, "Sessions written before the identifier existed carry only the ocId.")
+
+            metadata.itemIdentifier = "local"
+            let distinct = try JSONDecoder().decode(SendableItemMetadata.self, from: JSONEncoder().encode(metadata))
+            #expect(distinct.itemIdentifier == "local")
+            #expect(distinct.ocId == metadata.ocId)
+        }
+
         @Test func persistedJSONShapeOfTheValueTypeIsUnchanged() throws {
             let metadata = makeFullMetadata()
             let data = try JSONEncoder().encode(metadata)

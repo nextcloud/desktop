@@ -126,7 +126,7 @@ public extension Item {
         let isExcludedFromSync: Bool
 
         do {
-            isExcludedFromSync = try dbManager.excludedFromSyncMarkerExists(ocId: ocId)
+            isExcludedFromSync = try dbManager.excludedFromSyncMarkerExists(itemIdentifier: itemIdentifier.rawValue)
         } catch {
             // Without the marker it is unknown whether this deletion must stay local, so it is not forwarded to the server.
             logger.error("Could not look up whether the item is excluded from sync. Not deleting.", [.item: itemIdentifier, .name: filename, .error: error])
@@ -140,7 +140,7 @@ public extension Item {
                 return NSFileProviderError(.cannotSynchronize)
             }
 
-            guard dbManager.removeExcludedFromSyncMarker(ocId: ocId) else {
+            guard dbManager.removeExcludedFromSyncMarker(itemIdentifier: itemIdentifier.rawValue) else {
                 return NSFileProviderError(.cannotSynchronize)
             }
 

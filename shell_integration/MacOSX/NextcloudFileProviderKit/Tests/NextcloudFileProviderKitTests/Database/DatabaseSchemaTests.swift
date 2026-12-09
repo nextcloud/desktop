@@ -26,30 +26,45 @@ extension DatabaseTestSuites {
             #expect(DatabaseSchema.tableNames.count == 8)
         }
 
-        @Test func theSchemaIsPinned() throws {
-            let schema = try manager.writer.read { db in
-                var lines: [String] = []
+        /// Every table, column, index and trigger of a store, one per line.
+        static func schemaDescription(_ db: Database) throws -> String {
+            var lines: [String] = []
 
-                for table in try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name") {
-                    for column in try db.columns(in: table) {
-                        lines.append("\(table).\(column.name) \(column.type) notNull=\(column.isNotNull) default=\(column.defaultValueSQL ?? "-") primaryKey=\(column.primaryKeyIndex)")
-                    }
-
-                    for index in try db.indexes(on: table).sorted(by: { $0.name < $1.name }) {
-                        lines.append("\(table) index \(index.name) on \(index.columns) unique=\(index.isUnique)")
-                    }
+            for table in try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name") {
+                for column in try db.columns(in: table) {
+                    lines.append("\(table).\(column.name) \(column.type) notNull=\(column.isNotNull) default=\(column.defaultValueSQL ?? "-") primaryKey=\(column.primaryKeyIndex)")
                 }
 
-                for trigger in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name") {
-                    lines.append("trigger \(trigger["name"] as String): \(trigger["sql"] as String)")
+                for index in try db.indexes(on: table).sorted(by: { $0.name < $1.name }) {
+                    lines.append("\(table) index \(index.name) on \(index.columns) unique=\(index.isUnique)")
                 }
-
-                return lines.joined(separator: "\n")
             }
-            let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
+
+            for trigger in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name") {
+                lines.append("trigger \(trigger["name"] as String): \(trigger["sql"] as String)")
+            }
+
+            return lines.joined(separator: "\n")
+        }
+
+        static func digest(_ schema: String) -> String {
+            SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+
+        @Test func theSchemaIsPinned() throws {
+            let schema = try manager.writer.read(Self.schemaDescription)
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
+            #expect(Self.digest(schema) == "9d5207a43269fd64a4ecdf25ac978203fae9ccfaf7c9c9e4e70c6e32d150bcb4", "Schema:\n\(schema)")
+        }
+
+        @Test func theFirstMigrationIsFrozen() throws {
+            let queue = try DatabaseQueue()
+            try DatabaseSchema.migrator.migrate(queue, upTo: "v1_initial")
+            let schema = try queue.read(Self.schemaDescription)
+
+            // Stores written before the item identifier became the key were created by this migration; it must keep creating exactly that.
+            #expect(Self.digest(schema) == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -344,6 +359,21 @@ extension DatabaseTestSuites {
                 #expect(plan.contains("sqlite_autoindex_itemMetadata_1"), "Plan: \(plan)")
                 #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
             }
+        }
+
+        @Test func ocIdLookupsUseTheOcIdIndex() throws {
+            let plan = try manager.writer.read { db in
+                let statement = try ItemMetadataRecord
+                    .filter(["1", "2", "3"].contains(ItemMetadataRecord.Columns.ocId))
+                    .makePreparedRequest(db).statement
+                return try Row
+                    .fetchAll(db, sql: "EXPLAIN QUERY PLAN " + statement.sql, arguments: statement.arguments)
+                    .map { $0["detail"] as String }
+                    .joined(separator: " | ")
+            }
+
+            #expect(plan.contains("itemMetadata_on_ocId"), "Plan: \(plan)")
+            #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
         }
 
         @Test func fileIdLookupsUseTheFileIdIndex() throws {

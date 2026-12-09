@@ -1404,12 +1404,12 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         )
         XCTAssertNotNil(modified)
         XCTAssertEqual((modificationError as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: directory.identifier))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: directory.identifier))
 
         let deletionError = await package.delete(dbManager: Self.dbManager)
 
         XCTAssertNil(deletionError)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: directory.identifier))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: directory.identifier))
         XCTAssertTrue(try XCTUnwrap(Self.dbManager.itemMetadata(ocId: directory.identifier)).deleted)
         for child in directory.children {
             XCTAssertTrue(try XCTUnwrap(Self.dbManager.itemMetadata(ocId: child.identifier)).deleted)

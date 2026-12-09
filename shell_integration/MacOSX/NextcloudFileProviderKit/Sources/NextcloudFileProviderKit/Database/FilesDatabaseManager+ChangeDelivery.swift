@@ -33,11 +33,11 @@ extension FilesDatabaseManager {
         let encoder = JSONEncoder()
         let allChanges: [(metadata: SendableItemMetadata, deleted: Bool)] =
             updated.map { (metadata: $0, deleted: false) } + deleted.map { (metadata: $0, deleted: true) }
-        let encodedChanges: [(data: Data, ocId: String, deleted: Bool)] = allChanges.compactMap { change in
+        let encodedChanges: [(data: Data, itemIdentifier: String, deleted: Bool)] = allChanges.compactMap { change in
             guard let metadataData = try? encoder.encode(change.metadata) else {
                 return nil
             }
-            return (data: metadataData, ocId: change.metadata.ocId, deleted: change.deleted)
+            return (data: metadataData, itemIdentifier: change.metadata.itemIdentifier, deleted: change.deleted)
         }
 
         guard encodedChanges.count == allChanges.count else {
@@ -62,7 +62,7 @@ extension FilesDatabaseManager {
                     sequence: index,
                     metadataData: change.data,
                     deleted: change.deleted,
-                    revision: change.deleted ? revision(ocId: change.ocId, in: db) : nil
+                    revision: change.deleted ? revision(itemIdentifier: change.itemIdentifier, in: db) : nil
                 ).upsert(db)
             }
 

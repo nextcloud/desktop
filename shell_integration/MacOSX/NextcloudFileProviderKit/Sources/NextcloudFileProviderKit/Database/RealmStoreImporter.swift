@@ -183,7 +183,7 @@ enum RealmStoreImporter {
             }
 
             for row in realm.objects(LegacyRealmExcludedFromSyncItem.self) {
-                try ExcludedFromSyncItemRecord(ocId: row.ocId).insert(db)
+                try ExcludedFromSyncItemRecord(itemIdentifier: row.ocId).insert(db)
                 rows += 1
             }
 

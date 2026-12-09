@@ -186,7 +186,7 @@ struct EnumeratorPersistenceTests {
         persisted.session = status == Status.uploading.rawValue ? UUID().uuidString : nil
         manager.addItemMetadata(persisted)
         if mutation == .excludedDelete {
-            try #require(manager.markItemAsExcludedFromSync(ocId: persisted.ocId))
+            try #require(manager.markItemAsExcludedFromSync(itemIdentifier: persisted.itemIdentifier))
         }
 
         let reopened = try reopenDatabase()
@@ -343,7 +343,7 @@ struct EnumeratorPersistenceTests {
         #expect((error as? CocoaError)?.code == .fileWriteUnknown)
         #expect(remote.lastDeleteRemotePath == nil)
         #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
-        #expect(try !manager.excludedFromSyncMarkerExists(ocId: pending.ocId))
+        #expect(try !manager.excludedFromSyncMarkerExists(itemIdentifier: pending.itemIdentifier))
         #expect(remote.item(remotePath: path, account: account.ncKitAccount)?.identifier == "replacement")
     }
 
@@ -353,7 +353,7 @@ struct EnumeratorPersistenceTests {
         let parent = NSFileProviderItemIdentifier(folder.identifier)
         let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
         if mutation == .excludedDelete {
-            try #require(manager.markItemAsExcludedFromSync(ocId: current.ocId))
+            try #require(manager.markItemAsExcludedFromSync(itemIdentifier: current.itemIdentifier))
         }
 
         try #require(manager.beginItemModification(ocId: current.ocId))

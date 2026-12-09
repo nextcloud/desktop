@@ -2171,39 +2171,39 @@ public final class FilesDatabaseManager: Sendable {
     /// The marker is stored separately from item metadata so remote enumeration and
     /// materialization updates cannot overwrite it before the system calls `deleteItem`.
     ///
-    /// - Parameter ocId: The file provider item identifier to mark.
+    /// - Parameter itemIdentifier: The file provider item identifier to mark.
     /// - Returns: `true` when the marker was stored successfully.
     @discardableResult
-    func markItemAsExcludedFromSync(ocId: String) -> Bool {
-        write("Could not mark item as excluded from sync.", [.item: ocId]) { db in
-            try ExcludedFromSyncItemRecord(ocId: ocId).upsert(db)
+    func markItemAsExcludedFromSync(itemIdentifier: String) -> Bool {
+        write("Could not mark item as excluded from sync.", [.item: itemIdentifier]) { db in
+            try ExcludedFromSyncItemRecord(itemIdentifier: itemIdentifier).upsert(db)
             return true
         } ?? false
     }
 
     /// Returns whether an item is awaiting the deletion callback caused by `.excludedFromSync`, or `false` when the database cannot be read.
-    /// - Parameter ocId: The file provider item identifier to look up.
-    func isItemExcludedFromSync(ocId: String) -> Bool {
-        (try? excludedFromSyncMarkerExists(ocId: ocId)) ?? false
+    /// - Parameter itemIdentifier: The file provider item identifier to look up.
+    func isItemExcludedFromSync(itemIdentifier: String) -> Bool {
+        (try? excludedFromSyncMarkerExists(itemIdentifier: itemIdentifier)) ?? false
     }
 
     /// Returns whether an item is awaiting the deletion callback caused by `.excludedFromSync`.
     ///
     /// Throws when the database cannot be read, so a caller about to delete on the server can refuse instead of treating an excluded item as an ordinary deletion.
     ///
-    func excludedFromSyncMarkerExists(ocId: String) throws -> Bool {
+    func excludedFromSyncMarkerExists(itemIdentifier: String) throws -> Bool {
         try writer.read { db in
-            try ExcludedFromSyncItemRecord.exists(db, key: ocId)
+            try ExcludedFromSyncItemRecord.exists(db, key: itemIdentifier)
         }
     }
 
     /// Removes the durable exclusion marker after local metadata deletion succeeds.
-    /// - Parameter ocId: The file provider item identifier whose marker should be removed.
+    /// - Parameter itemIdentifier: The file provider item identifier whose marker should be removed.
     /// - Returns: `true` when the marker was removed successfully or was already absent.
     @discardableResult
-    func removeExcludedFromSyncMarker(ocId: String) -> Bool {
-        write("Could not remove excluded-from-sync marker.", [.item: ocId]) { db in
-            _ = try ExcludedFromSyncItemRecord.deleteOne(db, key: ocId)
+    func removeExcludedFromSyncMarker(itemIdentifier: String) -> Bool {
+        write("Could not remove excluded-from-sync marker.", [.item: itemIdentifier]) { db in
+            _ = try ExcludedFromSyncItemRecord.deleteOne(db, key: itemIdentifier)
             return true
         } ?? false
     }
@@ -2394,18 +2394,18 @@ public final class FilesDatabaseManager: Sendable {
                     // The row is not rewritten, but it was listed: a listing concludes about the
                     // children it did not return by the stamp of the ones it did, so the stamp moves
                     // on its own, and the reported mark moves with it.
-                    let unchangedRevision = try revision(ocId: toWrite.ocId, in: db)
+                    let unchangedRevision = try revision(itemIdentifier: toWrite.itemIdentifier, in: db)
                     try ItemMetadataRecord
                         .filter(key: toWrite.ocId)
                         .updateAll(db, ItemMetadataRecord.Columns.syncTime.set(to: max(toWrite.syncTime, existing.syncTime).timeIntervalSinceReferenceDate))
                     toWrite.syncTime = max(toWrite.syncTime, existing.syncTime)
                     if let unchangedRevision {
-                        try carryReportedMark(ocId: toWrite.ocId, unchangedSince: unchangedRevision, in: db)
+                        try carryReportedMark(itemIdentifier: toWrite.itemIdentifier, unchangedSince: unchangedRevision, in: db)
                     }
                     return toWrite
                 }
 
-                unchangedSince = try revision(ocId: existing.ocId, in: db)
+                unchangedSince = try revision(itemIdentifier: existing.itemIdentifier, in: db)
             }
         } else {
             // The ocId lookup missed. Before falling back to defaults from the
@@ -2450,7 +2450,7 @@ public final class FilesDatabaseManager: Sendable {
 
         // The rewrite raises the revision although nothing the system sees changed: the remote state is the same and the local flags were carried over. A row the system already had therefore stays reported. The container of a paginated listing depends on this, it is rewritten on every visit but never handed over.
         if let unchangedSince {
-            try carryReportedMark(ocId: toWrite.ocId, unchangedSince: unchangedSince, in: db)
+            try carryReportedMark(itemIdentifier: toWrite.itemIdentifier, unchangedSince: unchangedSince, in: db)
         }
 
         return toWrite

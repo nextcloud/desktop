@@ -1071,7 +1071,7 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
-            guard exclusionMarkerWriter?(metadata.ocId) ?? dbManager.markItemAsExcludedFromSync(ocId: metadata.ocId) else {
+            guard exclusionMarkerWriter?(metadata.itemIdentifier) ?? dbManager.markItemAsExcludedFromSync(itemIdentifier: metadata.itemIdentifier) else {
                 logger.error("Unable to persist bundle exclusion state.", [.item: itemIdentifier, .name: filename])
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
@@ -1248,7 +1248,7 @@ public extension Item {
             // The provider will call deleteItem after receiving .excludedFromSync. Persist this
             // intent before deleting remotely so a successful remote delete cannot be followed by
             // an unrecognised local deletion if the database write fails.
-            guard exclusionMarkerWriter?(modifiedItem.metadata.ocId) ?? dbManager.markItemAsExcludedFromSync(ocId: modifiedItem.metadata.ocId) else {
+            guard exclusionMarkerWriter?(modifiedItem.metadata.itemIdentifier) ?? dbManager.markItemAsExcludedFromSync(itemIdentifier: modifiedItem.metadata.itemIdentifier) else {
                 logger.error("Unable to persist exclusion state for an excluded destination.", [.item: modifiedItem.itemIdentifier, .name: itemTarget.filename])
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
@@ -1270,7 +1270,7 @@ public extension Item {
 
                         return (modifiedIgnored, NSFileProviderError(.excludedFromSync))
                     case let .retryableFailure(error):
-                        if !dbManager.removeExcludedFromSyncMarker(ocId: modifiedItem.metadata.ocId) {
+                        if !dbManager.removeExcludedFromSyncMarker(itemIdentifier: modifiedItem.metadata.itemIdentifier) {
                             logger.error("Unable to roll back exclusion state after remote deletion failed.", [.item: modifiedItem.itemIdentifier, .name: itemTarget.filename])
                         }
 

@@ -13,13 +13,13 @@ import GRDB
 ///
 extension FilesDatabaseManager {
     /// The stored state of one row together with its revision.
-    static let storedStateSQL = "SELECT * FROM \(ItemMetadataRecord.databaseTableName) WHERE ocId = ?"
+    static let storedStateSQL = "SELECT * FROM \(ItemMetadataRecord.databaseTableName) WHERE itemIdentifier = ?"
 
     /// Marks one row as reported at the given revision.
-    static let markReportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ? WHERE ocId = ?"
+    static let markReportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ? WHERE itemIdentifier = ?"
 
     /// Marks one row as holding other state in the system than in the database, and stamps it no earlier than the given time.
-    static let markUnreportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ?, syncTime = MAX(syncTime, ?) WHERE ocId = ?"
+    static let markUnreportedSQL = "UPDATE \(ItemMetadataRecord.databaseTableName) SET reportedRevision = ?, syncTime = MAX(syncTime, ?) WHERE itemIdentifier = ?"
 
     ///
     /// Record that the system received the state carried by `metadatas`.
@@ -38,19 +38,19 @@ extension FilesDatabaseManager {
 
         let marked: Void? = write("Could not record the reported item state.", [.name: "\(metadatas.count) item(s)"], durability: .relaxed) { db in
             let now = Date().timeIntervalSinceReferenceDate
-            var storedStateMarks: [(revision: Int64, ocId: String)] = []
+            var storedStateMarks: [(revision: Int64, itemIdentifier: String)] = []
 
             for metadata in metadatas {
-                guard let row = try Row.fetchOne(db, sql: Self.storedStateSQL, arguments: [metadata.ocId]),
+                guard let row = try Row.fetchOne(db, sql: Self.storedStateSQL, arguments: [metadata.itemIdentifier]),
                       let stored = ItemMetadataRecord.decode(row, logger: logger)
                 else {
                     continue
                 }
 
                 if metadata.deliversSameState(as: stored) {
-                    storedStateMarks.append((row["revision"], metadata.ocId))
+                    storedStateMarks.append((row["revision"], metadata.itemIdentifier))
                 } else {
-                    try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [ItemMetadataRecord.otherStateReportedRevision, now, metadata.ocId])
+                    try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [ItemMetadataRecord.otherStateReportedRevision, now, metadata.itemIdentifier])
                 }
             }
 
@@ -60,7 +60,7 @@ extension FilesDatabaseManager {
 
             try db.inSavepoint {
                 for mark in storedStateMarks {
-                    try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [mark.revision, mark.ocId])
+                    try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [mark.revision, mark.itemIdentifier])
                 }
 
                 // shortcut: a hand-over abandoned after this check keeps its marks, make abandoning wait for the commit and the hand-over if that window matters.
@@ -80,12 +80,12 @@ extension FilesDatabaseManager {
     private static let carryReportedMarkSQL = """
     UPDATE \(ItemMetadataRecord.databaseTableName)
     SET reportedRevision = revision
-    WHERE ocId = ? AND reportedRevision = ?
+    WHERE itemIdentifier = ? AND reportedRevision = ?
     """
 
     /// The current revision of one row.
-    func revision(ocId: String, in db: Database) throws -> Int64? {
-        try Int64.fetchOne(db, sql: "SELECT revision FROM \(ItemMetadataRecord.databaseTableName) WHERE ocId = ?", arguments: [ocId])
+    func revision(itemIdentifier: String, in db: Database) throws -> Int64? {
+        try Int64.fetchOne(db, sql: "SELECT revision FROM \(ItemMetadataRecord.databaseTableName) WHERE itemIdentifier = ?", arguments: [itemIdentifier])
     }
 
     ///
@@ -93,8 +93,8 @@ extension FilesDatabaseManager {
     ///
     /// `unchangedSince` is the revision of the previous row state. When the system had that state, it has the rewritten one too, so the mark follows the new revision. A row the system never had, or had only in an older state, stays pending.
     ///
-    func carryReportedMark(ocId: String, unchangedSince: Int64, in db: Database) throws {
-        try db.cachedStatement(sql: Self.carryReportedMarkSQL).execute(arguments: [ocId, unchangedSince])
+    func carryReportedMark(itemIdentifier: String, unchangedSince: Int64, in db: Database) throws {
+        try db.cachedStatement(sql: Self.carryReportedMarkSQL).execute(arguments: [itemIdentifier, unchangedSince])
     }
 
     ///
@@ -110,13 +110,13 @@ extension FilesDatabaseManager {
         let marked: [String: ItemMetadataRecord]? = read("Could not read the reported item state.", [.name: "\(elements.count) item(s)"]) { db in
             var marked: [String: ItemMetadataRecord] = [:]
 
-            for chunk in elements.map({ $0[keyPath: metadata].ocId }).chunked(into: Self.inClauseChunkSize) {
+            for chunk in elements.map({ $0[keyPath: metadata].itemIdentifier }).chunked(into: Self.inClauseChunkSize) {
                 let records = try ItemMetadataRecord
-                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn != nil)
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.itemIdentifier) && ItemMetadataRecord.reportedRevisionColumn != nil)
                     .fetchRecords(db, logger: logger)
 
                 for record in records {
-                    marked[record.ocId] = record
+                    marked[record.itemIdentifier] = record
                 }
             }
 
@@ -130,7 +130,7 @@ extension FilesDatabaseManager {
         return elements.filter { element in
             let snapshot = element[keyPath: metadata]
 
-            guard let stored = marked[snapshot.ocId] else {
+            guard let stored = marked[snapshot.itemIdentifier] else {
                 return true
             }
 
