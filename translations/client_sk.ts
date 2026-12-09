@@ -4039,7 +4039,11 @@ Pre pokročilých používateľov: tento problém môže súvisieť s viacerými
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Súbory alebo priečinky, ktoré zodpovedajú vzoru, sa nebudú synchronizovať.
+
+Vzor ukončite znakom /, aby sa vzťahoval iba na priečinky. Napríklad vzor Cache/ ignoruje každý priečinok s názvom Cache v ľubovoľnej hĺbke vrátane jeho obsahu.
+
+Položky, ktorých odstránenie je povolené, sa odstránia, ak bránia odstráneniu priečinka. Je to užitočné pri metadátach.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
