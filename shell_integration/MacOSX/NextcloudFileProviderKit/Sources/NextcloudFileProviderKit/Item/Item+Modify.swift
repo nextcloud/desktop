@@ -266,15 +266,17 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
-    /// Check that the path still identifies this file before using its ETag in a conditional request.
+    /// Check that the path still identifies this item before using its ETag in a conditional request.
     ///
     /// - Parameters:
     ///   - path: Server path to verify.
+    ///   - isDirectory: Whether to expect a directory at this path.
     ///   - progress: Progress whose cancellation stops the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
-    /// - Returns: A strong ETag and success, the lookup error, or a stale-read error when the response cannot identify the expected file and version.
+    /// - Returns: A strong ETag and success, the lookup error, or a stale-read error when the response cannot identify the expected item and version.
     internal func verifySourceETag(
         at path: String,
+        isDirectory: Bool = false,
         progress: Progress = Progress(),
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (etag: String?, error: NKError) {
@@ -283,7 +285,7 @@ public extension Item {
             guard source.error == .success else { return (nil, source.error) }
             guard let file = source.file,
                   file.ocId == itemIdentifier.rawValue,
-                  !file.directory,
+                  file.directory == isDirectory,
                   let etag = etagForConditionalWrite(file.etag)
             else { return (nil, .staleRemoteRead) }
             return (etag, .success)

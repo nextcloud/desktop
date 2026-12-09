@@ -196,22 +196,38 @@ public extension Item {
             }
         }
 
+        func finishMissingDeletion() -> Error? {
+            logger.info("The server reports the item is already gone.", [.item: ocId, .url: serverFileNameUrl])
+            guard handleMetadataDeletion() else {
+                return NSFileProviderError(.cannotSynchronize)
+            }
+            deletionCompleted = true
+            return nil
+        }
+
+        // Trash purges use the trash listing to resolve server-assigned names.
+        // For Files deletes, make sure the cached path still identifies the same item.
+        let verifiesPendingEdit = current.requiresSourceVerificationForMutation
+        let canTreatMissingItemAsSuccess = !isTrashbinPurge || usedAuthoritativeTrashbinPath
         var headers: [String: String]?
-        let isFailedEdit = current.status == Status.uploadError.rawValue
-        let requiresVerification = current.requiresSourceVerificationForMutation
-        if requiresVerification {
-            let source = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask)
+        if !isTrashbinPurge || verifiesPendingEdit {
+            let source = await verifySourceETag(at: serverFileNameUrl, isDirectory: current.directory, taskHandler: registerTask)
             guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
-            if isFailedEdit,
-               !trashing,
-               !isTrashbinPurge,
-               !current.directory,
-               source.error.isNotFoundError
-            {
-                return discardLocalEdit()
+            if source.error.isNotFoundError {
+                if current.status == Status.uploadError.rawValue, !trashing, !isTrashbinPurge, !current.directory {
+                    return discardLocalEdit()
+                }
+                if !verifiesPendingEdit, canTreatMissingItemAsSuccess {
+                    return finishMissingDeletion()
+                }
             }
             guard let etag = source.etag else {
                 signalUploadReconciliation(for: domain)
+                if !verifiesPendingEdit, source.error != .staleRemoteRead,
+                   let error = source.error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
+                {
+                    return error
+                }
                 return CocoaError(.fileWriteUnknown)
             }
             headers = ["If-Match": "\"\(etag)\""]
@@ -224,23 +240,12 @@ public extension Item {
         )
 
         guard error == .success else {
-            if requiresVerification, error.isNotFoundError || error.isPreconditionFailedError {
+            if (headers != nil && error.isPreconditionFailedError) || (verifiesPendingEdit && error.isNotFoundError) {
                 signalUploadReconciliation(for: domain)
                 return CocoaError(.fileWriteUnknown)
             }
-            // Treat 404s as success unless a trash purge used an unresolved fallback path.
-            // That path may be stale when the server renamed a colliding trash entry.
-            let canTreatMissingItemAsSuccess = !isTrashbinPurge || usedAuthoritativeTrashbinPath
             if error.isNotFoundError, canTreatMissingItemAsSuccess {
-                logger.info(
-                    "Delete returned 404; treating the item as already gone.",
-                    [.item: ocId, .url: serverFileNameUrl]
-                )
-                guard handleMetadataDeletion() else {
-                    return NSFileProviderError(.cannotSynchronize)
-                }
-                deletionCompleted = true
-                return nil
+                return finishMissingDeletion()
             }
             logger.error("Could not delete item.", [.item: ocId, .url: serverFileNameUrl, .error: error])
             return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)

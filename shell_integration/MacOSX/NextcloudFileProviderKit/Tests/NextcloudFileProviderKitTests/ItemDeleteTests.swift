@@ -140,8 +140,41 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         let error = await item.delete(dbManager: Self.dbManager)
         XCTAssertNil(error)
         XCTAssertTrue(rootItem.children.isEmpty)
+        XCTAssertEqual(remoteInterface.lastDeleteIfMatchHeader, "\"\(remoteItem.versionIdentifier)\"")
 
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemIdentifier)?.deleted, true)
+    }
+
+    func testDeleteRefusesReplacementAtCachedPath() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let replacement = MockRemoteItem(
+            identifier: "replacement-id",
+            name: "report.txt",
+            remotePath: Self.account.davFilesUrl + "/report.txt",
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        replacement.parent = rootItem
+        rootItem.children = [replacement]
+
+        let cached = SendableItemMetadata(ocId: "previous-id", fileName: replacement.name, account: Self.account)
+        Self.dbManager.addItemMetadata(cached)
+        let item = Item(
+            metadata: cached,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+
+        let error = await item.delete(dbManager: Self.dbManager)
+
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+        XCTAssertNil(remoteInterface.lastDeleteRemotePath)
+        XCTAssertTrue(rootItem.children.contains { $0 === replacement })
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: cached.ocId)?.deleted, false)
     }
 
     func testDeleteAfterAbandonedUploadRetriesWhenTheVerifiedServerVersionChanges() async throws {
@@ -185,7 +218,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
 
     func testDeleteTreatsMissingFileAsSuccess() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
-        remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
+        remoteInterface.enumerateErrorBySuffix = ["/already-deleted.txt": NKError(statusCode: 404, fallbackDescription: "Not Found")]
 
         let itemMetadata = SendableItemMetadata(
             ocId: "already-deleted-file",
@@ -205,13 +238,13 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         let error = await item.delete(dbManager: Self.dbManager)
 
         XCTAssertNil(error)
-        XCTAssertEqual(remoteInterface.lastDeleteRemotePath, Self.account.davFilesUrl + "/already-deleted.txt")
+        XCTAssertNil(remoteInterface.lastDeleteRemotePath)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
     }
 
     func testDeleteTreatsMissingFolderAsSuccessAndMarksDescendantsDeleted() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
-        remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
+        remoteInterface.enumerateErrorBySuffix = ["/already-deleted": NKError(statusCode: 404, fallbackDescription: "Not Found")]
 
         let remoteFolder = MockRemoteItem(
             identifier: "already-deleted-folder",
@@ -251,7 +284,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         let error = await folder.delete(dbManager: Self.dbManager)
 
         XCTAssertNil(error)
-        XCTAssertEqual(remoteInterface.lastDeleteRemotePath, Self.account.davFilesUrl + "/already-deleted")
+        XCTAssertNil(remoteInterface.lastDeleteRemotePath)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: folderMetadata.ocId)?.deleted, true)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
     }
@@ -547,11 +580,19 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             rootTrashItem: rootTrashItem
         )
         let itemIdentifier = "file-with-failed-delete"
-        let itemMetadata = SendableItemMetadata(
-            ocId: itemIdentifier,
-            fileName: "missing.txt",
-            account: Self.account
+        let remoteItem = MockRemoteItem(
+            identifier: itemIdentifier,
+            name: "file.txt",
+            remotePath: Self.account.davFilesUrl + "/file.txt",
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
         )
+        remoteItem.parent = rootItem
+        rootItem.children = [remoteItem]
+        remoteInterface.deleteError = NKError(statusCode: 503, fallbackDescription: "Service Unavailable")
+        let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         Self.dbManager.addItemMetadata(itemMetadata)
 
         let chunkUploadId = chunkUploadIdentifier(
@@ -585,6 +626,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         let error = await item.delete(dbManager: Self.dbManager)
 
         XCTAssertNotNil(error)
+        XCTAssertEqual(remoteInterface.lastDeleteRemotePath, remoteItem.remotePath)
         XCTAssertTrue(FileManager.default.fileExists(atPath: chunksDirectory.path))
         XCTAssertEqual(
             Self.dbManager.remoteFileChunks(uploadId: chunkUploadId)?.count,
