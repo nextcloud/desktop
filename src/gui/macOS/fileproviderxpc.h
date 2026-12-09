@@ -63,10 +63,16 @@ private:
     bool reconnectFileProviderDomain(const QString &fileProviderDomainIdentifier);
     quint64 beginAccountSessionRequest(const QString &domainIdentifier, const std::function<void()> &onTimeout = {});
     void stopBeforeConfiguring(QString domainIdentifier);
-    void configureAccountSession(QString domainIdentifier, const QString &stopIdentifier = {});
+    void configureAccountSession(QString domainIdentifier, QString stopIdentifier = {});
+
+    struct AccountRestart {
+        QString stopIdentifier;
+        QStringList binding;
+    };
 
     QHash<QString, quint64> _accountSessionRequests;
     QHash<QString, QStringList> _activeAccountBindings;
+    QHash<QString, AccountRestart> _accountRestarts;
     QSet<QString> _accountSetupRetries;
     quint64 _nextAccountSessionRequest = 0;
 

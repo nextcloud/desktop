@@ -90,7 +90,16 @@ import OSLog
     var actionsLock = NSLock()
 
     private let setupLock = NSLock()
-    private var setupChain: Task<Void, Never> = Task {}
+    private let accountValidationTimeout: Duration
+    private struct AccountSetup {
+        let id: UUID
+        let account: Account
+        let stopIdentifier: String?
+        let task: Task<NSError?, Never>
+    }
+
+    private var pendingSetup: AccountSetup?
+    private var completedStopIdentifier: String?
     private var retiringSession: AccountSyncSession?
     private var stopped = false
     private var invalidated = false
@@ -135,6 +144,7 @@ import OSLog
         domain: NSFileProviderDomain,
         ncKit: NextcloudKit,
         databaseDirectory: URL? = nil,
+        accountValidationTimeout: Duration = .seconds(20),
         makeDAVValidationSession: @escaping (NextcloudKit, Account, String) -> String = {
             $0.makeDAVValidationSession(account: $1, userAgent: $2)
         },
@@ -163,6 +173,7 @@ import OSLog
         // Set up NextcloudKit.
         self.ncKit = ncKit
         self.databaseDirectory = databaseDirectory
+        self.accountValidationTimeout = accountValidationTimeout
         self.makeDAVValidationSession = makeDAVValidationSession
         self.saveAccountCredentials = saveAccountCredentials
         _ = Self.nextcloudKitLoggingConfiguration
@@ -813,21 +824,38 @@ import OSLog
         }
 
         let account = Account(user: user, id: userId, serverUrl: serverUrl, password: password)
-        setupLock.withLock {
-            let previous = setupChain
+        let setup = setupLock.withLock {
+            if let pending = pendingSetup, pending.stopIdentifier == stopIdentifier, isSameAccount(pending.account, account) {
+                return pending.task
+            }
+
+            let previous = pendingSetup?.task
             let generation = self.generation
-            setupChain = Task { [weak self] in
-                await previous.value
-                guard let self else {
-                    completionHandler?(NSError(.missingAccountInformation))
-                    return
-                }
+            let id = UUID()
+            let task = Task<NSError?, Never> { [weak self] in
+                _ = await previous?.value
+                guard let self else { return NSError(.missingAccountInformation) }
                 let error = await performSetup(
                     account: account, generation: generation, userAgent: userAgent, afterStop: stopIdentifier
                 )
-                completionHandler?(error)
+                setupLock.withLock {
+                    if pendingSetup?.id == id { pendingSetup = nil }
+                }
+                return error
             }
+            pendingSetup = AccountSetup(id: id, account: account, stopIdentifier: stopIdentifier, task: task)
+            return task
         }
+        if let completionHandler {
+            Task { await completionHandler(setup.value) }
+        }
+    }
+
+    private func isSameAccount(_ lhs: Account, _ rhs: Account) -> Bool {
+        lhs.serverUrl.utf8.elementsEqual(rhs.serverUrl.utf8)
+            && lhs.username.utf8.elementsEqual(rhs.username.utf8)
+            && lhs.id.utf8.elementsEqual(rhs.id.utf8)
+            && lhs.password.utf8.elementsEqual(rhs.password.utf8)
     }
 
     private var lifecycleDirectory: URL? {
@@ -896,12 +924,13 @@ import OSLog
     private func accountSetupError(for account: Account, afterStop stopIdentifier: String?, in directory: URL) -> NSError? {
         let unavailable = NSFileProviderError(.serverUnreachable) as NSError
         let stopRequired = NSError(domain: FileProviderAccountSetupErrorDomain, code: FileProviderAccountSetupErrorCode.stopRequired.rawValue)
+        let invalidStopIdentifier = NSError(domain: FileProviderAccountSetupErrorDomain, code: FileProviderAccountSetupErrorCode.invalidStopIdentifier.rawValue)
         do {
             let recorded = try String(contentsOf: stoppedMarker(in: directory), encoding: .utf8)
             if recorded == stopIdentifier { return nil }
-            return stopIdentifier == nil ? stopRequired : unavailable
+            return stopIdentifier == nil ? stopRequired : invalidStopIdentifier
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            guard stopIdentifier == nil else { return unavailable }
+            guard stopIdentifier == nil else { return invalidStopIdentifier }
             if stopped { return stopRequired }
         } catch {
             return unavailable
@@ -923,8 +952,9 @@ import OSLog
     /// Called with setupLock held. Private DAV validation can unwind independently of newer setup.
     private func supersedeSetup() {
         generation += 1
-        setupChain.cancel()
-        setupChain = Task {}
+        pendingSetup?.task.cancel()
+        pendingSetup = nil
+        completedStopIdentifier = nil
     }
 
     /// Detach first so new Finder requests cannot retrieve the closing session. Must hold setupLock.
@@ -957,35 +987,64 @@ import OSLog
         return deleted
     }
 
-    private func performSetup(account: Account, generation: Int, userAgent: String, afterStop stopIdentifier: String?) async -> NSError? {
-        let unavailable = NSFileProviderError(.serverUnreachable) as NSError
-        let initial = setupLock.withLock { () -> (error: NSError?, current: AccountSyncSession?) in
-            guard !invalidated, self.generation == generation, let directory = lifecycleDirectory else { return (unavailable, nil) }
-            return (accountSetupError(for: account, afterStop: stopIdentifier, in: directory), accountSession)
-        }
-        if let error = initial.error { return error }
-        if stopIdentifier == nil, initial.current?.account.password.utf8.elementsEqual(account.password.utf8) == true { return nil }
-
+    private func validateDAVAccount(_ account: Account, userAgent: String) async -> NSError? {
         let sessionKey = makeDAVValidationSession(ncKit, account, userAgent)
         defer { ncKit.removeDAVValidationSession(sessionKey) }
-        var authentication = AuthenticationAttemptResultState.connectionError
-        for authTimeout in AuthenticationTimeouts {
-            guard setupGeneration == generation else { return unavailable }
-            authentication = await NetworkOperationCancellation(log: log).run(progress: Progress()) { cancellation in
-                await self.ncKit.tryAuthenticationAttempt(
-                    account: account, sessionKey: sessionKey, options: NKRequestOptions(checkInterceptor: false),
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: accountValidationTimeout)
+        let cancellation = NetworkOperationCancellation(log: log)
+        let timeout = Task {
+            do {
+                try await clock.sleep(until: deadline)
+                cancellation.cancel()
+            } catch {}
+        }
+        defer { timeout.cancel() }
+
+        let authentication = await cancellation.run(progress: Progress()) { [ncKit] cancellation in
+            for delay in AuthenticationTimeouts {
+                let now = clock.now
+                guard now < deadline, !cancellation.isCancelled else { break }
+                let remaining = now.duration(to: deadline).components
+                let interval = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
+                let result = await ncKit.tryAuthenticationAttempt(
+                    account: account, sessionKey: sessionKey, options: NKRequestOptions(timeout: interval, checkInterceptor: false),
                     taskHandler: { cancellation.register(task: $0) }
                 )
+                guard result == .connectionError else { return result }
+                guard !cancellation.isCancelled else { break }
+                try? await clock.sleep(until: min(deadline, clock.now.advanced(by: .nanoseconds(delay))))
             }
-            guard setupGeneration == generation else { return unavailable }
-            guard authentication == .connectionError else { break }
-            try? await Task.sleep(nanoseconds: authTimeout)
+            return AuthenticationAttemptResultState.connectionError
+        }
+
+        if Task.isCancelled { return NSFileProviderError(.serverUnreachable) as NSError }
+        if clock.now >= deadline {
+            return NSError(domain: FileProviderAccountSetupErrorDomain, code: FileProviderAccountSetupErrorCode.timedOut.rawValue)
         }
         switch authentication {
             case .authenticationError: return NSError(.invalidCredentials)
             case .connectionError: return NSError(.connection)
-            case .success: break
+            case .success: return nil
         }
+    }
+
+    private func performSetup(account: Account, generation: Int, userAgent: String, afterStop stopIdentifier: String?) async -> NSError? {
+        let unavailable = NSFileProviderError(.serverUnreachable) as NSError
+        let initial = setupLock.withLock { () -> (error: NSError?, current: AccountSyncSession?) in
+            guard !invalidated, self.generation == generation, let directory = lifecycleDirectory else { return (unavailable, nil) }
+            let current = accountSession
+            if let stopIdentifier, completedStopIdentifier == stopIdentifier,
+               let current, current.isOpen, isSameAccount(current.account, account)
+            {
+                return (nil, current)
+            }
+            return (accountSetupError(for: account, afterStop: stopIdentifier, in: directory), current)
+        }
+        if let error = initial.error { return error }
+        if let current = initial.current, isSameAccount(current.account, account) { return nil }
+        if let error = await validateDAVAccount(account, userAgent: userAgent) { return error }
 
         let (retiring, retainedLease) = setupLock.withLock { () -> (AccountSyncSession?, AccountSyncSession.Lease?) in
             guard self.generation == generation else { return (nil, nil) }
@@ -1023,6 +1082,7 @@ import OSLog
                 cleanupAbandonedChunkUploads(usingRemoteInterface: ncKit, dbManager: database, logger: logger)
                 createUploadJournalCleanup.setDatabase(database)
                 accountSession = session
+                completedStopIdentifier = stopIdentifier
                 stopped = false
                 return .success(session)
             } catch {

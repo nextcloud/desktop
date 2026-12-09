@@ -83,9 +83,11 @@ void FileProviderXPC::connectToFileProviderDomains()
 
     disconnectFromFileProviderDomains();
     _unreachableFileProviderDomains.clear();
-    _activeAccountBindings.removeIf([](auto it) {
+    const auto domainWasRemoved = [](auto it) {
         return !AccountManager::instance()->accountFromFileProviderDomainIdentifier(it.key());
-    });
+    };
+    _activeAccountBindings.removeIf(domainWasRemoved);
+    _accountRestarts.removeIf(domainWasRemoved);
 
     const auto managers = FileProviderXPCUtils::getDomainManagers();
     const auto fpServices = FileProviderXPCUtils::getFileProviderServices(managers);
@@ -216,8 +218,12 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString fileProviderD
     }
 
     _accountSetupRetries.insert(fileProviderDomainIdentifier);
+    const auto binding = accountBinding(*accountState->account());
+    const auto restart = _accountRestarts.constFind(fileProviderDomainIdentifier);
     const auto active = _activeAccountBindings.constFind(fileProviderDomainIdentifier);
-    if (active == _activeAccountBindings.cend() || *active == accountBinding(*accountState->account())) {
+    if (restart != _accountRestarts.cend() && restart->binding == binding) {
+        configureAccountSession(fileProviderDomainIdentifier, restart->stopIdentifier);
+    } else if (restart == _accountRestarts.cend() && (active == _activeAccountBindings.cend() || *active == binding)) {
         configureAccountSession(fileProviderDomainIdentifier);
     } else {
         stopBeforeConfiguring(fileProviderDomainIdentifier);
@@ -226,6 +232,7 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString fileProviderD
 
 void FileProviderXPC::stopBeforeConfiguring(const QString fileProviderDomainIdentifier)
 {
+    _accountRestarts.remove(fileProviderDomainIdentifier);
     const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
     const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
     const auto owner = QPointer(this);
@@ -250,7 +257,7 @@ void FileProviderXPC::stopBeforeConfiguring(const QString fileProviderDomainIden
                                 }];
 }
 
-void FileProviderXPC::configureAccountSession(const QString domainIdentifier, const QString &stopIdentifier)
+void FileProviderXPC::configureAccountSession(const QString domainIdentifier, const QString stopIdentifier)
 {
     const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
     if (!accountState || accountWithdrawnFromExtension(accountState->state())) {
@@ -261,6 +268,10 @@ void FileProviderXPC::configureAccountSession(const QString domainIdentifier, co
 
     const auto account = accountState->account();
     const auto binding = accountBinding(*account);
+    const auto resumeStoppedSession = !stopIdentifier.isNull();
+    if (resumeStoppedSession) {
+        _accountRestarts.insert(domainIdentifier, {stopIdentifier, binding});
+    }
     const auto credentials = account->credentials();
     NSString *const user = binding.at(0).toNSString();
     NSString *const userId = binding.at(1).toNSString();
@@ -272,7 +283,6 @@ void FileProviderXPC::configureAccountSession(const QString domainIdentifier, co
     const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
     const auto owner = QPointer(this);
     const auto request = beginAccountSessionRequest(domainIdentifier);
-    const auto resumeStoppedSession = !stopIdentifier.isNull();
     [service configureAccountWithUser:user
                                userId:userId
                             serverUrl:serverUrl
@@ -291,7 +301,16 @@ void FileProviderXPC::configureAccountSession(const QString domainIdentifier, co
                                 const auto current = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
                                 if (!current || accountWithdrawnFromExtension(current->state())) {
                                     owner->_accountSetupRetries.remove(domainIdentifier);
+                                    owner->_accountRestarts.remove(domainIdentifier);
                                     return;
+                                }
+
+                                const auto isSetupError = [error](FileProviderAccountSetupErrorCode code) {
+                                    return [error.domain isEqualToString:FileProviderAccountSetupErrorDomain] && error.code == code;
+                                };
+                                const auto invalidStopIdentifier = resumeStoppedSession && isSetupError(FileProviderAccountSetupErrorInvalidStopIdentifier);
+                                if (!error || invalidStopIdentifier) {
+                                    owner->_accountRestarts.remove(domainIdentifier);
                                 }
 
                                 if (error) {
@@ -301,13 +320,14 @@ void FileProviderXPC::configureAccountSession(const QString domainIdentifier, co
                                     owner->_accountSetupRetries.remove(domainIdentifier);
                                 }
 
-                                if (accountBinding(*current->account()) != binding
-                                    || current->account()->credentials()->password() != QString::fromNSString(password)) {
+                                if (invalidStopIdentifier) {
+                                    owner->configureAccountSession(domainIdentifier);
+                                } else if (accountBinding(*current->account()) != binding
+                                           || current->account()->credentials()->password() != QString::fromNSString(password)) {
                                     owner->authenticateFileProviderDomain(domainIdentifier);
                                 } else if (!error) {
                                     FileProvider::instance()->domainManager()->signalEnumeratorChanged(current->account().data());
-                                } else if (!resumeStoppedSession && [error.domain isEqualToString:FileProviderAccountSetupErrorDomain]
-                                           && error.code == FileProviderAccountSetupErrorStopRequired) {
+                                } else if (!resumeStoppedSession && isSetupError(FileProviderAccountSetupErrorStopRequired)) {
                                     owner->stopBeforeConfiguring(domainIdentifier);
                                 }
                             },
@@ -321,6 +341,7 @@ void FileProviderXPC::unauthenticateFileProviderDomain(const QString fileProvide
 {
     _accountSetupRetries.remove(fileProviderDomainIdentifier);
     _activeAccountBindings.remove(fileProviderDomainIdentifier);
+    _accountRestarts.remove(fileProviderDomainIdentifier);
     const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
     const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
     if (service == nil) {

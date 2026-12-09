@@ -113,8 +113,9 @@ struct AccountSessionRestartTests {
         let newestToken = try #require(newestStop)
         try #require(newestToken != firstToken)
 
-        let staleError = await configure(restarted, account: replacement, afterStop: firstToken)
-        #expect((staleError as? NSFileProviderError)?.code == .serverUnreachable)
+        let staleError = await configure(restarted, account: replacement, afterStop: firstToken) as NSError?
+        #expect(staleError?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
+        #expect(staleError?.code == 3)
         #expect(restarted.currentSession() == nil)
 
         let replacementError = await configure(restarted, account: replacement, afterStop: newestToken)
