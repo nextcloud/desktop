@@ -56,7 +56,10 @@ enum StoreVersionGuard {
         }
 
         return try? queue.read { db in
-            if try DatabaseSchema.migrator.hasBeenSuperseded(db) {
+            let migrator = DatabaseSchema.migrator
+            // This retired migration identifier may still be recorded by builds using the same DAV-relative layout.
+            let knownMigrations = Set(migrator.migrations).union(["v2_dav_locations"])
+            if try !migrator.appliedIdentifiers(db).isSubset(of: knownMigrations) {
                 return Int.max
             }
 

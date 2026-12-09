@@ -67,9 +67,9 @@ struct DAVPathPersistenceTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    @Test func legacyDAVPathsMigrateWithoutLosingLocalState() throws {
+    @Test func reopeningAtTheNewDAVBasePreservesLocalState() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        let identity = try writeLegacyStore()
+        let identity = try seedStoreAtOldDAVBase()
 
         let manager = try openManager()
         let folder = try #require(manager.itemMetadata(ocId: Self.folderId))
@@ -158,7 +158,7 @@ struct DAVPathPersistenceTests {
     @Test(arguments: Container.allCases)
     func enumerationReadsExistingItemsAtTheCurrentDAVBase(container: Container) async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        _ = try writeLegacyStore()
+        _ = try seedStoreAtOldDAVBase()
         let manager = try openManager()
         let remote = makeRemote()
         let rootUrl = Self.currentAccount.davFilesUrl
@@ -183,7 +183,7 @@ struct DAVPathPersistenceTests {
     @Test(arguments: Container.allCases)
     func aMissingItemAtTheCurrentDAVBaseStillReportsDeletion(container: Container) async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        _ = try writeLegacyStore()
+        _ = try seedStoreAtOldDAVBase()
         let manager = try openManager()
         let remote = MockRemoteInterface(account: Self.currentAccount, rootItem: .rootItem(account: Self.currentAccount))
         let rootUrl = Self.currentAccount.davFilesUrl
@@ -199,7 +199,7 @@ struct DAVPathPersistenceTests {
         #expect(observer.deletedItemIdentifiers.contains(.init(Self.folderId)))
     }
 
-    private func writeLegacyStore() throws -> String {
+    private func seedStoreAtOldDAVBase() throws -> String {
         let oldAccount = Self.oldAccount
         let oldParent = oldAccount.davFilesUrl + "/" + Self.folderName
         var folder = DatabaseTestSuites.makeFile(
@@ -223,10 +223,10 @@ struct DAVPathPersistenceTests {
         file.uploaded = true
         file.keepDownloaded = true
         file.etag = Self.storedETag
-        return try FilesDatabaseManager.writeVersionOneStoreForTesting(
-            at: directory.appendingPathComponent(domain.rawValue).appendingPathExtension(DatabaseSchema.fileExtension),
-            metadata: [folder, file]
-        )
+        let manager = try openManager(account: oldAccount)
+        try manager.insertForTesting(folder)
+        try manager.insertForTesting(file)
+        return manager.storeIdentity
     }
 
     private func openManager(account: Account = Self.currentAccount) throws -> FilesDatabaseManager {

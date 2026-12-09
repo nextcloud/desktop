@@ -94,6 +94,21 @@ struct StoreVersionGuardTests {
         #expect(StoreVersionGuard.recordedVersion(at: databaseURL) == StoreVersion.current)
     }
 
+    @Test func retiredDAVMigrationMarkerKeepsRowsInTheFinalSchema() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let earlier = openManager()
+        earlier.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "kept", fileName: "kept.txt"))
+        try earlier.writer.write { db in
+            try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v2_dav_locations')")
+        }
+
+        #expect(StoreVersionGuard.recordedVersion(at: databaseURL) == StoreVersion.current)
+        let reopened = openManager()
+        #expect(reopened.itemMetadata(ocId: "kept")?.fileName == "kept.txt")
+        #expect(reopened.storeIdentity == earlier.storeIdentity)
+        #expect(StoreVersionGuard.recordedVersion(at: databaseURL) == StoreVersion.current)
+    }
+
     @Test func unknownMigrationsInTheFileCountAsNewer() throws {
         let earlier = openManager()
         try earlier.writer.write { db in
