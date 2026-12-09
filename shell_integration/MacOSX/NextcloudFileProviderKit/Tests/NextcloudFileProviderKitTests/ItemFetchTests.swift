@@ -2540,6 +2540,11 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
 
     func testCancelledDirectoryEnumerationDoesNotStartChildDownloads() async throws {
         let (item, remoteInterface, directory) = makeFetchItem(directory: true)
+        // The test runtime may run without the system UTI hierarchy.
+        var metadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: directory.identifier))
+        metadata.contentType = UTType.directory.identifier
+        Self.dbManager.addItemMetadata(metadata)
+
         let progress = Progress()
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
