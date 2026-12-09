@@ -13,14 +13,20 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+
+#ifndef Q_OS_WIN
+#include <sys/time.h>
+#endif
 
 #include <memory>
 
@@ -328,6 +334,74 @@ private Q_SLOTS:
             QVERIFY(buildInfo);
             QVERIFY(!buildInfo->data().contains("app1"));
         }
+    }
+
+    void anonymizedArchiveStagesInCacheFolderAndShowsProgressUntilLocationIsChosen()
+    {
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+
+        AdvancedSettings settings;
+        const auto button = settings.findChild<QAbstractButton *>(u"debugArchiveButton"_s);
+        QVERIFY(button);
+        const auto originalText = button->text();
+
+        auto buttonTextWhenPickerOpened = QString();
+        auto buttonEnabledWhenPickerOpened = true;
+        auto stagingFoldersWhenPickerOpened = 0;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&](const auto &completion) {
+            buttonTextWhenPickerOpened = button->text();
+            buttonEnabledWhenPickerOpened = button->isEnabled();
+            stagingFoldersWhenPickerOpened = static_cast<int>(QDir(cacheDirectory).entryList({u"debug-archive.*"_s}, QDir::Dirs | QDir::NoDotAndDotDot).size());
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        QVERIFY(buttonTextWhenPickerOpened != originalText);
+        QVERIFY(!buttonEnabledWhenPickerOpened);
+        QVERIFY(stagingFoldersWhenPickerOpened >= 1);
+        QCOMPARE(button->text(), originalText);
+        QVERIFY(button->isEnabled());
+    }
+
+    void staleStagingFoldersAreRemovedBeforeStaging()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Setting the modification time of a folder is not available through Qt on Windows.");
+#else
+        const auto cacheDirectory = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+        QVERIFY(cacheDirectory.mkpath(u"."_s));
+        const auto staleFolder = cacheDirectory.filePath(u"debug-archive.stale"_s);
+        const auto recentFolder = cacheDirectory.filePath(u"debug-archive.recent"_s);
+        QVERIFY(QDir().mkpath(staleFolder));
+        QVERIFY(QDir().mkpath(recentFolder));
+        const auto removeLeftovers = qScopeGuard([&] {
+            QDir(staleFolder).removeRecursively();
+            QDir(recentFolder).removeRecursively();
+        });
+        const auto twoDaysAgo = QDateTime::currentDateTime().addDays(-2).toSecsSinceEpoch();
+        const struct timeval staleTimes[2] = {{static_cast<time_t>(twoDaysAgo), 0}, {static_cast<time_t>(twoDaysAgo), 0}};
+        QCOMPARE(utimes(QFile::encodeName(staleFolder).constData(), staleTimes), 0);
+
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destinationDir](const auto &completion) {
+            completion(destinationDir.filePath(u"debug.zip"_s));
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        QVERIFY(!QFileInfo::exists(staleFolder));
+        QVERIFY(QFileInfo::exists(recentFolder));
+#endif
     }
 
     void anonymizedArchiveUsesTheLogFilesListedWhenTheButtonWasClicked()
