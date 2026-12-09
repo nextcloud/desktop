@@ -8,6 +8,7 @@
 
 #include "owncloudlib.h"
 
+#include <QByteArray>
 #include <QHash>
 #include <QMap>
 #include <QSet>
@@ -89,9 +90,17 @@ private:
         EdgeRule edgeRule = EdgeRule::None;
     };
 
+    struct IpMatch {
+        qsizetype start = 0;
+        qsizetype end = 0;
+    };
+
     [[nodiscard]] QString tokenFor(const QString &real, Category category);
     [[nodiscard]] QString anonymizeIps(const QString &text);
+    [[nodiscard]] std::vector<IpMatch> findIpMatches(const QString &text, bool ipv6) const;
+    [[nodiscard]] std::vector<IpMatch> findIpSpans(const QString &text) const;
     void addLiteral(const QString &real, const QString &token, EdgeRule edgeRule = EdgeRule::None);
+    void addLiteralWithEncodedForm(const QString &real, const QString &token, EdgeRule edgeRule, const QByteArray &keptCharacters = {});
     [[nodiscard]] int childIndex(int nodeIndex, QChar character) const;
     [[nodiscard]] qsizetype longestMatchAt(const QString &text, qsizetype start, QString &token) const;
     [[nodiscard]] static bool hasValidEdges(const QString &text, qsizetype start, qsizetype end, EdgeRule edgeRule);

@@ -326,6 +326,40 @@ private Q_SLOTS:
         QCOMPARE(anonymizer.anonymizeText(line), line);
     }
 
+    void testSeedUserReplacesPercentEncodedForm()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("alice@example.com"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("/dav/files/alice%40example.com/x and alice@example.com")),
+                 QStringLiteral("/dav/files/user1/x and user1"));
+    }
+
+    void testSeedPathMatchesQDebugEscapedBackslashes()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedPath(QStringLiteral("C:/Users/alice/Nextcloud"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral(R"(C:\\Users\\alice\\Nextcloud\\a)")), QStringLiteral(R"(C:\\Users\\dir_1\\dir_2\\a)"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral(R"(C:\Users\alice\Nextcloud\a)")), QStringLiteral(R"(C:\Users\dir_1\dir_2\a)"));
+    }
+
+    void testSeedDoesNotBreakIpAddress()
+    {
+        Anonymizer shortUser;
+        shortUser.seedUser(QStringLiteral("10"));
+        QCOMPARE(shortUser.anonymizeText(QStringLiteral("connect 10.0.0.1 as 10")), QStringLiteral("connect 127.0.0.1 as user1"));
+
+        Anonymizer hexadecimalUser;
+        hexadecimalUser.seedUser(QStringLiteral("dead"));
+        QCOMPARE(hexadecimalUser.anonymizeText(QStringLiteral("addr fe80::dead:beef user dead")), QStringLiteral("addr 127.0.0.1 user user1"));
+    }
+
+    void testSeededServerAddressIsReplacedAsWhole()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedServer(QStringLiteral("https://10.0.0.5"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("host 10.0.0.5 up")), QStringLiteral("host server1.example up"));
+    }
+
     void testProtectedValueSurvivesIpPass()
     {
         Anonymizer anonymizer;

@@ -211,6 +211,8 @@ bool writeLookupTable(const Anonymizer &anonymizer, const QString &destinationPa
     if (!destinationFile.open(QIODevice::WriteOnly)) {
         return false;
     }
+    // The table maps real names to pseudonyms. A file system without permissions keeps its default.
+    destinationFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     QTextStream destinationStream(&destinationFile);
     destinationStream << "##################################################################\n";
     destinationStream << "# Keep this file private. Do not share it with the debug archive #\n";
