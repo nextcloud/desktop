@@ -4039,7 +4039,11 @@ Lisateave asjatundjatele: see olukord võib olla ka seotud asjaoluga, et ühes k
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Mustrile vastavad failid ja kaustad jäävad sünkroonimata.
+
+Kui lisad mustri lõppu kaldkriipsu (/), siis vastet otsitakse vaid kaustade seast. Näiteks „Cache/“ tagaks, et kõik Cache-nimelised saavad eiratud koos sisalduvate failidega ja seda kõikjal otsingupuu sügavuses.
+
+Kui objekti puhul on kustutamine lubatud, siis nad kustutatakse olukorras, kus nad takistavad kausta kustutamist. Seda saab näiteks kasutada metainfo kustutamisel.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>

@@ -4039,7 +4039,11 @@ For advanced users: this issue might be related to multiple sync database files 
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Файлы и папки, подходящие под шаблон, не синхронизируются.
+
+Чтобы шаблон соответствовал только папкам, добавьте в его конец символ /. Например, Cache/ игнорирует любую папку с именем Cache на любой глубине, включая её содержимое.
+
+Элементы с разрешённым удалением будут удалены, если из-за них нельзя удалить папку. Это удобно для метаданных.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>

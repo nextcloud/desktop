@@ -4039,7 +4039,11 @@ Para usuários avançados: este problema pode estar relacionado a vários arquiv
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Arquivos ou pastas que corresponderem a um padrão não serão sincronizados.
+
+Termine um padrão com / para corresponder apenas a pastas. Por exemplo, Cache/ ignora todas as pastas chamadas Cache em qualquer nível da árvore de pastas, incluindo seu conteúdo.
+
+Itens cuja exclusão é permitida serão excluídos se impedirem que um diretório seja removido. Isso é útil para metadados.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
@@ -4386,7 +4390,8 @@ Observe que o uso de qualquer opção de logs na linha de comandos substituirá 
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Essa configuração permanece mesmo após a reinicialização do cliente.
+Um arquivo de log ou diretório especificado na linha de comando substitui essa configuração.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4688,7 +4693,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>O sistema de arquivos para %1 não oferece suporte a atributos estendidos.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -7662,7 +7667,7 @@ Servidor respondeu com erro: %2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Link copiado para a área de transferência</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>

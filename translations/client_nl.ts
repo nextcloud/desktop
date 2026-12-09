@@ -4039,7 +4039,11 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Bestanden of mappen die overeenkomen met een patroon worden niet gesynchroniseerd.
+
+Eindig een patroon met / om alleen mappen te laten overeenkomen. Cache/ negeert bijvoorbeeld elke map met de naam Cache op elk niveau, inclusief de inhoud.
+
+Items die mogen worden verwijderd, worden verwijderd als ze verhinderen dat een map wordt verwijderd. Dit is nuttig voor metadata.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>

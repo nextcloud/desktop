@@ -4039,7 +4039,11 @@ For avancerede brugere: Problemet kan skyldes, at der findes flere synkroniserin
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Filer eller mapper, der matcher et mønster, bliver ikke synkroniseret.
+
+Afslut et mønster med / for kun at matche mapper. For eksempel ignorerer Cache/ alle mapper med navnet Cache på alle niveauer, inklusive deres indhold.
+
+Elementer, hvor sletning er tilladt, bliver slettet, hvis de forhindrer, at en mappe fjernes. Det er nyttigt til metadata.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>

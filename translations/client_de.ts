@@ -4039,7 +4039,11 @@ Für fortgeschrittene Benutzer: Dieses Problem kann damit zusammenhängen, dass 
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Dateien oder Ordner, die einem Muster entsprechen, werden nicht synchronisiert.
+
+Ein Muster mit / beenden, damit es nur auf Ordner zutrifft. Zum Beispiel ignoriert Cache/ jeden Ordner namens Cache in beliebiger Tiefe, einschließlich seines Inhalts.
+
+Objekte, bei denen Löschen erlaubt ist, werden gelöscht, wenn diese das Entfernen eines Ordners verhindern würden. Dies ist für Metadaten nützlich.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
@@ -4731,7 +4735,7 @@ Eine in der Befehlszeile angegebene Protokolldatei oder ein dort angegebenes Ver
     <message>
         <location filename="../src/gui/passwordinputdialog.ui" line="35"/>
         <source>Please enter a password for your share:</source>
-        <translation>Bitte vergeben Sie für die Freigabe ein Passwort:</translation>
+        <translation>Bitte ein Passwort für die Freigabe vergeben:</translation>
     </message>
 </context>
 <context>
@@ -6844,7 +6848,7 @@ Server antwortete mit Fehler: %2</translation>
     <message>
         <location filename="../src/gui/creds/webflowcredentials.cpp" line="152"/>
         <source>You have been logged out of your account %1 at %2. Please login again.</source>
-        <translation>Sie wurden von Ihrem Konto %1 auf %2 abgemeldet. Bitte melden Sie sich erneut an.</translation>
+        <translation>Sie wurden von Ihrem Konto %1 auf %2 abgemeldet. Bitte erneut anmelden.</translation>
     </message>
 </context>
 <context>
