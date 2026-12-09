@@ -365,6 +365,15 @@ private Q_SLOTS:
         QCOMPARE(anonymizer.anonymizeText(QStringLiteral("xjo@example.comx")), QStringLiteral("xuser2x"));
     }
 
+    void testPseudonymNeverEqualsItsRealValue()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("user1"));
+        anonymizer.seedName(QStringLiteral("file_1.txt"), false);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("user1")), QStringLiteral("user2"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("file_1.txt")), QStringLiteral("file_2.txt"));
+    }
+
     void testProtectedValueIsNotSeeded()
     {
         Anonymizer anonymizer;

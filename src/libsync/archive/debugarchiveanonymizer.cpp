@@ -171,6 +171,10 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
             const auto line = sourceStream.readLine();
             output.write(anonymizer.anonymizeText(line) + QLatin1Char('\n'));
         }
+        // atEnd() also becomes true after a read error, which must not pass as a complete log.
+        if (sourceFile.error() != QFileDevice::NoError) {
+            return false;
+        }
     }
 
     return output.finish();
@@ -202,6 +206,9 @@ bool anonymizeConfigFile(Anonymizer &anonymizer, const QString &sourcePath, cons
     }
 
     destinationStream.flush();
+    if (sourceFile.error() != QFileDevice::NoError) {
+        return false;
+    }
     return destinationFile.commit();
 }
 
