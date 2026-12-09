@@ -575,21 +575,40 @@ extension DatabaseTestSuites {
                 metadata("other", "other.txt", at: filesUrl + "/dst/Docs")
             )
             write([metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
-            let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
+            let root = MockRemoteItem.rootItem(account: account)
+            let remoteInterface = MockRemoteInterface(account: account, rootItem: root)
+            let reads = EnumeratePathRecorder()
+            remoteInterface.enumerateCallHandler = { path, _, _, _, _, _, _, _ in
+                reads.add(path)
+            }
             remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
             let parked = try #require(await Item.storedItem(identifier: NSFileProviderItemIdentifier(identifier), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             let error = await parked.delete(dbManager: manager)
 
             #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+            #expect(reads.paths.isEmpty)
             #expect(remoteInterface.lastDeleteRemotePath == nil)
             #expect(manager.itemMetadata(ocId: "other")?.deleted == false)
 
-            write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
+            let destination = remoteItem("dst", "dst", at: filesUrl, directory: true)
+            let moved = remoteItem("old-docs", "Docs-2023", at: destination.remotePath, directory: true)
+            let file = remoteItem("other", "other.txt", at: moved.remotePath)
+            root.addChild(destination)
+            destination.addChild(moved)
+            moved.addChild(file)
+            let listing = [
+                destination.toItemMetadata(account: account),
+                moved.toItemMetadata(account: account),
+                metadata("new-docs", "Docs", at: destination.remotePath, directory: true)
+            ]
+            write(listing, through: .depthOne)
             let placed = try #require(await Item.storedItem(identifier: NSFileProviderItemIdentifier(identifier), account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
 
             #expect(await placed.delete(dbManager: manager) == nil)
-            #expect(remoteInterface.lastDeleteRemotePath == (identifier == "other" ? filesUrl + "/dst/Docs-2023/other.txt" : filesUrl + "/dst/Docs-2023"))
+            let expectedPath = identifier == file.identifier ? file.remotePath : moved.remotePath
+            #expect(reads.paths == [expectedPath])
+            #expect(remoteInterface.lastDeleteRemotePath == expectedPath)
         }
 
         /// A lock file below a parked folder is kept, and no unlock goes to the holding path, until a listing has placed the folder again.
