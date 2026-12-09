@@ -151,7 +151,7 @@ private Q_SLOTS:
                     return new FakeJsonReply(op, request, this, 200, QJsonDocument::fromJson(R"({"wipe": true})"));
                 } else if (requestPath.endsWith("/index.php/core/wipe/success")) {
                     ++acknowledgements;
-                    postedToken = device ? device->readAll() : QByteArray{};
+                    postedToken = device ? device->peek(device->bytesAvailable()) : QByteArray{};
                     return new FakeJsonReply(op, request, this, 200, QJsonDocument::fromJson("[]"));
                 }
             }
