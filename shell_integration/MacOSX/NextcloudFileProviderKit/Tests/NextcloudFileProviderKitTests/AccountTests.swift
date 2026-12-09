@@ -7,6 +7,23 @@ import Testing
 import XCTest
 
 final class AccountTests: NextcloudFileProviderKitTestCase {
+    func testConfiguredDAVRootNormalizationMatchesTheDAVOriginAndPath() {
+        let roots = [
+            ("https://Example.com:8443/instance/./nextcloud/", "https://Example.com:8443/instance/nextcloud"),
+            ("https://example.com/instance/old/../nextcloud", "https://example.com/instance/nextcloud"),
+            ("https://example.com/", "https://example.com"),
+            ("https://example.com/instance//cloud%2Fname/", "https://example.com/instance//cloud%2Fname"),
+            ("https://example.com/instance/%2e/nextcloud", "https://example.com/instance/%2e/nextcloud"),
+            ("https://example.com/instance/./\u{0301}cloud", "https://example.com/instance/\u{0301}cloud"),
+            ("https://example.com/\u{0301}old/../cloud", "https://example.com/cloud"),
+            ("https://reader@example.com", "https://example.com"),
+            ("https://reader%40example.com:secret@[::1]:8443/cloud/@folder/", "https://[::1]:8443/cloud/@folder")
+        ]
+        for (configured, expected) in roots {
+            XCTAssertEqual(Account.normalizedServerURLForSetup(configured), expected)
+        }
+    }
+
     func testInitializationDirect() {
         let user = "user"
         let userId = "userId"

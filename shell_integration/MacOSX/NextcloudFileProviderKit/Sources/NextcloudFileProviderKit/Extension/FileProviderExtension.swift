@@ -834,7 +834,12 @@ import OSLog
             return
         }
 
-        let account = Account(user: user, id: userId, serverUrl: serverUrl, password: password)
+        let account = Account(
+            user: user,
+            id: userId,
+            serverUrl: Account.normalizedServerURLForSetup(serverUrl),
+            password: password
+        )
         let setup = setupLock.withLock {
             if let pending = pendingSetup, pending.stopIdentifier == stopIdentifier, isSameAccount(pending.account, account) {
                 return pending.task

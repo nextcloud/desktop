@@ -6,10 +6,98 @@ import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+import NextcloudFileProviderXPC
 @testable import NextcloudKit
 import Testing
+import TestInterface
 
 struct AccountSessionRestartTests {
+    @Test(
+        arguments: [false, true],
+        [
+            ("", "/instance/./nextcloud", "/instance/nextcloud"),
+            ("", "/instance/./\u{0301}cloud", "/instance/\u{0301}cloud"),
+            ("reader@", "/instance/nextcloud", "/instance/nextcloud")
+        ]
+    )
+    func normalizingConfiguredDAVRootRebindsExistingStore(
+        hasSavedPreferences: Bool,
+        root: (userinfo: String, legacyPath: String, canonicalPath: String)
+    ) async throws {
+        let id = UUID().uuidString.lowercased()
+        let host = id + ".invalid"
+        let legacy = Account(
+            user: id,
+            id: "server-user",
+            serverUrl: "https://" + root.userinfo + host + root.legacyPath,
+            password: "working-password"
+        )
+        let canonical = Account(
+            user: legacy.username,
+            id: legacy.id,
+            serverUrl: "https://" + host + root.canonicalPath,
+            password: legacy.password
+        )
+        let domain = NSFileProviderDomain(identifier: .init(id), displayName: "DAV root normalization")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
+        let databaseDirectory = directory.appendingPathComponent("database", isDirectory: true)
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.removeObject(forKey: id)
+            MockHTTPURLProtocol.removeHandlers(forHost: host)
+        }
+
+        let log = FileProviderLogMock()
+        let legacyStore = try FilesDatabaseManager(
+            account: legacy,
+            databaseDirectory: databaseDirectory,
+            fileProviderDomainIdentifier: domain.identifier,
+            log: log
+        )
+        let item = MockRemoteItem(
+            identifier: "report",
+            name: "report.txt",
+            remotePath: legacy.davFilesUrl + "/report.txt",
+            directory: false,
+            account: legacy.ncKitAccount,
+            username: legacy.username,
+            userId: legacy.id,
+            serverUrl: legacy.serverUrl
+        )
+        var metadata = item.toItemMetadata(account: legacy)
+        metadata.keepDownloaded = true
+        legacyStore.addItemMetadata(metadata)
+        if hasSavedPreferences {
+            var defaults = FileProviderDomainDefaults(identifier: domain.identifier, log: log)
+            defaults.serverUrl = legacy.serverUrl
+            defaults.user = legacy.username
+            defaults.userId = legacy.id
+        }
+
+        Self.acceptDAV(of: canonical, at: host)
+        let provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
+        defer { provider.invalidate() }
+
+        let beforeStop = await configure(provider, account: legacy) as NSError?
+        try #require(beforeStop?.domain == FileProviderAccountSetupErrorDomain)
+        #expect(beforeStop?.code == FileProviderAccountSetupErrorCode.stopRequired.rawValue)
+        #expect(provider.currentSession() == nil)
+        #expect(legacyStore.isForCurrentDAVAccount())
+
+        let token = try #require(await stop(provider))
+        try #require(await configure(provider, account: legacy, afterStop: token) == nil)
+        let session = try #require(provider.currentSession())
+        #expect(session.account == canonical)
+        #expect(session.dbManager.databaseURL == legacyStore.databaseURL)
+        #expect(session.dbManager.storeIdentity != legacyStore.storeIdentity)
+        let rebound = try #require(session.dbManager.itemMetadata(ocId: item.identifier))
+        #expect(rebound.remotePath() == canonical.davFilesUrl + "/report.txt")
+        #expect(rebound.keepDownloaded)
+        #expect(await configure(provider, account: legacy) == nil)
+        #expect(provider.currentSession() === session)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func configuringADifferentBindingRequiresStopping(cold: Bool) async throws {
         let id = UUID().uuidString.lowercased()

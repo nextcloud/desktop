@@ -38,6 +38,45 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         username + " " + serverUrl
     }
 
+    static func normalizedServerURLForSetup(_ serverURL: String) -> String {
+        guard let scheme = serverURL.range(of: "://", options: .literal) else { return serverURL }
+        let bytes = serverURL.utf8
+        let remainder = bytes[scheme.upperBound...]
+        guard !remainder.contains(UInt8(ascii: "?")), !remainder.contains(UInt8(ascii: "#")) else { return serverURL }
+
+        // DAV responses use the origin without userinfo. The account carries credentials separately.
+        // Split URL separators as bytes since a combining mark can share a Swift Character with a slash.
+        let slash = UInt8(ascii: "/")
+        let authority = remainder.prefix { $0 != slash }
+        let hostStart = authority.lastIndex(of: UInt8(ascii: "@")).map { authority.index(after: $0) } ?? authority.startIndex
+        let hostAndPort = authority[hostStart...]
+        guard !hostAndPort.isEmpty else { return serverURL }
+
+        let path = remainder[authority.endIndex...].dropFirst()
+        let segments = path.split(separator: slash, omittingEmptySubsequences: false)
+            .map { Substring(String(decoding: $0, as: UTF8.self)) }
+        var components = removingDotSegments(segments)
+        while components.last?.isEmpty == true {
+            components.removeLast()
+        }
+        let normalPath = components.isEmpty ? "" : "/" + components.joined(separator: "/")
+        let schemePrefix = String(decoding: bytes[..<scheme.upperBound], as: UTF8.self)
+        return schemePrefix + String(decoding: hostAndPort, as: UTF8.self) + normalPath
+    }
+
+    private static func removingDotSegments(_ components: [Substring]) -> [Substring] {
+        components.reduce(into: []) { path, component in
+            switch component {
+                case ".":
+                    break
+                case "..":
+                    _ = path.popLast()
+                default:
+                    path.append(component)
+            }
+        }
+    }
+
     public init(user: String, id: String, serverUrl: String, password: String) {
         username = user
         self.id = id
@@ -127,16 +166,7 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         let davPath = String(decoding: url.utf8.dropFirst(serverUrl.utf8.count), as: UTF8.self)
 
         // A reverse proxy can resolve dot segments in the webroot before forwarding the request.
-        let canonicalComponents = pathComponents.reduce(into: [Substring]()) { components, component in
-            switch component {
-                case ".":
-                    break
-                case "..":
-                    _ = components.popLast()
-                default:
-                    components.append(component)
-            }
-        }
+        let canonicalComponents = removingDotSegments(pathComponents)
         let webroots = canonicalComponents == pathComponents ? [pathComponents] : [pathComponents, canonicalComponents]
 
         return [url] + webroots.compactMap { components in
