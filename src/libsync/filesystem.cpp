@@ -29,6 +29,10 @@
 #include <securitybaseapi.h>
 #include <aclapi.h>
 #include <sddl.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace
@@ -882,6 +886,59 @@ bool FileSystem::uncheckedRenameReplace(const QString &originFileName, const QSt
     }
 #endif
     return true;
+}
+
+#ifndef Q_OS_WIN
+namespace
+{
+bool syncPathToDisk(const QString &path, QString *errorString)
+{
+    const auto fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC);
+    if (fd == -1) {
+        *errorString = qt_error_string(errno);
+        return false;
+    }
+    const auto synced = ::fsync(fd) == 0;
+    if (!synced) {
+        *errorString = qt_error_string(errno);
+    }
+    ::close(fd);
+    return synced;
+}
+}
+#endif
+
+bool FileSystem::flushFileToDisk(const QString &fileName, QString *errorString)
+{
+#ifdef Q_OS_WIN
+    // FlushFileBuffers needs a handle with write access.
+    const auto longPath = longWinPath(fileName);
+    const Utility::UniqueHandle fileHandle{CreateFileW(reinterpret_cast<const wchar_t *>(longPath.utf16()),
+                                                       GENERIC_WRITE,
+                                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                                       nullptr,
+                                                       OPEN_EXISTING,
+                                                       FILE_ATTRIBUTE_NORMAL,
+                                                       nullptr)};
+    if (fileHandle.get() == INVALID_HANDLE_VALUE || !FlushFileBuffers(fileHandle.get())) {
+        *errorString = Utility::formatWinError(GetLastError());
+        return false;
+    }
+    return true;
+#else
+    return syncPathToDisk(fileName, errorString);
+#endif
+}
+
+bool FileSystem::flushFolderToDisk(const QString &folderPath, QString *errorString)
+{
+#ifdef Q_OS_WIN
+    Q_UNUSED(folderPath)
+    Q_UNUSED(errorString)
+    return true;
+#else
+    return syncPathToDisk(folderPath, errorString);
+#endif
 }
 
 time_t FileSystem::fileTimeToTime_t(std::filesystem::file_time_type fileTime)

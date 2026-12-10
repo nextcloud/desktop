@@ -577,7 +577,7 @@ FileInfo *FakePutReply::perform(FileInfo &remoteRootFileInfo, const QNetworkRequ
     FileInfo *fileInfo = remoteRootFileInfo.find(fileName);
     if (fileInfo) {
         fileInfo->size = putPayload.size();
-        fileInfo->contentChar = putPayload.at(0);
+        fileInfo->contentChar = putPayload.isEmpty() ? ' ' : putPayload.at(0);
     } else {
         // Assume that the file is filled with the same character
         fileInfo = remoteRootFileInfo.create(fileName, putPayload.size(), putPayload.isEmpty() ? ' ' : putPayload.at(0));
