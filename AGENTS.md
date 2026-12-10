@@ -30,6 +30,8 @@ All contributions generated or assisted by this agent must fully comply with:
   - Put information meant only for agents (plans, prompts, tool logs) into a collapsed `<details>` block.
 - Write commit message bodies that explain why the change was made, not how; the diff already shows what changed. Keep the repository's commit conventions and the required trailers.
 - Produce focused, scoped pull requests that address exactly one concern. Do not touch unrelated files or introduce incidental refactors.
+- Split the pull request into commits that each make one logical change. For example, a refactoring the change depends on goes in its own commit, before the change. New tests go in their own commit, before the commit that changes the production code, so the history shows them failing first and passing after the change. If the tests need production API that does not exist yet, put them in the same commit as the code that adds it: new code and its tests form one logical step.
+- Every commit must build and pass all tests, with one exception: in a test commit placed before the production change, the new tests it adds may fail, and the production commit right after it must make them pass. When a production change requires updating existing tests, update them in that same commit, so existing tests never fail. Before pushing, build each commit (for example with `git rebase --exec '<build command>' <base>`) and run the tests at the test commit and at the production commit.
 - Verify all dependencies against actual package registries before suggesting them. Do not use hallucinated or unverified package names.
 - Write code comments that document the code, never the process that produced it:
   - Comments describe what the code does - method signatures, behavior, and constraints the code itself cannot express (e.g. a non-obvious invariant or workaround).
@@ -44,8 +46,8 @@ All contributions generated or assisted by this agent must fully comply with:
 - Warn the contributor if a pull request is growing too large. A PR approaching several thousand lines of changed code is a signal that it should be split into smaller, focused PRs. Suggest a logical split before the PR is opened, not after.
 - Recommend opening a ticket for discussion before starting implementation whenever a feature or change is sufficiently complex - for example when it touches multiple subsystems, requires architectural decisions, or the right approach is not yet clear. A ticket allows maintainers and the contributor to align on direction before code is written, avoiding wasted effort on a PR that may be rejected or require fundamental rework.
 - Never state anything in a pull request description, commit message, or review comment that is not verifiable. Every claim about what the change does, what was tested, or why it is needed must be backed by the actual diff, real test runs, or a cited source. Do not assert that tests pass, a bug is fixed, or behavior works unless it has been confirmed. If something is unverified, say so explicitly rather than presenting it as fact.
-- Every feature and bugfix implemented by an AI agent must include tests. This is mandatory and applies to all supported platforms and languages.
-- Implement features and bugfixes in a testable form: identify the relevant existing test target before editing, preserve or create suitable seams for isolation, and include the test changes in the same focused change.
+- Every feature and bugfix implemented by an AI agent must include tests. This is mandatory and applies to all supported platforms and languages. Each new or changed test must fail against the production code without your change, and pass with it; a test that passes in both cases does not validate the change. The only exception is a test that needs production API the change adds, since it cannot run without it. Run each test both ways where possible and report both results.
+- Implement features and bugfixes in a testable form: identify the relevant existing test target before editing and include the test changes in the same focused change. See "General Testing Guidance" for the rules for all languages, and "C++ and QML Tests" and the "Tests" section under "macOS Specifics" for the rules specific to each language.
 - For a bugfix, add a regression test that demonstrates the failure before the fix and verifies the corrected behavior, including relevant edge cases. For a feature, add tests that cover the new behavior, its important boundaries, and failure paths.
 - Do not consider a feature or bugfix complete when its tests are missing, only described, unrun, or unrelated to the changed behavior. Run the narrowest relevant existing test command and report any unavailable or failing validation explicitly; do not silently waive this requirement.
 
@@ -53,7 +55,6 @@ All contributions generated or assisted by this agent must fully comply with:
 
 - Don't open issues, submit pull requests, or post comments on your own initiative. Instead, post only what the contributor asked for, on their behalf, and tell them what you posted.
 - Don't write texts for machines: no file-by-file restatement of the diff, no filler, no raw tool output. Instead, write short, skimmable text for a human reviewer that explains what changed and why.
-- Don't add `Signed-off-by` tags to commits. Instead, leave the sign-off to the contributor, who certifies the Developer Certificate of Origin with `git commit -s`.
 - Don't submit security reports or open GitHub issues for vulnerabilities. Instead, hand your findings to the contributor to verify independently and report via [HackerOne](https://hackerone.com/nextcloud).
 - Don't fully automate the resolution of issues labeled [`good first issue`](https://github.com/issues?q=org%3Anextcloud+label%3A%22good+first+issue%22) or similar beginner-friendly labels. Instead, explain the code and guide the contributor so they can solve the issue themselves.
 - Don't hand over code with dead code, redundant logic, excessive comments, malformed or garbled characters (e.g. `�` replacement characters), or unrelated changes. Instead, remove them, and ask the contributor to review and clean up the result before submitting.
@@ -188,6 +189,14 @@ When performance optimisation is your primary task, you must actively pursue thi
 
 When you are assisting with a change that asserts a performance improvement but ships no benchmark test, surface the gap explicitly and do not silently proceed. State that the claim is unverifiable as submitted and that, per the rules above, a benchmark test must be added before the user can claim a performance improvement.
 
+## General Testing Guidance
+
+These rules apply to tests in every language. The language-specific sections ("C++ and QML Tests", and "Tests" under "macOS Specifics") add rules on top of them, including which interfaces a test may use.
+
+- **Mandatory coverage for features and bugfixes.** Every feature or bugfix implemented by an AI agent must ship with corresponding automated tests in the same change. Bugfixes require a regression test for the original failure mode; features require tests for the new behavior and relevant boundary and failure cases.
+- **Test the behavior and its contracts.** Tests must exercise the behavior of the code, not only file existence, object construction or line coverage. For networked features, assert the important request parameters and realistic success, malformed-response and server-error paths. For asynchronous features, cover retry limits, cancellation, timeout, stale results, teardown and reopening/reset behavior. For QML features, instantiate the affected component through the same module/import path used by the application and test the relevant object state and user interaction.
+- **Validation is required.** Run the smallest existing test command that covers the changed behavior, then broaden validation when the targeted test exposes integration or build issues. A feature or bugfix is incomplete if its tests are absent, unrelated, not executed, or failing without an explicitly documented blocker.
+
 ## C++ Specifics
 
 The following details are important and only relevant when working on the desktop client parts written in C++ language.
@@ -209,6 +218,16 @@ Do not repeat yourself and try to use existing functions instead of cherry-picki
 After editing or adding any C++ source files, anywhere in the repository, run `clang-format -i` on the touched files before considering the task done.
 
 After editing or adding any C++ source files, anywhere in the repository, run `run-clang-tidy -p build -header-filter='.*' -config-file .clang-tidy -fix` from the repository root and confirm it produces no further changes. This is a mandatory step: apply any fixes the tool makes, review them, re-run the command, and repeat until it reports no changes before considering the task done. Do not skip or silently waive this step; if `run-clang-tidy` cannot be run (for example because `./build` is not configured), state that explicitly rather than proceeding as if it passed.
+
+## C++ and QML Tests
+
+These rules apply to tests for C++ (including Objective-C++) and QML code, on top of the general testing rules above. They apply only to new tests and to tests you change. Do not rewrite existing tests you are not otherwise changing, and do not copy patterns from existing tests that break these rules.
+
+- **Test what was asked.** Assertions check the behavior the contributor asked for. Do not assert behavior you guessed; when the expected result of a case is not specified, ask.
+- **Use only the high-level public API.** Drive the code the way its real callers do, for example the methods, `Q_PROPERTY`s, `Q_INVOKABLE`s and signals the UI uses to talk to backend classes. Check only observable results: return values, emitted signals, property values, files on disk, network requests. A test must not need changes when the code is refactored without a change in behavior.
+- **No production changes for testing only.** Do not add `friend` test classes, make members more visible, add getters, setters or hooks that only tests call, or add build switches that exist only for tests.
+- **If the public API is not enough, stop.** When a behavior cannot be tested through the public API, tell the contributor why instead of working around it.
+- **Keep tests short.** Each test function checks one behavior with the least setup needed. Reuse existing fixtures and helpers, use `_data` functions for similar cases instead of copied test functions, and do not add comments that repeat what the code says.
 
 ## macOS Specifics
 
@@ -281,12 +300,9 @@ Validate GUI changes in stages, using the smallest suitable test or harness:
 3. Inspect the result visually when layout or interaction is relevant; a passing build or test is not visual proof.
 4. Report the observed result and any remaining discrepancy. If a failure is only reproducible in the full application, retain the isolated reproduction as far as possible and collect the relevant application logs.
 
-#### General testing guidance
+#### Swift testing guidance
 
-- **Mandatory coverage for features and bugfixes.** Every feature or bugfix implemented by an AI agent must ship with corresponding automated tests in the same change. Bugfixes require a regression test for the original failure mode; features require tests for the new behavior and relevant boundary and failure cases. Tests must exercise behavior through a supported public or testable interface rather than merely increasing line coverage.
 - **Testability is part of implementation.** Before changing production code, locate the relevant test target and its existing fixtures, mocks, and helpers. Prefer designs that allow deterministic isolation and reuse existing test infrastructure; if the code is not testable, make the smallest focused production change needed to establish an appropriate test seam.
-- **Test the behavior and its contracts.** Tests must exercise the public or testable workflow, not only file existence, object construction or line coverage. For networked features, assert the important request parameters and realistic success, malformed-response and server-error paths. For asynchronous features, cover retry limits, cancellation, timeout, stale results, teardown and reopening/reset behavior. For QML features, instantiate the affected component through the same module/import path used by the application and test the relevant object state and user interaction.
-- **Validation is required.** Run the smallest existing test command that covers the changed behavior, then broaden validation when the targeted test exposes integration or build issues. A feature or bugfix is incomplete if its tests are absent, unrelated, not executed, or failing without an explicitly documented blocker.
 - When implementing new test suites, prefer Swift Testing over XCTest for implementation.
 - When implementing test cases using Swift Testing, do not prefix test method names with "test".
 - Take the mock implementations in the `NextcloudFileProviderKitMocks` module of the `NextcloudFileProviderKit` package into consideration to avoid generating your own mocks when an already existing and matching mock can be found there.
