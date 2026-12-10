@@ -331,10 +331,9 @@ void PropagateUploadFileV1::slotPutFinished()
         _item->_fileId = fid;
     }
 
-    if (SyncJournalFileRecord oldRecord; propagator()->_journal->getFileRecord(_item->destination(), &oldRecord) && oldRecord.isValid()) {
-        if (oldRecord._etag != _item->_etag) {
-            _item->updateLockStateFromDbRecord(oldRecord);
-        }
+    if (SyncJournalFileRecord oldRecord; propagator()->_journal->getFileRecord(_item->destination(), &oldRecord) && oldRecord.isValid()
+        && (oldRecord._fileId != _item->_fileId || oldRecord._etag != _item->_etag)) {
+        _item->updateLockStateFromDbRecord(oldRecord);
     }
 
     _item->_etag = etag;
