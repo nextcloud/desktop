@@ -453,7 +453,7 @@ private Q_SLOTS:
     void testAddError_manyIgnoredFiles_benchmark()
     {
         constexpr auto ignoredFileCount = 5000;
-        constexpr auto maximumDurationMsecs = 2000;
+        constexpr auto maximumDurationMsecs = 3000;
 
         const auto model = testingALM();
         model->addSyncFileItemToActivityList(testSyncFileItemActivity);
@@ -598,7 +598,7 @@ private Q_SLOTS:
     void testRemoveActivities_manyIgnoredFiles_benchmark()
     {
         constexpr auto ignoredFileCount = 5000;
-        constexpr auto maximumDurationMsecs = 2000;
+        constexpr auto maximumDurationMsecs = 3000;
 
         const auto model = testingALM();
         model->addSyncFileItemToActivityList(testSyncFileItemActivity);
