@@ -414,6 +414,27 @@ bool AccountWizardController::virtualFilesEnforced() const
     return Theme::instance()->enforceVirtualFilesSyncFolder() || (managedVfs.isEnforced && managedVfs.enabled);
 }
 
+void AccountWizardController::finishAutomatically()
+{
+    _finishingAutomatically = true;
+    QTimer::singleShot(0, this, [this] {
+        if (_finishingAutomatically) {
+            finish();
+        }
+    });
+}
+
+void AccountWizardController::discardCapabilitiesJob()
+{
+    if (!_capabilitiesJob) {
+        return;
+    }
+
+    _capabilitiesJob->disconnect(this);
+    _capabilitiesJob->deleteLater();
+    _capabilitiesJob.clear();
+}
+
 void AccountWizardController::showSyncOptionsAfterAutomaticFinishFailed()
 {
     if (!_finishingAutomatically) {
@@ -1202,14 +1223,16 @@ void AccountWizardController::completeAuthentication()
 
     // Load capabilities before choosing, so a server enforced mode is honored; fall back on failure.
     _syncModeChosen = false;
+    discardCapabilitiesJob();
     auto *capabilitiesJob = new JsonApiJob(_account, QStringLiteral("ocs/v1.php/cloud/capabilities"), this);
+    _capabilitiesJob = capabilitiesJob;
     capabilitiesJob->setTimeout(10 * 1000);
-    const auto choose = [this, capabilitiesJob] {
+    const auto choose = [this] {
         if (_syncModeChosen) {
             return;
         }
         _syncModeChosen = true;
-        capabilitiesJob->deleteLater();
+        discardCapabilitiesJob();
         chooseSyncModeAfterCapabilities();
     };
     connect(capabilitiesJob, &JsonApiJob::jsonReceived, this, [this, choose](const QJsonDocument &json, int statusCode) {
@@ -1240,21 +1263,20 @@ void AccountWizardController::chooseSyncModeAfterCapabilities()
 #endif
 
     if (needsSyncOptions()) {
-        ConfigFile cfg;
-        const auto localDirLocked = cfg.isEnforced(QLatin1String(ConfigFile::overrideLocalDirC)) || cfg.hasUserOverrideLocalDir();
-        if (Theme::instance()->forceOverrideServerUrl() && localDirLocked && !applicableOverrideLocalDir().isEmpty()) {
-            QTimer::singleShot(0, this, &AccountWizardController::finish);
-            return;
+        const auto enforcedVirtualFiles = virtualFilesEnforced() && canUseVirtualFiles();
+        if (enforcedVirtualFiles) {
+            setSyncMode(VirtualFiles);
+            // setSyncMode only validates when the mode changes, and the folder may have changed since.
+            validateLocalSyncFolder();
         }
 
-        if (virtualFilesEnforced() && canUseVirtualFiles()) {
-            setSyncMode(VirtualFiles);
-            validateLocalSyncFolder();
-            if (_syncMode == VirtualFiles && canFinish()) {
-                _finishingAutomatically = true;
-                QTimer::singleShot(0, this, &AccountWizardController::finish);
-                return;
-            }
+        ConfigFile cfg;
+        const auto localDirLocked = cfg.isEnforced(QLatin1String(ConfigFile::overrideLocalDirC)) || cfg.hasUserOverrideLocalDir();
+        const auto setupLocked = Theme::instance()->forceOverrideServerUrl() && localDirLocked && !applicableOverrideLocalDir().isEmpty();
+        const auto canSkipSyncOptions = enforcedVirtualFiles ? canFinish() : setupLocked;
+        if (canSkipSyncOptions) {
+            finishAutomatically();
+            return;
         }
 
         setCurrentStep(SyncOptionsStep);
@@ -1335,6 +1357,7 @@ void AccountWizardController::cancel()
 void AccountWizardController::goBack()
 {
     _finishingAutomatically = false;
+    discardCapabilitiesJob();
     setErrorText({});
     if (_currentStep == BrowserAuthStep || _currentStep == BasicAuthStep || _currentStep == SyncOptionsStep) {
         discardFlow2Auth();

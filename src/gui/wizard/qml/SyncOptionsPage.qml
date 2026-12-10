@@ -40,17 +40,6 @@ ColumnLayout {
                 font.pixelSize: Style.pixelSize + 22
                 font.bold: true
             }
-
-            EnforcedPlainTextLabel {
-                visible: root.controller.errorText !== ""
-                text: root.controller.errorText
-                color: Style.wizardErrorText
-                font.pixelSize: Style.pixelSize
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
-            }
         }
 
         Image {
@@ -82,6 +71,18 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         Layout.fillWidth: true
         elide: Text.ElideMiddle
+    }
+
+    EnforcedPlainTextLabel {
+        visible: root.controller.errorText !== ""
+        text: root.controller.errorText
+        color: Style.wizardErrorText
+        font.pixelSize: Style.pixelSize
+        horizontalAlignment: Text.AlignHCenter
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
     }
 
     ColumnLayout {

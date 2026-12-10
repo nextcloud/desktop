@@ -308,6 +308,8 @@ private:
     void startRemoteFolderCheck();
     [[nodiscard]] bool virtualFilesEnforced() const;
     void showSyncOptionsAfterAutomaticFinishFailed();
+    void finishAutomatically();
+    void discardCapabilitiesJob();
     void createRemoteFolder();
     void completeRemoteFolderCheck();
     [[nodiscard]] bool createSyncFolder(AccountState *accountState);
@@ -342,6 +344,7 @@ private:
     ClientCertificatePicker _clientCertificatePicker;
     QPointer<QWindow> _window;
     std::unique_ptr<Flow2Auth> _flow2Auth;
+    QPointer<JsonApiJob> _capabilitiesJob;
     QPointer<SelectiveSyncDialog> _selectiveSyncDialog;
     enum class ProxyAuthentication {
         AuthenticationRequired,

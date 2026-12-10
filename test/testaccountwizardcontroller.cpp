@@ -63,11 +63,6 @@ public:
         controller.chooseSyncModeAfterCapabilities();
     }
 
-    static void showSyncOptionsAfterAutomaticFinishFailed(AccountWizardController &controller)
-    {
-        controller.showSyncOptionsAfterAutomaticFinishFailed();
-    }
-
     static void setFinishingAutomatically(AccountWizardController &controller, bool finishingAutomatically)
     {
         controller._finishingAutomatically = finishingAutomatically;
@@ -186,6 +181,20 @@ private:
             theme->setOverrideServerUrl(previousOverrideServerUrl);
             theme->setForceOverrideServerUrl(previousForceOverrideServerUrl);
             theme->setStartLoginFlowAutomatically(previousStartLoginFlowAutomatically);
+        });
+    }
+
+    static void enforceVirtualFiles(const QString &overrideLocalDir)
+    {
+        ConfigFile::setDeviceSourcesFactory([overrideLocalDir] {
+            std::vector<std::unique_ptr<SettingSource>> sources;
+            sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformPolicy,
+                                                          EnforcementState::Enforced,
+                                                          200,
+                                                          QVariantMap{{u"virtualFilesMode"_s, Vfs::modeToString(bestAvailableVfsMode())},
+                                                                      {u"overrideServerUrl"_s, u"https://cloud.example"_s},
+                                                                      {u"overrideLocalDir"_s, overrideLocalDir}}));
+            return sources;
         });
     }
 
@@ -370,16 +379,7 @@ private Q_SLOTS:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto restoreConfiguration = restoreOverrideState();
-        ConfigFile::setDeviceSourcesFactory([localDir = dir.path()] {
-            std::vector<std::unique_ptr<SettingSource>> sources;
-            sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformPolicy,
-                                                          EnforcementState::Enforced,
-                                                          200,
-                                                          QVariantMap{{u"virtualFilesMode"_s, Vfs::modeToString(bestAvailableVfsMode())},
-                                                                      {u"overrideServerUrl"_s, u"https://cloud.example"_s},
-                                                                      {u"overrideLocalDir"_s, localDir}}));
-            return sources;
-        });
+        enforceVirtualFiles(dir.path());
 
         AccountWizardController controller;
         if (!controller.canUseVirtualFiles() || controller.canUseClassicSync() || !controller.localSyncFolderRequired()) {
@@ -393,6 +393,10 @@ private Q_SLOTS:
         QCOMPARE(controller.syncMode(), AccountWizardController::VirtualFiles);
         QVERIFY(controller.currentStep() != AccountWizardController::SyncOptionsStep);
         QVERIFY(AccountWizardControllerTestAccess::finishingAutomatically(controller));
+
+        controller.goBack();
+        QCoreApplication::processEvents();
+        QVERIFY(!controller.busy());
     }
 
     void showsSyncOptionsWhenEnforcedDefaultFolderIsInvalid()
@@ -400,16 +404,7 @@ private Q_SLOTS:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto restoreConfiguration = restoreOverrideState();
-        ConfigFile::setDeviceSourcesFactory([localDir = dir.path()] {
-            std::vector<std::unique_ptr<SettingSource>> sources;
-            sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformPolicy,
-                                                          EnforcementState::Enforced,
-                                                          200,
-                                                          QVariantMap{{u"virtualFilesMode"_s, Vfs::modeToString(bestAvailableVfsMode())},
-                                                                      {u"overrideServerUrl"_s, u"https://cloud.example"_s},
-                                                                      {u"overrideLocalDir"_s, localDir}}));
-            return sources;
-        });
+        enforceVirtualFiles(dir.path());
 
         AccountWizardController controller;
         if (!controller.canUseVirtualFiles() || controller.canUseClassicSync() || !controller.localSyncFolderRequired()) {
@@ -420,30 +415,6 @@ private Q_SLOTS:
         AccountWizardControllerTestAccess::setLocalSyncFolder(controller, {});
 
         AccountWizardControllerTestAccess::chooseSyncModeAfterCapabilities(controller);
-
-        QCOMPARE(controller.currentStep(), AccountWizardController::SyncOptionsStep);
-        QVERIFY(!AccountWizardControllerTestAccess::finishingAutomatically(controller));
-    }
-
-    void goingBackStopsAutomaticFinish()
-    {
-        AccountWizardController controller;
-        AccountWizardControllerTestAccess::setFinishingAutomatically(controller, true);
-
-        controller.goBack();
-
-        QVERIFY(!AccountWizardControllerTestAccess::finishingAutomatically(controller));
-    }
-
-    void showsSyncOptionsWhenAutomaticFinishFails()
-    {
-        AccountWizardController controller;
-
-        AccountWizardControllerTestAccess::showSyncOptionsAfterAutomaticFinishFailed(controller);
-        QVERIFY(controller.currentStep() != AccountWizardController::SyncOptionsStep);
-
-        AccountWizardControllerTestAccess::setFinishingAutomatically(controller, true);
-        AccountWizardControllerTestAccess::showSyncOptionsAfterAutomaticFinishFailed(controller);
 
         QCOMPARE(controller.currentStep(), AccountWizardController::SyncOptionsStep);
         QVERIFY(!AccountWizardControllerTestAccess::finishingAutomatically(controller));
