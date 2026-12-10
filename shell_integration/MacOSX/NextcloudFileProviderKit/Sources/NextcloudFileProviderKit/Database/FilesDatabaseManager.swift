@@ -2414,8 +2414,8 @@ public final class FilesDatabaseManager: Sendable {
             // trash, recreate during reconnect, upload finalizer assigning a
             // new server-side ocId) leaves the local-only state on the previous
             // row, and #9923's preservation contract would otherwise silently
-            // drop `keepDownloaded`, `downloaded`, `visitedDirectory`, and
-            // `lockToken`. Only carry over when exactly one candidate exists:
+            // drop `keepDownloaded`, `downloaded`, and `visitedDirectory`.
+            // Only carry over when exactly one candidate exists:
             // multiple candidates mean the DB is already in the duplicated
             // state and choosing one would risk merging from the row about to
             // be evicted. Eviction in `insertItemMetadata` will then prune the
@@ -2433,7 +2433,7 @@ public final class FilesDatabaseManager: Sendable {
                     metadata,
                     preserveVisitedDirectory: !isTargetDirectory,
                     preserveDownloadState: true,
-                    lock: .preserveLocal
+                    lock: .useIncoming
                 )
             } else {
                 // No prior row at this ocId or logical address: this is a
