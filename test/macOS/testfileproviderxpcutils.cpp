@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QUuid>
 #include <QtTest>
 
 #include <atomic>
@@ -65,6 +66,7 @@ void (^pendingDomainRemoval)(NSURL *, NSError *) = nil;
 NSMutableArray<NSString *> *addedDomainIdentifiers = nil;
 NSURL *preservedDataUrl = nil;
 auto domainRemovalCount = 0;
+std::optional<NSFileProviderDomainRemovalMode> lastRemovalMode;
 
 bool waitForBackgroundThread(std::atomic_bool &completed)
 {
@@ -205,6 +207,7 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 + (void)removeDomain:(NSFileProviderDomain *)domain mode:(NSFileProviderDomainRemovalMode)mode completionHandler:(void (^)(NSURL *, NSError *))completionHandler
 {
     ++domainRemovalCount;
+    lastRemovalMode = mode;
     if (deferDomainRemoval) {
         pendingDomainRemoval = [completionHandler copy];
         return;
@@ -511,6 +514,7 @@ private Q_SLOTS:
         deferDomainAddition = false;
         deferDomainRemoval = false;
         domainRemovalCount = 0;
+        lastRemovalMode.reset();
     }
 
     void domainEnumerationDistinguishesEmptySuccessFromFailure_data()
@@ -789,6 +793,34 @@ private Q_SLOTS:
         removeDomainError = nil;
         QVERIFY(owner->removeAllDomains());
         QCOMPARE(domainRemovalCount, 2);
+    }
+
+    void wipeRequestsFullRemovalWhenPasswordDeletionIsUnconfirmed()
+    {
+        installDomainLookupMocks();
+        const auto identifier = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        installRegisteredDomain(identifier);
+        const auto accountState = addTestAccount(identifier);
+        OCC::Mac::FileProviderDomainManager owner;
+
+        QVERIFY(!owner.wipeDomainForAccount(accountState));
+        QVERIFY(lastRemovalMode.has_value());
+        QCOMPARE(*lastRemovalMode, NSFileProviderDomainRemovalModeRemoveAll);
+    }
+
+    void wipeCleansSupportDataWhenTheDomainIsAlreadyGone()
+    {
+        installDomainLookupMocks();
+        discoveredDomains = @[];
+        const auto parent = OCC::Mac::FileProviderUtils::fileProviderDomainsSupportDirectory();
+        QVERIFY(parent.mkpath(u"."_s));
+        QTemporaryDir support(parent.filePath(u"wipe-XXXXXX"_s));
+        QVERIFY(support.isValid());
+        const auto accountState = addTestAccount(QDir(support.path()).dirName());
+        OCC::Mac::FileProviderDomainManager owner;
+
+        QVERIFY(owner.wipeDomainForAccount(accountState));
+        QVERIFY(!QDir(support.path()).exists());
     }
 
     void removingAccountWithoutDomainReturnsImmediately()
