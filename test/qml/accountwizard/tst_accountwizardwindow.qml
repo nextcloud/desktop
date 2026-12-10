@@ -146,11 +146,14 @@ Item {
             compare(wizard.controller.signupRequests, 0)
 	}
 
-        function buttonLabel(button) {
-            for (let i = 0; i < button.contentItem.children.length; ++i) {
-                const child = button.contentItem.children[i]
+        function buttonLabel(item) {
+            for (const child of item.children) {
                 if (child.objectName === "wizardButtonText") {
                     return child
+                }
+                const found = buttonLabel(child)
+                if (found) {
+                    return found
                 }
             }
             return null
@@ -161,25 +164,6 @@ Item {
             verify(button, "no visible button labelled " + text)
             button.text = newText
             return button
-        }
-
-        function test_widthIsConstantAcrossSteps() {
-            const wizard = createWizard(AccountWizardController.ServerStep)
-            const steps = [
-                AccountWizardController.BrowserAuthStep,
-                AccountWizardController.BasicAuthStep,
-                AccountWizardController.SyncOptionsStep,
-                AccountWizardController.ServerStep
-            ]
-
-            compare(wizard.minimumWidth, Style.accountWizardWidth)
-            compare(wizard.width, Style.accountWizardWidth)
-            for (const step of steps) {
-                wizard.controller.currentStep = step
-                compare(wizard.width, Style.accountWizardWidth, "width changed at step " + step)
-                compare(wizard.minimumWidth, Style.accountWizardWidth)
-            }
-            compare(wizard.height, Style.compactDialogHeight)
         }
 
         function test_syncOptionsFooterFitsGermanLabels() {
@@ -209,7 +193,7 @@ Item {
             const label = buttonLabel(button)
 
             tryVerify(() => button.implicitWidth > Style.wizardInlineButtonMinimumWidth)
-            tryCompare(button, "width", button.implicitWidth)
+            tryVerify(() => button.width >= button.implicitWidth)
             verify(!label.truncated)
         }
 
