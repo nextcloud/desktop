@@ -27,9 +27,10 @@ class IgnoreListEditor : public QDialog
     Q_OBJECT
 
 public:
-    IgnoreListEditor(QWidget *parent = nullptr);
+    explicit IgnoreListEditor(QWidget *parent = nullptr, const QString &folderPath = {});
     ~IgnoreListEditor() override;
 
+    static IgnoreListEditor *openEditor(QWidget *parent, const QString &folderPath = {});
     bool ignoreHiddenFiles();
 
 private Q_SLOTS:

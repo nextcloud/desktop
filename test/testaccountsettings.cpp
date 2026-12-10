@@ -12,15 +12,17 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QTextEdit>
 #include <QTextLayout>
 #include <QtTest>
 
-#include <QApplication>
-#include <QLabel>
-#include <QTemporaryDir>
+#include <QDialogButtonBox>
+#include <QFile>
 #include <QFrame>
+#include <QLabel>
 #include <QPushButton>
+#include <QTemporaryDir>
 #include <QVBoxLayout>
 
 #include "account.h"
@@ -32,8 +34,10 @@
 
 #include "accountsettings.h"
 #include "ignorelisteditor.h"
+#include "ignorelisttablewidget.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestAccountSettings : public QObject
 {
@@ -455,49 +459,71 @@ private Q_SLOTS:
 
         const auto descriptionLabel = editor.findChild<QLabel *>(QStringLiteral("ignorePatternsDescription"));
 
+        const auto controls = editor.findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
+        QVERIFY(controls && controls->isVisibleTo(&editor));
+        const auto buttons = editor.findChild<QDialogButtonBox *>();
+        QVERIFY(buttons && buttons->standardButtons().testFlag(QDialogButtonBox::RestoreDefaults));
         QVERIFY(descriptionLabel);
         QCOMPARE(descriptionLabel->text(), QStringLiteral("Global exclusion list for all accounts and synchronized folders"));
     }
 
-    void test_specificIgnoreList_hasScopeDescriptionAndRequestsGlobalEditor()
+    void test_specificIgnoreList_hasScopeDescription()
     {
-        auto account = Account::create();
-        auto accountState = new FakeAccountState(account);
-        AccountSettings settings(accountState);
-
-        QTemporaryDir temporaryFolder(QDir(QDir::tempPath()).filePath(QStringLiteral("Folder & Name-XXXXXX")));
+        QTemporaryDir temporaryFolder(QDir(QDir::tempPath()).filePath(u"Folder & Name-XXXXXX"_s));
         QVERIFY(temporaryFolder.isValid());
-
-        const auto invoked = QMetaObject::invokeMethod(&settings, "openIgnoredFilesDialog", Qt::DirectConnection, Q_ARG(QString, temporaryFolder.path()));
-        QVERIFY(invoked);
-
-        QLabel *descriptionLabel = nullptr;
-
-        for (auto *widget : QApplication::topLevelWidgets()) {
-            descriptionLabel = widget->findChild<QLabel *>(QStringLiteral("specificIgnoreListDescription"));
-
-            if (descriptionLabel) {
-                break;
-            }
-        }
-
-        QVERIFY(descriptionLabel);
+        IgnoreListEditor editor(nullptr, temporaryFolder.path());
+        const auto firstPanel = editor.findChild<QFrame *>(u"globalIgnoreSettingsPanel"_s);
+        QVERIFY(firstPanel);
+        const auto descriptionLabel = firstPanel->findChild<QLabel *>(u"ignorePatternsDescription"_s);
+        QVERIFY(descriptionLabel && descriptionLabel->isVisibleTo(&editor));
         QVERIFY(descriptionLabel->text().contains(QFileInfo(temporaryFolder.path()).fileName().toHtmlEscaped()));
-        QVERIFY(descriptionLabel->text().contains(QStringLiteral("<a href=\"global-ignore-list\">here</a>")));
+        const auto controls = firstPanel->findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
+        QVERIFY(controls && controls->isHidden());
+        const auto buttons = editor.findChild<QDialogButtonBox *>();
+        QVERIFY(buttons);
+        QCOMPARE(buttons->standardButtons(), QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        const auto patternsPanel = editor.findChild<QFrame *>(u"ignoredPatternsPanel"_s);
+        QVERIFY(patternsPanel && patternsPanel->findChild<IgnoreListTableWidget *>());
+        QVERIFY(descriptionLabel->text().contains(u"href=\"global-ignore-list\""_s));
 
         QCOMPARE(descriptionLabel->textFormat(), Qt::RichText);
         QVERIFY(descriptionLabel->wordWrap());
         QVERIFY(!descriptionLabel->openExternalLinks());
+    }
 
-        QSignalSpy requestSpy(&settings, &AccountSettings::openGlobalIgnoreListEditorRequested);
+    void test_folderIgnoreList_displaysNativeRootPath()
+    {
+        const auto root = QDir::rootPath();
+        IgnoreListEditor editor(nullptr, root);
+        const auto description = editor.findChild<QLabel *>(u"ignorePatternsDescription"_s);
+        QVERIFY(description);
+        const auto text = QTextDocumentFragment::fromHtml(description->text()).toPlainText();
+        QVERIFY(text.contains(QDir::toNativeSeparators(root)));
+    }
 
-        QVERIFY(QMetaObject::invokeMethod(descriptionLabel, "linkActivated", Q_ARG(QString, QStringLiteral("unknown-link"))));
-        QCOMPARE(requestSpy.count(), 0);
+    void test_folderIgnoreList_savesOnlyOnAccept()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QFile file(folder.filePath(u".sync-exclude.lst"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("*.bak\n"), 6);
+        file.close();
 
-        QVERIFY(QMetaObject::invokeMethod(descriptionLabel, "linkActivated", Q_ARG(QString, QStringLiteral("global-ignore-list"))));
-        QCOMPARE(requestSpy.count(), 1);
-
-        delete descriptionLabel->window();
+        for (const auto accept : {false, true}) {
+            IgnoreListEditor editor(nullptr, folder.path());
+            const auto table = editor.findChild<IgnoreListTableWidget *>();
+            QVERIFY(table);
+            table->addPattern(u"*.tmp"_s, false, false);
+            if (accept) {
+                editor.accept();
+            } else {
+                editor.reject();
+            }
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), accept ? "*.bak\n*.tmp\n"_ba : "*.bak\n"_ba);
+            file.close();
+        }
     }
 };
 
