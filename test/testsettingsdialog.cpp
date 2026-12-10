@@ -10,9 +10,9 @@
 #include "accountsettings.h"
 #include "common/vfs.h"
 #include "configfile.h"
-#include "creds/dummycredentials.h"
 #include "folderman.h"
 #include "ignorelisteditor.h"
+#include "syncenginetestutils.h"
 #include "systray.h"
 
 #include <QAbstractButton>
@@ -44,6 +44,24 @@ class TestSettingsDialog : public QObject
 
     QTemporaryDir _configDir;
     QPalette _originalPalette;
+
+    static OCC::AccountPtr offlineAccount()
+    {
+        using namespace Qt::StringLiterals;
+
+        const auto network = new FakeQNAM({});
+        network->setOverride([network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakeErrorReply(operation, request, network, 503);
+        });
+        const auto credentials = new FakeCredentials(network);
+        credentials->setUserName(u"alice"_s);
+
+        const auto account = OCC::Account::create();
+        account->setUrl(QUrl(u"https://example.invalid"_s));
+        account->setDavUser(credentials->user());
+        account->setCredentials(credentials);
+        return account;
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -152,10 +170,7 @@ private Q_SLOTS:
         auto *const accountManager = OCC::AccountManager::instance();
         QVERIFY(accountManager->accounts().isEmpty());
 
-        auto account = OCC::Account::create();
-        account->setUrl(QUrl(QStringLiteral("https://cloud.example.com")));
-        account->setDavUser(QStringLiteral("alice"));
-        const auto accountState = accountManager->addAccount(account);
+        const auto accountState = accountManager->addAccount(offlineAccount());
         const auto removeAccount = qScopeGuard([accountManager, accountState] {
             accountManager->removeAccountState(accountState);
         });
@@ -199,14 +214,8 @@ private Q_SLOTS:
         QCOMPARE(rules.write("*.bak\n"), 6);
         rules.close();
 
-        const auto account = OCC::Account::create();
-        account->setUrl(QUrl(u"https://example.invalid"_s));
-        account->setDavUser(u"alice"_s);
-        const auto credentials = new OCC::DummyCredentials;
-        credentials->_user = account->davUser();
-        account->setCredentials(credentials);
         const auto manager = OCC::AccountManager::instance();
-        const auto state = manager->addAccount(account);
+        const auto state = manager->addAccount(offlineAccount());
         const auto removeAccount = qScopeGuard([&] {
             manager->removeAccountState(state);
         });
@@ -296,14 +305,8 @@ private Q_SLOTS:
         QVERIFY(OCC::isVfsPluginAvailable(OCC::Vfs::WindowsCfApi));
         auto syncRoot = QTemporaryDir{};
         QVERIFY(syncRoot.isValid());
-        auto account = OCC::Account::create();
-        account->setUrl(QUrl(u"https://cloud.example.com"_s));
-        account->setDavUser(u"alice"_s);
-        const auto credentials = new OCC::DummyCredentials;
-        credentials->_user = account->davUser();
-        account->setCredentials(credentials);
         const auto accountManager = OCC::AccountManager::instance();
-        const auto accountState = accountManager->addAccount(account);
+        const auto accountState = accountManager->addAccount(offlineAccount());
         const auto removeAccount = qScopeGuard([accountManager, accountState] {
             accountManager->removeAccountState(accountState);
         });
