@@ -12,21 +12,31 @@
 #include "configfile.h"
 #include "creds/dummycredentials.h"
 #include "folderman.h"
+#include "ignorelisteditor.h"
 #include "systray.h"
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QFile>
 #include <QFrame>
 #include <QGroupBox>
 #include <QLabel>
+#include <QMenu>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolBar>
+#include <QTreeView>
+
+#include <algorithm>
+#include <memory>
 
 class TestSettingsDialog : public QObject
 {
@@ -176,6 +186,87 @@ private Q_SLOTS:
         shortcutsPanel->ensurePolished();
         statusPanel->ensurePolished();
         QCOMPARE(shortcutsPanel->palette().color(QPalette::Window), statusPanel->palette().color(QPalette::Window));
+    }
+
+    void folderExclusionLinkOpensGlobalEditorAndPreservesEdits()
+    {
+        using namespace Qt::StringLiterals;
+
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        QFile rules(syncRoot.filePath(u".sync-exclude.lst"_s));
+        QVERIFY(rules.open(QIODevice::WriteOnly));
+        QCOMPARE(rules.write("*.bak\n"), 6);
+        rules.close();
+
+        const auto account = OCC::Account::create();
+        account->setUrl(QUrl(u"https://example.invalid"_s));
+        account->setDavUser(u"alice"_s);
+        const auto credentials = new OCC::DummyCredentials;
+        credentials->_user = account->davUser();
+        account->setCredentials(credentials);
+        const auto manager = OCC::AccountManager::instance();
+        const auto state = manager->addAccount(account);
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        OCC::FolderDefinition definition;
+        definition.alias = u"Documents"_s;
+        definition.localPath = syncRoot.path() + u'/';
+        definition.targetPath = u"/"_s;
+        definition.paused = true;
+        const auto folders = OCC::FolderMan::instance();
+        const auto folder = folders->addFolder(state, definition);
+        QVERIFY(folder);
+        const auto removeFolder = qScopeGuard([&] {
+            folders->removeFolder(folder);
+        });
+
+        auto settings = std::make_unique<OCC::SettingsDialog>(nullptr);
+        settings->show();
+        settings->showAccount(state);
+        const auto tree = settings->currentPage()->findChild<QTreeView *>(u"_folderList"_s);
+        QVERIFY(tree);
+        const auto position = tree->visualRect(tree->model()->index(0, 0)).center();
+        QContextMenuEvent contextMenu(QContextMenuEvent::Mouse, position, tree->viewport()->mapToGlobal(position));
+        QApplication::sendEvent(tree->viewport(), &contextMenu);
+        const auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        const auto actions = menu->actions();
+        const auto edit = std::ranges::find(actions, OCC::AccountSettings::tr("Edit Ignored Files"), &QAction::text);
+        QVERIFY(edit != actions.end());
+        menu->setActiveAction(*edit);
+        QTest::keyClick(menu, Qt::Key_Return);
+
+        QPointer<OCC::IgnoreListEditor> editor = qobject_cast<OCC::IgnoreListEditor *>(QApplication::activeModalWidget());
+        QVERIFY(editor && editor->isVisible());
+        const auto table = editor->findChild<QTableWidget *>();
+        const auto removeAll = editor->findChild<QAbstractButton *>(u"removeAllPushButton"_s);
+        QVERIFY(table && removeAll);
+        QCOMPARE(table->rowCount(), 1);
+        removeAll->click();
+        QCOMPARE(table->rowCount(), 0);
+
+        const auto link = editor->findChild<QLabel *>(u"ignorePatternsDescription"_s);
+        QVERIFY(link);
+        link->setFocus(Qt::TabFocusReason);
+        if (!link->hasSelectedText()) {
+            QTest::keyClick(link, Qt::Key_Tab);
+        }
+        QTest::keyClick(link, Qt::Key_Return);
+        const auto global = qobject_cast<OCC::IgnoreListEditor *>(QApplication::activeModalWidget());
+        QVERIFY(global && global != editor.data() && global->isVisible());
+        QCOMPARE(global->parentWidget(), editor.data());
+        const auto globalControls = global->findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
+        QVERIFY(globalControls && globalControls->isVisible());
+
+        QTest::keyClick(global, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), editor.data());
+        QCOMPARE(table->rowCount(), 0);
+        QVERIFY(rules.open(QIODevice::ReadOnly));
+        QCOMPARE(rules.readAll(), "*.bak\n"_ba);
+        settings.reset();
+        QVERIFY(editor.isNull());
     }
 
     void moveFilesToTrashVfsWarningVisibility()
