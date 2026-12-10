@@ -85,11 +85,6 @@ Q_SIGNALS:
     void socketPathChanged();
 
 private Q_SLOTS:
-    void slotNewConnection();
-    void onLostConnection();
-    void slotSocketDestroyed(QObject *obj);
-    void slotReadSocket();
-
     static void copyUrlToClipboard(const QString &link);
     static void emailPrivateLink(const QString &link);
     static void openPrivateLink(const QString &link);
@@ -118,6 +113,12 @@ private:
         // Path of the file on the server (In case of virtual file, it points to the actual file)
         QString serverRelativePath;
     };
+
+    void slotNewConnection();
+    void slotReadSocket(QIODevice *socket);
+#ifdef Q_OS_WIN
+    static bool isWindowsPipeClientInCurrentSession(const QLocalSocket &socket);
+#endif
 
     void broadcastMessage(const QString &msg, bool doWait = false);
 
