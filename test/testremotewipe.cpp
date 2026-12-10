@@ -68,6 +68,65 @@ private Q_SLOTS:
         QCOMPARE(finished.first().first().toBool(), accepted);
     }
 
+#ifdef Q_OS_WIN
+    void testClassicFolderWipeRetriesLockedFile()
+    {
+        using namespace Qt::StringLiterals;
+        QTemporaryDir configDir;
+        QTemporaryDir localDir;
+        QVERIFY(configDir.isValid());
+        QVERIFY(localDir.isValid());
+        const auto syncPath = localDir.filePath(u"sync"_s);
+        QVERIFY(QDir().mkdir(syncPath));
+        ConfigFile::setConfDir(configDir.path());
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        auto *manager = AccountManager::instance();
+        auto *state = manager->addAccount(fakeFolder.account());
+        auto *folderMan = FolderMan::instance();
+        auto *folder = folderMan->addFolder(state, folderDefinition(syncPath));
+        QVERIFY(folder);
+        const auto alias = folder->alias();
+
+        const auto filePath = QDir(syncPath).filePath(u"locked"_s);
+        const auto nativePath = FileSystem::longWinPath(filePath);
+        Utility::UniqueHandle lock;
+        lock.reset(CreateFileW(reinterpret_cast<const wchar_t *>(nativePath.utf16()),
+                               GENERIC_WRITE,
+                               FILE_SHARE_READ,
+                               nullptr,
+                               CREATE_NEW,
+                               FILE_ATTRIBUTE_NORMAL,
+                               nullptr));
+        QVERIFY(lock.get() != INVALID_HANDLE_VALUE);
+
+        QSignalSpy results(folderMan, &FolderMan::wipeDone);
+        folderMan->slotWipeFolderForAccount(state);
+        QCOMPARE(results.size(), 1);
+        QVERIFY(!results.takeFirst().at(1).toBool());
+        QVERIFY(!folderMan->map().contains(alias));
+        QVERIFY(QFileInfo::exists(filePath));
+
+        QVERIFY(!folderMan->addFolder(state, folderDefinition(syncPath)));
+
+        lock.reset();
+        const auto movedPath = localDir.filePath(u"moved"_s);
+        QVERIFY(QDir().rename(syncPath, movedPath));
+        QVERIFY(QDir().mkdir(syncPath));
+        folderMan->slotWipeFolderForAccount(state);
+        QCOMPARE(results.size(), 1);
+        QVERIFY(!results.takeFirst().at(1).toBool());
+        QVERIFY(QDir().rmdir(syncPath));
+        QVERIFY(QDir().rename(movedPath, syncPath));
+
+        folderMan->slotWipeFolderForAccount(state);
+        QCOMPARE(results.size(), 1);
+        QVERIFY(results.takeFirst().at(1).toBool());
+        QVERIFY(!QFileInfo::exists(syncPath));
+        manager->removeAccountState(state);
+    }
+#endif
+
     void testRemoteWipe_data()
     {
         QTest::addColumn<bool>("permanentFailure");

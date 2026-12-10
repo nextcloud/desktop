@@ -151,6 +151,8 @@ int FolderMan::unloadAndDeleteAllFolders()
 {
     int cnt = 0;
 
+    _foldersPendingWipe.clear();
+
     // clear the list of existing folders.
     Folder::MapIterator i(_folderMap);
     while (i.hasNext()) {
@@ -1287,6 +1289,9 @@ void FolderMan::runEtagJobIfPossible(Folder *folder)
 
 void FolderMan::slotAccountRemoved(AccountState *accountState)
 {
+    _foldersPendingWipe.removeIf([accountState](decltype(_foldersPendingWipe)::iterator it) {
+        return it.value().accountState == accountState;
+    });
     QVector<Folder *> foldersToRemove;
     for (const auto &folder : std::as_const(_folderMap)) {
         if (folder->accountState() == accountState) {
@@ -1447,6 +1452,8 @@ void FolderMan::slotFolderSyncFinished(const SyncResult &)
     }
 }
 
+static QString canonicalPath(const QString &path);
+
 Folder *FolderMan::addFolder(AccountState *accountState, const FolderDefinition &folderDefinition)
 {
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -1457,6 +1464,16 @@ Folder *FolderMan::addFolder(AccountState *accountState, const FolderDefinition 
         return nullptr;
     }
 #endif
+
+    if (!_foldersPendingWipe.isEmpty()) {
+        const auto path = canonicalPath(folderDefinition.localPath);
+        for (const auto &pending : std::as_const(_foldersPendingWipe)) {
+            if (FileSystem::isChildPathOf(path, pending.path) || FileSystem::isChildPathOf(pending.path, path)) {
+                qCWarning(lcFolderMan) << "Cannot use a folder that is pending remote wipe";
+                return nullptr;
+            }
+        }
+    }
 
     // Choose a db filename
     auto definition = folderDefinition;
@@ -1519,9 +1536,8 @@ Folder *FolderMan::addFolderInternal(
 {
     auto alias = folderDefinition.alias;
     int count = 0;
-    while (folderDefinition.alias.isEmpty()
-        || _folderMap.contains(folderDefinition.alias)
-        || _additionalBlockedFolderAliases.contains(folderDefinition.alias)) {
+    while (folderDefinition.alias.isEmpty() || _folderMap.contains(folderDefinition.alias) || _foldersPendingWipe.contains(folderDefinition.alias)
+           || _additionalBlockedFolderAliases.contains(folderDefinition.alias)) {
         // There is already a folder configured with this name and folder names need to be unique
         folderDefinition.alias = QString::number(alias.toInt() + (++count));
     }
@@ -1692,6 +1708,27 @@ void FolderMan::slotWipeFolderForAccount(AccountState *accountState)
         }
     }
 
+    _foldersPendingWipe.removeIf([&](decltype(_foldersPendingWipe)::iterator it) {
+        const auto &pending = it.value();
+        if (pending.accountState != accountState) {
+            return false;
+        }
+#ifdef Q_OS_MACOS
+        const auto access = Utility::MacSandboxPersistentAccess::createValidFromBookmarkData(pending.bookmark);
+        if (!pending.bookmark.isEmpty() && !access) {
+            success = false;
+            return false;
+        }
+#endif
+        quint64 inode = 0;
+        if (!pending.inode || !FileSystem::getInode(pending.path, &inode) || inode != pending.inode || !FileSystem::removeRecursively(pending.path)) {
+            success = false;
+            return false;
+        }
+        Folder::removeFromSettings(accountState, it.key());
+        return true;
+    });
+
     for (auto *f : std::as_const(foldersToRemove)) {
         qCInfo(lcFolderMan) << "Removing " << f->alias();
 
@@ -1707,16 +1744,33 @@ void FolderMan::slotWipeFolderForAccount(AccountState *accountState)
 
         f->setSyncPaused(true);
         f->wipeForRemoval();
-        if (QDir(f->path()).exists() && !FileSystem::removeRecursively(f->path())) {
+        const auto path = QDir::cleanPath(f->path());
+        quint64 inode = 0;
+        const auto exists = QDir(path).exists();
+        if (exists) {
+            FileSystem::getInode(path, &inode);
+        }
+        if (exists && !FileSystem::removeRecursively(path)) {
             qCWarning(lcFolderMan) << "Failed to wipe folder" << f->alias();
             success = false;
+            PendingFolderWipe pending{accountState, path, inode};
+#ifdef Q_OS_MACOS
+            pending.bookmark = f->securityScopedBookmarkData();
+#endif
+            _foldersPendingWipe.insert(f->alias(), pending);
         } else {
             f->removeFromSettings();
         }
-
         unloadFolder(f);
+        _disabledFolders.remove(f);
+        if (_currentSyncFolder == f) {
+            _currentSyncFolder = nullptr;
+            startScheduledSyncSoon();
+        }
         if (currentlyRunning) {
             delete f;
+        } else {
+            f->deleteLater();
         }
 
 #ifdef Q_OS_WIN
