@@ -415,9 +415,7 @@ void AdvancedSettings::slotShowInExplorerNavigationPane(bool checked)
 void AdvancedSettings::slotIgnoreFilesEditor()
 {
     if (_ignoreEditor.isNull()) {
-        _ignoreEditor = new IgnoreListEditor(this);
-        _ignoreEditor->setAttribute(Qt::WA_DeleteOnClose, true);
-        _ignoreEditor->open();
+        _ignoreEditor = IgnoreListEditor::openEditor(this);
     } else {
         ownCloudGui::raiseDialog(_ignoreEditor);
     }
