@@ -25,5 +25,5 @@ Icon=@APPLICATION_EXECUTABLE@
 # Translations
 Name[nl]=@APPLICATION_NAME@ Desktop
 Comment[nl]=@APPLICATION_NAME@ desktopsynchronisatieclient
-GenericName[nl]=Map synchronisatie
+GenericName[nl]=Mapsynchronisatie
 Icon[nl]=@APPLICATION_ICON_NAME@
