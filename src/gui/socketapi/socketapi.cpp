@@ -1343,7 +1343,7 @@ void SocketApi::sendSharingContextMenuOptions(const FileData &fileData, SocketLi
         return;
     }
 
-    if (record._isShared && !record._sharedByMe && itemEncryptionFlag == SharingContextItemEncryptedFlag::NotEncryptedItem) {
+    if (record.canLeaveShare()) {
         listener->sendMessage(QLatin1String("MENU_ITEM:LEAVESHARE") + flagString + contextMenuLeaveShareText());
     }
 

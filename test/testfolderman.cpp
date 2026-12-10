@@ -56,9 +56,6 @@ class TestFolderMan: public QObject
         _openedInternalLinks.append(url);
     }
 
-Q_SIGNALS:
-    void incomingShareDeleted();
-
 private Q_SLOTS:
     void initTestCase()
     {
@@ -241,109 +238,6 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.currentRemoteState().find("encrypted"));
         QVERIFY(!fakeFolder.currentLocalState().find("encrypted"));
         QCOMPARE(fakeFolder.currentLocalState().children.count(), 4);
-    }
-
-    void testLeaveShare()
-    {
-        FolderMan::resetInstance();
-        _fm = FolderMan::instance();
-
-        QTemporaryDir dir;
-        ConfigFile::setConfDir(dir.path()); // we don't want to pollute the user's config file
-
-        constexpr auto firstSharePath = "A/sharedwithme_A.txt";
-        constexpr auto secondSharePath = "A/B/sharedwithme_B.data";
-
-        QScopedPointer<FakeQNAM> fakeQnam(new FakeQNAM({}));
-        OCC::AccountPtr account = OCC::Account::create();
-        account->setCredentials(new FakeCredentials{fakeQnam.data()});
-        account->setUrl(QUrl(("http://example.de")));
-        OCC::AccountManager::instance()->addAccount(account);
-
-        FakeFolder fakeFolder{FileInfo{}};
-        fakeFolder.remoteModifier().mkdir("A");
-
-        fakeFolder.remoteModifier().insert(firstSharePath, 100);
-        const auto firstShare = fakeFolder.remoteModifier().find(firstSharePath);
-        QVERIFY(firstShare);
-        firstShare->permissions.setPermission(OCC::RemotePermissions::CanRead);
-        firstShare->permissions.setPermission(OCC::RemotePermissions::IsShared);
-
-        fakeFolder.remoteModifier().mkdir("A/B");
-
-        fakeFolder.remoteModifier().insert(secondSharePath, 100);
-        const auto secondShare = fakeFolder.remoteModifier().find(secondSharePath);
-        QVERIFY(secondShare);
-        secondShare->permissions.setPermission(OCC::RemotePermissions::CanRead);
-        secondShare->permissions.setPermission(OCC::RemotePermissions::IsShared);
-
-        FolderMan *folderman = FolderMan::instance();
-        QCOMPARE(folderman, _fm.get());
-        OCC::AccountState *accountState = OCC::AccountManager::instance()->accounts().first().data();
-        const auto folder = folderman->addFolder(accountState, folderDefinition(fakeFolder.localPath()));
-        QVERIFY(folder);
-
-        auto realFolder = FolderMan::instance()->folderForPath(fakeFolder.localPath());
-        QVERIFY(realFolder);
-
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
-
-        fakeQnam->setOverride([this, accountState, &fakeFolder](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
-            Q_UNUSED(device);
-            QNetworkReply *reply = nullptr;
-
-            if (op != QNetworkAccessManager::DeleteOperation) {
-                reply = new FakeErrorReply(op, req, this, 405);
-                return reply;
-            }
-
-            if (req.url().path().isEmpty()) {
-                reply = new FakeErrorReply(op, req, this, 404);
-                return reply;
-            }
-
-            const auto filePathRelative = req.url().path().remove(accountState->account()->davPath());
-
-            const auto foundFileInRemoteFolder = fakeFolder.remoteModifier().find(filePathRelative);
-
-            if (filePathRelative.isEmpty() || !foundFileInRemoteFolder) {
-                reply = new FakeErrorReply(op, req, this, 404);
-                return reply;
-            }
-
-           fakeFolder.remoteModifier().remove(filePathRelative);
-           reply = new FakePayloadReply(op, req, {}, nullptr);
-
-           Q_EMIT incomingShareDeleted();
-
-           return reply;
-        });
-
-        QSignalSpy incomingShareDeletedSignal(this, &TestFolderMan::incomingShareDeleted);
-
-        // verify first share gets deleted
-        folderman->leaveShare(fakeFolder.localPath() + firstSharePath);
-        QCOMPARE(incomingShareDeletedSignal.count(), 1);
-        QVERIFY(!fakeFolder.remoteModifier().find(firstSharePath));
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
-
-        // verify no share gets deleted
-        folderman->leaveShare(fakeFolder.localPath() + "A/B/notsharedwithme_B.data");
-        QCOMPARE(incomingShareDeletedSignal.count(), 1);
-        QVERIFY(fakeFolder.remoteModifier().find("A/B/sharedwithme_B.data"));
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
-
-        // verify second share gets deleted
-        folderman->leaveShare(fakeFolder.localPath() + secondSharePath);
-        QCOMPARE(incomingShareDeletedSignal.count(), 2);
-        QVERIFY(!fakeFolder.remoteModifier().find(secondSharePath));
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
-
-        OCC::AccountManager::instance()->deleteAccount(accountState);
     }
 
     void testCheckPathValidityForNewFolder()

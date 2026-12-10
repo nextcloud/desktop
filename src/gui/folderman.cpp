@@ -1784,39 +1784,51 @@ void FolderMan::setDirtyNetworkLimits(const AccountPtr &account) const
 
 void FolderMan::leaveShare(const QString &localFile)
 {
-    const auto localFileNoTrailingSlash = localFile.endsWith('/') ? localFile.chopped(1) : localFile;
-    if (const auto folder = FolderMan::instance()->folderForPath(localFileNoTrailingSlash)) {
-        const auto filePathRelative = Utility::noLeadingSlashPath(QString(localFileNoTrailingSlash).remove(folder->path()));
-
-        SyncJournalFileRecord rec;
-        if (folder->journalDb()->getFileRecord(filePathRelative, &rec)
-            && rec.isValid() && rec.isE2eEncrypted()) {
-            qCWarning(lcFolderMan) << "You cannot remove yourself from an encrypted share";
-            return;
-        }
-        slotLeaveShare(localFileNoTrailingSlash);
-    }
-}
-
-void FolderMan::slotLeaveShare(const QString &localFile, const QByteArray &folderToken)
-{
-    const auto folder = FolderMan::instance()->folderForPath(localFile);
-
+    const auto path = QDir::cleanPath(localFile);
+    const auto folder = folderForPath(path);
     if (!folder) {
-        qCWarning(lcFolderMan) << "Could not find a folder for localFile:" << localFile;
         return;
     }
 
-    const auto filePathRelative = QString(localFile).remove(folder->path());
-    const auto leaveShareJob = new SimpleApiJob(folder->accountState()->account(), folder->accountState()->account()->davPath() + filePathRelative);
-    leaveShareJob->setVerb(SimpleApiJob::Verb::Delete);
-    leaveShareJob->addRawHeader("e2e-token", folderToken);
-    connect(leaveShareJob, &SimpleApiJob::resultReceived, this, [this, folder, localFile](int statusCode) {
-        qCDebug(lcFolderMan) << "slotLeaveShare callback statusCode" << statusCode;
-        Q_UNUSED(statusCode);
-        scheduleFolder(folder);
+    const auto relativePath = folder->fileFromLocalPath(path);
+    const auto readShare = [folder, relativePath](SyncJournalFileRecord &record) {
+        return folder->journalDb()->getFileRecord(relativePath, &record) && record.canLeaveShare();
+    };
+    SyncJournalFileRecord share;
+    if (!readShare(share)) {
+        return;
+    }
+
+    //: %1 is the local path of the incoming share.
+    const auto message = tr("Are you sure you want to leave the share %1?").arg(QDir::toNativeSeparators(path));
+    const auto dialog = new QMessageBox(QMessageBox::Question, tr("Leave share"), message, QMessageBox::Yes | QMessageBox::No);
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setDefaultButton(QMessageBox::No);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(folder, &QObject::destroyed, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::finished, folder, [this, folder, path, readShare, fileId = share._fileId](int result) {
+        if (result != QMessageBox::Yes || folderForPath(path) != folder) {
+            return;
+        }
+
+        SyncJournalFileRecord current;
+        if (!readShare(current) || current._fileId != fileId) {
+            return;
+        }
+        QString remotePath = folder->remotePathTrailingSlash() + current.path();
+        if (current.isVirtualFile() && folder->vfs().mode() == Vfs::WithSuffix) {
+            const auto suffix = folder->vfs().fileSuffix();
+            if (remotePath.endsWith(suffix)) {
+                remotePath.chop(suffix.size());
+            }
+        }
+        const auto job = new DeleteApiJob(folder->accountState()->account(), remotePath, folder);
+        connect(job, &DeleteApiJob::result, folder, [this, folder] {
+            scheduleFolder(folder);
+        });
+        job->start();
     });
-    leaveShareJob->start();
+    dialog->open();
 }
 
 void FolderMan::trayOverallStatus(const QList<Folder *> &folders,
