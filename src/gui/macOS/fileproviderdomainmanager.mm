@@ -9,11 +9,11 @@
 #import <FileProvider/FileProvider.h>
 
 #include <QDir>
+#include <QFileInfo>
 #include <QHash>
 #include <QLatin1StringView>
 #include <QList>
 #include <QLoggingCategory>
-#include <QSet>
 #include <QUuid>
 
 #include "config.h"
@@ -130,12 +130,8 @@ public:
     std::optional<QString> removeDomain(NSFileProviderDomain *domain, bool wipe = false)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Removing domain" << domain.identifier;
-        if (!deletePassword(domain, wipe)) {
-            if (wipe) {
-                qCWarning(lcMacFileProviderDomainManager) << "Wipe blocked by unconfirmed extension password deletion" << domain.identifier;
-                disconnect(domain, FileProviderDomainManager::tr("Remote wipe pending"));
-                return std::nullopt;
-            }
+        const auto passwordDeleted = deletePassword(domain, wipe);
+        if (!passwordDeleted) {
             qCWarning(lcMacFileProviderDomainManager) << "Removing domain without confirmed password deletion" << domain.identifier;
         }
         const auto mode = wipe ? NSFileProviderDomainRemovalModeRemoveAll : NSFileProviderDomainRemovalModePreserveDirtyUserData;
@@ -165,15 +161,13 @@ public:
             qCInfo(lcMacFileProviderDomainManager) << "Domain removed with preserved data at:" << preservedDataURL.path;
         }
         const auto cleaned = removeFileProviderDomainData(domain.identifier);
-        if (wipe && preservedDataURL) {
+        if (wipe && (preservedDataURL || !passwordDeleted)) {
             return std::nullopt;
         }
         if (wipe && !cleaned) {
-            _pendingSupportCleanup.insert(QString::fromNSString(domain.identifier));
             qCWarning(lcMacFileProviderDomainManager) << "File Provider support data cleanup failed" << domain.identifier;
             return std::nullopt;
         }
-        _pendingSupportCleanup.remove(QString::fromNSString(domain.identifier));
         qCInfo(lcMacFileProviderDomainManager) << "Removed domain" << domain.identifier;
         return QString::fromNSString(preservedDataURL.path);
     }
@@ -349,34 +343,19 @@ public:
         return domainId;
     }
 
-    bool retrySupportCleanup(const QString &identifier)
-    {
-        if (!_pendingSupportCleanup.contains(identifier) || !removeFileProviderDomainData(identifier.toNSString())) {
-            return false;
-        }
-        _pendingSupportCleanup.remove(identifier);
-        return true;
-    }
-
     bool removeFileProviderDomainData(NSString *const domainIdentifier)
     {
         const auto qDomainIdentifier = QString::fromNSString(domainIdentifier);
 
-        // Remove logs.
-
-        auto logDirectory = OCC::Mac::FileProviderUtils::fileProviderDomainLogDirectory(qDomainIdentifier);
-
-        if (logDirectory.exists()) {
-            qCInfo(lcMacFileProviderDomainManager) << "Removing log directory at" << logDirectory.path();
-            logDirectory.removeRecursively();
-        } else {
-            qCInfo(lcMacFileProviderDomainManager) << "Due to lack of existence, not removing log directory at" << logDirectory.path();
+        // A missing domain only has its saved identifier to locate its support directory.
+        if (qDomainIdentifier.isEmpty() || qDomainIdentifier.contains(u'/') || qDomainIdentifier == QLatin1StringView(".")
+            || qDomainIdentifier == QLatin1StringView("..")) {
+            return false;
         }
-
-        // Remove support data.
-
-        auto supportDirectory = OCC::Mac::FileProviderUtils::fileProviderDomainSupportDirectory(qDomainIdentifier);
-
+        auto supportDirectory = FileProviderUtils::fileProviderDomainSupportDirectory(qDomainIdentifier);
+        if (QFileInfo(supportDirectory.path()).isSymLink()) {
+            return false;
+        }
         if (supportDirectory.exists()) {
             qCInfo(lcMacFileProviderDomainManager) << "Removing support directory at" << supportDirectory.path();
             return supportDirectory.removeRecursively();
@@ -387,7 +366,6 @@ public:
     }
 
 private:
-    QSet<QString> _pendingSupportCleanup;
     QHash<QString, QString> _pendingAddIdentifiers;
 };
 
@@ -700,11 +678,7 @@ std::optional<QString> FileProviderDomainManager::removeAccountDomain(const Acco
             return d->removeDomain(domain, wipe);
         }
     }
-    if (wipe) {
-        if (d->retrySupportCleanup(account->fileProviderDomainIdentifier())) {
-            return QString{};
-        }
-        qCWarning(lcMacFileProviderDomainManager) << "Cannot verify wipe of missing File Provider domain";
+    if (wipe && !d->removeFileProviderDomainData(account->fileProviderDomainIdentifier().toNSString())) {
         return std::nullopt;
     }
     return QString{};

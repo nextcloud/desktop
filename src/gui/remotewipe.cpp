@@ -161,7 +161,7 @@ bool RemoteWipe::wipeFileProvider(AccountState *state)
 #ifdef BUILD_FILE_PROVIDER_MODULE
     if (!state->account()->fileProviderDomainIdentifier().isEmpty()) {
         const auto provider = Mac::FileProvider::instance();
-        return provider && provider->domainManager() && provider->service() && provider->domainManager()->wipeDomainForAccount(state);
+        return provider && provider->domainManager() && provider->domainManager()->wipeDomainForAccount(state);
     }
 #else
     Q_UNUSED(state)
