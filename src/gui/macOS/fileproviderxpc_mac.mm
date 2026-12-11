@@ -6,7 +6,6 @@
 #include "common/utility.h"
 #include "fileproviderxpc.h"
 
-#include <QCoreApplication>
 #include <QLoggingCategory>
 
 #include "csync/csync_exclude.h"
@@ -16,7 +15,6 @@
 #include "gui/accountmanager.h"
 #include "gui/macOS/fileprovider.h"
 #include "gui/macOS/fileproviderdomainmanager.h"
-#include "gui/macOS/fileprovidersettingscontroller.h"
 #include "gui/macOS/fileproviderxpc_mac_utils.h"
 
 #import <Foundation/Foundation.h>
@@ -33,42 +31,6 @@ namespace {
     {
         return state == OCC::AccountState::SignedOut || state == OCC::AccountState::AskingCredentials || state == OCC::AccountState::RedirectDetected
             || state == OCC::AccountState::NeedToSignTermsOfService;
-    }
-
-    bool resetDomainIfNeeded(const OCC::AccountState &accountState)
-    {
-        const auto account = accountState.account();
-        if (!OCC::AccountManager::instance()->fileProviderDomainNeedsReset(*account)) {
-            return false;
-        }
-        if (accountState.isConnected() && OCC::ConfigFile().macFileProviderModeEnabled()) {
-            const auto domainIdentifier = account->fileProviderDomainIdentifier();
-            // Reset can rebuild the XPC connections. Leave the current request before starting it.
-            QMetaObject::invokeMethod(
-                QCoreApplication::instance(),
-                [domainIdentifier] {
-                    const auto accountManager = OCC::AccountManager::instance();
-                    const auto current = accountManager->accountFromFileProviderDomainIdentifier(domainIdentifier);
-                    if (!current || !current->isConnected()) {
-                        return;
-                    }
-                    const auto currentAccount = current->account();
-                    if (!OCC::ConfigFile().macFileProviderModeEnabled() || !accountManager->fileProviderDomainNeedsReset(*currentAccount)) {
-                        return;
-                    }
-
-                    const auto userIdAtHost = currentAccount->userIdAtHostWithPort();
-                    if (accountManager->accountFromUserId(userIdAtHost) != current) {
-                        return;
-                    }
-                    const auto settings = OCC::Mac::FileProviderSettingsController::instance();
-                    if (!settings->isOperationInProgress()) {
-                        settings->resetVfsForAccount(userIdAtHost);
-                    }
-                },
-                Qt::QueuedConnection);
-        }
-        return true;
     }
 }
 
@@ -199,7 +161,8 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProvider
 
     connect(accountState.data(), &AccountState::stateChanged, this, &FileProviderXPC::slotAccountStateChanged, Qt::UniqueConnection);
 
-    if (resetDomainIfNeeded(*accountState)) {
+    const auto account = accountState->account();
+    if (account->fileProviderDomainNeedsReset()) {
         return;
     }
 
@@ -209,11 +172,10 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProvider
         return;
     }
 
-    const auto account = accountState->account();
     const auto credentials = account->credentials();
     NSString *const user = credentials->user().toNSString();
     NSString *const userId = account->davUser().toNSString();
-    NSString *const serverUrl = FileProviderXPCUtils::urlForFileProviderXPC(account->url()).toNSString();
+    NSString *const serverUrl = FileProviderXPCUtils::urlForFileProviderXPC(account->fileProviderServerUrl()).toNSString();
     NSString *const password = credentials->password().toNSString();
     NSString *const passwordDescription = password.length > 0 ? @"SOME PASSWORD" : @"EMPTY PASSWORD";
     NSString *const userAgent = QString::fromUtf8(Utility::userAgentString()).toNSString();
@@ -268,11 +230,6 @@ void FileProviderXPC::slotAccountStateChanged(const AccountState::State state) c
 
 bool FileProviderXPC::fileProviderDomainReachable(const QString &fileProviderDomainIdentifier)
 {
-    const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
-    if (accountState && resetDomainIfNeeded(*accountState)) {
-        return false;
-    }
-
     const auto lastUnreachableTime = _unreachableFileProviderDomains.value(fileProviderDomainIdentifier);
     if (lastUnreachableTime.isValid() && lastUnreachableTime.secsTo(QDateTime::currentDateTime()) < ::reachableRetryTimeout) {
         qCDebug(lcFileProviderXPC) << "File provider extension was unreachable less than five minutes ago. Not checking again.";

@@ -23,7 +23,8 @@ namespace OCC {
  * This is a job-like class to check that the server is up and that we are connected.
  * There are two entry points: checkServerAndAuth and checkAuthentication
  * checkAuthentication is the quick version that only does the propfind
- * while checkServerAndAuth is doing the 4 calls.
+ * while checkServerAndAuth performs a full connection check. For File Provider
+ * the user lookup runs before PROPFIND because the previous DAV root may be gone.
  *
  * We cannot use the capabilities call to test the login and the password because of
  * https://github.com/owncloud/core/issues/12930
@@ -128,6 +129,10 @@ public:
     // How often should the Application ask this object to check for the connection?
     enum { DefaultCallingIntervalMsec = 62 * 1000 };
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    [[nodiscard]] bool hasValidatedFileProviderBinding() const;
+#endif
+
 public Q_SLOTS:
     /// Checks the server and the authentication.
     void checkServerAndAuth();
@@ -169,6 +174,7 @@ private:
     void reportResult(Status status);
     void checkServerCapabilities();
     void fetchUser();
+    void checkDavRoot();
 
     /** Sets the account's server version
      *
@@ -185,6 +191,8 @@ private:
     TermsOfServiceChecker _termsOfServiceChecker;
     LocalNetworkPermissionCheck _localNetworkPermissionCheck;
     bool _isCheckingServerAndAuth = false;
+    QUrl _expectedDavUrl;
+    QString _davUser;
 };
 }
 

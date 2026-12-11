@@ -108,7 +108,6 @@ public Q_SLOTS:
 #ifdef BUILD_FILE_PROVIDER_MODULE
     void setFileProviderDomainIdentifier(const QString &accountUserIdAtHost, const QString &identifier);
     [[nodiscard]] AccountStatePtr accountFromFileProviderDomainIdentifier(const QString &identifier) const;
-    [[nodiscard]] bool fileProviderDomainNeedsReset(const Account &account) const;
 #endif
 
 Q_SIGNALS:

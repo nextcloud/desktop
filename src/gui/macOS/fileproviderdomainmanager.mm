@@ -127,7 +127,7 @@ public:
      * @brief Remove a domain and its local support data after confirmed success.
      * @return The preserved-data path, empty for no data, or nullopt if removal was not confirmed.
      */
-    std::optional<QString> removeDomain(NSFileProviderDomain *domain, bool wipe = false)
+    std::optional<QString> removeDomain(NSFileProviderDomain *domain, bool wipe = false, PreservedDataHandler onPreservedData = {})
     {
         qCInfo(lcMacFileProviderDomainManager) << "Removing domain" << domain.identifier;
         const auto passwordDeleted = deletePassword(domain, wipe);
@@ -143,7 +143,10 @@ public:
                 [NSFileProviderManager removeDomain:domain
                                                mode:mode
                                   completionHandler:^(NSURL *dataURL, NSError *error) {
-                                      if (!reply(dataURL, error) && !error && dataURL) {
+                                      const auto inTime = reply(dataURL, error);
+                                      if (!error && dataURL && onPreservedData) {
+                                          onPreservedData(QString::fromNSString(dataURL.path));
+                                      } else if (!inTime && !error && dataURL) {
                                           qCWarning(lcMacFileProviderDomainManager) << "Late domain removal preserved data at:" << dataURL.path;
                                       }
                                   }];
@@ -214,8 +217,8 @@ public:
         const auto domains = getDomains();
 
         for (NSFileProviderDomain *const domain : domains) {
-            const auto account = AccountManager::instance()->accountFromFileProviderDomainIdentifier(QString::fromNSString(domain.identifier));
-            if (account && AccountManager::instance()->fileProviderDomainNeedsReset(*account->account())) {
+            const auto state = AccountManager::instance()->accountFromFileProviderDomainIdentifier(QString::fromNSString(domain.identifier));
+            if (state && state->account()->fileProviderDomainNeedsReset()) {
                 continue;
             }
             reconnect(domain);
@@ -304,8 +307,15 @@ public:
         // Domains registered with a stale display name (e.g. the legacy U+2024-escaped form, or
         // a name from before `prettyName()` was updated) are normalised on launch by
         // `reconcileDomainDisplayNames()`.
-        const auto domainDisplayName = account->shortcutName();
+        const auto identifier = registerDomain(accountId, account->shortcutName(), existingDomainId);
+        if (!identifier.isEmpty()) {
+            AccountManager::instance()->setFileProviderDomainIdentifier(accountId, identifier);
+        }
+        return identifier;
+    }
 
+    QString registerDomain(const QString &accountId, const QString &domainDisplayName, const QString &existingDomainId)
+    {
         const auto pendingDomainId = _pendingAddIdentifiers.value(accountId);
         auto discoverySucceeded = false;
         const auto domains = getDomains(&discoverySucceeded);
@@ -318,7 +328,6 @@ public:
             }
             for (NSFileProviderDomain *const domain : domains) {
                 if (identifier == QString::fromNSString(domain.identifier)) {
-                    AccountManager::instance()->setFileProviderDomainIdentifier(accountId, identifier);
                     _pendingAddIdentifiers.remove(accountId);
                     return identifier;
                 }
@@ -341,7 +350,6 @@ public:
             return {};
         }
 
-        AccountManager::instance()->setFileProviderDomainIdentifier(accountId, domainId);
         _pendingAddIdentifiers.remove(accountId);
 
         return domainId;
@@ -441,6 +449,12 @@ void FileProviderDomainManager::start()
         connect(accountState, &AccountState::stateChanged, this, [this, accountState] {
             slotAccountStateChanged(accountState);
         });
+        connect(accountState, &AccountState::fileProviderBindingValidated, this, [accountState] {
+            const auto account = accountState->account();
+            if (account->fileProviderDomainNeedsReset()) {
+                FileProviderSettingsController::instance()->resetVfsForAccount(account->fileProviderDomainIdentifier());
+            }
+        });
     };
     for (const auto &accountState : AccountManager::instance()->accounts()) {
         watchAccountState(accountState.data());
@@ -504,6 +518,11 @@ QString FileProviderDomainManager::addDomainForAccount(const AccountState * cons
     Q_ASSERT(accountState->account());
 
     return d->addFileProviderDomain(accountState);
+}
+
+QString FileProviderDomainManager::addReplacementDomain(const QString &previousIdentifier, const QString &displayName)
+{
+    return d->registerDomain(previousIdentifier, displayName, {});
 }
 
 void FileProviderDomainManager::signalEnumeratorChanged(const Account * const account)
@@ -646,29 +665,33 @@ void FileProviderDomainManager::slotHandleFileIdsChanged(const OCC::Account * co
 
 std::optional<QString> FileProviderDomainManager::removeDomainByAccount(const AccountState *const accountState)
 {
-    return removeAccountDomain(accountState, false);
+    Q_ASSERT(accountState);
+    const auto account = accountState->account();
+    return account ? removeAccountDomain(account->fileProviderDomainIdentifier(), false) : std::nullopt;
+}
+
+bool FileProviderDomainManager::removeDomainByIdentifier(const QString &domainIdentifier, PreservedDataHandler onPreservedData)
+{
+    return removeAccountDomain(domainIdentifier, false, std::move(onPreservedData)).has_value();
 }
 
 bool FileProviderDomainManager::wipeDomainForAccount(const AccountState *accountState)
 {
-    const auto result = removeAccountDomain(accountState, true);
+    Q_ASSERT(accountState);
+    const auto account = accountState->account();
+    if (!account) {
+        return false;
+    }
+    const auto result = removeAccountDomain(account->fileProviderDomainIdentifier(), true);
     return result && result->isEmpty();
 }
 
-std::optional<QString> FileProviderDomainManager::removeAccountDomain(const AccountState *accountState, bool wipe)
+std::optional<QString> FileProviderDomainManager::removeAccountDomain(const QString &domainIdentifier, bool wipe, PreservedDataHandler onPreservedData)
 {
     if (!d) {
-        return {};
+        return std::nullopt;
     }
-
-    Q_ASSERT(accountState);
-    const auto account = accountState->account();
-
-    if (!account) {
-        return {};
-    }
-
-    if (account->fileProviderDomainIdentifier().isEmpty()) {
+    if (domainIdentifier.isEmpty()) {
         return QString{};
     }
 
@@ -678,11 +701,11 @@ std::optional<QString> FileProviderDomainManager::removeAccountDomain(const Acco
         return std::nullopt;
     }
     for (NSFileProviderDomain *const domain : domains) {
-        if (account->fileProviderDomainIdentifier() == QString::fromNSString(domain.identifier)) {
-            return d->removeDomain(domain, wipe);
+        if (domainIdentifier == QString::fromNSString(domain.identifier)) {
+            return d->removeDomain(domain, wipe, std::move(onPreservedData));
         }
     }
-    if (wipe && !d->removeFileProviderDomainData(account->fileProviderDomainIdentifier().toNSString())) {
+    if (wipe && !d->removeFileProviderDomainData(domainIdentifier.toNSString())) {
         return std::nullopt;
     }
     return QString{};
@@ -715,7 +738,7 @@ void FileProviderDomainManager::reconnectFileProviderDomainForAccount(const Acco
     Q_ASSERT(accountState);
     const auto account = accountState->account();
     Q_ASSERT(account);
-    if (AccountManager::instance()->fileProviderDomainNeedsReset(*account)) {
+    if (account->fileProviderDomainNeedsReset()) {
         return;
     }
     NSFileProviderDomain * const domain = domainForAccount(account.data());

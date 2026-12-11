@@ -33,6 +33,8 @@
 #include <qt6keychain/keychain.h>
 
 namespace {
+using namespace Qt::StringLiterals;
+
 constexpr auto urlC = "url";
 constexpr auto authTypeC = "authType";
 constexpr auto userC = "user";
@@ -61,6 +63,8 @@ constexpr auto networkDownloadLimitC = "networkDownloadLimit";
 constexpr auto encryptionCertificateSha256FingerprintC = "encryptionCertificateSha256Fingerprint";
 #ifdef BUILD_FILE_PROVIDER_MODULE
 constexpr auto fileProviderDomainIdentifierC = "fileProviderDomainIdentifier";
+constexpr auto fileProviderServerUrlC = "fileProviderServerUrl"_L1;
+constexpr auto fileProviderDavUserC = "fileProviderDavUser"_L1;
 #endif
 
 constexpr auto dummyAuthTypeC = "dummy";
@@ -81,43 +85,6 @@ constexpr auto serverHasValidSubscriptionC = "serverHasValidSubscription";
 constexpr auto serverDesktopEnterpriseUpdateChannelC = "desktopEnterpriseChannel";
 
 constexpr auto generalC = "General";
-
-#ifdef BUILD_FILE_PROVIDER_MODULE
-using namespace Qt::StringLiterals;
-constexpr auto fileProviderDomainDavBinding = "fileProviderDomainDavBinding"_L1;
-
-QUrl normalizedFileProviderServerUrl(const QUrl &url)
-{
-    auto normalized = url.adjusted(QUrl::StripTrailingSlash | QUrl::RemoveUserInfo | QUrl::RemoveFragment);
-    if (normalized.path() == "/"_L1) {
-        normalized.setPath({});
-    }
-    constexpr auto httpPort = 80;
-    constexpr auto httpsPort = 443;
-    const auto defaultPort = normalized.scheme() == "https"_L1 ? httpsPort : httpPort;
-    if (normalized.port() == defaultPort) {
-        normalized.setPort(-1);
-    }
-    return normalized;
-}
-
-QStringList savedFileProviderDavBinding(const QSettings &settings, bool publicShareLink)
-{
-    if (const auto binding = settings.value(fileProviderDomainDavBinding).toStringList(); binding.size() == 2) {
-        return binding;
-    }
-
-    // Older clients saved the account URL. For public shares, the DAV server is the share link's origin.
-    auto url = QUrl(settings.value(QLatin1String(urlC)).toString());
-    if (publicShareLink) {
-        url = url.adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
-    }
-    return {
-        normalizedFileProviderServerUrl(url).toString(),
-        settings.value(QLatin1String(davUserC)).toString(),
-    };
-}
-#endif
 }
 
 namespace OCC {
@@ -440,26 +407,12 @@ void AccountManager::saveAccountState(AccountState *a)
 void AccountManager::saveAccountHelper(const AccountPtr &account, QSettings &settings, bool saveCredentials)
 {
     qCDebug(lcAccountManager) << "Saving settings to" << settings.fileName();
-    const auto url = account->isPublicShareLink() ? account->publicShareLinkUrl() : account->_url;
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    const auto domainIdentifier = account->fileProviderDomainIdentifier();
-    if (domainIdentifier.isEmpty()) {
-        settings.remove(fileProviderDomainDavBinding);
-    } else {
-        const auto previousBinding = settings.value(QLatin1String(fileProviderDomainIdentifierC)).toString() == domainIdentifier
-            ? savedFileProviderDavBinding(settings, account->isPublicShareLink())
-            : QStringList{};
-        // Preserve the binding until a different File Provider domain has been registered.
-        const auto binding = QStringList{
-            previousBinding.value(0).isEmpty() ? normalizedFileProviderServerUrl(account->url()).toString() : previousBinding.at(0),
-            previousBinding.value(1).isEmpty() ? account->davUser() : previousBinding.at(1),
-        };
-        settings.setValue(fileProviderDomainDavBinding, binding);
-    }
-    settings.setValue(QLatin1String(fileProviderDomainIdentifierC), domainIdentifier);
-#endif
     settings.setValue(QLatin1String(versionC), maxAccountVersion);
-    settings.setValue(QLatin1String(urlC), url.toString());
+    if (account->isPublicShareLink()) {
+        settings.setValue(QLatin1String(urlC), account->publicShareLinkUrl().toString());
+    } else {
+        settings.setValue(QLatin1String(urlC), account->_url.toString());
+    }
     settings.setValue(QLatin1String(accountUuidC), account->_uuid);
     settings.setValue(QLatin1String(davUserC), account->_davUser);
     settings.setValue(QLatin1String(displayNameC), account->davDisplayName());
@@ -469,6 +422,16 @@ void AccountManager::saveAccountHelper(const AccountPtr &account, QSettings &set
     settings.setValue(QLatin1String(serverHasValidSubscriptionC), account->serverHasValidSubscription());
     settings.setValue(QLatin1String(serverDesktopEnterpriseUpdateChannelC), account->enterpriseUpdateChannel().toString());
     settings.setValue(QLatin1String(encryptionCertificateSha256FingerprintC), account->encryptionCertificateFingerprint());
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    settings.setValue(QLatin1String(fileProviderDomainIdentifierC), account->fileProviderDomainIdentifier());
+    if (account->fileProviderDomainIdentifier().isEmpty()) {
+        settings.remove(fileProviderServerUrlC);
+        settings.remove(fileProviderDavUserC);
+    } else {
+        settings.setValue(fileProviderServerUrlC, account->_fileProviderServerUrl.toString(QUrl::RemovePassword));
+        settings.setValue(fileProviderDavUserC, account->_fileProviderDavUser);
+    }
+#endif
     if (!account->_skipE2eeMetadataChecksumValidation) {
         settings.remove(QLatin1String(skipE2eeMetadataChecksumValidationC));
     } else {
@@ -704,9 +667,6 @@ AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
     acc->_skipE2eeMetadataChecksumValidation = settings.value(QLatin1String(skipE2eeMetadataChecksumValidationC), {}).toBool();
     acc->_davUser = settings.value(QLatin1String(davUserC)).toString();
     acc->_uuid = QUuid{settings.value(QLatin1String(accountUuidC)).toString()};
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    acc->setFileProviderDomainIdentifier(settings.value(QLatin1String(fileProviderDomainIdentifierC)).toString());
-#endif
 
     acc->_settingsMap.insert(QLatin1String(userC), settings.value(userC));
     acc->setDavDisplayName(settings.value(QLatin1String(displayNameC), "").toString());
@@ -719,6 +679,15 @@ AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
         acc->_settingsMap.insert(key, settings.value(key));
     }
     acc->setCredentials(CredentialsFactory::create(authType));
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    acc->_fileProviderDomainIdentifier = settings.value(QLatin1String(fileProviderDomainIdentifierC)).toString();
+    if (!acc->_fileProviderDomainIdentifier.isEmpty()) {
+        // Older versions stored only the account URL and DAV user alongside the domain ID.
+        const auto registeredUrl = acc->isPublicShareLink() ? acc->url() : urlConfig.toUrl();
+        acc->_fileProviderServerUrl = settings.value(fileProviderServerUrlC, registeredUrl).toUrl().adjusted(QUrl::RemovePassword);
+        acc->_fileProviderDavUser = settings.value(fileProviderDavUserC, acc->davUser()).toString();
+    }
+#endif
 
     auto uploadLimitSetting = settings.value(
         networkUploadLimitSettingC,
@@ -966,28 +935,6 @@ void AccountManager::setFileProviderDomainIdentifier(const QString &accountUserI
         acc->setFileProviderDomainIdentifier(identifier);
         saveAccount(acc);
     }
-}
-
-bool AccountManager::fileProviderDomainNeedsReset(const Account &account) const
-{
-    const auto domainIdentifier = account.fileProviderDomainIdentifier();
-    if (domainIdentifier.isEmpty()) {
-        return false;
-    }
-
-    const auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
-    settings->beginGroup(account.id());
-    if (settings->value(QLatin1String(fileProviderDomainIdentifierC)).toString() != domainIdentifier) {
-        return false;
-    }
-
-    const auto binding = savedFileProviderDavBinding(*settings, account.isPublicShareLink());
-    const auto previousUrl = QUrl(binding.at(0));
-    const auto currentUrl = normalizedFileProviderServerUrl(account.url());
-    const auto davUser = account.davUser();
-    const auto urlChanged = !previousUrl.isEmpty() && previousUrl != currentUrl;
-    const auto davUserChanged = !binding.at(1).isEmpty() && !davUser.isEmpty() && binding.at(1) != davUser;
-    return urlChanged || davUserChanged;
 }
 
 AccountStatePtr AccountManager::accountFromFileProviderDomainIdentifier(const QString &identifier) const

@@ -754,6 +754,11 @@ PropfindJob::PropfindJob(AccountPtr account, const QString &path, QObject *paren
 
 void PropfindJob::start()
 {
+    startWithUrl(makeDavUrl(path()));
+}
+
+void PropfindJob::startWithUrl(const QUrl &url)
+{
     const auto properties = _properties;
 
     if (properties.isEmpty()) {
@@ -783,7 +788,7 @@ void PropfindJob::start()
     const auto buf = new QBuffer(this);
     buf->setData(xml);
     buf->open(QIODevice::ReadOnly);
-    sendRequest("PROPFIND", makeDavUrl(path()), req, buf);
+    sendRequest("PROPFIND", url, req, buf);
 
     AbstractNetworkJob::start();
 }

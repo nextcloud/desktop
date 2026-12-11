@@ -10,6 +10,7 @@
 #include <QList>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 
 #include "gui/accountmanager.h"
 #include "gui/folderman.h"
@@ -101,6 +102,17 @@ public:
         return q->fileProviderDomainIdentifierForAccount(userIdAtHost).isEmpty() == false;
     }
 
+    static void revealPreservedData(QString path)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            QMessageBox::warning(nullptr,
+                                 FileProviderSettingsController::tr("Unsynchronized Content"),
+                                 FileProviderSettingsController::tr("Some of your locally changed items were not uploaded yet but will be preserved."));
+            NSURL *const url = [NSURL fileURLWithPath:path.toNSString() isDirectory:YES];
+            [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
+        });
+    }
+
     [[nodiscard]] VfsAccountsAction setVfsEnabledForAccount(const QString &userIdAtHost, const bool setEnabled) const
     {
         if (!ConfigFile().fileProviderDomainsAppSandboxMigrationCompleted() && !migrateToAppSandbox()) {
@@ -153,27 +165,10 @@ public:
                 qCWarning(lcFileProviderSettingsController) << "File provider domain" << existingDomainId << "has dirty user data.";
             }
 
-            const auto preservedDataUrl = Mac::FileProvider::instance()->domainManager()->removeDomainByAccount(accountState.data());
-
-            if (!preservedDataUrl.has_value()) {
+            const auto domainManager = Mac::FileProvider::instance()->domainManager();
+            if (!domainManager->removeDomainByIdentifier(existingDomainId, revealPreservedData)) {
                 qCWarning(lcFileProviderSettingsController) << "Could not confirm removal of file provider domain" << existingDomainId;
                 return VfsAccountsAction::VfsAccountsFailed;
-            }
-
-            if (!preservedDataUrl->isEmpty()) {
-                // UI operations must be dispatched to main queue
-                // Copy the URL to ensure it's valid in the block
-                const QString capturedUrl = *preservedDataUrl;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    QMessageBox::warning(nullptr,
-                                       q->tr("Unsynchronized Content"),
-                                       q->tr("Some of your locally changed items were not uploaded yet but will be preserved."));
-                    NSURL *url = [NSURL fileURLWithPath:capturedUrl.toNSString() isDirectory:YES];
-                    qCDebug(lcFileProviderSettingsController) << "Opening directory in file viewer:" << url.path;
-                    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
-                });
-            } else if (!dirtyUserData.has_value() || *dirtyUserData) {
-                qCWarning(lcFileProviderSettingsController) << "Could not get preserved data URL for domain" << existingDomainId;
             }
 
             accountManager->setFileProviderDomainIdentifier(userIdAtHost, "");
@@ -302,7 +297,8 @@ public:
             for (const auto &accountState : accountStates) {
                 const auto account = accountState->account();
 
-                if (!account) {
+                // A pending reset retries by domain identifier after the next successful connection check.
+                if (!account || account->fileProviderDomainNeedsReset()) {
                     continue;
                 }
 
@@ -510,59 +506,81 @@ void FileProviderSettingsController::setVfsEnabledForAccount(const QString &user
     });
 }
 
-void FileProviderSettingsController::resetVfsForAccount(const QString &userIdAtHost)
+void FileProviderSettingsController::resetVfsForAccount(QString domainIdentifier)
 {
-    // Reset only makes sense while the app-level mode is on: with it off there is no
-    // domain to reset and recreating one would contradict the disabled state.
-    if (!fileProviderModeEnabled()) {
-        qCWarning(lcFileProviderSettingsController)
-            << "File provider mode is disabled, ignoring reset request for" << userIdAtHost;
+    const auto state = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+    if (!state || !fileProviderModeEnabled() || !ConfigFile().fileProviderDomainsAppSandboxMigrationCompleted()) {
         return;
     }
 
-    // Same single-flight guard the other mutating paths use.
+    const auto serverUrl = state->account()->url();
+    const auto davUser = state->account()->davUser();
+    // A redirect or user migration can change user@host, and two server paths can share it.
+    const auto currentAccount = [domainIdentifier, serverUrl, davUser]() -> AccountPtr {
+        const auto owner = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
+        if (!owner || owner->account()->url() != serverUrl || owner->account()->davUser() != davUser) {
+            return {};
+        }
+        return owner->account();
+    };
     if (_isOperationInProgress) {
-        qCWarning(lcFileProviderSettingsController)
-            << "Operation already in progress, ignoring reset request";
+        connect(
+            this,
+            &FileProviderSettingsController::operationInProgressChanged,
+            this,
+            [this, currentAccount, domainIdentifier] {
+                if (currentAccount()) {
+                    resetVfsForAccount(domainIdentifier);
+                }
+            },
+            Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
         return;
     }
 
     setOperationInProgress(true, tr("Resetting…"));
-
-    // Capture necessary data for the background operation
-    // We need to copy the QString to ensure it's valid in the block
-    const QString capturedUserIdAtHost = userIdAtHost;
-    auto *controller = this;
-
-    // NOTE: the worker still reaches into AccountManager (accountFromUserId /
-    // setFileProviderDomainIdentifier) from this background queue — the same pre-existing
-    // cross-thread access the single-account and bulk paths use; a full fix would marshal
-    // all AccountManager access back to the main thread.
+    const auto displayName = state->account()->shortcutName();
+    const auto controller = this;
+    const auto domainManager = FileProvider::instance()->domainManager();
+    // Domain removal and registration block while waiting for macOS. Only the main thread
+    // may check whether the account still owns this domain and uses the confirmed DAV root.
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        // Disable: removes the domain preserving dirty user data (may async an
-        // "Unsynchronized Content" box + Finder reveal onto the main queue) and clears
-        // the stored identifier. NoAction if the account currently has no domain.
-        const auto disableAction = controller->d->setVfsEnabledForAccount(capturedUserIdAtHost, false);
-
-        // Re-create the domain only after its removal was confirmed.
-        const auto enableAction = disableAction == MacImplementation::VfsAccountsAction::VfsAccountsFailed
-            ? MacImplementation::VfsAccountsAction::VfsAccountsNoAction
-            : controller->d->setVfsEnabledForAccount(capturedUserIdAtHost, true);
-
-        const auto reAddFailed = enableAction == MacImplementation::VfsAccountsAction::VfsAccountsFailed;
-
-        // Dispatch back to main queue for UI updates and signal emissions
+        const auto removed = domainManager->removeDomainByIdentifier(domainIdentifier, MacImplementation::revealPreservedData);
+        auto shouldAdd = false;
+        if (removed) {
+            QMetaObject::invokeMethod(
+                controller,
+                [&] {
+                    shouldAdd = currentAccount() && controller->fileProviderModeEnabled();
+                },
+                Qt::BlockingQueuedConnection);
+        }
+        const auto replacement = shouldAdd ? domainManager->addReplacementDomain(domainIdentifier, displayName) : QString{};
         dispatch_async(dispatch_get_main_queue(), ^{
-            controller->setOperationInProgress(false, QString());
-
-            if (disableAction == MacImplementation::VfsAccountsAction::VfsAccountsEnabledChanged
-                || enableAction == MacImplementation::VfsAccountsAction::VfsAccountsEnabledChanged) {
-                Q_EMIT controller->vfsEnabledForAccountChanged(capturedUserIdAtHost);
+            const auto finish = qScopeGuard([controller] {
+                controller->setOperationInProgress(false, {});
+            });
+            if (!shouldAdd) {
+                return;
+            }
+            // Registration can outlive the account or another DAV change. Discard an
+            // unclaimed replacement instead of attaching it to a different configuration.
+            const auto account = currentAccount();
+            if (!account) {
+                if (!replacement.isEmpty()) {
+                    (void)domainManager->removeDomainByIdentifier(replacement);
+                }
+                return;
             }
 
-            if (reAddFailed) {
-                qCWarning(lcFileProviderSettingsController)
-                    << "Failed to re-create file provider domain after reset for" << capturedUserIdAtHost;
+            // Keep the previous binding so the next successful connectivity check can retry.
+            if (replacement.isEmpty() && account->fileProviderDomainNeedsReset()) {
+                return;
+            }
+
+            account->setFileProviderDomainIdentifier(replacement);
+            FileProvider::instance()->configureXPC();
+            Q_EMIT controller->vfsEnabledForAccountChanged(account->userIdAtHostWithPort());
+            if (replacement.isEmpty()) {
                 QMessageBox::warning(nullptr,
                                      tr("File Provider reset failed"),
                                      tr("The File Provider domain for this account could not be re-created. "
