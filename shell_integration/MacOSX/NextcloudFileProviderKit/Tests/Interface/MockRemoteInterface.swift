@@ -912,6 +912,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return (account.ncKitAccount, nil, nil, .urlError)
         }
 
+        guard self.item(remotePath: remotePath, account: account.ncKitAccount) == nil else {
+            return (account.ncKitAccount, nil, nil, NKError(statusCode: 405, fallbackDescription: "The resource you tried to create already exists"))
+        }
+
         parent.children.append(item)
         item.parent = parent
         return (account.ncKitAccount, item.identifier, item.creationDate as NSDate, .success)

@@ -250,6 +250,58 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(createdItem.isUploaded)
     }
 
+    private func createFolderWhereServerHasItem(directory: Bool) async -> (remoteItem: MockRemoteItem, createdItem: Item?, error: Error?) {
+        let remoteItem = MockRemoteItem(
+            identifier: "existing-id",
+            name: "folder",
+            remotePath: Self.account.davFilesUrl + "/folder",
+            directory: directory,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        remoteItem.parent = rootItem
+        rootItem.children = [remoteItem]
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        var templateMetadata = SendableItemMetadata(ocId: "new-local-id", fileName: remoteItem.name, account: Self.account)
+        templateMetadata.directory = true
+        templateMetadata.classFile = NKTypeClassFile.directory.rawValue
+        let template = Item(
+            metadata: templateMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let (createdItem, error) = await Item.create(
+            basedOn: template,
+            contents: nil,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            progress: Progress(),
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        return (remoteItem, createdItem, error)
+    }
+
+    func testCreateFolderAdoptsFolderAlreadyOnServer() async {
+        let (remoteFolder, createdItem, error) = await createFolderWhereServerHasItem(directory: true)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(createdItem?.itemIdentifier.rawValue, remoteFolder.identifier)
+        XCTAssertEqual(rootItem.children.count, 1)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier)?.directory, true)
+    }
+
+    func testCreateFolderReportsCollisionWithFileOnServer() async {
+        let (_, createdItem, error) = await createFolderWhereServerHasItem(directory: false)
+
+        XCTAssertNil(createdItem)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .filenameCollision)
+    }
+
     func testCancellationDuringChunkPreparationDoesNotCreateFile() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()
