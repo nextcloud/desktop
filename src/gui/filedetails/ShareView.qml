@@ -262,6 +262,81 @@ ColumnLayout {
                     onSetNote: shareModel.setShareNoteFromQml(model.share, note)
                 }
 
+                footer: Item {
+                    width: ListView.view.width
+
+                    implicitHeight: footerGrid.implicitHeight + Style.smallSpacing
+
+                    GridLayout {
+                        id: footerGrid
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        rowSpacing: Style.standardSpacing / 2
+                        columnSpacing: Style.standardSpacing / 2
+                        columns: 3
+
+                        Item {
+                            id: imageItem
+
+                            Layout.column: 0
+                            Layout.rowSpan: 1
+                            Layout.preferredWidth: root.iconSize
+                            Layout.preferredHeight: root.iconSize
+
+                            Rectangle {
+                                id: blueCircle
+                                anchors.fill: parent
+                                radius: width / 2
+                                color: root.accentColor
+                            }
+
+                            Image {
+                                id: folderIcon
+                                anchors.centerIn: parent
+                                verticalAlignment: Image.AlignVCenter
+                                horizontalAlignment: Image.AlignHCenter
+                                fillMode: Image.PreserveAspectFit
+
+                                source: "image://svgimage-custom-color/folder.svg/" + palette.highlightedText
+
+                                sourceSize.width: root.iconSize / 4
+                                sourceSize.height: root.iconSize / 4
+                            }
+                        }
+
+                        EnforcedPlainTextLabel {
+                            id: openFolderLabel
+                            Layout.column: 1
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: root.fileDetails.fileManagerText()
+                        }
+
+                        Button {
+                            Layout.column: 2
+
+                            Layout.alignment: Qt.AlignCenter
+                            Layout.preferredWidth: Style.activityListButtonWidth
+                            Layout.preferredHeight: Style.activityListButtonHeight
+
+                            icon.source: "image://svgimage-custom-color/folder.svg/" + palette.buttonText
+                            icon.width: Style.activityListButtonIconSize
+                            icon.height: Style.activityListButtonIconSize
+                            display: AbstractButton.IconOnly
+
+                            onClicked: {
+                                let success = root.fileDetails.openContainingFolder();
+
+                                if (!success) {
+                                    openFolderLabel.text = qsTr("Folder not found");
+                                    openFolderLabel.color = Style.wizardErrorText;
+                                    enabled = false;
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Loader {
                     id: sharesFetchingLoader
                     anchors.fill: parent

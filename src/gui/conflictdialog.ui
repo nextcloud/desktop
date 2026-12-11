@@ -86,7 +86,7 @@
             </layout>
            </item>
            <item>
-            <layout class="QVBoxLayout" name="verticalLayout_2" stretch="0,0,0,1">
+            <layout class="QVBoxLayout" name="verticalLayout_2" stretch="0,0,0,0,1">
              <property name="spacing">
               <number>0</number>
              </property>
@@ -111,6 +111,16 @@
                </property>
                <property name="openExternalLinks">
                 <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="openInFileManagerLink">
+               <property name="text">
+                <string/>
+               </property>
+               <property name="openExternalLinks">
+                <bool>false</bool>
                </property>
               </widget>
              </item>
