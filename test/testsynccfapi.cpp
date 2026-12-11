@@ -71,13 +71,6 @@ bool itemInstruction(const ItemCompletedSpy &spy, const QString &path, const Syn
     return item->_instruction == instr;
 }
 
-SyncJournalFileRecord dbRecord(FakeFolder &folder, const QString &path)
-{
-    SyncJournalFileRecord record;
-    [[maybe_unused]] const auto result = folder.syncJournal().getFileRecord(path, &record);
-    return record;
-}
-
 CF_PLACEHOLDER_STATE placeholderState(const QString &path)
 {
     WIN32_FIND_DATAW findData = {};

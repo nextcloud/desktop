@@ -44,13 +44,6 @@ bool itemInstruction(const ItemCompletedSpy &spy, const QString &path, const Syn
     return item->_instruction == instr;
 }
 
-SyncJournalFileRecord dbRecord(FakeFolder &folder, const QString &path)
-{
-    SyncJournalFileRecord record;
-    [[maybe_unused]] const auto result = folder.syncJournal().getFileRecord(path, &record);
-    return record;
-}
-
 void triggerDownload(FakeFolder &folder, const QByteArray &path)
 {
     auto &journal = folder.syncJournal();

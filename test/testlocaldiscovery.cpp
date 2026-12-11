@@ -1052,7 +1052,7 @@ private Q_SLOTS:
 
         // create remoteFileB - it is a download
         const QString remoteFileB("A/remoteB.data");
-        fakeFolder.remoteModifier().insert(remoteFileA, 100);
+        fakeFolder.remoteModifier().insert(remoteFileB, 100, 'B');
 
         // create local fileNameC - size < quota in db
         const QString fileNameC("A/C.data");
@@ -1067,7 +1067,15 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncJournal().getFileRecord(folderA, &recordFolderA));
         QCOMPARE(recordFolderA._folderQuota.bytesAvailable, 600);
 
-        QCOMPARE(syncSpy.findItem(remoteFileB)->_status, SyncFileItem::Status::NoStatus);
+        const auto download = syncSpy.findItem(remoteFileB);
+        QCOMPARE(download->destination(), remoteFileB);
+        QCOMPARE(download->_direction, SyncFileItem::Direction::Down);
+        QCOMPARE(download->_status, SyncFileItem::Status::Success);
+        {
+            QFile localFile(fakeFolder.localPath() + remoteFileB);
+            QVERIFY(localFile.open(QIODevice::ReadOnly));
+            QCOMPARE(localFile.readAll(), QByteArray(100, 'B'));
+        }
 
         // create local fileNameD - size > quota in db
         const QString fileNameD("A/D.data");
