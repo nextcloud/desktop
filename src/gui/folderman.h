@@ -342,8 +342,6 @@ private Q_SLOTS:
     void slotProcessFileIdsPushNotification(OCC::Account *account, const QList<qint64> &fileIds);
     void slotConnectToPushNotifications(const OCC::AccountPtr &account);
 
-    void slotLeaveShare(const QString &localFile, const QByteArray &folderToken = {});
-
 private:
     /** Adds a new folder, does not add it to the account settings and
      *  does not set an account on the new folder.

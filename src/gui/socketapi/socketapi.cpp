@@ -64,6 +64,10 @@
 #include <QProcess>
 #include <QStandardPaths>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 #ifdef Q_OS_MACOS
 #include <CoreFoundation/CoreFoundation.h>
 #include "common/utility_mac_sandbox.h"
@@ -334,6 +338,10 @@ SocketApi::SocketApi(QObject *parent)
         }
     }
 
+    if (Utility::isWindows()) {
+        _localServer.setSocketOptions(QLocalServer::UserAccessOption);
+    }
+
     const bool result = _localServer.listen(socketPath);
     qCDebug(lcSocketApi) << "Full server name:" << _localServer.fullServerName();
 
@@ -366,18 +374,59 @@ SocketApi::~SocketApi()
 #endif
 }
 
+#ifdef Q_OS_WIN
+bool SocketApi::isWindowsPipeClientInCurrentSession(const QLocalSocket &socket)
+{
+    DWORD sessionId = 0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &sessionId)) {
+        const auto error = GetLastError();
+        qCWarning(lcSocketApi) << "Cannot identify the SocketAPI server session:" << error;
+        return false;
+    }
+    ULONG clientProcessId = 0;
+    if (!GetNamedPipeClientProcessId(reinterpret_cast<HANDLE>(socket.socketDescriptor()), &clientProcessId)) {
+        const auto error = GetLastError();
+        qCWarning(lcSocketApi) << "Cannot identify the Windows pipe client process:" << error;
+        return false;
+    }
+    DWORD clientSessionId = 0;
+    if (!ProcessIdToSessionId(clientProcessId, &clientSessionId)) {
+        const auto error = GetLastError();
+        qCWarning(lcSocketApi) << "Cannot identify the session for Windows pipe client" << clientProcessId << error;
+        return false;
+    }
+    if (clientSessionId != sessionId) {
+        qCWarning(lcSocketApi) << "Rejecting Windows pipe client in session" << clientSessionId << "expected" << sessionId;
+        return false;
+    }
+    return true;
+}
+#endif
+
 void SocketApi::slotNewConnection()
 {
-    QIODevice *socket = _localServer.nextPendingConnection();
-
+    const auto socket = _localServer.nextPendingConnection();
     if (!socket) {
         return;
     }
+#ifdef Q_OS_WIN
+    // UserAccessOption restricts the pipe to the user. Check the session before dispatching commands.
+    if (!isWindowsPipeClientInCurrentSession(*socket)) {
+        socket->close();
+        socket->deleteLater();
+        return;
+    }
+#endif
+
     qCDebug(lcSocketApi) << "New connection" << socket;
-    connect(socket, &QIODevice::readyRead, this, &SocketApi::slotReadSocket);
-    connect(socket, SIGNAL(disconnected()), this, SLOT(onLostConnection()));
-    connect(socket, &QObject::destroyed, this, &SocketApi::slotSocketDestroyed);
-    ASSERT(socket->readAll().isEmpty());
+    connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
+        qCInfo(lcSocketApi) << "Lost connection" << socket;
+        _listeners.remove(socket);
+        socket->deleteLater();
+    });
+    connect(socket, &QObject::destroyed, this, [this, socket] {
+        _listeners.remove(socket);
+    });
 
     auto listener = QSharedPointer<SocketListener>::create(socket);
     _listeners.insert(socket, listener);
@@ -388,29 +437,16 @@ void SocketApi::slotNewConnection()
             listener->sendMessage(message);
         }
     }
+
+    connect(socket, &QIODevice::readyRead, this, [this, socket] {
+        slotReadSocket(socket);
+    });
+    // Explorer can send its first command before the server accepts the connection.
+    slotReadSocket(socket);
 }
 
-void SocketApi::onLostConnection()
+void SocketApi::slotReadSocket(QIODevice *socket)
 {
-    qCInfo(lcSocketApi) << "Lost connection " << sender();
-    sender()->deleteLater();
-
-    auto socket = qobject_cast<QIODevice *>(sender());
-    ASSERT(socket);
-    _listeners.remove(socket);
-}
-
-void SocketApi::slotSocketDestroyed(QObject *obj)
-{
-    auto *socket = dynamic_cast<QIODevice *>(obj);
-    _listeners.remove(socket);
-}
-
-void SocketApi::slotReadSocket()
-{
-    auto *socket = qobject_cast<QIODevice *>(sender());
-    ASSERT(socket);
-
     // Find the SocketListener
     //
     // It's possible for the disconnected() signal to be triggered before
@@ -1307,7 +1343,7 @@ void SocketApi::sendSharingContextMenuOptions(const FileData &fileData, SocketLi
         return;
     }
 
-    if (record._isShared && !record._sharedByMe && itemEncryptionFlag == SharingContextItemEncryptedFlag::NotEncryptedItem) {
+    if (record.canLeaveShare()) {
         listener->sendMessage(QLatin1String("MENU_ITEM:LEAVESHARE") + flagString + contextMenuLeaveShareText());
     }
 
