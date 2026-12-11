@@ -271,6 +271,12 @@ private Q_SLOTS:
     void slotCreateRemoteFolderFinished(QNetworkReply *reply);
 
 private:
+    enum class AutomaticFinish {
+        Inactive,
+        LockedSetup,
+        EnforcedVirtualFiles,
+    };
+
     using LocalNetworkPermissionCheck = std::function<void(const QUrl &, QObject *, std::function<void(bool)>)>;
     // Reports the chosen folder, or an empty path when cancelled, and its security-scoped bookmark if any.
     using LocalSyncFolderPicker = std::function<void(const QString &, const QString &, std::function<void(const QString &, const QByteArray &)>)>;
@@ -306,6 +312,11 @@ private:
     [[nodiscard]] qint64 requiredLocalSpace() const;
     [[nodiscard]] bool ensureLocalSyncFolder();
     void startRemoteFolderCheck();
+    [[nodiscard]] bool virtualFilesEnforced() const;
+    void showSyncOptionsAfterAutomaticFinishFailed();
+    void finishAutomatically(AutomaticFinish reason);
+    void cancelAutomaticFinish();
+    void discardCapabilitiesJob();
     void createRemoteFolder();
     void completeRemoteFolderCheck();
     [[nodiscard]] bool createSyncFolder(AccountState *accountState);
@@ -340,6 +351,7 @@ private:
     ClientCertificatePicker _clientCertificatePicker;
     QPointer<QWindow> _window;
     std::unique_ptr<Flow2Auth> _flow2Auth;
+    QPointer<JsonApiJob> _capabilitiesJob;
     QPointer<SelectiveSyncDialog> _selectiveSyncDialog;
     enum class ProxyAuthentication {
         AuthenticationRequired,
@@ -383,6 +395,7 @@ private:
     bool _localSyncFolderPickerOpen = false;
     SyncMode _syncMode = SyncEverything;
     bool _needsSyncOptions = false;
+    AutomaticFinish _automaticFinish = AutomaticFinish::Inactive;
     bool _syncModeChosen = false;
     bool _askBeforeLargeFolders = true;
     int _largeFolderThresholdMb = 500;
