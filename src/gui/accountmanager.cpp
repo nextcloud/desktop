@@ -735,6 +735,14 @@ AccountStatePtr AccountManager::account(const QString &name)
     return it != _accounts.cend() ? *it : AccountStatePtr();
 }
 
+AccountStatePtr AccountManager::accountState(const AccountPtr &account) const
+{
+    const auto it = std::find_if(_accounts.cbegin(), _accounts.cend(), [&account](const auto &acc) {
+        return acc->account() == account;
+    });
+    return it != _accounts.cend() ? *it : AccountStatePtr();
+}
+
 // Decodes the host portion of a "user@host" or "user@host:port" userId string
 // from ACE to Unicode via QUrl::fromAce so that it can be compared against the
 // Unicode host returned by QUrl::host().
@@ -810,7 +818,9 @@ void AccountManager::removeAccountState(OCC::AccountState *account, AccountRemov
     _accounts.erase(it);
 
     if (removalMode == AccountRemovalMode::ForgetSensitiveData) {
-        account->account()->deleteAppToken();
+        if (!account->account()->remoteWipeCleanupComplete()) {
+            account->account()->deleteAppToken();
+        }
 
         // Forget account credentials, cookies
         account->account()->credentials()->forgetSensitiveData();

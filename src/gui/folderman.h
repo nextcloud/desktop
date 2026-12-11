@@ -381,6 +381,15 @@ private:
 
     QSet<Folder *> _disabledFolders;
     Folder::Map _folderMap;
+    struct PendingFolderWipe {
+        AccountState *accountState;
+        QString path;
+        quint64 inode;
+#ifdef Q_OS_MACOS
+        QByteArray bookmark = {};
+#endif
+    };
+    QMap<QString, PendingFolderWipe> _foldersPendingWipe;
     QString _folderConfigPath;
     Folder *_currentSyncFolder = nullptr;
     QPointer<Folder> _lastSyncFolder;

@@ -20,6 +20,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QTimer>
+#include <memory>
 
 using namespace QKeychain;
 
@@ -339,6 +340,10 @@ void WebFlowCredentials::invalidateToken() {
 }
 
 void WebFlowCredentials::forgetSensitiveData() {
+    if (_account->remoteWipeCleanupComplete()) {
+        // The wipe already waited for all keychain deletions before removing the account.
+        return;
+    }
     _password = QString();
     _ready = false;
 
@@ -557,39 +562,43 @@ void WebFlowCredentials::slotReadPasswordJobDone(Job *incomingJob) {
     }
 }
 
-void WebFlowCredentials::deleteKeychainEntries(bool oldKeychainEntries) {
-    auto startDeleteJob = [this, oldKeychainEntries](QString key) {
-        auto job = new KeychainChunk::DeleteJob(_account, key, oldKeychainEntries, this);
-        job->start();
-    };
+void WebFlowCredentials::deleteKeychainEntries(bool oldKeychainEntries)
+{
+    auto *job = new KeychainChunk::DeleteJob(_account, _user, oldKeychainEntries, this);
+    job->start();
+}
 
-    startDeleteJob(_user);
-
-    /* IMPORTANT - remove later - FIXME MS@2019-12-07 -->
-      * TODO: For "Log out" & "Remove account": Remove client CA certs and KEY!
-      *
-      *       Disabled as long as selecting another cert is not supported by the UI.
-      *
-      *       Being able to specify a new certificate is important anyway: expiry etc.
-      *
-      *       We introduce this dirty hack here, to allow deleting them upon Remote Wipe.
-     */
-    if(_account->isRemoteWipeRequested_HACK()) {
-    // <-- FIXME MS@2019-12-07
-
-        // Also delete key / cert sub-chunks (KeychainChunk takes care of the Windows workaround)
-        // The first chunk (0) has no suffix, to stay compatible with older versions and non-Windows
-        startDeleteJob(_user + clientKeyPEMC);
-        startDeleteJob(_user + clientCertificatePEMC);
-
-        // CA cert slots
-        for (auto i = 0; i < _clientSslCaCertificates.count(); i++) {
-            startDeleteJob(_user + clientCaCertificatePEMC + QString::number(i));
-        }
-
-    // FIXME MS@2019-12-07 -->
+void WebFlowCredentials::wipeSensitiveData(std::function<void(bool)> completion)
+{
+    if (_user.isEmpty() || _account->url().isEmpty()) {
+        completion(false);
+        return;
     }
-    // <-- FIXME MS@2019-12-07
+    _password.clear();
+    _ready = false;
+    invalidateToken();
+
+    auto keys = QStringList{_user, _user + clientKeyPEMC, _user + clientCertificatePEMC};
+    for (auto i = 0; i < _clientSslCaCertificates.count(); ++i) {
+        keys.append(_user + clientCaCertificatePEMC + QString::number(i));
+    }
+
+    const auto remaining = std::make_shared<qsizetype>(keys.size() + 1);
+    const auto success = std::make_shared<bool>(true);
+    const auto finished = [remaining, success, completion](bool deleted) {
+        *success &= deleted;
+        if (--*remaining == 0) {
+            completion(*success);
+        }
+    };
+    _account->deleteAppPassword(finished);
+    for (const auto &key : std::as_const(keys)) {
+        auto *job = new KeychainChunk::DeleteJob(_account, key, false, this);
+        connect(job, &KeychainChunk::DeleteJob::finished, this, [finished](auto *result) {
+            finished(result->error() == NoError);
+        });
+        job->start();
+    }
 }
 
 } // namespace OCC

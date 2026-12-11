@@ -1008,16 +1008,18 @@ void Folder::saveToSettings() const
 
 void Folder::removeFromSettings() const
 {
-    auto settings = _accountState->settings();
-    settings->beginGroup(QLatin1String("Folders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
-    settings->beginGroup(QLatin1String("Multifolders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
-    settings->beginGroup(QLatin1String("FoldersWithPlaceholders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
+    removeFromSettings(_accountState.data(), alias());
+}
+
+void Folder::removeFromSettings(AccountState *accountState, const QString &alias)
+{
+    auto settings = accountState->settings();
+    const auto key = FolderMan::escapeAlias(alias);
+    for (const auto group : {"Folders", "Multifolders", "FoldersWithPlaceholders"}) {
+        settings->beginGroup(QLatin1StringView(group));
+        settings->remove(key);
+        settings->endGroup();
+    }
 }
 
 bool Folder::pathIsIgnored(const QString &path) const

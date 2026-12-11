@@ -24,8 +24,7 @@ class TestClientStatusReporting : public QObject
 public:
     TestClientStatusReporting() = default;
 
-    QScopedPointer<FakeQNAM> fakeQnam;
-    OCC::Account *account;
+    OCC::AccountPtr account;
     QScopedPointer<OCC::AccountState> accountState;
     QString dbFilePath;
     QVariantMap bodyReceivedAndParsed;
@@ -41,12 +40,12 @@ private Q_SLOTS:
         OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval = 1000;
         OCC::ClientStatusReportingNetwork::repordSendIntervalMs = 2000;
 
-        fakeQnam.reset(new FakeQNAM({}));
-        account = OCC::Account::create().get();
-        account->setCredentials(new FakeCredentials{fakeQnam.data()});
+        auto *fakeQnam = new FakeQNAM({});
+        account = OCC::Account::create();
+        account->setCredentials(new FakeCredentials{fakeQnam});
         account->setUrl(QUrl(("http://example.de")));
 
-        accountState.reset(new OCC::AccountState(account->sharedFromThis()));
+        accountState.reset(new OCC::AccountState(account));
 
         const auto databaseId = QStringLiteral("%1@%2").arg(account->davUser(), account->url().toString());
         const auto databaseIdHash = QCryptographicHash::hash(databaseId.toUtf8(), QCryptographicHash::Md5);
@@ -60,11 +59,11 @@ private Q_SLOTS:
         };
         account->setCapabilities(capabilities);
 
-        fakeQnam->setOverride([this](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
+        fakeQnam->setOverride([this, fakeQnam](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
             QNetworkReply *reply = nullptr;
-            const auto reqBody = device->readAll();
+            const auto reqBody = device->peek(device->bytesAvailable());
             bodyReceivedAndParsed = QJsonDocument::fromJson(reqBody).toVariant().toMap();
-            reply = new FakePayloadReply(op, req, fake200Response, fakeQnam.data());
+            reply = new FakePayloadReply(op, req, fake200Response, fakeQnam);
             return reply;
         });
     }
@@ -133,7 +132,7 @@ private Q_SLOTS:
     void cleanupTestCase()
     {
         accountState.reset(nullptr);
-        delete account;
+        account.reset();
         QFile(dbFilePath).remove();
     }
 };

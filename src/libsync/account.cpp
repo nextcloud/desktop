@@ -752,6 +752,9 @@ void Account::slotCredentialsAsked()
 
 void Account::handleInvalidCredentials()
 {
+    if (remoteWipeCleanupComplete()) {
+        return;
+    }
     // Retrieving password will trigger remote wipe check job
     retrieveAppPassword();
 
@@ -950,7 +953,7 @@ void Account::retrieveAppPassword()
     auto job = new ReadPasswordJob(Theme::instance()->appName());
     job->setInsecureFallback(false);
     job->setKey(keychainKey);
-    connect(job, &ReadPasswordJob::finished, [this](Job *incoming) {
+    connect(job, &ReadPasswordJob::finished, this, [this](Job *incoming) {
         auto readJob = dynamic_cast<ReadPasswordJob *>(incoming);
         const auto password = readJob->binaryData();
         // Error or no valid public key error out
@@ -963,7 +966,7 @@ void Account::retrieveAppPassword()
     job->start();
 }
 
-void Account::deleteAppPassword()
+void Account::deleteAppPassword(std::function<void(bool)> completion)
 {
     const auto keychainKey = AbstractCredentials::keychainKey(
                 url().toString(),
@@ -973,13 +976,16 @@ void Account::deleteAppPassword()
 
     if (keychainKey.isEmpty()) {
         qCDebug(lcAccount) << "appPassword is empty";
+        if (completion) {
+            completion(false);
+        }
         return;
     }
 
     auto job = new DeletePasswordJob(Theme::instance()->appName());
     job->setInsecureFallback(false);
     job->setKey(keychainKey);
-    connect(job, &DeletePasswordJob::finished, [this](Job *incoming) {
+    connect(job, &DeletePasswordJob::finished, this, [this, completion](Job *incoming) {
         auto deleteJob = dynamic_cast<DeletePasswordJob *>(incoming);
         const auto jobError = deleteJob->error();
         if (jobError == NoError) {
@@ -992,6 +998,9 @@ void Account::deleteAppPassword()
 
         // Allow storing a new app password on re-login
         _wroteAppPassword = false;
+        if (completion) {
+            completion(jobError == NoError || jobError == EntryNotFound);
+        }
     });
     job->start();
 }

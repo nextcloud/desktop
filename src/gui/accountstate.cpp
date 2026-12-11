@@ -45,7 +45,7 @@ AccountState::AccountState(const AccountPtr &account)
     , _waitingForNewCredentials(false)
     , _termsOfServiceChecker(_account)
     , _maintenanceToConnectedDelay(60000 + (QRandomGenerator::global()->generate() % (4 * 60000))) // 1-5min delay
-    , _remoteWipe(new RemoteWipe(_account))
+    , _remoteWipe(new RemoteWipe(_account, this))
     , _isDesktopNotificationsAllowed(true)
 {
     qRegisterMetaType<AccountState *>("AccountState*");
@@ -482,6 +482,9 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
 
 void AccountState::slotHandleRemoteWipeCheck()
 {
+    if (isSignedOut()) {
+        return;
+    }
     // make sure it changes account state and icons
     signOutByUi();
 
