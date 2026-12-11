@@ -81,6 +81,43 @@ constexpr auto serverHasValidSubscriptionC = "serverHasValidSubscription";
 constexpr auto serverDesktopEnterpriseUpdateChannelC = "desktopEnterpriseChannel";
 
 constexpr auto generalC = "General";
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+using namespace Qt::StringLiterals;
+constexpr auto fileProviderDomainDavBinding = "fileProviderDomainDavBinding"_L1;
+
+QUrl normalizedFileProviderServerUrl(const QUrl &url)
+{
+    auto normalized = url.adjusted(QUrl::StripTrailingSlash | QUrl::RemoveUserInfo | QUrl::RemoveFragment);
+    if (normalized.path() == "/"_L1) {
+        normalized.setPath({});
+    }
+    constexpr auto httpPort = 80;
+    constexpr auto httpsPort = 443;
+    const auto defaultPort = normalized.scheme() == "https"_L1 ? httpsPort : httpPort;
+    if (normalized.port() == defaultPort) {
+        normalized.setPort(-1);
+    }
+    return normalized;
+}
+
+QStringList savedFileProviderDavBinding(const QSettings &settings, bool publicShareLink)
+{
+    if (const auto binding = settings.value(fileProviderDomainDavBinding).toStringList(); binding.size() == 2) {
+        return binding;
+    }
+
+    // Older clients saved the account URL. For public shares, the DAV server is the share link's origin.
+    auto url = QUrl(settings.value(QLatin1String(urlC)).toString());
+    if (publicShareLink) {
+        url = url.adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
+    }
+    return {
+        normalizedFileProviderServerUrl(url).toString(),
+        settings.value(QLatin1String(davUserC)).toString(),
+    };
+}
+#endif
 }
 
 namespace OCC {
@@ -403,12 +440,26 @@ void AccountManager::saveAccountState(AccountState *a)
 void AccountManager::saveAccountHelper(const AccountPtr &account, QSettings &settings, bool saveCredentials)
 {
     qCDebug(lcAccountManager) << "Saving settings to" << settings.fileName();
-    settings.setValue(QLatin1String(versionC), maxAccountVersion);
-    if (account->isPublicShareLink()) {
-        settings.setValue(QLatin1String(urlC), account->publicShareLinkUrl().toString());
+    const auto url = account->isPublicShareLink() ? account->publicShareLinkUrl() : account->_url;
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    const auto domainIdentifier = account->fileProviderDomainIdentifier();
+    if (domainIdentifier.isEmpty()) {
+        settings.remove(fileProviderDomainDavBinding);
     } else {
-        settings.setValue(QLatin1String(urlC), account->_url.toString());
+        const auto previousBinding = settings.value(QLatin1String(fileProviderDomainIdentifierC)).toString() == domainIdentifier
+            ? savedFileProviderDavBinding(settings, account->isPublicShareLink())
+            : QStringList{};
+        // Preserve the binding until a different File Provider domain has been registered.
+        const auto binding = QStringList{
+            previousBinding.value(0).isEmpty() ? normalizedFileProviderServerUrl(account->url()).toString() : previousBinding.at(0),
+            previousBinding.value(1).isEmpty() ? account->davUser() : previousBinding.at(1),
+        };
+        settings.setValue(fileProviderDomainDavBinding, binding);
     }
+    settings.setValue(QLatin1String(fileProviderDomainIdentifierC), domainIdentifier);
+#endif
+    settings.setValue(QLatin1String(versionC), maxAccountVersion);
+    settings.setValue(QLatin1String(urlC), url.toString());
     settings.setValue(QLatin1String(accountUuidC), account->_uuid);
     settings.setValue(QLatin1String(davUserC), account->_davUser);
     settings.setValue(QLatin1String(displayNameC), account->davDisplayName());
@@ -418,9 +469,6 @@ void AccountManager::saveAccountHelper(const AccountPtr &account, QSettings &set
     settings.setValue(QLatin1String(serverHasValidSubscriptionC), account->serverHasValidSubscription());
     settings.setValue(QLatin1String(serverDesktopEnterpriseUpdateChannelC), account->enterpriseUpdateChannel().toString());
     settings.setValue(QLatin1String(encryptionCertificateSha256FingerprintC), account->encryptionCertificateFingerprint());
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    settings.setValue(QLatin1String(fileProviderDomainIdentifierC), account->fileProviderDomainIdentifier());
-#endif
     if (!account->_skipE2eeMetadataChecksumValidation) {
         settings.remove(QLatin1String(skipE2eeMetadataChecksumValidationC));
     } else {
@@ -918,6 +966,28 @@ void AccountManager::setFileProviderDomainIdentifier(const QString &accountUserI
         acc->setFileProviderDomainIdentifier(identifier);
         saveAccount(acc);
     }
+}
+
+bool AccountManager::fileProviderDomainNeedsReset(const Account &account) const
+{
+    const auto domainIdentifier = account.fileProviderDomainIdentifier();
+    if (domainIdentifier.isEmpty()) {
+        return false;
+    }
+
+    const auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
+    settings->beginGroup(account.id());
+    if (settings->value(QLatin1String(fileProviderDomainIdentifierC)).toString() != domainIdentifier) {
+        return false;
+    }
+
+    const auto binding = savedFileProviderDavBinding(*settings, account.isPublicShareLink());
+    const auto previousUrl = QUrl(binding.at(0));
+    const auto currentUrl = normalizedFileProviderServerUrl(account.url());
+    const auto davUser = account.davUser();
+    const auto urlChanged = !previousUrl.isEmpty() && previousUrl != currentUrl;
+    const auto davUserChanged = !binding.at(1).isEmpty() && !davUser.isEmpty() && binding.at(1) != davUser;
+    return urlChanged || davUserChanged;
 }
 
 AccountStatePtr AccountManager::accountFromFileProviderDomainIdentifier(const QString &identifier) const

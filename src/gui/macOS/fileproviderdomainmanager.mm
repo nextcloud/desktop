@@ -213,7 +213,11 @@ public:
         qCInfo(lcMacFileProviderDomainManager) << "Attempt to reconnect all domains...";
         const auto domains = getDomains();
 
-        for (NSFileProviderDomain * const domain : domains) {
+        for (NSFileProviderDomain *const domain : domains) {
+            const auto account = AccountManager::instance()->accountFromFileProviderDomainIdentifier(QString::fromNSString(domain.identifier));
+            if (account && AccountManager::instance()->fileProviderDomainNeedsReset(*account->account())) {
+                continue;
+            }
             reconnect(domain);
         }
 
@@ -711,6 +715,9 @@ void FileProviderDomainManager::reconnectFileProviderDomainForAccount(const Acco
     Q_ASSERT(accountState);
     const auto account = accountState->account();
     Q_ASSERT(account);
+    if (AccountManager::instance()->fileProviderDomainNeedsReset(*account)) {
+        return;
+    }
     NSFileProviderDomain * const domain = domainForAccount(account.data());
 
     if (!domain) {
