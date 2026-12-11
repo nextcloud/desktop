@@ -3,9 +3,27 @@
 
 import Foundation
 @testable import NextcloudFileProviderKit
+import Testing
 import XCTest
 
 final class AccountTests: NextcloudFileProviderKitTestCase {
+    func testConfiguredDAVRootNormalizationMatchesTheDAVOriginAndPath() {
+        let roots = [
+            ("https://Example.com:8443/instance/./nextcloud/", "https://Example.com:8443/instance/nextcloud"),
+            ("https://example.com/instance/old/../nextcloud", "https://example.com/instance/nextcloud"),
+            ("https://example.com/", "https://example.com"),
+            ("https://example.com/instance//cloud%2Fname/", "https://example.com/instance//cloud%2Fname"),
+            ("https://example.com/instance/%2e/nextcloud", "https://example.com/instance/%2e/nextcloud"),
+            ("https://example.com/instance/./\u{0301}cloud", "https://example.com/instance/\u{0301}cloud"),
+            ("https://example.com/\u{0301}old/../cloud", "https://example.com/cloud"),
+            ("https://reader@example.com", "https://example.com"),
+            ("https://reader%40example.com:secret@[::1]:8443/cloud/@folder/", "https://[::1]:8443/cloud/@folder")
+        ]
+        for (configured, expected) in roots {
+            XCTAssertEqual(Account.normalizedServerURLForSetup(configured), expected)
+        }
+    }
+
     func testInitializationDirect() {
         let user = "user"
         let userId = "userId"
@@ -149,4 +167,22 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(differentUser.userId, account.id)
         XCTAssertFalse(account.ownsDAVReadURL(url, sourceMetadata: differentUser))
     }
+}
+
+@Test func storesNormalizedDAVResponsePathsRelativeToTheConfiguredRoot() {
+    let account = Account(
+        user: "login",
+        id: "backend-id",
+        serverUrl: "https://example.com:8443//web%20root/staging/../",
+        password: "password"
+    )
+    let filesRoot = "https://example.com:8443/web root/remote.php/dav/files/backend-id"
+    let trashRoot = "https://example.com:8443/web root/remote.php/dav/trashbin/backend-id/trash"
+
+    #expect(account.storedDAVLocation(for: filesRoot + "/100% #1?") == "files:/100% #1?")
+    #expect(account.storedDAVLocation(for: trashRoot + "/folder") == "trash:/folder")
+    for url in [filesRoot + "-old/folder", filesRoot + "/../old/folder", filesRoot.replacingOccurrences(of: ":8443", with: "")] {
+        #expect(account.storedDAVLocation(for: url) == url)
+    }
+    #expect(Account.remoteURL(forStoredDAVLocation: "files:/100% #1?", serverUrl: account.serverUrl, userId: account.id) == account.davFilesUrl + "/100% #1?")
 }

@@ -35,6 +35,10 @@ using namespace Qt::StringLiterals;
 
 namespace OCC {
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+static constexpr auto fileProviderPasswordDeletionDomainKey = "fileProviderPasswordDeletionDomain"_L1;
+#endif
+
 Q_LOGGING_CATEGORY(lcAccountState, "nextcloud.gui.account.state", QtInfoMsg)
 
 AccountState::AccountState(const AccountPtr &account)
@@ -192,8 +196,38 @@ bool AccountState::isSignedOut() const
     return _state == SignedOut;
 }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+bool AccountState::shouldForgetCredentials() const
+{
+    return isSignedOut() || fileProviderPasswordDeletionPending();
+}
+
+bool AccountState::fileProviderPasswordDeletionPending() const
+{
+    const auto domain = _account->fileProviderDomainIdentifier();
+    return !domain.isEmpty() && settings()->value(fileProviderPasswordDeletionDomainKey).toString() == domain;
+}
+
+void AccountState::clearFileProviderPasswordDeletionPending()
+{
+    if (fileProviderPasswordDeletionPending()) {
+        const auto accountSettings = settings();
+        accountSettings->remove(fileProviderPasswordDeletionDomainKey);
+        accountSettings->sync();
+    }
+}
+#endif
+
 void AccountState::signOutByUi()
 {
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    // The extension may be unreachable when the main app deletes its own credentials.
+    if (const auto domain = _account->fileProviderDomainIdentifier(); !domain.isEmpty()) {
+        const auto accountSettings = settings();
+        accountSettings->setValue(fileProviderPasswordDeletionDomainKey, domain);
+        accountSettings->sync();
+    }
+#endif
     account()->credentials()->forgetSensitiveData();
     account()->clearCookieJar();
     setState(SignedOut);
@@ -546,7 +580,7 @@ void AccountState::slotCredentialsAsked(AbstractCredentials *credentials)
     checkConnectivity();
 }
 
-std::unique_ptr<QSettings> AccountState::settings()
+std::unique_ptr<QSettings> AccountState::settings() const
 {
     auto s = ConfigFile::settingsWithGroup(QLatin1String("Accounts"));
     s->beginGroup(_account->id());

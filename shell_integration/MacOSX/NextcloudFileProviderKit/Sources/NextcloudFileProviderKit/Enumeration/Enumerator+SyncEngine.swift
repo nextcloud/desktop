@@ -333,7 +333,7 @@ extension Enumerator {
         fetchingDirectoryContents: Bool = false,
         depth: EnumerateDepth = .targetAndDirectChildren,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
-        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled || Enumerator.enumerationStopped },
         recordVisit: Bool = true,
         storedParentChecks: Int = workingSetScanConcurrency,
         persistDeletions: Bool = true,
@@ -350,6 +350,9 @@ extension Enumerator {
         guard account.ownsDAVReadURL(serverUrl, sourceMetadata: sourceMetadata) else {
             logger.error("Skipping DAV read outside the current account roots.", [.url: serverUrl])
             return RemoteReadResult(error: .invalidData)
+        }
+        guard await dbManager.perform({ $0.isForCurrentDAVAccount() }) else {
+            return RemoteReadResult(error: .staleRemoteRead)
         }
 
         logger.debug("Starting to read server URL.", [.url: serverUrl])
@@ -380,7 +383,9 @@ extension Enumerator {
         let networkStart = networkClock.now
         let readStartedAt = Date()
 
+        let reads = accountEnumeration?.reads
         let registeringTaskHandler: @Sendable (URLSessionTask) -> Void = { task in
+            reads?.register(task)
             taskHandler(task)
             if let domain, let enumeratedItemIdentifier {
                 NSFileProviderManager(for: domain)?.register(
@@ -418,6 +423,9 @@ extension Enumerator {
             [.url: serverUrl]
         )
 
+        guard await dbManager.perform({ $0.isForCurrentDAVAccount() }) else {
+            return RemoteReadResult(error: .staleRemoteRead)
+        }
         guard error == .success else {
             logger.error("Read of URL did fail.", [.error: error, .url: serverUrl])
             return RemoteReadResult(error: error)
@@ -705,7 +713,9 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void
     ) async -> (SendableItemMetadata?, NKError) {
+        guard !enumerationStopped else { return (nil, .cancelled) }
         guard account.ownsDAVReadURL(path, sourceMetadata: sourceMetadata) else { return (nil, .invalidData) }
+        let reads = accountEnumeration?.reads
         let (_, files, _, error) = await remoteInterface.enumerate(
             remotePath: path,
             depth: .target,
@@ -714,7 +724,10 @@ extension Enumerator {
             requestBody: nil,
             account: account,
             options: .init(),
-            taskHandler: taskHandler
+            taskHandler: { task in
+                reads?.register(task)
+                taskHandler(task)
+            }
         )
         guard error == .success else { return (nil, error) }
         guard let target = exactTargetMetadata(in: files, at: path, account: account) else { return (nil, .invalidData) }
@@ -729,6 +742,8 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (ocIds: Set<String>, error: NKError) {
+        guard !enumerationStopped else { return ([], .cancelled) }
+        let reads = accountEnumeration?.reads
         let (_, files, _, error) = await remoteInterface.enumerate(
             remotePath: remotePath,
             depth: depth,
@@ -737,7 +752,10 @@ extension Enumerator {
             requestBody: nil,
             account: account,
             options: .init(),
-            taskHandler: taskHandler
+            taskHandler: { task in
+                reads?.register(task)
+                taskHandler(task)
+            }
         )
 
         return (Set(files.map(\.ocId)), error)

@@ -129,16 +129,15 @@ public final class FilesDatabaseManager: Sendable {
     ///     - fileProviderDomainIdentifier: The domain whose data this database holds; also names the file.
     ///     - log: The log to write to.
     ///     - defaults: Where the domain's settings, including the last seen store version, are kept.
+    ///     - allowDAVRebind: Desktop configuration can change the DAV binding. A Finder retry can reopen only the current binding.
     ///
     /// - Throws: ``OpenError`` when no usable database can be opened. The caller must not set the domain up with a substitute, because nothing written to one would survive, and the next attempt may well succeed.
     ///
-    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard) throws {
+    public init(account: Account, databaseDirectory customDatabaseDirectory: URL? = nil, fileProviderDomainIdentifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard, allowDAVRebind: Bool = true, saveCredentials: ((() throws -> String) throws -> String)? = nil) throws {
         self.account = account
         logger = FileProviderLogger(category: "FilesDatabaseManager", log: log)
 
-        let defaultDatabaseDirectory = FileManager.default.fileProviderDomainSupportDirectory(for: fileProviderDomainIdentifier)
-
-        guard let databaseDirectory = customDatabaseDirectory ?? defaultDatabaseDirectory else {
+        guard let databaseDirectory = customDatabaseDirectory ?? FileManager.default.fileProviderDomainSupportDirectory(for: fileProviderDomainIdentifier) else {
             logger.fault("Neither custom nor default database directory defined!")
             throw OpenError.noDatabaseDirectory
         }
@@ -170,7 +169,14 @@ public final class FilesDatabaseManager: Sendable {
             throw OpenError.importFailed(realmLocation)
         }
 
-        (writer, storeIdentity) = try Self.openDatabase(at: databaseLocation, label: fileProviderDomainIdentifier.rawValue, logger: logger)
+        (writer, storeIdentity) = try Self.openDatabase(
+            at: databaseLocation,
+            label: fileProviderDomainIdentifier.rawValue,
+            account: account,
+            logger: logger,
+            allowDAVRebind: allowDAVRebind,
+            saveCredentials: saveCredentials
+        )
         logger.info("Opened metadata database.", [.url: databaseLocation.path])
         domainDefaults.latestSeenDatabaseVersion = StoreVersion.current
 
@@ -191,11 +197,14 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// A file SQLite reports as corrupt is set aside and replaced. Any other failure, such as a busy or full disk, keeps the file untouched and is thrown, so the next start can try again.
     ///
-    private static func openDatabase(at url: URL, label: String, logger: FileProviderLogger) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+    private static func openDatabase(at url: URL, label: String, account: Account, logger: FileProviderLogger, allowDAVRebind: Bool, saveCredentials: ((() throws -> String) throws -> String)?) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         do {
-            return try openPool(at: url, label: label)
+            return try openPool(at: url, label: label, account: account, allowDAVRebind: allowDAVRebind, saveCredentials: saveCredentials)
         } catch {
             guard isCorruptionError(error) else {
+                if (error as NSError).domain == NSError(.credentialStorageUnavailable).domain {
+                    throw error
+                }
                 logger.fault("Could not open the metadata database.", [.url: url.path, .error: error])
                 throw OpenError.openFailed(url, underlying: error)
             }
@@ -206,7 +215,7 @@ public final class FilesDatabaseManager: Sendable {
         setAsideUnreadableDatabase(at: url, logger: logger)
 
         do {
-            return try openPool(at: url, label: label)
+            return try openPool(at: url, label: label, account: account, allowDAVRebind: allowDAVRebind, saveCredentials: saveCredentials)
         } catch {
             logger.fault("Could not open a fresh metadata database.", [.url: url.path, .error: error])
             throw OpenError.openFailed(url, underlying: error)
@@ -221,12 +230,19 @@ public final class FilesDatabaseManager: Sendable {
         return [ResultCode.SQLITE_CORRUPT, .SQLITE_NOTADB].contains(databaseError.resultCode.primaryResultCode)
     }
 
-    private static func openPool(at url: URL, label: String) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
+    private static func openPool(at url: URL, label: String, account: Account, allowDAVRebind: Bool, saveCredentials: ((() throws -> String) throws -> String)?) throws -> (writer: any DatabaseWriter, storeIdentity: String) {
         let pool = try DatabasePool(path: url.path, configuration: configuration(label: label))
         try DatabaseSchema.migrator.migrate(pool)
-        let storeIdentity = try pool.write { db in
-            try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
-            return try StoreIdentityRecord.ensure(in: db)
+        let bind = {
+            try pool.write { db in
+                try db.execute(sql: "PRAGMA user_version = \(StoreVersion.current)")
+                return try StoreIdentityRecord.bind(to: account, in: db, allowDAVRebind: allowDAVRebind)
+            }
+        }
+        let storeIdentity = if let saveCredentials {
+            try saveCredentials(bind)
+        } else {
+            try bind()
         }
         return (pool, storeIdentity)
     }
@@ -285,11 +301,20 @@ public final class FilesDatabaseManager: Sendable {
 
         var result: T?
         try db.inTransaction {
+            guard try StoreIdentityRecord.fetchOne(db)?.identity == storeIdentity else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
             result = try body(db)
             return .commit
         }
 
         return result!
+    }
+
+    func isForCurrentDAVAccount() -> Bool {
+        read("Could not check the metadata database's account.") { db in
+            try StoreIdentityRecord.fetchOne(db)?.identity == storeIdentity
+        } ?? false
     }
 
     /// Checkpoint the write-ahead log so the file is complete on disk before the process goes away.
@@ -410,7 +435,11 @@ public final class FilesDatabaseManager: Sendable {
                 .filter(
                     ItemMetadataRecord.Columns.account == account.ncKitAccount
                         && ItemMetadataRecord.Columns.directory == true
-                        && ItemMetadataRecord.Columns.path == Account.webDavFilesUrlSuffix
+                        && (
+                            ItemMetadataRecord.Columns.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
+                                || ItemMetadataRecord.Columns.serverUrl == PersistedItemPaths.filesParent
+                                || ItemMetadataRecord.Columns.path == PersistedItemPaths.filesParent
+                        )
                 )
                 .order(ItemMetadataRecord.Columns.ocId)
                 .fetchRecord(db, logger: logger)?
@@ -434,7 +463,7 @@ public final class FilesDatabaseManager: Sendable {
             try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.Columns.account == account
-                        && ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
+                        && hasServerUrl(equalTo: serverUrl, includingDescendants: true)
                 )
                 .fetchRecords(db, logger: logger)
                 .map(\.metadata)
@@ -442,6 +471,30 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     // MARK: - Lookup workers
+
+    var persistedPaths: PersistedItemPaths {
+        PersistedItemPaths(serverUrl: account.serverUrl, userId: account.id)
+    }
+
+    func hasLocation(serverUrl: String, fileName: String) -> SQLExpression {
+        let location = persistedPaths.storedParent(for: serverUrl, fileName: fileName)
+        return locationPredicate(raw: serverUrl, stored: location) {
+            ItemMetadataRecord.hasLocation(serverUrl: $0, fileName: fileName)
+        }
+    }
+
+    func hasServerUrl(equalTo serverUrl: String, includingDescendants: Bool) -> SQLExpression {
+        let location = persistedPaths.storedParent(for: serverUrl)
+        return locationPredicate(raw: serverUrl, stored: location) {
+            ItemMetadataRecord.hasServerUrl(equalTo: $0, includingDescendants: includingDescendants)
+        }
+    }
+
+    func locationPredicate(raw: String, stored: String, predicate: (String) -> SQLExpression) -> SQLExpression {
+        let rawMatch = predicate(raw)
+        guard raw != stored else { return rawMatch }
+        return rawMatch || (predicate(stored) && ItemMetadataRecord.Columns.account == account.ncKitAccount)
+    }
 
     func itemMetadata(ocId: String, in db: Database) throws -> ItemMetadataRecord? {
         try ItemMetadataRecord.filter(key: ocId).fetchRecord(db, logger: logger)
@@ -499,7 +552,7 @@ public final class FilesDatabaseManager: Sendable {
         let rawParentURL = baseURL.absoluteString + parentPath
 
         return try ItemMetadataRecord
-            .filter(ItemMetadataRecord.hasLocation(serverUrl: rawParentURL, fileName: fileName))
+            .filter(hasLocation(serverUrl: rawParentURL, fileName: fileName))
             .order(ItemMetadataRecord.Columns.deleted, ItemMetadataRecord.Columns.ocId)
             .fetchRecord(db, logger: logger)
     }
@@ -699,7 +752,7 @@ public final class FilesDatabaseManager: Sendable {
         let occupiesLocation = includeDownloads ? upload || download : upload
         return try ItemMetadataRecord
             .filter(
-                ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
                     && columns.account == metadata.account
                     && columns.ocId != metadata.ocId
                     && occupiesLocation
@@ -711,7 +764,7 @@ public final class FilesDatabaseManager: Sendable {
         try !ItemMetadataRecord
             .filter(
                 ItemMetadataRecord.Columns.account == account
-                    && ItemMetadataRecord.hasServerUrl(equalTo: path, includingDescendants: true)
+                    && hasServerUrl(equalTo: path, includingDescendants: true)
                     && ItemMetadataRecord.hasPendingUpload
             )
             .isEmpty(db)
@@ -1174,7 +1227,7 @@ public final class FilesDatabaseManager: Sendable {
             let existingMetadatas = try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.Columns.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                        && ItemMetadataRecord.hasServerUrl(equalTo: Self.trimListingUrl(serverUrl), includingDescendants: false)
+                        && hasServerUrl(equalTo: Self.trimListingUrl(serverUrl), includingDescendants: false)
                         && ItemMetadataRecord.Columns.account == account
                         && ItemMetadataRecord.Columns.uploaded == true
                 )
@@ -1311,7 +1364,7 @@ public final class FilesDatabaseManager: Sendable {
             // Evict any logical-address duplicates before persisting fresh
             // payloads, so an ocId rotation (or rename whose target collides
             // with a third row) does not leave two non-deleted siblings at
-            // the same `(account, serverUrl, fileName)`.
+            // the same parent location and filename.
             for metadata in metadatasToCreate + metadatasToUpdate {
                 try evictLogicalDuplicates(
                     of: metadata,
@@ -1410,7 +1463,7 @@ public final class FilesDatabaseManager: Sendable {
                 let localCopies = try ItemMetadataRecord
                     .filter(
                         ItemMetadataRecord.Columns.account == account
-                            && ItemMetadataRecord.hasServerUrl(equalTo: Self.trimListingUrl(serverUrl), includingDescendants: false)
+                            && hasServerUrl(equalTo: Self.trimListingUrl(serverUrl), includingDescendants: false)
                             && ItemMetadataRecord.Columns.status == Status.uploadConflictCopy.rawValue
                             && ItemMetadataRecord.Columns.deleted == false
                     )
@@ -1499,7 +1552,7 @@ public final class FilesDatabaseManager: Sendable {
         let siblings = try ItemMetadataRecord
             .filter(
                 columns.account == account
-                    && ItemMetadataRecord.hasServerUrl(equalTo: parentPath, includingDescendants: false)
+                    && hasServerUrl(equalTo: parentPath, includingDescendants: false)
                     && columns.deleted == false
                     && columns.isLockFileOfLocalOrigin == false
             )
@@ -2422,7 +2475,7 @@ public final class FilesDatabaseManager: Sendable {
             // prior row in the same write that persists the fresh one.
             let logicalCandidates = try ItemMetadataRecord
                 .filter(
-                    ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                    hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
                         && ItemMetadataRecord.Columns.deleted == false
                         && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
                 )
@@ -2552,16 +2605,11 @@ public final class FilesDatabaseManager: Sendable {
     public func parentItemIdentifierFromMetadata(
         _ metadata: SendableItemMetadata
     ) -> NSFileProviderItemIdentifier? {
-        let homeServerFilesUrl = metadata.urlBase + Account.webDavFilesUrlSuffix + metadata.userId
-        let trashServerFilesUrl = metadata.urlBase + Account.webDavTrashUrlSuffix + metadata.userId + "/trash"
-        // Children of the files root can carry the path the DAV response parser normalized, and only a path ending like the files root can be that.
-        let isInFilesRoot = metadata.serverUrl == homeServerFilesUrl
-            || metadata.serverUrl.hasSuffix(Account.webDavFilesUrlSuffix + metadata.userId)
-            && Account.davResponseForms(of: homeServerFilesUrl, below: metadata.urlBase).contains(metadata.serverUrl)
+        let location = Account.storedDAVLocation(for: metadata.serverUrl, serverUrl: metadata.urlBase, userId: metadata.userId)
 
-        if isInFilesRoot {
+        if Account.isFilesRootLocation(location) {
             return .rootContainer
-        } else if metadata.serverUrl == trashServerFilesUrl {
+        } else if location == "trash:" {
             return .trashContainer
         }
 
@@ -2692,7 +2740,7 @@ public final class FilesDatabaseManager: Sendable {
             for serverUrl in directoriesToExpand.map({ $0.remotePath() }) {
                 let children = try ItemMetadataRecord
                     .filter(
-                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
+                        hasServerUrl(equalTo: serverUrl, includingDescendants: false)
                             && ItemMetadataRecord.syncedAfter(date)
                             && (ItemMetadataRecord.Columns.deleted == true || ItemMetadataRecord.hasUnreportedState)
                     )
@@ -2730,7 +2778,7 @@ public final class FilesDatabaseManager: Sendable {
                 let serverUrl = deletedDirectory.remotePath()
                 let children = try ItemMetadataRecord
                     .filter(
-                        ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: true)
+                        hasServerUrl(equalTo: serverUrl, includingDescendants: true)
                             && ItemMetadataRecord.syncedAfter(date)
                             && ItemMetadataRecord.Columns.deleted == true
                     )

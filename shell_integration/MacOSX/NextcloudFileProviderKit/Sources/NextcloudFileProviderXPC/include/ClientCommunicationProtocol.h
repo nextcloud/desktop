@@ -8,6 +8,12 @@
 
 #import <Foundation/Foundation.h>
 
+static NSString *const FileProviderAccountSetupErrorDomain = @"com.nextcloud.desktopclient.FileProvider.AccountSetup";
+
+typedef NS_ENUM(NSInteger, FileProviderAccountSetupErrorCode) {
+    FileProviderAccountSetupErrorTimedOut = 2,
+};
+
 @protocol ClientCommunicationProtocol
 
 /**
@@ -20,18 +26,21 @@
  */
 - (void)hasDirtyUserDataWithCompletionHandler:(void(^)(BOOL hasDirtyUserData))completionHandler;
 
+/**
+ * @brief Take the account offline. On logout, also delete its saved password.
+ * stopped is YES when the account is offline and any requested password deletion succeeded.
+ */
+- (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(BOOL stopped))completionHandler;
+
+/**
+ * @brief Replace the domain's account session with the supplied configuration, replying with nil on success.
+ */
 - (void)configureAccountWithUser:(NSString *)user
                           userId:(NSString *)userId
                        serverUrl:(NSString *)serverUrl
                         password:(NSString *)password
-                       userAgent:(NSString *)userAgent;
-
-/**
- * @brief Clear the in-memory account and delete the stored password.
- *
- * The main app sends this when the account is signed out, needs credentials again, is redirected or must accept the terms of service.
- */
-- (void)removeAccountConfig;
+                       userAgent:(NSString *)userAgent
+               completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
 
 /**
  * @brief Forget the account and delete the password the extension stored for this domain, then call the completion handler.

@@ -10,7 +10,9 @@ final class NetworkOperationCancellation: @unchecked Sendable {
     private let logger: FileProviderLogger
     private let lock = NSLock()
     private var cancelled = false
+    private var cancelledBySessionStop = false
     private var finished = false
+    private var allowsPause = true
     private var progress: Progress?
     private var taskCancellation: (@Sendable () -> Void)?
     private var request: Request?
@@ -29,14 +31,20 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         return wasCancelled || activeProgress?.isCancelled == true
     }
 
+    var wasCancelledBySessionStop: Bool {
+        let (stopped, activeProgress) = lock.withLock { (cancelledBySessionStop, progress) }
+        return stopped && activeProgress?.isCancelled != true
+    }
+
     func checkCancellation() throws {
         guard !isCancelled else { throw CocoaError(.userCancelled) }
     }
 
-    func cancel() {
+    func cancel(forSessionStop: Bool = false) {
         lock.lock()
         let shouldLog = !cancelled && !finished
         cancelled = true
+        cancelledBySessionStop = cancelledBySessionStop || forSessionStop
         let taskCancellation = taskCancellation
         let request = request
         let sessionTask = sessionTask
@@ -49,17 +57,43 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         sessionTask?.cancel()
     }
 
+    /// A sent write must be allowed to finish while the account session drains.
+    func prepareForDrain() {
+        lock.withLock {
+            guard !finished, !cancelled, allowsPause else { return }
+            allowsPause = false
+            progress?.pausingHandler = nil
+            progress?.resumingHandler = nil
+            if let request, request.isSuspended {
+                request.resume()
+            }
+        }
+    }
+
     func register(request: Request) {
         lock.lock()
         if !finished {
             self.request = request
-            progress?.pausingHandler = { request.suspend() }
-            progress?.resumingHandler = { request.resume() }
+            if allowsPause, !cancelled {
+                progress?.pausingHandler = { [weak self] in self?.setPaused(true, request: request) }
+                progress?.resumingHandler = { [weak self] in self?.setPaused(false, request: request) }
+            }
         }
         let cancelled = cancelled || finished
         lock.unlock()
         if cancelled {
             request.cancel()
+        }
+    }
+
+    private func setPaused(_ paused: Bool, request: Request) {
+        lock.withLock {
+            guard allowsPause, !cancelled, self.request === request else { return }
+            if paused {
+                request.suspend()
+            } else {
+                request.resume()
+            }
         }
     }
 
@@ -79,6 +113,20 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         progress: Progress,
         operation: sending @escaping (NetworkOperationCancellation) async -> Result
     ) async -> Result {
+        let session = AccountSyncSession.uploadSession
+        let stopWrite: @Sendable () -> Void = { [weak session] in
+            if session?.shouldCancelWrites == true {
+                self.cancel(forSessionStop: true)
+            } else {
+                self.prepareForDrain()
+            }
+        }
+        let drainOperation = session?.begin(cancellation: stopWrite)
+        if session != nil, drainOperation == nil {
+            stopWrite()
+        }
+        defer { drainOperation?.finish() }
+
         lock.withLock {
             self.progress = progress
             progress.cancellationHandler = { self.cancel() }

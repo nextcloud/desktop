@@ -38,6 +38,45 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         username + " " + serverUrl
     }
 
+    static func normalizedServerURLForSetup(_ serverURL: String) -> String {
+        guard let scheme = serverURL.range(of: "://", options: .literal) else { return serverURL }
+        let bytes = serverURL.utf8
+        let remainder = bytes[scheme.upperBound...]
+        guard !remainder.contains(UInt8(ascii: "?")), !remainder.contains(UInt8(ascii: "#")) else { return serverURL }
+
+        // DAV responses use the origin without userinfo. The account carries credentials separately.
+        // Split URL separators as bytes since a combining mark can share a Swift Character with a slash.
+        let slash = UInt8(ascii: "/")
+        let authority = remainder.prefix { $0 != slash }
+        let hostStart = authority.lastIndex(of: UInt8(ascii: "@")).map { authority.index(after: $0) } ?? authority.startIndex
+        let hostAndPort = authority[hostStart...]
+        guard !hostAndPort.isEmpty else { return serverURL }
+
+        let path = remainder[authority.endIndex...].dropFirst()
+        let segments = path.split(separator: slash, omittingEmptySubsequences: false)
+            .map { Substring(String(decoding: $0, as: UTF8.self)) }
+        var components = removingDotSegments(segments)
+        while components.last?.isEmpty == true {
+            components.removeLast()
+        }
+        let normalPath = components.isEmpty ? "" : "/" + components.joined(separator: "/")
+        let schemePrefix = String(decoding: bytes[..<scheme.upperBound], as: UTF8.self)
+        return schemePrefix + String(decoding: hostAndPort, as: UTF8.self) + normalPath
+    }
+
+    private static func removingDotSegments(_ components: [Substring]) -> [Substring] {
+        components.reduce(into: []) { path, component in
+            switch component {
+                case ".":
+                    break
+                case "..":
+                    _ = path.popLast()
+                default:
+                    path.append(component)
+            }
+        }
+    }
+
     public init(user: String, id: String, serverUrl: String, password: String) {
         username = user
         self.id = id
@@ -127,21 +166,76 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         let davPath = String(decoding: url.utf8.dropFirst(serverUrl.utf8.count), as: UTF8.self)
 
         // A reverse proxy can resolve dot segments in the webroot before forwarding the request.
-        let canonicalComponents = pathComponents.reduce(into: [Substring]()) { components, component in
-            switch component {
-                case ".":
-                    break
-                case "..":
-                    _ = components.popLast()
-                default:
-                    components.append(component)
-            }
-        }
+        let canonicalComponents = removingDotSegments(pathComponents)
         let webroots = canonicalComponents == pathComponents ? [pathComponents] : [pathComponents, canonicalComponents]
 
         return [url] + webroots.compactMap { components in
             components.joined(separator: "/").removingPercentEncoding.map { path in
                 (path.isEmpty ? origin : origin + "/" + path) + davPath
+            }
+        }
+    }
+
+    func storedDAVLocation(for url: String) -> String {
+        Self.storedDAVLocation(for: url, serverUrl: serverUrl, userId: id)
+    }
+
+    static func isStoredDAVLocation(_ location: String) -> Bool {
+        DAVLocation.allCases.contains { relativeSuffix(of: location, under: $0.rawValue) != nil }
+    }
+
+    static func isFilesRootLocation(_ location: String) -> Bool {
+        location == DAVLocation.files.rawValue || location == DAVLocation.files.rawValue + "/"
+    }
+
+    static func isTrashLocation(_ location: String) -> Bool {
+        relativeSuffix(of: location, under: DAVLocation.trash.rawValue) != nil
+    }
+
+    static func storedDAVLocation(for url: String, serverUrl: String, userId: String) -> String {
+        guard !userId.isEmpty else { return url }
+
+        for root in DAVLocation.allCases {
+            let rootURL = root.url(serverUrl: serverUrl, userId: userId)
+            for responseRoot in davResponseForms(of: rootURL, below: serverUrl) {
+                if let suffix = relativeSuffix(of: url, under: responseRoot),
+                   !suffix.split(separator: "/").contains("..")
+                {
+                    return root.rawValue + suffix
+                }
+            }
+        }
+
+        return url
+    }
+
+    static func remoteURL(forStoredDAVLocation location: String, serverUrl: String, userId: String) -> String {
+        for root in DAVLocation.allCases {
+            if let suffix = relativeSuffix(of: location, under: root.rawValue) {
+                return root.url(serverUrl: serverUrl, userId: userId) + suffix
+            }
+        }
+        return location
+    }
+
+    private static func relativeSuffix(of url: String, under root: String) -> String? {
+        if url.utf8.elementsEqual(root.utf8) {
+            return ""
+        }
+        guard url.utf8.starts(with: (root + "/").utf8) else { return nil }
+        return String(decoding: url.utf8.dropFirst(root.utf8.count), as: UTF8.self)
+    }
+
+    private enum DAVLocation: String, CaseIterable {
+        case files = "files:"
+        case trash = "trash:"
+
+        func url(serverUrl: String, userId: String) -> String {
+            switch self {
+                case .files:
+                    serverUrl + Account.webDavFilesUrlSuffix + userId
+                case .trash:
+                    serverUrl + Account.webDavTrashUrlSuffix + userId + "/trash"
             }
         }
     }

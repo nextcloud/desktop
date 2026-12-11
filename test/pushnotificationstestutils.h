@@ -63,7 +63,7 @@ class CredentialsStub : public OCC::AbstractCredentials
     Q_OBJECT
 
 public:
-    CredentialsStub(const QString &user, const QString &password);
+    CredentialsStub(const QString &user, const QString &password, std::function<QNetworkAccessManager *()> makeNetworkAccessManager = {});
     [[nodiscard]] QString authType() const override;
     [[nodiscard]] QString user() const override;
     [[nodiscard]] QString password() const override;
@@ -80,4 +80,5 @@ public:
 private:
     QString _user;
     QString _password;
+    std::function<QNetworkAccessManager *()> _makeNetworkAccessManager;
 };

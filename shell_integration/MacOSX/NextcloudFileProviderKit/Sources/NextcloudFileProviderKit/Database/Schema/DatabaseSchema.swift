@@ -211,6 +211,7 @@ enum DatabaseSchema {
             try db.create(table: StoreIdentityRecord.databaseTableName) { table in
                 table.primaryKey("id", .integer).check(sql: "id = 1")
                 table.column("identity", .text).notNull()
+                table.column("accountBinding", .blob)
             }
 
             try db.create(table: PendingCreateUploadRecord.databaseTableName) { table in

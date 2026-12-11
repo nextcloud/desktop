@@ -10,13 +10,16 @@ final class AncestorRefreshCoalescer: @unchecked Sendable {
     private static let sharedByDomain = OSAllocatedUnfairLock(initialState: [NSFileProviderDomainIdentifier: AncestorRefreshCoalescer]())
 
     /// The instance a domain's call sites accumulate into, so a drain never nudges through another domain's manager.
-    static func shared(for domain: NSFileProviderDomainIdentifier) -> AncestorRefreshCoalescer {
+    static func shared(
+        for domain: NSFileProviderDomainIdentifier,
+        makeCoalescer: @Sendable () -> AncestorRefreshCoalescer = { AncestorRefreshCoalescer() }
+    ) -> AncestorRefreshCoalescer {
         sharedByDomain.withLock { coalescers in
             if let coalescer = coalescers[domain] {
                 return coalescer
             }
 
-            let coalescer = AncestorRefreshCoalescer()
+            let coalescer = makeCoalescer()
             coalescers[domain] = coalescer
 
             return coalescer

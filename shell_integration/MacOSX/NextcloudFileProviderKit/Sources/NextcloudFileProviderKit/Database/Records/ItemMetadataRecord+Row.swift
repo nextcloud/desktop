@@ -106,6 +106,8 @@ extension ItemMetadataRecord {
         userId = try row.decode(forColumn: "userId")
         normalizedServerUrl = try row.decode(forColumn: "normalizedServerUrl")
         normalizedFileName = try row.decode(forColumn: "normalizedFileName")
+        serverUrl = persistedPaths.parentURL(for: serverUrl)
+        path = persistedPaths.path(for: path)
     }
 
     func encode(to container: inout PersistenceContainer) throws {
@@ -149,13 +151,13 @@ extension ItemMetadataRecord {
         container["lockTime"] = lockTime?.timeIntervalSinceReferenceDate
         container["lockTimeOut"] = lockTimeOut?.timeIntervalSinceReferenceDate
         container["lockToken"] = lockToken
-        container["path"] = path
+        container["path"] = storedPath
         container["permissions"] = permissions
         container["quotaUsedBytes"] = quotaUsedBytes
         container["quotaAvailableBytes"] = quotaAvailableBytes
         container["resourceType"] = resourceType
         container["richWorkspace"] = richWorkspace
-        container["serverUrl"] = serverUrl
+        container["serverUrl"] = storedServerUrl
         container["session"] = session
         container["sessionError"] = sessionError
         container["sessionTaskIdentifier"] = sessionTaskIdentifier
@@ -226,13 +228,13 @@ extension ItemMetadataRecord {
             note,
             ownerDisplayName,
             ownerId,
-            path,
+            storedPath,
             permissions,
             quotaAvailableBytes,
             quotaUsedBytes,
             resourceType,
             richWorkspace,
-            serverUrl,
+            storedServerUrl,
             session,
             sessionError,
             sessionTaskIdentifier,

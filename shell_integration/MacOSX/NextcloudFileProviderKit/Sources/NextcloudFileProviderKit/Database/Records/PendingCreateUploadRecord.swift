@@ -33,4 +33,23 @@ struct PendingCreateUploadRecord: Codable, Sendable, FetchableRecord, Persistabl
         attemptIdentifier = UUID().uuidString
         startedAt = Date().timeIntervalSince1970
     }
+
+    /// Keep recovery proof for an acknowledged or ambiguous create when its DAV root moves.
+    static func rebase(fromAccount previousAccount: String, serverUrl: String, userId: String, to account: Account, in db: Database) throws {
+        let attempts = try filter(Column("account") == previousAccount).fetchAll(db)
+        for attempt in attempts {
+            let location = Account.storedDAVLocation(for: attempt.remotePath, serverUrl: serverUrl, userId: userId)
+            guard location != attempt.remotePath,
+                  location.hasPrefix("files:/"),
+                  !Account.isFilesRootLocation(location)
+            else { continue }
+
+            let destination = Account.remoteURL(forStoredDAVLocation: location, serverUrl: account.serverUrl, userId: account.id)
+            // A destination account may already hold proof for this identifier. Keep both attempts in that case.
+            try db.execute(
+                sql: "UPDATE OR IGNORE pendingCreateUpload SET account = ?, remotePath = ? WHERE attemptIdentifier = ?",
+                arguments: [account.ncKitAccount, destination, attempt.attemptIdentifier]
+            )
+        }
+    }
 }

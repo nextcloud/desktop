@@ -82,9 +82,7 @@ final class LockTokenInvalidationTests: NextcloudFileProviderKitTestCase {
     }
 
     func testProcessUpdateClearsLockTokenWhenFileNameChanges() {
-        let account = Account(
-            user: "lockClear", id: "lc", serverUrl: "https://example.com", password: ""
-        )
+        let account = Self.account
 
         var parentDir = SendableItemMetadata(
             ocId: "lock-clear-parent", fileName: "parentDir", account: account
@@ -129,9 +127,7 @@ final class LockTokenInvalidationTests: NextcloudFileProviderKitTestCase {
     }
 
     func testProcessUpdatePreservesLockTokenWhenPathUnchanged() {
-        let account = Account(
-            user: "lockKeep", id: "lk", serverUrl: "https://example.com", password: ""
-        )
+        let account = Self.account
 
         var parentDir = SendableItemMetadata(
             ocId: "lock-keep-parent", fileName: "parentDir", account: account

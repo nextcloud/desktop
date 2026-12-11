@@ -12,6 +12,16 @@ import Testing
 /// This is the only place in the test target which touches the storage engine. Tests seed and inspect rows through these methods so that an engine change touches one file.
 ///
 extension FilesDatabaseManager {
+    func storedDAVPathsForTesting(ocId: String) throws -> (serverUrl: String, normalizedServerUrl: String, path: String)? {
+        try writer.read { db in
+            try Row.fetchOne(
+                db,
+                sql: "SELECT serverUrl, normalizedServerUrl, path FROM itemMetadata WHERE ocId = ?",
+                arguments: [ocId]
+            ).map { ($0["serverUrl"], $0["normalizedServerUrl"], $0["path"]) }
+        }
+    }
+
     ///
     /// Store a row exactly as given, bypassing duplicate eviction and the inheritance of local flags.
     ///

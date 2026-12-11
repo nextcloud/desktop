@@ -31,6 +31,11 @@ extension Enumerator {
         let anchorKey = String(data: anchor.rawValue, encoding: .utf8) ?? ""
 
         Task {
+            guard !Self.enumerationStopped else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+                return
+            }
+
             // Derive the change set once per drain sequence. The scan is destructive — it persists its
             // discoveries to the database as it recurses — so on the framework's moreComing
             // re-invocations we must drain the buffer rather than re-derive, or every change beyond the
@@ -208,6 +213,8 @@ extension Enumerator {
             readLimiter: readLimiter,
             state: &state
         )
+        // A cancelled listing leaves the same coverage gap as a pass that ran out of time.
+        state.stoppedAtDeadline = state.stoppedAtDeadline || Self.enumerationStopped
 
         var deletionCandidates: [String: Int] = [:]
         var unrevived = state.unrevivedCandidates
@@ -312,8 +319,11 @@ extension Enumerator {
         }
 
         logger.info("The pass stopped at its listing budget; the working set is signalled again for the rest.", [.name: "\(scanLimits.resumeDelay)"])
-        Task { [resumeDelay = scanLimits.resumeDelay] in
+        Task.detached { [accountSession, resumeDelay = scanLimits.resumeDelay] in
             try? await Task.sleep(for: resumeDelay)
+            let operation = accountSession?.begin()
+            guard accountSession == nil || operation != nil else { return }
+            defer { operation?.finish() }
             changeNotificationInterface.notifyChange()
         }
     }

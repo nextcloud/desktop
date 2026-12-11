@@ -34,7 +34,7 @@ extension Enumerator {
         handleInvalidParent: Bool = true,
         recoveredParentOcId: String? = nil,
         expectedParentIdentifier: NSFileProviderItemIdentifier? = nil,
-        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled || Enumerator.enumerationStopped }
     ) {
         Task {
             guard !isCancelled() else {
@@ -323,7 +323,7 @@ extension Enumerator {
         account: Account,
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager,
-        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled || Enumerator.enumerationStopped }
     ) async throws -> SendableItemMetadata {
         logger.info("Attempting recovery from invalid parent identifier.")
         let parentURLKey = FilesDatabaseManager.ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue

@@ -175,9 +175,10 @@ OCC::AccountPtr FakeWebSocketServer::createAccount(const QString &username,
     return account;
 }
 
-CredentialsStub::CredentialsStub(const QString &user, const QString &password)
+CredentialsStub::CredentialsStub(const QString &user, const QString &password, std::function<QNetworkAccessManager *()> makeNetworkAccessManager)
     : _user(user)
     , _password(password)
+    , _makeNetworkAccessManager(std::move(makeNetworkAccessManager))
 {
 }
 
@@ -198,7 +199,7 @@ QString CredentialsStub::password() const
 
 QNetworkAccessManager *CredentialsStub::createQNAM() const
 {
-    return nullptr;
+    return _makeNetworkAccessManager ? _makeNetworkAccessManager() : nullptr;
 }
 
 bool CredentialsStub::ready() const

@@ -50,6 +50,15 @@ struct EnumeratorPersistenceTests {
         case movedCopyWithCachedIdentity
     }
 
+    typealias DAVRootConfiguration = (userInfoPrefix: String, path: String, canonicalPath: String)
+
+    private static let configuredDAVRoots: [DAVRootConfiguration] = [
+        ("", "/instance/./nextcloud", "/instance/nextcloud"),
+        ("", "/instance/./\u{0301}cloud", "/instance/\u{0301}cloud"),
+        ("", "/\u{0301}web/../cloud", "/cloud"),
+        ("proxy@", "/instance/nextcloud", "/instance/nextcloud")
+    ]
+
     private let account: Account
     private let manager: FilesDatabaseManager
     private let folder: MockRemoteItem
@@ -576,6 +585,94 @@ struct EnumeratorPersistenceTests {
         #expect(MockHTTPURLProtocol.requests(for: parsedURL).map(\.httpMethod) == ["PROPFIND"])
         #expect(result.error == nil)
         #expect(result.metadatas?.map(\.ocId) == [ocId])
+    }
+
+    @Test(arguments: EnumeratorPersistenceTests.configuredDAVRoots, [false, true])
+    func cachedFolderRemainsVisibleAfterNormalizingTheDAVRoot(
+        configuration: DAVRootConfiguration,
+        persistDeletions: Bool
+    ) async throws {
+        let (fixture, canonicalFolderURL) = try Self.normalizedDAVRootFixture(configuration: configuration)
+        let storedFolder = try #require(fixture.manager.directoryMetadata(ocId: fixture.folder.identifier))
+        let storedFolderURL = try #require(URL(string: storedFolder.remotePath()))
+        var child = SendableItemMetadata(ocId: "child", fileName: "child", account: fixture.account)
+        child.directory = true
+        child.serverUrl = storedFolder.remotePath()
+        fixture.manager.addItemMetadata(child)
+
+        let canonicalFolderPath = canonicalFolderURL.path(percentEncoded: true)
+        let childResponse = (canonicalFolderPath + "/child/", child.ocId, "child-v1", true)
+        let folderURLs = Set([storedFolderURL, canonicalFolderURL])
+        let childURLs = folderURLs.map { $0.appendingPathComponent(child.fileName) }
+        let body = Self.multistatus([
+            (canonicalFolderPath + "/", storedFolder.ocId, "folder-v2", true),
+            childResponse,
+            (canonicalFolderPath + "/file.txt", fixture.file.identifier, "file-v1", false)
+        ])
+        defer { (Array(folderURLs) + childURLs).forEach(MockHTTPURLProtocol.removeResponse) }
+        for folderURL in folderURLs {
+            MockHTTPURLProtocol.setResponse(for: folderURL, statusCode: 207, body: body)
+        }
+        for childURL in childURLs {
+            MockHTTPURLProtocol.setResponse(for: childURL, statusCode: 207, body: Self.multistatus([childResponse]))
+        }
+
+        let result = await Enumerator.readServerUrl(
+            storedFolder.remotePath(),
+            account: fixture.account,
+            sourceMetadata: storedFolder,
+            remoteInterface: Self.makeParsingRemote(for: fixture.account),
+            dbManager: fixture.manager,
+            expectedDirectoryOcId: storedFolder.ocId,
+            persistDeletions: persistDeletions,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == nil)
+        #expect(result.metadatas?.contains { $0.ocId == child.ocId } == true)
+        #expect(fixture.manager.itemMetadata(ocId: child.ocId)?.deleted == false)
+        #expect(MockHTTPURLProtocol.requests(for: canonicalFolderURL).map(\.httpMethod) == ["PROPFIND"])
+        #expect(childURLs.allSatisfy { MockHTTPURLProtocol.requests(for: $0).isEmpty })
+    }
+
+    @Test(arguments: EnumeratorPersistenceTests.configuredDAVRoots)
+    func reusedNamePreservesAPendingEditAfterNormalizingTheDAVRoot(configuration: DAVRootConfiguration) async throws {
+        let (fixture, canonicalFolderURL) = try Self.normalizedDAVRootFixture(configuration: configuration)
+        var pending = try #require(fixture.manager.itemMetadata(ocId: fixture.file.identifier))
+        pending.uploaded = false
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        fixture.manager.addItemMetadata(pending)
+
+        let storedFolder = try #require(fixture.manager.directoryMetadata(ocId: fixture.folder.identifier))
+        let storedFolderURL = try #require(URL(string: storedFolder.remotePath()))
+        let folderURLs = Set([storedFolderURL, canonicalFolderURL])
+        defer { folderURLs.forEach(MockHTTPURLProtocol.removeResponse) }
+        let replacementId = "replacement"
+        let canonicalFolderPath = canonicalFolderURL.path(percentEncoded: true)
+        let body = Self.multistatus([
+            (canonicalFolderPath + "/", fixture.folder.identifier, "folder-v2", true),
+            (canonicalFolderPath + "/file.txt", replacementId, "replacement-v1", false)
+        ])
+        for folderURL in folderURLs {
+            MockHTTPURLProtocol.setResponse(for: folderURL, statusCode: 207, body: body)
+        }
+
+        let result = await Enumerator.readServerUrl(
+            storedFolder.remotePath(),
+            account: fixture.account,
+            sourceMetadata: storedFolder,
+            remoteInterface: Self.makeParsingRemote(for: fixture.account),
+            dbManager: fixture.manager,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == nil)
+        let copy = try #require(fixture.manager.itemMetadata(ocId: pending.ocId))
+        #expect(copy.isPendingConflictCopy)
+        #expect(copy.hasPendingUpload)
+        #expect(copy.fileName == "file (conflicted copy).txt")
+        #expect(fixture.manager.itemMetadata(ocId: replacementId)?.fileName == pending.fileName)
+        #expect(MockHTTPURLProtocol.requests(for: canonicalFolderURL).map(\.httpMethod) == ["PROPFIND"])
     }
 
     @Test func workingSetListsTheFilesRootAtThePathProducedByTheDAVResponseParser() async throws {
@@ -1889,6 +1986,23 @@ struct EnumeratorPersistenceTests {
         )
     }
 
+    @Test(arguments: ["", "/folder"])
+    func rejectsStaleDAVReadBeforeSendingRequest(suffix: String) async {
+        let staleURL = account.davFilesUrl + "-old" + suffix
+        let result = await Enumerator.readServerUrl(
+            staleURL,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+
+        #expect(result.error == .invalidData)
+        #expect(result.changes == nil)
+        #expect(remote.readOperationCount == 0)
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == false)
+    }
+
     private func readFolder() async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             folder.remotePath,
@@ -1901,6 +2015,28 @@ struct EnumeratorPersistenceTests {
     }
 
     private static let filesRootOcId = "files-root"
+
+    private static func normalizedDAVRootFixture(configuration: DAVRootConfiguration) throws -> (fixture: Self, canonicalFolderURL: URL) {
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let configuredServerURL = "https://" + configuration.userInfoPrefix + host + configuration.path
+        let account = Account(
+            user: "login",
+            id: "user-id",
+            serverUrl: Account.normalizedServerURLForSetup(configuredServerURL),
+            password: "test"
+        )
+        let canonicalFilesRoot = "https://" + host + configuration.canonicalPath + Account.webDavFilesUrlSuffix + account.id
+        let canonicalFolder = canonicalFilesRoot + "/folder"
+        let canonicalFolderURL = try #require(URL(string: canonicalFolder))
+        let fixture = Self(account: account)
+        var cachedFolder = try #require(fixture.manager.directoryMetadata(ocId: fixture.folder.identifier))
+        cachedFolder.serverUrl = canonicalFilesRoot
+        fixture.manager.addItemMetadata(cachedFolder)
+        var cachedFile = try #require(fixture.manager.itemMetadata(ocId: fixture.file.identifier))
+        cachedFile.serverUrl = canonicalFolder
+        fixture.manager.addItemMetadata(cachedFile)
+        return (fixture, canonicalFolderURL)
+    }
 
     ///
     /// A files root behind the webroot, holding `top.txt` and `folder/file.txt`, which the server changed since it was last listed.
@@ -2612,5 +2748,70 @@ struct EnumeratorPersistenceTests {
             dbManager: manager,
             log: FileProviderLogMock()
         )
+    }
+
+    @Test func stoppingAccountCancelsListingAndWaitsForItsReply() async throws {
+        file.versionIdentifier = "file-v2"
+        let (requestStarted, reportRequestStarted) = AsyncStream<Void>.makeStream()
+        let (resumeRead, releaseRead) = AsyncStream<Void>.makeStream()
+        defer { releaseRead.finish() }
+
+        let networkSession = URLSession(configuration: .ephemeral)
+        defer { networkSession.invalidateAndCancel() }
+        let url = try #require(URL(string: folder.remotePath))
+        let (networkTask, networkCompletion) = observedNetworkTask(in: networkSession, url: url)
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, taskHandler in taskHandler(networkTask) }
+        remote.enumerateHandler = {
+            reportRequestStarted.yield(())
+            reportRequestStarted.finish()
+            for await _ in resumeRead {}
+        }
+
+        let oldSession = AccountSyncSession(account: account, dbManager: manager)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            accountSession: oldSession,
+            log: FileProviderLogMock()
+        )
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let observer = MockChangeObserver(enumerator: enumerator)
+        let listing = Task {
+            try? await observer.enumerateChanges(from: anchor)
+        }
+        defer { listing.cancel() }
+        try #require(try await nextTestValue(from: requestStarted, timeout: progressCancellationTimeout) != nil)
+
+        #expect(await !oldSession.stop(timeout: .zero))
+        #expect(try await nextTestValue(from: networkCompletion, timeout: progressCancellationTimeout) == NSURLErrorCancelled)
+
+        let rejected = MockChangeObserver(enumerator: enumerator)
+        await #expect(throws: NSFileProviderError(.serverUnreachable)) {
+            try await rejected.enumerateChanges(from: anchor)
+        }
+        #expect(remote.readOperationCount == 1)
+
+        releaseRead.finish()
+        #expect(await oldSession.stop(timeout: progressCancellationTimeout))
+        _ = try await testTaskValue(of: listing, timeout: progressCancellationTimeout)
+        #expect(observer.changedItems.isEmpty)
+        #expect(observer.deletedItemIdentifiers.isEmpty)
+
+        let replacement = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            accountSession: AccountSyncSession(account: account, dbManager: manager),
+            log: FileProviderLogMock()
+        )
+        remote.enumerateCallHandler = nil
+        remote.enumerateHandler = nil
+        let resumed = MockChangeObserver(enumerator: replacement)
+        try await resumed.enumerateChanges(from: anchor)
+        #expect(remote.readOperationCount == 2)
+        #expect(resumed.changedItems.contains { $0.itemIdentifier.rawValue == file.identifier })
     }
 }

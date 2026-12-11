@@ -34,7 +34,8 @@ extension FilesDatabaseManager {
         let allChanges: [(metadata: SendableItemMetadata, deleted: Bool)] =
             updated.map { (metadata: $0, deleted: false) } + deleted.map { (metadata: $0, deleted: true) }
         let encodedChanges: [(data: Data, ocId: String, deleted: Bool)] = allChanges.compactMap { change in
-            guard let metadataData = try? encoder.encode(change.metadata) else {
+            let stored = ChangeDeliveryItemRecord.storedMetadata(ItemMetadataRecord(change.metadata))
+            guard let metadataData = try? encoder.encode(stored) else {
                 return nil
             }
             return (data: metadataData, ocId: change.metadata.ocId, deleted: change.deleted)
@@ -283,7 +284,7 @@ extension FilesDatabaseManager {
 
         let removable = try ItemMetadataRecord
             .filter(ItemMetadataRecord.Columns.account == directory.account)
-            .filter(ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true))
+            .filter(hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true))
             .filter(ItemMetadataRecord.Columns.status < Status.inUpload.rawValue)
             .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
             .fetchRecords(db, logger: logger)

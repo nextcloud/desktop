@@ -98,6 +98,7 @@ extension Enumerator {
         let wasInvalidated = invalidation.isSet
         let isCancelled: @Sendable () -> Bool = { [invalidation, itemEnumerationGeneration] in
             Task.isCancelled
+                || Self.enumerationStopped
                 || (!wasInvalidated && invalidation.isSet)
                 || itemEnumerationGeneration.withLock { $0 != generation }
         }

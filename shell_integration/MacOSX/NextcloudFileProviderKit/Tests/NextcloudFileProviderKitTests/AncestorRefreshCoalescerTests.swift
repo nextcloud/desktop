@@ -42,17 +42,18 @@ struct AncestorRefreshCoalescerTests {
     }
 
     /// Poll until `condition` holds, failing the test if it has not held by `timeout`, which is only a backstop against a hang.
-    private func waitUntil(_ condition: @Sendable () async -> Bool, timeout: Duration = .seconds(10), _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        let deadline = ContinuousClock().now + timeout
+    private func waitUntil(_ condition: @Sendable () async -> Bool, _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let clock = ContinuousClock()
+        let hangTimeout = Duration.seconds(60)
+        let deadline = clock.now + hangTimeout
 
-        while ContinuousClock().now < deadline {
-            if await condition() {
+        while await !condition() {
+            guard clock.now < deadline else {
+                Issue.record(comment, sourceLocation: sourceLocation)
                 return
             }
             try await Task.sleep(for: .milliseconds(5))
         }
-
-        Issue.record(comment, sourceLocation: sourceLocation)
     }
 
     private func recordingNudge(_ recorder: NudgeRecorder) -> @Sendable (NSFileProviderItemIdentifier) async throws -> Void {
@@ -255,13 +256,20 @@ struct AncestorRefreshCoalescerTests {
     @Test func invalidatingTheExtensionStopsItsDomainsDrain() async throws {
         let cancelled = NudgeRecorder()
         let current = NudgeRecorder()
+        let window = Gate()
         let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("AncestorRefreshCoalescerTests-\(UUID().uuidString)"), displayName: "Test")
-        let coalescer = AncestorRefreshCoalescer.shared(for: domain.identifier)
+        let coalescer = AncestorRefreshCoalescer.shared(for: domain.identifier) {
+            AncestorRefreshCoalescer(waitForWindow: { await window.wait() })
+        }
         let ext = FileProviderExtension(domain: domain)
 
         coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(cancelled), log: log)
+        try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
         ext.invalidate()
+        await window.release()
         coalescer.enqueue(ocIds: ["containerB/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
+        try await waitUntil({ await window.entries == 2 }, "No drain started after invalidate().")
+        await window.release()
         try await waitUntil({ await current.count >= 2 }, "The drain started after invalidate() did not nudge the pending batch.")
 
         #expect(await cancelled.nudged.isEmpty, "The invalidated instance's drain kept nudging.")

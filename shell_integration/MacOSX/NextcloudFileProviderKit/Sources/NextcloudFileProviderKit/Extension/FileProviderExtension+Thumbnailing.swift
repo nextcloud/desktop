@@ -4,6 +4,7 @@
 @preconcurrency import FileProvider
 import Foundation
 import NextcloudKit
+import os
 import OSLog
 
 extension FileProviderExtension: NSFileProviderThumbnailing {
@@ -17,12 +18,19 @@ extension FileProviderExtension: NSFileProviderThumbnailing {
         ) -> Void,
         completionHandler: @escaping (Error?) -> Void
     ) -> Progress {
-        guard let ncAccount else {
+        guard let session = currentSession() else {
             completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
-        guard let dbManager else {
-            completionHandler(NSFileProviderError(.cannotSynchronize))
+        let cancellation = OSAllocatedUnfairLock(initialState: (progress: Progress?.none, cancelled: false))
+        guard let operation = session.begin(cancellation: {
+            let progress = cancellation.withLock { state in
+                state.cancelled = true
+                return state.progress
+            }
+            progress?.cancel()
+        }) else {
+            completionHandler(NSFileProviderError(.serverUnreachable))
             return Progress()
         }
 
@@ -32,17 +40,28 @@ extension FileProviderExtension: NSFileProviderThumbnailing {
         let perItemBox = ThumbnailingUncheckedSendable(value: perThumbnailCompletionHandler)
         let finalBox = ThumbnailingUncheckedSendable(value: completionHandler)
 
-        return thumbnailFetcher(
+        let progress = thumbnailFetcher(
             itemIdentifiers,
             size,
-            ncAccount,
+            session.account,
             ncKit,
-            dbManager,
+            session.dbManager,
             domain,
             { id, data, error in perItemBox.value(id, data, error) },
             log,
-            { error in finalBox.value(error) }
+            { error in
+                defer { operation.finish() }
+                finalBox.value(error)
+            }
         )
+        let stopped = cancellation.withLock { state in
+            state.progress = progress
+            return state.cancelled
+        }
+        if stopped {
+            progress.cancel()
+        }
+        return progress
     }
 }
 

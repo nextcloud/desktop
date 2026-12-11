@@ -40,50 +40,36 @@ class FPUIExtensionServiceSource: NSObject, NSFileProviderServiceSource, NSXPCLi
 
     func authenticate() async -> NSError? {
         logger.info("Authenticating.")
-
-        guard let user = fpExtension.config.user, let userId = fpExtension.config.userId, let serverUrl = fpExtension.config.serverUrl, let password = fpExtension.keychain.getPassword(for: user) else {
-            logger.error("Cannot authenticate because account information is missing.", [.domain: fpExtension.domain.identifier.rawValue])
-            return NSError(.missingAccountInformation)
-        }
-
-        return await withCheckedContinuation { continuation in
-            fpExtension.setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password) { error in
-                continuation.resume(returning: error)
-            }
-        }
+        return await fpExtension.resumeCachedAccount()
     }
 
     func userAgent() async -> NSString? {
-        guard let account = fpExtension.ncAccount?.ncKitAccount else {
+        guard let session = fpExtension.currentSession(), let operation = session.begin() else {
             return nil
         }
-
-        let nkSession = fpExtension.ncKit.nkCommonInstance.nksessions.session(forAccount: account)
+        defer { operation.finish() }
+        let nkSession = fpExtension.ncKit.nkCommonInstance.nksessions.session(forAccount: session.account.ncKitAccount)
         return nkSession?.userAgent as NSString?
     }
 
     func credentials() async -> NSDictionary {
-        (fpExtension.ncAccount?.dictionary() ?? [:]) as NSDictionary
+        guard let session = fpExtension.currentSession(), let operation = session.begin() else {
+            return [:] as NSDictionary
+        }
+        defer { operation.finish() }
+        return session.account.dictionary() as NSDictionary
     }
 
     func itemServerPath(identifier: NSFileProviderItemIdentifier) async -> NSString? {
         let rawIdentifier = identifier.rawValue
         logger.info("Fetching shares for item \(rawIdentifier)")
 
-        guard let baseUrl = fpExtension.ncAccount?.davFilesUrl else {
-            logger.error("Could not fetch shares as ncAccount on parent extension is nil")
+        guard let session = fpExtension.currentSession(), let operation = session.begin() else {
             return nil
         }
-
-        guard let account = fpExtension.ncAccount?.ncKitAccount else {
-            logger.error("Could not fetch ncKitAccount on parent extension")
-            return nil
-        }
-        guard let dbManager = fpExtension.dbManager else {
-            logger.error("Could not get db manager for \(account)")
-            return nil
-        }
-        guard let item = dbManager.itemMetadataForRemoteAction(identifier) else {
+        defer { operation.finish() }
+        let baseUrl = session.account.davFilesUrl
+        guard let item = session.dbManager.itemMetadataForRemoteAction(identifier) else {
             logger.error("No item \(rawIdentifier) in db, no shares.")
             return nil
         }
@@ -93,20 +79,27 @@ class FPUIExtensionServiceSource: NSObject, NSFileProviderServiceSource, NSXPCLi
     }
 
     func presentUnifiedSharingDialog(identifier: NSFileProviderItemIdentifier, localPath: NSString) async -> Bool {
-        guard let account = fpExtension.ncAccount else {
+        let cancellation = NetworkOperationCancellation(log: fpExtension.log)
+        guard let session = fpExtension.currentSession(), let operation = session.begin(cancellation: { cancellation.cancel() }) else {
             logger.error("Could not present unified sharing because the account is unavailable.", [.item: identifier])
             return false
         }
+        defer { operation.finish() }
+        let dbManager = session.dbManager
 
-        guard let dbManager = fpExtension.dbManager,
-              let metadata = dbManager.itemMetadataForRemoteAction(identifier),
+        guard let metadata = dbManager.itemMetadataForRemoteAction(identifier),
               !metadata.fileId.isEmpty
         else {
             logger.error("Could not present unified sharing because the item metadata or numeric file id is unavailable.", [.item: identifier])
             return false
         }
 
-        let (_, capabilities, _, error) = await fpExtension.ncKit.fetchCapabilities(account: account)
+        guard !cancellation.isCancelled else { return false }
+        let (_, capabilities, _, error) = await fpExtension.ncKit.fetchCapabilities(
+            account: session.account,
+            taskHandler: { cancellation.register(task: $0) }
+        )
+        guard !cancellation.isCancelled else { return false }
         guard error == .success else {
             logger.error("Could not determine whether unified sharing is supported.", [.item: identifier, .error: error])
             return false
