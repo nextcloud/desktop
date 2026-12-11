@@ -319,6 +319,11 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             userInfoDict["locked"] = metadata.lock
         }
 
+        // Read by the label of the Finder badge for locks held by others, see `decorations`.
+        if case let .others(name) = lockHolder {
+            userInfoDict["lockOwnerName"] = name
+        }
+
         userInfoDict["displayKeepDownloaded"] = !metadata.keepDownloaded
         userInfoDict["displayAllowAutoEvicting"] = metadata.keepDownloaded
         // "Remove download" is split into two actions that share the same evict

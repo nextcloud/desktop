@@ -1063,6 +1063,42 @@
         }
       }
     },
+    "Locked" : {
+      "comment" : "Description of the lock badge on a file in Finder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locked"
+          }
+        }
+      }
+    },
+    "Locked by %@" : {
+      "comment" : "Description of the lock badge on a file in Finder. %@ is the name of the person or web app holding the lock, e.g. \"Anna\" or \"Nextcloud Office\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locked by %@"
+          }
+        }
+      }
+    },
+    "Locked by you" : {
+      "comment" : "Description of the lock badge on a file in Finder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locked by you"
+          }
+        }
+      }
+    },
     "Open in Browser" : {
       "comment" : "Context menu item label.",
       "extractionState" : "manual",

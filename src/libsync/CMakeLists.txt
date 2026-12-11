@@ -154,6 +154,8 @@ set(libsync_SRCS
     ocsprofileconnector.cpp
     lockfilejobs.h
     lockfilejobs.cpp
+    filelockdescription.h
+    filelockdescription.cpp
     creds/dummycredentials.h
     creds/dummycredentials.cpp
     creds/abstractcredentials.h
