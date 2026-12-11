@@ -32,11 +32,13 @@ BasicControls.Button {
     Accessible.name: textSuffix === "" ? text : text + " " + textSuffix
 
     contentItem: Item {
-        implicitWidth: contentRow.implicitWidth
+        implicitWidth: buttonText.implicitWidth + contentRow.iconsWidth
         implicitHeight: contentRow.implicitHeight
 
         Row {
             id: contentRow
+
+            readonly property real iconsWidth: root.iconSource !== "" ? Style.smallIconSize + spacing : 0
 
             anchors.centerIn: parent
             spacing: 6
@@ -53,6 +55,9 @@ BasicControls.Button {
             }
 
             Text {
+                id: buttonText
+                objectName: "wizardButtonText"
+                width: Math.min(implicitWidth, root.availableWidth - contentRow.iconsWidth)
                 text: root.textSuffix === "" ? root.text : root.text + " " + root.textSuffix
                 font: root.font
                 color: root.enabled
