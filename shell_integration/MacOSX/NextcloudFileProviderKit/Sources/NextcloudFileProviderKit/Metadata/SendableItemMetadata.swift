@@ -6,10 +6,19 @@ import Foundation
 ///
 /// Value type carrying the metadata of one file provider item.
 ///
-/// This is the representation handed out by ``FilesDatabaseManager`` and passed between concurrency domains. Its `Codable` form is persisted inside change-delivery sessions, so its stored properties must not change shape.
+/// This is the representation handed out by ``FilesDatabaseManager`` and passed between concurrency domains. Its `Codable` form is persisted inside change-delivery sessions, so its stored properties must not change shape; a property added later is optional, so sessions written before it existed still decode.
 ///
 public struct SendableItemMetadata: ItemMetadata, Codable, Sendable {
     public var ocId: String
+
+    /// Raw value of the item's `NSFileProviderItemIdentifier`; the `ocId` unless set to something else.
+    public var itemIdentifier: String {
+        get { distinctItemIdentifier ?? ocId }
+        set { distinctItemIdentifier = newValue == ocId ? nil : newValue }
+    }
+
+    /// The item identifier while it differs from `ocId`, so the encoded form keeps its earlier shape for every item identified by its `ocId`.
+    private var distinctItemIdentifier: String?
     public var account: String
     public var checksums: String
     public var chunkUploadId: String?
@@ -283,5 +292,6 @@ public struct SendableItemMetadata: ItemMetadata, Codable, Sendable {
         urlBase = value.urlBase
         user = value.user
         userId = value.userId
+        itemIdentifier = value.itemIdentifier
     }
 }

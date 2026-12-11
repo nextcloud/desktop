@@ -245,18 +245,18 @@ extension Enumerator {
                         logger.debug("Leaving buffered updates out of the batch because their rows hold newer state.", [.item: enumeratedItemIdentifier, .name: "\(convertedItems.count - updatedItems.count) item(s)"])
                     }
 
-                    let storedDeletions = dbManager.itemMetadatas(ocIds: deleted.map(\.ocId))
+                    let storedDeletions = dbManager.itemMetadatas(itemIdentifiers: deleted.map(\.itemIdentifier))
                     let deletedIdentifiers = deleted.compactMap { metadata -> NSFileProviderItemIdentifier? in
-                        guard !metadata.ocId.isEmpty else {
+                        guard !metadata.itemIdentifier.isEmpty else {
                             return nil
                         }
 
-                        guard storedDeletions?[metadata.ocId]?.deleted != false else {
-                            logger.debug("Leaving a buffered deletion out of the batch because the item is live again.", [.item: metadata.ocId])
+                        guard storedDeletions?[metadata.itemIdentifier]?.deleted != false else {
+                            logger.debug("Leaving a buffered deletion out of the batch because the item is live again.", [.item: metadata.itemIdentifier])
                             return nil
                         }
 
-                        return NSFileProviderItemIdentifier(metadata.ocId)
+                        return NSFileProviderItemIdentifier(metadata.itemIdentifier)
                     }
 
                     if !deletedIdentifiers.isEmpty {

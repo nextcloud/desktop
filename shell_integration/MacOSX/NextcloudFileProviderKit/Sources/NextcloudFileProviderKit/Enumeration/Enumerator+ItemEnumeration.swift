@@ -35,7 +35,7 @@ extension Enumerator {
 
         let materialisedItems = storedMaterialisedItems
             .filter { !$0.deleted }
-            .sorted { $0.ocId < $1.ocId }
+            .sorted { $0.itemIdentifier < $1.itemIdentifier }
 
         let offset = Self.itemPageOffset(from: page)
         let pageSize = effectiveBatchSize(suggested: observer.suggestedPageSize)
@@ -207,7 +207,7 @@ extension Enumerator {
                     if visitsForTheFirstTime, let directory = enumeratedItemMetadata, directory.directory {
                         await dbManager.perform {
                             guard !isCancelled() else { return }
-                            $0.setMaterializationStates([(ocId: directory.ocId, downloaded: nil, visitedDirectory: true)])
+                            $0.setMaterializationStates([(itemIdentifier: directory.itemIdentifier, downloaded: nil, visitedDirectory: true)])
                         }
                         forgetReconciledAncestors()
                     }
@@ -421,7 +421,7 @@ extension Enumerator {
 
     /// Read a local conflict-copy page. The database rejects it if a live copy changed since `listingStartedAt`.
     private func localConflictCopies(after ocId: String, listingStartedAt: Date, limit: Int) async throws -> [SendableItemMetadata] {
-        let directoryOcId = enumeratedItemIdentifier.rawValue
+        let directoryOcId = enumeratedItemMetadata?.ocId ?? enumeratedItemIdentifier.rawValue
         let path = serverUrl
         let result = await dbManager.perform { manager in
             Result {
@@ -569,14 +569,14 @@ extension Enumerator {
             return
         }
 
-        var ancestorOcIds: Set<String> = includingDirectory ? [directory.ocId] : []
+        var ancestorItemIdentifiers: Set<String> = includingDirectory ? [directory.itemIdentifier] : []
         var ancestor = storedParent(of: directory)
 
-        while let current = ancestor, current.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue, ancestorOcIds.insert(current.ocId).inserted {
+        while let current = ancestor, current.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue, ancestorItemIdentifiers.insert(current.itemIdentifier).inserted {
             ancestor = storedParent(of: current)
         }
 
-        dbManager.recordScannedRemoteStates([:], forgetting: ancestorOcIds)
+        dbManager.recordScannedRemoteStates([:], forgetting: ancestorItemIdentifiers)
     }
 
     ///
@@ -608,11 +608,11 @@ extension Enumerator {
     /// - Parameter listing: The listing, the directory read first.
     ///
     private func storesListedChildren(_ listing: [SendableItemMetadata]) -> Bool {
-        guard let stored = dbManager.itemMetadatas(ocIds: listing.map(\.ocId)) else {
+        guard let stored = dbManager.itemMetadatas(itemIdentifiers: listing.map(\.itemIdentifier)) else {
             return false
         }
 
-        guard listing.dropFirst().allSatisfy({ stored[$0.ocId]?.isInSameDatabaseStoreableRemoteState($0) == true }) else {
+        guard listing.dropFirst().allSatisfy({ stored[$0.itemIdentifier]?.isInSameDatabaseStoreableRemoteState($0) == true }) else {
             logger.debug("Leaving a directory with a child its listing did not store to the working-set scan.", [.item: enumeratedItemIdentifier, .url: serverUrl])
             return false
         }
@@ -637,7 +637,7 @@ extension Enumerator {
 
         let children = dbManager.immediateChildItems(directoryMetadata: directory).filter { $0.directory && !$0.deleted && !isLockFileName($0.fileName) }
 
-        guard let reconciledStates = dbManager.scannedRemoteStates(ocIds: children.map(\.ocId)) else {
+        guard let reconciledStates = dbManager.scannedRemoteStates(itemIdentifiers: children.map(\.itemIdentifier)) else {
             return false
         }
 
@@ -647,7 +647,7 @@ extension Enumerator {
                 child: child,
                 holdsMaterialisedItem: dbManager.hasMaterialisedItem(below: childPath) ?? true,
                 holdsExternalStorage: dbManager.hasExternalStorage(below: childPath) ?? true,
-                reconciledState: reconciledStates[child.ocId]
+                reconciledState: reconciledStates[child.itemIdentifier]
             )
 
             if decision == .descend {
@@ -684,7 +684,7 @@ extension Enumerator {
             of: serverUrl,
             account: account.ncKitAccount,
             since: listingStart,
-            expectedDirectoryOcId: enumeratedItemIdentifier.rawValue,
+            expectedDirectoryOcId: enumeratedItemMetadata?.ocId ?? enumeratedItemIdentifier.rawValue,
             isCancelled: isCancelled
         ) else {
             return false

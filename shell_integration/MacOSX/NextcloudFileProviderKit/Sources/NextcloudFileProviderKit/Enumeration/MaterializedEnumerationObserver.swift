@@ -93,10 +93,10 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
         var evictionCandidates = Set<NSFileProviderItemIdentifier>()
         var evictedItems = Set<NSFileProviderItemIdentifier>()
         var stillMaterializedItems = Set<NSFileProviderItemIdentifier>()
-        var materializationStates = [(ocId: String, downloaded: Bool?, visitedDirectory: Bool?)]()
+        var materializationStates = [(itemIdentifier: String, downloaded: Bool?, visitedDirectory: Bool?)]()
 
         for metadata in metadataForMaterializedItems {
-            let identifier = NSFileProviderItemIdentifier(metadata.ocId)
+            let identifier = NSFileProviderItemIdentifier(metadata.itemIdentifier)
             metadataForMaterializedItemsByIdentifier[identifier] = metadata
             evictionCandidates.insert(identifier) // Assume the item related to the metadata object was evicted until proven otherwise below.
         }
@@ -130,9 +130,9 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
                 logger.debug("Updating state for item to materialized.", [.item: enumeratedIdentifier, .name: metadata.fileName])
 
                 if metadata.directory {
-                    materializationStates.append((ocId: metadata.ocId, downloaded: nil, visitedDirectory: true))
+                    materializationStates.append((itemIdentifier: metadata.itemIdentifier, downloaded: nil, visitedDirectory: true))
                 } else {
-                    materializationStates.append((ocId: metadata.ocId, downloaded: true, visitedDirectory: nil))
+                    materializationStates.append((itemIdentifier: metadata.itemIdentifier, downloaded: true, visitedDirectory: nil))
                 }
             }
         }
@@ -172,7 +172,7 @@ public class MaterializedEnumerationObserver: NSObject, NSFileProviderEnumeratio
 
             logger.debug("Updating item state to dataless.", [.name: metadata.fileName, .item: candidateIdentifier])
 
-            materializationStates.append((ocId: metadata.ocId, downloaded: false, visitedDirectory: metadata.directory ? nil : false))
+            materializationStates.append((itemIdentifier: metadata.itemIdentifier, downloaded: false, visitedDirectory: metadata.directory ? nil : false))
             evictedItems.insert(candidateIdentifier)
         }
 

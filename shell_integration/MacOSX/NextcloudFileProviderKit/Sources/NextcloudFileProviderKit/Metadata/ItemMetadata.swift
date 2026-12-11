@@ -26,6 +26,8 @@ public enum Status: Int {
 ///
 public protocol ItemMetadata: Equatable {
     var ocId: String { get set }
+    /// Raw value of the item's `NSFileProviderItemIdentifier`.
+    var itemIdentifier: String { get }
     var account: String { get set }
     var checksums: String { get set }
     var chunkUploadId: String? { get set }

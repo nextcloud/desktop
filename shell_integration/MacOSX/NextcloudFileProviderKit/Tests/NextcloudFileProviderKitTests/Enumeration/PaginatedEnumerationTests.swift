@@ -473,7 +473,7 @@ struct PaginatedEnumerationTests {
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
         try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
 
-        manager.renameItemMetadata(ocId: "moved", newServerUrl: folder.remotePath, newFileName: "moved.txt")
+        manager.renameItemMetadata(itemIdentifier: "moved", newServerUrl: folder.remotePath, newFileName: "moved.txt")
         while let page = observer.page, !observer.isComplete {
             try await observer.enumerateItemsPage(page: page)
         }
@@ -492,7 +492,7 @@ struct PaginatedEnumerationTests {
         try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
 
         _ = try await manager.reconcileCompletedMove(
-            ocId: "moved", sourcePath: elsewhere.remotePath(), newServerUrl: folder.remotePath, newFileName: "moved.txt", isCancelled: { false }
+            itemIdentifier: "moved", sourcePath: elsewhere.remotePath(), newServerUrl: folder.remotePath, newFileName: "moved.txt", isCancelled: { false }
         )
         while let page = observer.page, !observer.isComplete {
             try await observer.enumerateItemsPage(page: page)

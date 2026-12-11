@@ -114,6 +114,11 @@ public extension Item {
         // view, so set `visitedDirectory` to keep future change scans covering it
         // (nextcloud/desktop#9688, #10681).
         directory.visitedDirectory = true
+
+        guard let directory = dbManager.resolvingItemIdentifier(of: directory) else {
+            return (nil, NSFileProviderError(.cannotSynchronize))
+        }
+
         dbManager.addItemMetadata(directory)
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: directory.contentType)
@@ -289,7 +294,9 @@ public extension Item {
             userId: account.id
         )
 
-        guard dbManager.saveCreatedFile(newMetadata, attempt: createAttempt) else {
+        guard let newMetadata = dbManager.resolvingItemIdentifier(of: newMetadata),
+              dbManager.saveCreatedFile(newMetadata, attempt: createAttempt)
+        else {
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
 
@@ -335,17 +342,6 @@ public extension Item {
             return (nil, NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError))
         }
 
-        if options.contains(.mayAlreadyExist) {
-            // TODO: This needs to be properly handled with a check in the db
-            logger.info(
-                """
-                Not creating item: \(itemTemplate.itemIdentifier.rawValue)
-                as it may already exist
-                """
-            )
-            return (nil, NSFileProviderError(.cannotSynchronize))
-        }
-
         let parentItemIdentifier = itemTemplate.parentItemIdentifier
         let parentItemMetadata: SendableItemMetadata?
         var parentItemRemotePath: String
@@ -365,13 +361,13 @@ public extension Item {
             // per-item toggles onto the synthesised root metadata: the root
             // container can itself be pinned.
             parentKeepDownloaded = dbManager
-                .itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)?
+                .itemMetadata(.rootContainer)?
                 .keepDownloaded ?? false
             parentItemRemotePath = account.davFilesUrl
             parentItemRelativePath = "/"
         } else {
             guard let parentMetadata = dbManager.directoryMetadata(
-                ocId: parentItemIdentifier.rawValue
+                itemIdentifier: parentItemIdentifier.rawValue
             ) else {
                 logger.error(
                     """
@@ -459,6 +455,22 @@ public extension Item {
 
         let fileNameLocalPath = url?.path ?? ""
         let newServerUrlFileName = parentItemRemotePath + "/" + itemTemplate.filename
+
+        // A domain identified by `ocId` creates a reimported item like any other.
+        if options.contains(.mayAlreadyExist), dbManager.identifierScheme == .uuid, let reimported = await matchReimported(
+            itemTemplate,
+            contents: url,
+            remotePath: newServerUrlFileName,
+            isFolder: itemTemplateIsFolder,
+            sourceMetadata: parentItemMetadata,
+            domain: domain,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            log: log
+        ) {
+            return reimported
+        }
 
         logger.debug(
             """

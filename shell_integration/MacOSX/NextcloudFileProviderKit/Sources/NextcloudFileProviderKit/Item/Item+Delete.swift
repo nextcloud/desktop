@@ -16,11 +16,11 @@ public extension Item {
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager
     ) async -> Error? {
-        let ocId = itemIdentifier.rawValue
-        guard dbManager.beginItemModification(ocId: ocId) else {
+        let rawItemIdentifier = itemIdentifier.rawValue
+        guard dbManager.beginItemModification(itemIdentifier: rawItemIdentifier) else {
             return metadata.isPendingConflictCopy ? NSFileProviderError(.cannotSynchronize) : CocoaError(.fileWriteUnknown)
         }
-        defer { dbManager.endItemModification(ocId: ocId) }
+        defer { dbManager.endItemModification(itemIdentifier: rawItemIdentifier) }
         return await deleteWhileModifying(
             trashing: trashing,
             options: options,
@@ -61,8 +61,8 @@ public extension Item {
             }
         }
 
-        let ocId = itemIdentifier.rawValue
-        guard let current = dbManager.itemMetadata(ocId: ocId) else {
+        let rawItemIdentifier = itemIdentifier.rawValue
+        guard let current = dbManager.itemMetadata(NSFileProviderItemIdentifier(rawItemIdentifier)) else {
             return NSFileProviderError(.cannotSynchronize)
         }
         if current.deleted, !current.isAtHoldingPath {
@@ -111,7 +111,7 @@ public extension Item {
         let isExcluded = relativePath.map { ignoredFiles?.isExcluded($0) ?? false } ?? false
 
         let refusalAtHoldingPath = { [self] () -> Error in
-            logger.info("Not deleting an item whose folder waits to be placed again by a listing.", [.item: ocId, .name: filename])
+            logger.info("Not deleting an item whose folder waits to be placed again by a listing.", [.item: rawItemIdentifier, .name: filename])
             return NSFileProviderError(.cannotSynchronize)
         }
 
@@ -126,7 +126,7 @@ public extension Item {
         let isExcludedFromSync: Bool
 
         do {
-            isExcludedFromSync = try dbManager.excludedFromSyncMarkerExists(ocId: ocId)
+            isExcludedFromSync = try dbManager.excludedFromSyncMarkerExists(itemIdentifier: itemIdentifier.rawValue)
         } catch {
             // Without the marker it is unknown whether this deletion must stay local, so it is not forwarded to the server.
             logger.error("Could not look up whether the item is excluded from sync. Not deleting.", [.item: itemIdentifier, .name: filename, .error: error])
@@ -140,7 +140,7 @@ public extension Item {
                 return NSFileProviderError(.cannotSynchronize)
             }
 
-            guard dbManager.removeExcludedFromSyncMarker(ocId: ocId) else {
+            guard dbManager.removeExcludedFromSyncMarker(itemIdentifier: itemIdentifier.rawValue) else {
                 return NSFileProviderError(.cannotSynchronize)
             }
 
@@ -151,7 +151,7 @@ public extension Item {
         guard !isExcluded else {
             logger.info("File is in the ignore list. Will delete from local database with no remote effect.", [.item: itemIdentifier, .name: filename])
             deletionCompleted = true
-            dbManager.deleteItemMetadata(ocId: ocId)
+            dbManager.deleteItemMetadata(itemIdentifier: rawItemIdentifier)
             return nil
         }
 
@@ -181,7 +181,7 @@ public extension Item {
                 case .alreadyGone:
                     logger.info(
                         "Trashbin item no longer present in a fresh trash listing; treating permanent delete as already complete.",
-                        [.item: ocId, .name: filename]
+                        [.item: rawItemIdentifier, .name: filename]
                     )
                     guard handleMetadataDeletion() else {
                         return NSFileProviderError(.cannotSynchronize)
@@ -191,7 +191,7 @@ public extension Item {
                 case .unresolved:
                     logger.info(
                         "Could not resolve the trashbin item's server name from a fresh listing; falling back to the stored path.",
-                        [.item: ocId, .url: serverFileNameUrl]
+                        [.item: rawItemIdentifier, .url: serverFileNameUrl]
                     )
             }
         }
@@ -234,7 +234,7 @@ public extension Item {
             if error.isNotFoundError, canTreatMissingItemAsSuccess {
                 logger.info(
                     "Delete returned 404; treating the item as already gone.",
-                    [.item: ocId, .url: serverFileNameUrl]
+                    [.item: rawItemIdentifier, .url: serverFileNameUrl]
                 )
                 guard handleMetadataDeletion() else {
                     return NSFileProviderError(.cannotSynchronize)
@@ -242,11 +242,11 @@ public extension Item {
                 deletionCompleted = true
                 return nil
             }
-            logger.error("Could not delete item.", [.item: ocId, .url: serverFileNameUrl, .error: error])
+            logger.error("Could not delete item.", [.item: rawItemIdentifier, .url: serverFileNameUrl, .error: error])
             return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
         }
 
-        logger.info("Successfully deleted item.", [.item: ocId, .url: serverFileNameUrl])
+        logger.info("Successfully deleted item.", [.item: rawItemIdentifier, .url: serverFileNameUrl])
         deletionCompleted = true
 
         guard trashing else {
@@ -259,12 +259,12 @@ public extension Item {
 
     internal func chunkUploadItemIdentifiersToDiscard(dbManager: FilesDatabaseManager) -> [String] {
         guard metadata.directory else {
-            return [metadata.ocId]
+            return [metadata.itemIdentifier]
         }
 
         // Keep chunks for in-progress or failed uploads that recursive metadata deletion
         // deliberately preserves.
-        return dbManager.descendantFileOcIds(
+        return dbManager.descendantFileItemIdentifiers(
             underRemotePath: metadata.remotePath(),
             account: metadata.account,
             statusBelow: .inUpload
@@ -273,13 +273,13 @@ public extension Item {
 
     @discardableResult
     private func handleMetadataDeletion() -> Bool {
-        let ocId = metadata.ocId
+        let rawItemIdentifier = metadata.itemIdentifier
 
         if metadata.directory {
-            return dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: ocId) != nil
+            return dbManager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: rawItemIdentifier) != nil
         }
 
-        return dbManager.deleteItemMetadata(ocId: ocId)
+        return dbManager.deleteItemMetadata(itemIdentifier: rawItemIdentifier)
     }
 
     /// NOTE: the trashing metadata modification procedure here is rough. You SHOULD run a rescan of
@@ -288,19 +288,19 @@ public extension Item {
     /// there being a previous item in the trash with the same name, prompting the server to rename
     /// the newly-trashed target item
     private func handleMetadataTrashModification() -> Error? {
-        let ocId = metadata.ocId
+        let rawItemIdentifier = metadata.itemIdentifier
 
         if metadata.directory {
             _ = dbManager.renameDirectoryAndPropagateToChildren(
-                ocId: ocId,
+                itemIdentifier: rawItemIdentifier,
                 newServerUrl: account.trashUrl,
                 newFileName: filename
             )
         } else {
-            dbManager.renameItemMetadata(ocId: ocId, newServerUrl: account.trashUrl, newFileName: filename)
+            dbManager.renameItemMetadata(itemIdentifier: rawItemIdentifier, newServerUrl: account.trashUrl, newFileName: filename)
         }
 
-        guard var metadata = dbManager.itemMetadata(ocId: ocId) else {
+        guard var metadata = dbManager.itemMetadata(NSFileProviderItemIdentifier(rawItemIdentifier)) else {
             logger.error("Could not find item metadata! Cannot finish trashing procedure!", [.item: itemIdentifier, .name: filename])
             return NSFileProviderError(.cannotSynchronize)
         }

@@ -24,8 +24,8 @@ extension DatabaseTestSuites {
 
         private func makeDirectoryDownloadOperation() throws -> DownloadOperation {
             let log = FileProviderLogMock()
-            let operation = DownloadOperation(ocId: UUID().uuidString, cancellation: NetworkOperationCancellation(log: log), log: log)
-            var metadata = SendableItemMetadata(ocId: operation.ocId, fileName: operation.ocId, account: DatabaseTestSuites.account)
+            let operation = DownloadOperation(itemIdentifier: UUID().uuidString, cancellation: NetworkOperationCancellation(log: log), log: log)
+            var metadata = SendableItemMetadata(ocId: operation.itemIdentifier, fileName: operation.itemIdentifier, account: DatabaseTestSuites.account)
             metadata.directory = true
             manager.addItemMetadata(metadata)
             _ = try #require(manager.beginDownload(operation))
@@ -34,13 +34,13 @@ extension DatabaseTestSuites {
 
         private func makeDirectoryDownloadOperations() throws -> (root: DownloadOperation, children: [DownloadOperation], metadatas: [String: SendableItemMetadata]) {
             let log = FileProviderLogMock()
-            let root = DownloadOperation(ocId: UUID().uuidString, cancellation: NetworkOperationCancellation(log: log), log: log)
+            let root = DownloadOperation(itemIdentifier: UUID().uuidString, cancellation: NetworkOperationCancellation(log: log), log: log)
             let children = [root.childOperation(for: UUID().uuidString), root.childOperation(for: UUID().uuidString)]
             var metadatas: [String: SendableItemMetadata] = [:]
             for (index, operation) in ([root] + children).enumerated() {
-                var metadata = SendableItemMetadata(ocId: operation.ocId, fileName: operation.ocId, account: DatabaseTestSuites.account)
+                var metadata = SendableItemMetadata(ocId: operation.itemIdentifier, fileName: operation.itemIdentifier, account: DatabaseTestSuites.account)
                 metadata.directory = index != 1
-                metadata.serverUrl = index == 0 ? DatabaseTestSuites.account.davFilesUrl : DatabaseTestSuites.account.davFilesUrl + "/" + root.ocId
+                metadata.serverUrl = index == 0 ? DatabaseTestSuites.account.davFilesUrl : DatabaseTestSuites.account.davFilesUrl + "/" + root.itemIdentifier
                 metadata.keepDownloaded = true
                 metadata.visitedDirectory = true
                 metadata.favorite = true
@@ -81,8 +81,8 @@ extension DatabaseTestSuites {
                 updatedMetadatas: [parent],
                 keepExistingDownloadState: true
             ))
-            #expect(deletion.deleted.map(\.ocId) == [child.ocId])
-            #expect(try #require(manager.itemMetadata(ocId: child.ocId)).deleted)
+            #expect(deletion.deleted.map(\.ocId) == [child.itemIdentifier])
+            #expect(try #require(manager.itemMetadata(ocId: child.itemIdentifier)).deleted)
 
             var received = child
             received.downloaded = false
@@ -99,7 +99,7 @@ extension DatabaseTestSuites {
             #expect(read.updated.isEmpty)
             #expect(read.created.isEmpty)
             #expect(read.deleted.isEmpty)
-            let stored = try #require(manager.itemMetadata(ocId: child.ocId))
+            let stored = try #require(manager.itemMetadata(ocId: child.itemIdentifier))
             #expect(stored.deleted)
             #expect(stored.downloaded)
             #expect(stored.keepDownloaded)
@@ -125,7 +125,7 @@ extension DatabaseTestSuites {
             directory.visitedDirectory = true
             directory.fileProviderContentVersion = "local-content-version"
             manager.addItemMetadata(directory)
-            #expect(manager.deleteItemMetadata(ocId: directory.ocId))
+            #expect(manager.deleteItemMetadata(itemIdentifier: directory.ocId))
 
             var received = directory
             received.downloaded = false
@@ -358,7 +358,7 @@ extension DatabaseTestSuites {
             var metadata = SendableItemMetadata(ocId: UUID().uuidString, fileName: UUID().uuidString, account: DatabaseTestSuites.account)
             metadata.deleted = true
             manager.addItemMetadata(metadata)
-            #expect(manager.deleteItemMetadata(ocId: operation.ocId))
+            #expect(manager.deleteItemMetadata(itemIdentifier: operation.itemIdentifier))
 
             expectError(NSFileProviderError(.cannotSynchronize)) { try manager.ensurePackageDownloadMembersExist([metadata], for: operation) }
 
@@ -368,7 +368,7 @@ extension DatabaseTestSuites {
         @Test func packageDownloadRestorationRejectsSupersededParent() throws {
             let operation = try makeDirectoryDownloadOperation()
             let log = FileProviderLogMock()
-            let newer = DownloadOperation(ocId: operation.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+            let newer = DownloadOperation(itemIdentifier: operation.itemIdentifier, cancellation: NetworkOperationCancellation(log: log), log: log)
             _ = try #require(manager.beginDownload(newer))
             defer { _ = try? manager.finishDownload(newer, status: .normal, downloaded: false) }
             let metadata = SendableItemMetadata(ocId: UUID().uuidString, fileName: UUID().uuidString, account: DatabaseTestSuites.account)
@@ -396,7 +396,7 @@ extension DatabaseTestSuites {
                     _ = try? manager.finishDownload(download, status: .normal, downloaded: false)
                 }
             }
-            var metadata = try #require(manager.itemMetadata(ocId: children[0].ocId))
+            var metadata = try #require(manager.itemMetadata(ocId: children[0].itemIdentifier))
             metadata.deleted = true
             metadata.status = Status.normal.rawValue
             manager.addItemMetadata(metadata)
@@ -414,7 +414,7 @@ extension DatabaseTestSuites {
                     _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 }
             }
-            let before = try operations.map { try #require(manager.itemMetadata(ocId: $0.ocId)) }
+            let before = try operations.map { try #require(manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier))) }
 
             try manager.finishDirectoryDownload(root, children: children, metadatas: metadatas)
 
@@ -435,9 +435,9 @@ extension DatabaseTestSuites {
                     _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 }
             }
-            let before = try operations.map { try #require(manager.itemMetadata(ocId: $0.ocId)) }
+            let before = try operations.map { try #require(manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier))) }
             var metadatas = listed
-            metadatas.removeValue(forKey: children[0].ocId)
+            metadatas.removeValue(forKey: children[0].itemIdentifier)
 
             expectError(NSFileProviderError(.cannotSynchronize)) {
                 try manager.finishDirectoryDownload(root, children: children, metadatas: metadatas)
@@ -451,13 +451,13 @@ extension DatabaseTestSuites {
         @Test func directoryDownloadCompletionRetainsOwnershipAfterWriteFailure() throws {
             let (root, children, metadatas) = try makeDirectoryDownloadOperations()
             let operations = [root] + children
-            let identifiers = Set(operations.map { NSFileProviderItemIdentifier($0.ocId) })
+            let identifiers = Set(operations.map { NSFileProviderItemIdentifier($0.itemIdentifier) })
             defer {
                 for operation in operations {
                     _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 }
             }
-            let snapshots = try operations.map { try #require(manager.itemMetadata(ocId: $0.ocId)) }
+            let snapshots = try operations.map { try #require(manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier))) }
             try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
 
             #expect(throws: (any Error).self) {
@@ -494,11 +494,11 @@ extension DatabaseTestSuites {
                 }
                 let missingChild = try #require(children.last)
                 if removeRow {
-                    manager.removeItemMetadata(ocId: missingChild.ocId)
+                    manager.removeItemMetadata(itemIdentifier: missingChild.itemIdentifier)
                 } else {
-                    #expect(manager.deleteItemMetadata(ocId: missingChild.ocId))
+                    #expect(manager.deleteItemMetadata(itemIdentifier: missingChild.itemIdentifier))
                 }
-                let before = operations.compactMap { manager.itemMetadata(ocId: $0.ocId) }
+                let before = operations.compactMap { manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier)) }
 
                 expectError(NSFileProviderError(.cannotSynchronize)) { try manager.finishDirectoryDownload(root, children: children, metadatas: metadatas) }
 
@@ -507,14 +507,14 @@ extension DatabaseTestSuites {
                 }
                 for operation in [root] + Array(children.dropLast()) {
                     try manager.finishDownload(operation, status: .normal, downloaded: false)
-                    let discarded = try #require(manager.itemMetadata(ocId: operation.ocId))
+                    let discarded = try #require(manager.itemMetadata(ocId: operation.itemIdentifier))
                     #expect(discarded.status == Status.normal.rawValue)
                     #expect(!discarded.downloaded)
                 }
                 if removeRow {
-                    #expect(manager.itemMetadata(ocId: missingChild.ocId) == nil)
+                    #expect(manager.itemMetadata(ocId: missingChild.itemIdentifier) == nil)
                 } else {
-                    #expect(try #require(manager.itemMetadata(ocId: missingChild.ocId)).deleted)
+                    #expect(try #require(manager.itemMetadata(ocId: missingChild.itemIdentifier)).deleted)
                 }
             }
         }
@@ -524,9 +524,9 @@ extension DatabaseTestSuites {
             var child = SendableItemMetadata(ocId: UUID().uuidString, fileName: "moved.txt", account: account)
             child.serverUrl = account.davFilesUrl + "/destination"
             manager.addItemMetadata(child)
-            let stored = try #require(manager.itemMetadata(ocId: child.ocId))
+            let stored = try #require(manager.itemMetadata(ocId: child.itemIdentifier))
             let log = FileProviderLogMock()
-            let operation = DownloadOperation(ocId: child.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+            let operation = DownloadOperation(itemIdentifier: child.itemIdentifier, cancellation: NetworkOperationCancellation(log: log), log: log)
 
             defer { _ = try? manager.finishDownload(operation, status: .normal, downloaded: false) }
             var listed = child
@@ -538,7 +538,7 @@ extension DatabaseTestSuites {
             listed.etag = child.etag
             listed.apply(fileName: "previous-name.txt")
             #expect(manager.beginDownload(operation, listedMetadata: listed) == nil)
-            #expect(manager.itemMetadata(ocId: child.ocId) == stored)
+            #expect(manager.itemMetadata(ocId: child.itemIdentifier) == stored)
         }
 
         @Test func directoryDownloadCompletionRejectsReplacementAtListedPath() throws {
@@ -549,8 +549,8 @@ extension DatabaseTestSuites {
                     _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 }
             }
-            let snapshots = try operations.map { try #require(manager.itemMetadata(ocId: $0.ocId)) }
-            let original = try #require(metadatas[children[0].ocId])
+            let snapshots = try operations.map { try #require(manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier))) }
+            let original = try #require(metadatas[children[0].itemIdentifier])
             var replacement = original
             replacement.ocId = UUID().uuidString
             replacement.etag = "replacement-version"
@@ -576,7 +576,7 @@ extension DatabaseTestSuites {
                 let (root, children, metadatas) = try makeDirectoryDownloadOperations()
                 let child = children[0]
                 let log = FileProviderLogMock()
-                let newer = DownloadOperation(ocId: child.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+                let newer = DownloadOperation(itemIdentifier: child.itemIdentifier, cancellation: NetworkOperationCancellation(log: log), log: log)
                 defer {
                     for operation in [root] + children + [newer] {
                         _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
@@ -586,9 +586,9 @@ extension DatabaseTestSuites {
                 if newerCompleted {
                     try manager.finishDownload(newer, status: .normal, downloaded: true)
                 }
-                let expectedNewer = try #require(manager.itemMetadata(ocId: child.ocId))
+                let expectedNewer = try #require(manager.itemMetadata(ocId: child.itemIdentifier))
                 let otherOperations = [root] + Array(children.dropFirst())
-                let before = try otherOperations.map { try #require(manager.itemMetadata(ocId: $0.ocId)) }
+                let before = try otherOperations.map { try #require(manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier))) }
 
                 expectError(NSFileProviderError(.cannotSynchronize)) { try manager.finishDirectoryDownload(root, children: children, metadatas: metadatas) }
 
@@ -598,10 +598,10 @@ extension DatabaseTestSuites {
                 for operation in [root] + children {
                     _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 }
-                #expect(manager.itemMetadata(ocId: child.ocId) == expectedNewer)
+                #expect(manager.itemMetadata(ocId: child.itemIdentifier) == expectedNewer)
                 if !newerCompleted {
                     try manager.finishDownload(newer, status: .normal, downloaded: true)
-                    #expect(try #require(manager.itemMetadata(ocId: child.ocId)).downloaded)
+                    #expect(try #require(manager.itemMetadata(ocId: child.itemIdentifier)).downloaded)
                 }
             }
         }
@@ -618,20 +618,20 @@ extension DatabaseTestSuites {
                 defaults: DatabaseTestSuites.defaults
             )
             let log = FileProviderLogMock()
-            let newer = DownloadOperation(ocId: operation.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+            let newer = DownloadOperation(itemIdentifier: operation.itemIdentifier, cancellation: NetworkOperationCancellation(log: log), log: log)
             defer {
                 _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 _ = try? reopened.finishDownload(newer, status: .normal, downloaded: false)
             }
             _ = try #require(reopened.beginDownload(newer))
             try reopened.finishDownload(newer, status: .normal, downloaded: true)
-            let expected = try #require(reopened.itemMetadata(ocId: operation.ocId))
+            let expected = try #require(reopened.itemMetadata(ocId: operation.itemIdentifier))
 
             expectError(NSFileProviderError(.cannotSynchronize)) {
                 try manager.finishDownload(operation, status: .normal, downloaded: false)
             }
 
-            #expect(manager.itemMetadata(ocId: operation.ocId) == expected)
+            #expect(manager.itemMetadata(ocId: operation.itemIdentifier) == expected)
             #expect(operation.cancellation.isCancelled)
         }
 
@@ -642,12 +642,12 @@ extension DatabaseTestSuites {
                     _ = try? manager.finishDownload(operation, status: .normal, downloaded: false)
                 }
             }
-            manager.removeItemMetadata(ocId: root.ocId)
-            let before = try children.map { try #require(manager.itemMetadata(ocId: $0.ocId)) }
+            manager.removeItemMetadata(itemIdentifier: root.itemIdentifier)
+            let before = try children.map { try #require(manager.itemMetadata(NSFileProviderItemIdentifier($0.itemIdentifier))) }
 
             expectError(NSFileProviderError(.noSuchItem)) { try manager.finishDirectoryDownload(root, children: children, metadatas: metadatas) }
 
-            #expect(manager.itemMetadata(ocId: root.ocId) == nil)
+            #expect(manager.itemMetadata(ocId: root.itemIdentifier) == nil)
             for metadata in before {
                 #expect(manager.itemMetadata(ocId: metadata.ocId) == metadata)
             }

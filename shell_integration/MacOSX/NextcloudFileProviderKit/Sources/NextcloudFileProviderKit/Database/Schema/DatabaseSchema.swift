@@ -31,137 +31,10 @@ enum DatabaseSchema {
         migrator.registerMigration("v1_initial") { db in
             try db.create(table: ItemMetadataRecord.databaseTableName) { table in
                 table.primaryKey("ocId", .text)
-
-                for name in [
-                    "account",
-                    "checksums",
-                    "classFile",
-                    "contentType",
-                    "dataFingerprint",
-                    "downloadURL",
-                    "etag",
-                    "fileId",
-                    "fileName",
-                    "fileNameView",
-                    "iconName",
-                    "iconUrl",
-                    "mountType",
-                    "name",
-                    "normalizedFileName",
-                    "normalizedServerUrl",
-                    "note",
-                    "ownerDisplayName",
-                    "ownerId",
-                    "path",
-                    "permissions",
-                    "resourceType",
-                    "serverUrl",
-                    "trashbinFileName",
-                    "trashbinOriginalLocation",
-                    "urlBase",
-                    "user",
-                    "userId"
-                ] {
-                    table.column(name, .text).notNull().defaults(to: "")
-                }
-
-                for name in [
-                    "chunkUploadId",
-                    "fileProviderContentVersion",
-                    "livePhotoFile",
-                    "lockOwner",
-                    "lockOwnerDisplayName",
-                    "lockOwnerEditor",
-                    "lockToken",
-                    "richWorkspace",
-                    "session",
-                    "sessionError"
-                ] {
-                    table.column(name, .text)
-                }
-
-                for name in [
-                    "commentsUnread",
-                    "deleted",
-                    "directory",
-                    "downloaded",
-                    "e2eEncrypted",
-                    "favorite",
-                    "hasPreview",
-                    "hidden",
-                    "isLockFileOfLocalOrigin",
-                    "keepDownloaded",
-                    "lock",
-                    "uploaded",
-                    "visitedDirectory"
-                ] {
-                    table.column(name, .boolean).notNull().defaults(to: false)
-                }
-
-                for name in [
-                    "creationDate",
-                    "date",
-                    "syncTime",
-                    "trashbinDeletionTime",
-                    "uploadDate"
-                ] {
-                    table.column(name, .real).notNull()
-                }
-
-                table.column("lockTime", .real)
-                table.column("lockTimeOut", .real)
-
-                for name in [
-                    "quotaAvailableBytes",
-                    "quotaUsedBytes",
-                    "sharePermissionsCollaborationServices",
-                    "size",
-                    "status"
-                ] {
-                    table.column(name, .integer).notNull().defaults(to: 0)
-                }
-
-                table.column("lockOwnerType", .integer)
-                table.column("sessionTaskIdentifier", .integer)
-
-                for name in [
-                    "sharePermissionsCloudMesh",
-                    "shareType",
-                    "tags"
-                ] {
-                    table.column(name, .text).notNull().defaults(to: "[]")
-                }
-
-                // Outside ``ItemMetadataRecord``: the revision of the row's current state, and the revision of the state last handed to the system; `NULL` means none.
-                table.column("revision", .integer).notNull().defaults(to: 1)
-                table.column("reportedRevision", .integer)
-
-                // Outside ``ItemMetadataRecord``: the remote state (etag and permissions) at which the working-set scan last reconciled everything materialized below a directory; `NULL` means never.
-                table.column("scannedRemoteState", .text)
+                defineItemMetadataColumns(in: table)
             }
 
-            // Every write of a record column is a new revision, whether it goes through the upsert or a partial update.
-            try db.execute(sql: """
-            CREATE TRIGGER itemMetadata_revision
-            AFTER UPDATE OF \(ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ")) ON \(ItemMetadataRecord.databaseTableName)
-            BEGIN
-                UPDATE \(ItemMetadataRecord.databaseTableName) SET revision = OLD.revision + 1 WHERE ocId = NEW.ocId;
-            END
-            """)
-
-            // Serves the location lookup (both columns) and the directory lookups (leading column, equality and range).
-            try db.create(
-                index: "itemMetadata_on_location",
-                on: ItemMetadataRecord.databaseTableName,
-                columns: ["normalizedServerUrl", "normalizedFileName"]
-            )
-
-            // Serves the push-notification lookup by server file identifier, which arrives in batches of thousands.
-            try db.create(
-                index: "itemMetadata_on_fileId",
-                on: ItemMetadataRecord.databaseTableName,
-                columns: ["fileId"]
-            )
+            try createItemMetadataTriggerAndIndexes(in: db, key: "ocId", watching: versionOneRecordColumns)
 
             try db.create(table: ExcludedFromSyncItemRecord.databaseTableName) { table in
                 table.primaryKey("ocId", .text)
@@ -226,6 +99,245 @@ enum DatabaseSchema {
             }
         }
 
+        // Keys rows by the item identifier the system knows them by instead of the server `ocId`, which several rows may share. Every existing row keeps its `ocId` as identifier.
+        migrator.registerMigration("v2_itemIdentifier") { db in
+            let table = ItemMetadataRecord.databaseTableName
+            let rebuilt = table + "_v2"
+
+            try db.create(table: rebuilt) { definition in
+                definition.primaryKey("itemIdentifier", .text)
+                definition.column("ocId", .text).notNull()
+                defineItemMetadataColumns(in: definition)
+            }
+
+            let copied = try db.columns(in: table).map(\.name).joined(separator: ", ")
+            try db.execute(sql: "INSERT INTO \(rebuilt) (itemIdentifier, \(copied)) SELECT ocId, \(copied) FROM \(table)")
+            try db.drop(table: table)
+            try db.rename(table: rebuilt, to: table)
+
+            try createItemMetadataTriggerAndIndexes(in: db, key: "itemIdentifier", watching: ["itemIdentifier"] + versionOneRecordColumns)
+
+            // Serves the lookups by server identifier, which match listings and server replies to rows.
+            try db.create(index: "itemMetadata_on_ocId", on: table, columns: ["ocId"])
+
+            try db.alter(table: ExcludedFromSyncItemRecord.databaseTableName) { alteration in
+                alteration.rename(column: "ocId", to: "itemIdentifier")
+            }
+        }
+
         return migrator
+    }
+
+    /// Record columns of `itemMetadata` as `v1_initial` created them, all watched by its revision trigger.
+    private static let versionOneRecordColumns = [
+        "ocId",
+        "account",
+        "checksums",
+        "chunkUploadId",
+        "classFile",
+        "commentsUnread",
+        "contentType",
+        "creationDate",
+        "dataFingerprint",
+        "date",
+        "deleted",
+        "directory",
+        "downloaded",
+        "downloadURL",
+        "e2eEncrypted",
+        "etag",
+        "favorite",
+        "fileId",
+        "fileName",
+        "fileNameView",
+        "fileProviderContentVersion",
+        "hasPreview",
+        "hidden",
+        "iconName",
+        "iconUrl",
+        "isLockFileOfLocalOrigin",
+        "keepDownloaded",
+        "livePhotoFile",
+        "lock",
+        "lockOwner",
+        "lockOwnerDisplayName",
+        "lockOwnerEditor",
+        "lockOwnerType",
+        "lockTime",
+        "lockTimeOut",
+        "lockToken",
+        "mountType",
+        "name",
+        "normalizedFileName",
+        "normalizedServerUrl",
+        "note",
+        "ownerDisplayName",
+        "ownerId",
+        "path",
+        "permissions",
+        "quotaAvailableBytes",
+        "quotaUsedBytes",
+        "resourceType",
+        "richWorkspace",
+        "serverUrl",
+        "session",
+        "sessionError",
+        "sessionTaskIdentifier",
+        "sharePermissionsCloudMesh",
+        "sharePermissionsCollaborationServices",
+        "shareType",
+        "size",
+        "status",
+        "syncTime",
+        "tags",
+        "trashbinDeletionTime",
+        "trashbinFileName",
+        "trashbinOriginalLocation",
+        "uploadDate",
+        "uploaded",
+        "urlBase",
+        "user",
+        "userId",
+        "visitedDirectory"
+    ]
+
+    ///
+    /// Columns of `itemMetadata` other than its key, shared by `v1_initial` and the rebuild in `v2_itemIdentifier`.
+    ///
+    /// A shipped migration must keep creating what it created when it shipped, so these columns never change; a later column is added by a later migration.
+    ///
+    private static func defineItemMetadataColumns(in table: TableDefinition) {
+        for name in [
+            "account",
+            "checksums",
+            "classFile",
+            "contentType",
+            "dataFingerprint",
+            "downloadURL",
+            "etag",
+            "fileId",
+            "fileName",
+            "fileNameView",
+            "iconName",
+            "iconUrl",
+            "mountType",
+            "name",
+            "normalizedFileName",
+            "normalizedServerUrl",
+            "note",
+            "ownerDisplayName",
+            "ownerId",
+            "path",
+            "permissions",
+            "resourceType",
+            "serverUrl",
+            "trashbinFileName",
+            "trashbinOriginalLocation",
+            "urlBase",
+            "user",
+            "userId"
+        ] {
+            table.column(name, .text).notNull().defaults(to: "")
+        }
+
+        for name in [
+            "chunkUploadId",
+            "fileProviderContentVersion",
+            "livePhotoFile",
+            "lockOwner",
+            "lockOwnerDisplayName",
+            "lockOwnerEditor",
+            "lockToken",
+            "richWorkspace",
+            "session",
+            "sessionError"
+        ] {
+            table.column(name, .text)
+        }
+
+        for name in [
+            "commentsUnread",
+            "deleted",
+            "directory",
+            "downloaded",
+            "e2eEncrypted",
+            "favorite",
+            "hasPreview",
+            "hidden",
+            "isLockFileOfLocalOrigin",
+            "keepDownloaded",
+            "lock",
+            "uploaded",
+            "visitedDirectory"
+        ] {
+            table.column(name, .boolean).notNull().defaults(to: false)
+        }
+
+        for name in [
+            "creationDate",
+            "date",
+            "syncTime",
+            "trashbinDeletionTime",
+            "uploadDate"
+        ] {
+            table.column(name, .real).notNull()
+        }
+
+        table.column("lockTime", .real)
+        table.column("lockTimeOut", .real)
+
+        for name in [
+            "quotaAvailableBytes",
+            "quotaUsedBytes",
+            "sharePermissionsCollaborationServices",
+            "size",
+            "status"
+        ] {
+            table.column(name, .integer).notNull().defaults(to: 0)
+        }
+
+        table.column("lockOwnerType", .integer)
+        table.column("sessionTaskIdentifier", .integer)
+
+        for name in [
+            "sharePermissionsCloudMesh",
+            "shareType",
+            "tags"
+        ] {
+            table.column(name, .text).notNull().defaults(to: "[]")
+        }
+
+        // Outside ``ItemMetadataRecord``: the revision of the row's current state, and the revision of the state last handed to the system; `NULL` means none.
+        table.column("revision", .integer).notNull().defaults(to: 1)
+        table.column("reportedRevision", .integer)
+
+        // Outside ``ItemMetadataRecord``: the remote state (etag and permissions) at which the working-set scan last reconciled everything materialized below a directory; `NULL` means never.
+        table.column("scannedRemoteState", .text)
+    }
+
+    /// The revision trigger and the lookup indexes of `itemMetadata`, whose rows are identified by `key`.
+    private static func createItemMetadataTriggerAndIndexes(in db: Database, key: String, watching columns: [String]) throws {
+        // Every write of a record column is a new revision, whether it goes through the upsert or a partial update.
+        try db.execute(sql: """
+        CREATE TRIGGER itemMetadata_revision
+        AFTER UPDATE OF \(columns.joined(separator: ", ")) ON \(ItemMetadataRecord.databaseTableName)
+        BEGIN
+            UPDATE \(ItemMetadataRecord.databaseTableName) SET revision = OLD.revision + 1 WHERE \(key) = NEW.\(key);
+        END
+        """)
+
+        // Serves the location lookup (both columns) and the directory lookups (leading column, equality and range).
+        try db.create(
+            index: "itemMetadata_on_location",
+            on: ItemMetadataRecord.databaseTableName,
+            columns: ["normalizedServerUrl", "normalizedFileName"]
+        )
+
+        // Serves the push-notification lookup by server file identifier, which arrives in batches of thousands.
+        try db.create(
+            index: "itemMetadata_on_fileId",
+            on: ItemMetadataRecord.databaseTableName,
+            columns: ["fileId"]
+        )
     }
 }

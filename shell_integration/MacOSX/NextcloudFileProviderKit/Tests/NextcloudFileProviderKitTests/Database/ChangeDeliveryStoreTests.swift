@@ -191,6 +191,24 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "again")?.deleted == true, "The second deletion stays to be reported.")
         }
 
+        @Test func acknowledgingWithHardRemovalKeepsOnlyTheStandingTombstoneOfAnItemMountedTwice() throws {
+            let manager = DatabaseTestSuites.makeManager(identifierScheme: .uuid)
+            let tombstones = try ["a", "b"].map { mount in
+                var tombstone = DatabaseTestSuites.makeFile(ocId: "shared", fileName: "shared.png", serverUrl: DatabaseTestSuites.account.davFilesUrl + "/" + mount)
+                tombstone.itemIdentifier = "mount-" + mount
+                tombstone.deleted = true
+                try manager.insertForTesting(tombstone)
+                return tombstone
+            }
+            #expect(manager.createChangeDeliverySession(sessionId: "s", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: [], deleted: tombstones, incomplete: false, hardRemoveDeleted: true))
+            let batch = try #require(try manager.prepareChangeDeliveryBatch(sessionId: "s", maxItems: 2) { "a\($0)" })
+            manager.workingSetScanProgress.end(coverage: [:], deletionCandidates: [:], unrevived: ["mount-b"], stoppedEarly: true)
+
+            #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: batch.endSequence))
+
+            #expect(manager.itemMetadatas(itemIdentifiers: ["mount-a", "mount-b"])?.mapValues(\.deleted) == ["mount-b": true])
+        }
+
         @Test func removingTheSessionsOfAContainerRemovesTheirItems() throws {
             #expect(manager.createChangeDeliverySession(sessionId: "s1", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: makeRows(count: 2), deleted: [], incomplete: false, hardRemoveDeleted: false))
             #expect(manager.createChangeDeliverySession(sessionId: "s2", containerKey: "other", anchorKey: "b0", finalAnchorRawValue: Data(), updated: makeRows(count: 1), deleted: [], incomplete: false, hardRemoveDeleted: false))

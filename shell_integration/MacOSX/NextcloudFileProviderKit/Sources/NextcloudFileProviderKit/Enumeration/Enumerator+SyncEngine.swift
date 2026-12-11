@@ -7,6 +7,8 @@ import NextcloudKit
 extension Enumerator {
     /// - Parameter listingStart: When the first page was requested. Each returned child gets a sync time at or after this point, even if the clock goes backward.
     /// - Parameter expectedDirectory: The directory ID and path the database must still hold before saving this page.
+    /// - Parameter keptElsewhere: Item identifiers of rows the server still lists at their stored location outside this page, which a listed item of the same `ocId` does not take.
+    /// - Parameter listedWithoutStoredRow: The `ocId`s of listed items which had no live row when their stored locations were checked; a listed item does not take a live row of such an item written elsewhere since.
     /// - Parameter isCancelled: Returns `true` when the page request has been cancelled or superseded and its write must stop.
     /// - Parameter noteDeferredChange: Called after saving the page if any item needs a complete directory listing to apply its change.
     static func handlePagedReadResults(
@@ -17,6 +19,8 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         readStartedAt: Date? = nil,
         expectedDirectory: (ocId: String, path: String)? = nil,
+        keptElsewhere: Set<String> = [],
+        listedWithoutStoredRow: Set<String> = [],
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         noteDeferredChange: () -> Void = {},
         log: any FileProviderLogging
@@ -61,6 +65,8 @@ extension Enumerator {
             cachedSince: cachedSince,
             readStartedAt: readStartedAt,
             expectedDirectory: expectedDirectory,
+            keptElsewhere: keptElsewhere,
+            listedWithoutStoredRow: listedWithoutStoredRow,
             isCancelled: isCancelled,
             noteDeferredChange: noteDeferredChange
         ) else {
@@ -82,6 +88,7 @@ extension Enumerator {
     /// flag changes that need a complete listing.
     ///
     /// - Parameter expectedDirectoryOcId: The ID the database must still have at the listed path when saving a page or a complete item listing.
+    /// - Parameter keptElsewhere: Item identifiers of rows the server still lists at their stored location outside this listing, which a listed item of the same `ocId` does not take.
     /// - Parameter persistDeletions: Whether a complete listing soft-deletes missing children. Pass `false` for item enumeration, which leaves deletion to change enumeration.
     /// - Parameter isCancelled: Returns `true` when the read should stop before saving metadata.
     static func handleDepth1ReadFileOrFolder(
@@ -95,6 +102,7 @@ extension Enumerator {
         preserveDeletedTarget: Bool,
         recordVisit: Bool = true,
         listedWithoutStoredRow: Set<String> = [],
+        keptElsewhere: Set<String> = [],
         storedAtListingStart: (time: Date, paths: [String: String])?,
         readStartedAt: Date,
         expectedDirectoryOcId: String?,
@@ -122,6 +130,8 @@ extension Enumerator {
                     dbManager: dbManager,
                     readStartedAt: readStartedAt,
                     expectedDirectory: expectedDirectoryOcId.map { ($0, serverUrl) },
+                    keptElsewhere: keptElsewhere,
+                    listedWithoutStoredRow: listedWithoutStoredRow,
                     isCancelled: isCancelled,
                     noteDeferredChange: { changes.hasDeferredRemoteChanges = true },
                     log: log
@@ -159,8 +169,14 @@ extension Enumerator {
         }
 
         // Both database calls run off the cooperative pool: see `FilesDatabaseManager.perform(_:)`.
-        let directoryOcId = directory.ocId
-        if let existingMetadata = await dbManager.perform({ $0.itemMetadata(ocId: directoryOcId) }) {
+        // A domain which mints its own identifiers has a row for each mount of a folder, and the one at the path read is this folder's.
+        let listedDirectory = directory
+        let existingMetadata = await dbManager.perform { manager in
+            manager.identifierScheme == .uuid
+                ? manager.itemMetadatas(ocIds: [listedDirectory.ocId])?.first { $0.hasSameLocation(as: listedDirectory) }
+                : manager.itemMetadata(ocId: listedDirectory.ocId)
+        }
+        if let existingMetadata {
             directory.downloaded = existingMetadata.downloaded
             directory.keepDownloaded = existingMetadata.keepDownloaded
             directory.visitedDirectory = existingMetadata.visitedDirectory
@@ -191,6 +207,7 @@ extension Enumerator {
                     preserveDeletedTarget: preserveDeletedTarget,
                     recordVisit: recordVisit,
                     listedWithoutStoredRow: listedWithoutStoredRow,
+                    keptElsewhere: keptElsewhere,
                     storedAtListingStart: storedAtListingStart,
                     readStartedAt: readStartedAt,
                     persistDeletions: persistDeletions,
@@ -242,24 +259,24 @@ extension Enumerator {
             return files
         }
 
-        var storedByOcId = Dictionary(
-            dbManager.immediateChildItems(directoryMetadata: directory).map { ($0.ocId, $0) },
+        var storedByItemIdentifier = Dictionary(
+            dbManager.immediateChildItems(directoryMetadata: directory).map { ($0.itemIdentifier, $0) },
             uniquingKeysWith: { first, _ in first }
         )
 
-        if let storedDirectory = dbManager.itemMetadata(ocId: directory.ocId) {
-            storedByOcId[directory.ocId] = storedDirectory
+        if let storedDirectory = dbManager.itemMetadata(NSFileProviderItemIdentifier(directory.itemIdentifier)) {
+            storedByItemIdentifier[directory.itemIdentifier] = storedDirectory
         }
 
         return files.map { converted in
-            guard let stored = storedByOcId[converted.ocId],
+            guard let stored = storedByItemIdentifier[converted.itemIdentifier],
                   !stored.deleted,
                   !stored.isAtHoldingPath
             else {
                 return converted
             }
 
-            let isDirectoryRead = converted.ocId == directory.ocId
+            let isDirectoryRead = converted.itemIdentifier == directory.itemIdentifier
             if !isDirectoryRead,
                stored.hasSameLocation(as: converted),
                stored.hasPendingUpload || stored.uploadRecovery != nil
@@ -312,7 +329,7 @@ extension Enumerator {
     /// Non-paginated reads will update the database with created and updated items. With
     /// `persistDeletions` enabled, they also mark missing items deleted.
     ///
-    /// A listing which finds folders stored at another path reads up to `storedParentChecks` of their stored
+    /// A listing which finds items stored at another path reads up to `storedParentChecks` of their stored
     /// parents at once to tell a move from a second mount; the working-set scan, which bounds its own listings,
     /// reads them one at a time.
     ///
@@ -475,11 +492,17 @@ extension Enumerator {
             return RemoteReadResult(metadatas: [], nextPage: nextPage, entriesListed: pageSettings == nil ? nil : 0)
         }
 
-        func finishTargetRead(_ received: SendableItemMetadata) async -> RemoteReadResult {
+        func finishTargetRead(
+            _ received: SendableItemMetadata,
+            keptElsewhere: Set<String> = [],
+            listedWithoutStoredRow: Set<String> = []
+        ) async -> RemoteReadResult {
             do {
                 let (metadata, changes) = try await dbManager.reconcileItemMetadataFromRemoteRead(
                     received,
                     readStartedAt: readStartedAt,
+                    keptElsewhere: keptElsewhere,
+                    listedWithoutStoredRow: listedWithoutStoredRow,
                     isCancelled: isCancelled
                 )
                 return RemoteReadResult(metadatas: [metadata], changes: changes, nextPage: nextPage)
@@ -493,21 +516,29 @@ extension Enumerator {
             }
         }
 
-        if !isFollowUpPaginatedRequest {
-            guard receivedFile.directory ||
+        let mintsIdentifiers = dbManager.identifierScheme == .uuid
+        let readsFile = !isFollowUpPaginatedRequest && !(
+            receivedFile.directory ||
                 serverUrl == dbManager.account.davFilesUrl ||
                 receivedFile.fullUrlMatches(dbManager.account.davFilesUrl + "/.") ||
                 (receivedFile.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName && receivedFile.serverUrl == dbManager.account.davFilesUrl)
-            else {
-                logger.debug("Read item is a file, converting.", [.url: serverUrl])
-                return await finishTargetRead(receivedFile.toItemMetadata())
-            }
+        )
+
+        if readsFile, !mintsIdentifiers {
+            logger.debug("Read item is a file, converting.", [.url: serverUrl])
+            return await finishTargetRead(receivedFile.toItemMetadata())
         }
 
-        // A listed folder stored at another path was either moved here or is a second mount of the same folder, which shares its identifier (#10106).
+        // A listed item stored at another path was either moved here or is a second mount of the same item (#10106).
+        // A domain identified by `ocId` has one row per item, so it drops a second mount from the listing. A domain
+        // which mints its own identifiers stores a second mount in a row of its own, so the listing must not take the
+        // row of the other mount, and leaves a listed item to the next listing while it cannot tell which it is.
         let listsTarget = depth != .target && !isFollowUpPaginatedRequest
-        guard let mounts = await secondMountedDirectories(
-            among: listsTarget ? Array(files.dropFirst()) : files,
+        guard let mounts = await secondMounts(
+            among: listsTarget && !mintsIdentifiers ? Array(files.dropFirst()) : files,
+            listedFolder: mintsIdentifiers && depth != .target
+                ? (forms: Set(account.davResponseForms(of: serverUrl).map(\.precomposedStringWithCanonicalMapping)), isComplete: pageSettings == nil)
+                : nil,
             account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
@@ -518,14 +549,24 @@ extension Enumerator {
         ) else {
             return RemoteReadResult(error: .cancelled)
         }
-        files.removeAll { mounts.kept[$0.ocId] != nil }
+        let droppedSecondMounts = mintsIdentifiers ? [:] : Dictionary(mounts.kept.map { ($0.ocId, $0) }, uniquingKeysWith: { _, last in last })
+        let keptElsewhere: Set<String> = mintsIdentifiers ? Set(mounts.kept.map(\.itemIdentifier)) : []
+        let isDeferred = { (file: NKFile) in
+            mounts.deferred.contains { $0.ocId == file.ocId && $0.serverUrl == file.serverUrl && $0.fileName == file.fileName }
+        }
 
-        if depth == .target {
-            if let storedMetadata = mounts.kept[receivedFile.ocId] {
+        if !isFollowUpPaginatedRequest, isDeferred(receivedFile) {
+            return RemoteReadResult(error: .staleRemoteRead)
+        }
+
+        files.removeAll { droppedSecondMounts[$0.ocId] != nil || isDeferred($0) }
+
+        if depth == .target || readsFile {
+            if let storedMetadata = droppedSecondMounts[receivedFile.ocId] {
                 return RemoteReadResult(metadatas: [storedMetadata], changes: ChangeSet(), nextPage: nextPage)
             }
 
-            return await finishTargetRead(receivedFile.toItemMetadata())
+            return await finishTargetRead(receivedFile.toItemMetadata(), keptElsewhere: keptElsewhere, listedWithoutStoredRow: mounts.listedWithoutStoredRow)
         } else if depth == .targetAndDirectChildren {
             let depth1Read = await handleDepth1ReadFileOrFolder(
                 serverUrl: serverUrl,
@@ -538,6 +579,7 @@ extension Enumerator {
                 preserveDeletedTarget: fetchingDirectoryContents,
                 recordVisit: recordVisit,
                 listedWithoutStoredRow: mounts.listedWithoutStoredRow,
+                keptElsewhere: keptElsewhere,
                 storedAtListingStart: storedAtListingStart,
                 readStartedAt: readStartedAt,
                 expectedDirectoryOcId: expectedDirectoryOcId,
@@ -545,10 +587,15 @@ extension Enumerator {
                 isCancelled: isCancelled,
                 log: logger.log
             )
+            var changes = depth1Read.changes
+            if !mounts.deferred.isEmpty, depth1Read.readError == nil {
+                changes = changes ?? ChangeSet()
+                changes?.hasDeferredRemoteChanges = true
+            }
 
             return RemoteReadResult(
                 metadatas: depth1Read.metadatas,
-                changes: depth1Read.changes,
+                changes: changes,
                 nextPage: nextPage,
                 error: depth1Read.readError,
                 entriesListed: pageSettings == nil ? nil : enumeratedFiles.count,
@@ -562,6 +609,8 @@ extension Enumerator {
                 listingStart: listingStart,
                 dbManager: dbManager,
                 readStartedAt: readStartedAt,
+                keptElsewhere: keptElsewhere,
+                listedWithoutStoredRow: mounts.listedWithoutStoredRow,
                 isCancelled: isCancelled,
                 log: log
             )
@@ -574,16 +623,28 @@ extension Enumerator {
     }
 
     ///
-    /// The listed folders to keep at their stored path, keyed by identifier, because the server still lists them there.
+    /// The rows of listed items which the server still lists at their stored path.
     ///
-    /// Only a folder stored at the root or below another live parent can be a second mount. A single such folder below a parent
-    /// is read at its stored path, several are checked with one listing of their stored parent, and a folder the server no
-    /// longer has there, or whose check fails, was moved. Up to `width` stored parents are checked at once.
+    /// An item listed without a stored row at its own path but with a live one at another path was either moved here or is mounted
+    /// there as well. Only a row stored at the root or below another live parent can belong to a second mount. A single such row
+    /// below a parent is read at its stored path, several are checked with one listing of their stored parent, and a row the server
+    /// no longer lists there was moved. Up to `width` stored parents are checked at once.
     ///
-    /// - Returns: The folders to keep, and the listed folders which had no live stored row at the check; `nil` when the read was cancelled.
+    /// A domain identified by `ocId` has one row per item, checks the listed folders stored below another parent, and treats a row
+    /// whose check fails as moved. A domain which mints its own identifiers has a row per mount and checks listed files as well, but
+    /// only the rows elsewhere of listed items without a row at their listed location. A check which fails for any reason but the
+    /// absence of the stored location decides nothing there: the rows checked stay where they are, and unless the listing shows
+    /// another row of the item moved, which a listed location can take, its listed locations without a row wait for the next listing.
     ///
-    private static func secondMountedDirectories(
+    /// - Parameter listedFolder: The forms of the path of the folder whose children are listed, and whether the listing holds all of
+    ///   them, or `nil` to check rows stored there like any other. A complete listing already shows that a row stored in that folder
+    ///   and not listed there is gone, and a folder listed in pages is not listed again in full: its rows are read one at a time.
+    /// - Returns: The rows to keep at their stored path, the `ocId`s of listed items which had no live stored row at the check, and the
+    ///   listed items to leave out of this listing; `nil` when the read was cancelled.
+    ///
+    private static func secondMounts(
         among files: [NKFile],
+        listedFolder: (forms: Set<String>, isComplete: Bool)?,
         account: Account,
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager,
@@ -591,37 +652,64 @@ extension Enumerator {
         isCancelled: @Sendable () -> Bool,
         width: Int,
         logger: FileProviderLogger
-    ) async -> (kept: [String: SendableItemMetadata], listedWithoutStoredRow: Set<String>)? {
-        let listedDirectories = files.filter(\.directory)
+    ) async -> (kept: [SendableItemMetadata], listedWithoutStoredRow: Set<String>, deferred: [NKFile])? {
+        let mintsIdentifiers = dbManager.identifierScheme == .uuid
+        let listedItems = mintsIdentifiers ? files : files.filter(\.directory)
 
-        guard !listedDirectories.isEmpty else {
-            return ([:], [])
+        guard !listedItems.isEmpty else {
+            return ([], [], [])
         }
 
-        let (candidates, listedWithoutStoredRow) = await dbManager.perform { manager in
-            let storedByOcId = manager.itemMetadatas(ocIds: listedDirectories.map(\.ocId)) ?? [:]
-            let unstored = Set(listedDirectories.filter { storedByOcId[$0.ocId].map(\.deleted) ?? true }.map(\.ocId))
-
-            let candidates = listedDirectories.compactMap { listed -> SendableItemMetadata? in
-                guard let stored = storedByOcId[listed.ocId],
-                      stored.directory,
-                      !stored.deleted,
-                      !stored.isTrashed,
-                      !stored.isAtHoldingPath,
-                      stored.serverUrl.precomposedStringWithCanonicalMapping != listed.serverUrl.precomposedStringWithCanonicalMapping,
-                      stored.serverUrl == account.davFilesUrl || manager.parentDirectoryMetadataForItem(stored).map({ !$0.deleted }) == true
-                else { return nil }
-                return stored
+        let (candidates, listedWithoutStoredRow, stored) = await dbManager.perform { manager in
+            let stored = manager.itemMetadatas(ocIds: listedItems.map(\.ocId)) ?? []
+            let liveByOcId = Dictionary(grouping: stored.filter { !$0.deleted }, by: \.ocId)
+            let unstored = Set(listedItems.map(\.ocId).filter { liveByOcId[$0] == nil })
+            let canBeSecondMount = { (stored: SendableItemMetadata) in
+                !stored.isTrashed
+                    && !stored.isAtHoldingPath
+                    && (stored.serverUrl == account.davFilesUrl || manager.parentDirectoryMetadataForItem(stored).map { !$0.deleted } == true)
             }
-            return (candidates, unstored)
+
+            guard mintsIdentifiers else {
+                let storedByOcId = Dictionary(stored.map { ($0.ocId, $0) }, uniquingKeysWith: { first, _ in first })
+                let candidates = listedItems.compactMap { listed -> SendableItemMetadata? in
+                    guard let stored = storedByOcId[listed.ocId],
+                          stored.directory,
+                          !stored.deleted,
+                          stored.serverUrl.precomposedStringWithCanonicalMapping != listed.serverUrl.precomposedStringWithCanonicalMapping,
+                          canBeSecondMount(stored)
+                    else { return nil }
+                    return stored
+                }
+                return (candidates, unstored, stored)
+            }
+
+            let listedByOcId = Dictionary(grouping: listedItems, by: \.ocId)
+            let candidates = Dictionary(grouping: stored, by: \.ocId).flatMap { ocId, rows -> [SendableItemMetadata] in
+                let listed = listedByOcId[ocId] ?? []
+                // A row at a listed location, even a deleted one, is that location's, and only a listed location without one can take a live row from elsewhere.
+                guard listed.contains(where: { location in !rows.contains { isListed(location, at: $0) } }) else {
+                    return []
+                }
+                return rows.filter { row in !row.deleted && !listed.contains { isListed($0, at: row) } && canBeSecondMount(row) }
+            }
+            return (candidates, unstored, stored)
         }
 
-        var secondMounts: [String: SendableItemMetadata] = [:]
+        let checks = Dictionary(grouping: candidates, by: \.serverUrl).flatMap { storedParentPath, storedItems -> [(String, [SendableItemMetadata])] in
+            guard let listedFolder, listedFolder.forms.contains(storedParentPath.precomposedStringWithCanonicalMapping) else {
+                return [(storedParentPath, storedItems)]
+            }
+            return listedFolder.isComplete ? [] : storedItems.map { (storedParentPath, [$0]) }
+        }
+        var kept: [SendableItemMetadata] = []
+        var undecided: [SendableItemMetadata] = []
 
-        await withTaskGroup(of: [SendableItemMetadata].self) { group in
-            for (index, (storedParentPath, storedDirectories)) in Dictionary(grouping: candidates, by: \.serverUrl).enumerated() {
-                if index >= max(1, width), let kept = await group.next() {
-                    kept.forEach { secondMounts[$0.ocId] = $0 }
+        await withTaskGroup(of: (kept: [SendableItemMetadata], undecided: [SendableItemMetadata]).self) { group in
+            for (index, (storedParentPath, storedItems)) in checks.enumerated() {
+                if index >= max(1, width), let checked = await group.next() {
+                    kept += checked.kept
+                    undecided += checked.undecided
                 }
 
                 guard !isCancelled() else {
@@ -630,9 +718,10 @@ extension Enumerator {
                 }
 
                 group.addTask {
-                    await foldersStillListed(
-                        among: storedDirectories,
+                    await itemsStillListed(
+                        among: storedItems,
                         storedAt: storedParentPath,
+                        rowPerMount: mintsIdentifiers,
                         account: account,
                         remoteInterface: remoteInterface,
                         taskHandler: taskHandler,
@@ -641,46 +730,85 @@ extension Enumerator {
                 }
             }
 
-            for await kept in group {
-                kept.forEach { secondMounts[$0.ocId] = $0 }
+            for await checked in group {
+                kept += checked.kept
+                undecided += checked.undecided
             }
         }
 
-        return isCancelled() ? nil : (secondMounts, listedWithoutStoredRow)
+        guard !isCancelled() else {
+            return nil
+        }
+
+        let notMoved = Set((kept + undecided).map(\.itemIdentifier))
+        let movedOcIds = Set(candidates.filter { !notMoved.contains($0.itemIdentifier) }.map(\.ocId))
+        kept += undecided.filter { movedOcIds.contains($0.ocId) }
+        let deferredOcIds = Set(undecided.map(\.ocId)).subtracting(movedOcIds)
+        let deferred = listedItems.filter { listed in
+            deferredOcIds.contains(listed.ocId) && !stored.contains { isListed(listed, at: $0) }
+        }
+
+        for listed in deferred {
+            logger.info("Left a listed item to the next listing because another row of it could not be checked.", [.item: listed.ocId, .url: listed.serverUrl])
+        }
+
+        return (kept, listedWithoutStoredRow, deferred)
     }
 
-    /// The folders among `storedDirectories`, all stored below `storedParentPath`, that the server still lists there.
-    private static func foldersStillListed(
-        among storedDirectories: [SendableItemMetadata],
+    ///
+    /// The rows among `storedItems`, all stored below `storedParentPath`, which the server still lists there.
+    ///
+    /// - Parameter rowPerMount: Whether the domain has a row per mount. A row is then kept only where the server lists its item at the stored location, because the same item under another name in that folder can be a mount of its own, and a read which fails for any reason but the absence of what was read leaves every row undecided, so that no row moves on a transient failure.
+    /// - Returns: The rows the server still lists at their stored location, and the rows whose check could not tell.
+    ///
+    private static func itemsStillListed(
+        among storedItems: [SendableItemMetadata],
         storedAt storedParentPath: String,
+        rowPerMount: Bool,
         account: Account,
         remoteInterface: RemoteInterface,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
         logger: FileProviderLogger
-    ) async -> [SendableItemMetadata] {
-        // A single folder is read on its own, so a large stored parent is not downloaded on every listing.
-        let checksSingleFolder = storedDirectories.count == 1
-        let checkedPath = checksSingleFolder ? storedDirectories[0].remotePath() : storedParentPath
-        let (listedAtStoredLocation, error) = await listedIdentifiers(
+    ) async -> (kept: [SendableItemMetadata], undecided: [SendableItemMetadata]) {
+        // A single item is read on its own, so a large stored parent is not downloaded on every listing.
+        let checksSingleItem = storedItems.count == 1
+        let checkedPath = checksSingleItem ? storedItems[0].remotePath() : storedParentPath
+        let (listedAtStoredLocation, error) = await listedItems(
             at: checkedPath,
-            depth: checksSingleFolder ? .target : .targetAndDirectChildren,
+            depth: checksSingleItem ? .target : .targetAndDirectChildren,
             account: account,
             remoteInterface: remoteInterface,
             taskHandler: taskHandler
         )
 
         guard error == .success else {
-            logger.info("Treated folders as moved because their stored location could not be read.", [.url: checkedPath, .error: error])
-            return []
+            // Only a failure which may pass leaves the decision to a later listing; a location the account cannot read any more counts as moved.
+            if rowPerMount, error.isCouldntConnectError || error.errorCode >= 500 {
+                logger.info("Could not tell whether items are still at their stored path because it could not be read.", [.url: checkedPath, .error: error])
+                return ([], storedItems)
+            }
+
+            logger.info("Treated items as moved because their stored location could not be read.", [.url: checkedPath, .error: error])
+            return ([], [])
         }
 
-        let kept = storedDirectories.filter { listedAtStoredLocation.contains($0.ocId) }
+        let listedByOcId = Dictionary(grouping: listedAtStoredLocation, by: \.ocId)
+        let kept = storedItems.filter { stored in
+            listedByOcId[stored.ocId]?.contains { !rowPerMount || isListed($0, at: stored) } == true
+        }
 
         for stored in kept {
-            logger.info("Kept a folder at its stored path because the server still lists it there.", [.item: stored.ocId, .url: storedParentPath])
+            logger.info("Kept an item at its stored path because the server still lists it there.", [.item: stored.itemIdentifier, .url: storedParentPath])
         }
 
-        return kept
+        return (kept, [])
+    }
+
+    /// Whether the server lists `listed` as the item of `stored` at its stored location.
+    private static func isListed(_ listed: NKFile, at stored: SendableItemMetadata) -> Bool {
+        listed.ocId == stored.ocId
+            && listed.serverUrl.precomposedStringWithCanonicalMapping == stored.serverUrl.precomposedStringWithCanonicalMapping
+            && listed.fileName.precomposedStringWithCanonicalMapping == stored.fileName.precomposedStringWithCanonicalMapping
     }
 
     /// Accept exactly one result with a nonempty item ID and a matching account and path.
@@ -721,14 +849,14 @@ extension Enumerator {
         return (target, .success)
     }
 
-    /// The identifiers the server lists at `remotePath` to the given depth, or the error of the read.
-    static func listedIdentifiers(
+    /// The items the server lists at `remotePath` to the given depth, or the error of the read.
+    static func listedItems(
         at remotePath: String,
         depth: EnumerateDepth,
         account: Account,
         remoteInterface: RemoteInterface,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in }
-    ) async -> (ocIds: Set<String>, error: NKError) {
+    ) async -> (items: [NKFile], error: NKError) {
         let (_, files, _, error) = await remoteInterface.enumerate(
             remotePath: remotePath,
             depth: depth,
@@ -740,6 +868,6 @@ extension Enumerator {
             taskHandler: taskHandler
         )
 
-        return (Set(files.map(\.ocId)), error)
+        return (files, error)
     }
 }

@@ -630,7 +630,7 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         // The user's rename of A lands while the scan reads a deeper wave, after /A/P was merged.
         remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             guard remotePath.hasSuffix("/other/sub/later") else { return }
-            _ = Self.dbManager.renameDirectoryAndPropagateToChildren(ocId: folderA.identifier, newServerUrl: rootUrl, newFileName: "A2")
+            _ = Self.dbManager.renameDirectoryAndPropagateToChildren(itemIdentifier: folderA.identifier, newServerUrl: rootUrl, newFileName: "A2")
         }
 
         let observer = try await runWorkingSetChanges(remoteInterface)
@@ -686,7 +686,7 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         // The MOVE response is handled while the scan reads the old folder.
         remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             guard remotePath.hasSuffix("/source") else { return }
-            Self.dbManager.renameItemMetadata(ocId: file.identifier, newServerUrl: targetUrl, newFileName: "f")
+            Self.dbManager.renameItemMetadata(itemIdentifier: file.identifier, newServerUrl: targetUrl, newFileName: "f")
         }
 
         let observer = try await runWorkingSetChanges(remoteInterface)

@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+@preconcurrency import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
 import Testing
@@ -53,8 +54,8 @@ extension DatabaseTestSuites {
 
             let asked = Array(states.keys) + ["never", "unknown"]
 
-            #expect(manager.scannedRemoteStates(ocIds: asked) == states, "Directories never reconciled and unknown identifiers are left out.")
-            #expect(manager.scannedRemoteStates(ocIds: []) == [:])
+            #expect(manager.scannedRemoteStates(itemIdentifiers: asked) == states, "Directories never reconciled and unknown identifiers are left out.")
+            #expect(manager.scannedRemoteStates(itemIdentifiers: []) == [:])
         }
 
         @Test func forgettingWinsOverRecordingInTheSameWrite() throws {
@@ -76,7 +77,7 @@ extension DatabaseTestSuites {
             changed.etag = "changed"
             manager.addItemMetadata(changed)
             _ = manager.persistPaginatedMetadata(target: nil, children: [changed])
-            manager.renameItemMetadata(ocId: "a", newServerUrl: changed.serverUrl, newFileName: "renamed")
+            manager.renameItemMetadata(itemIdentifier: "a", newServerUrl: changed.serverUrl, newFileName: "renamed")
 
             #expect(manager.scannedRemoteStateForTesting(ocId: "a") == "a-state", "The record's upsert does not touch the column.")
         }
@@ -165,14 +166,36 @@ extension DatabaseTestSuites {
             manager.markReported([changed])
             changed.etag = "changed"
             manager.addItemMetadata(changed)
-            manager.deleteItemMetadata(ocId: "reported")
-            manager.deleteItemMetadata(ocId: "changed")
+            manager.deleteItemMetadata(itemIdentifier: "reported")
+            manager.deleteItemMetadata(itemIdentifier: "changed")
 
-            manager.reviveTombstones(ocIds: ["reported", "changed"])
+            manager.reviveTombstones(itemIdentifiers: ["reported", "changed"])
 
             #expect(manager.itemMetadata(ocId: "reported")?.deleted == false)
             #expect(manager.isReportedForTesting(ocId: "reported"), "The system still has the state the tombstone hid.")
             #expect(!manager.isReportedForTesting(ocId: "changed"), "A change before the tombstone is still pending.")
+        }
+
+        @Test func twoMountsOfOneDirectoryKeepTheirStatesAndTombstonesApart() throws {
+            let root = DatabaseTestSuites.account.davFilesUrl
+            for (folder, itemIdentifier) in [("a", "mount-a"), ("b", "mount-b")] {
+                try manager.insertForTesting(makeDirectory(ocId: folder, fileName: folder))
+                var mount = makeDirectory(ocId: "shared", fileName: "shared", serverUrl: root + "/" + folder)
+                mount.itemIdentifier = itemIdentifier
+                try manager.insertForTesting(mount)
+            }
+
+            manager.recordScannedRemoteStates(["mount-a": "a-state", "mount-b": "b-state"], forgetting: [])
+            #expect(manager.scannedRemoteStates(itemIdentifiers: ["mount-a"]) == ["mount-a": "a-state"])
+
+            manager.recordScannedRemoteStates([:], forgetting: ["mount-a"])
+            #expect(manager.scannedRemoteStates() == ["mount-b": "b-state"], "Forgetting one mount leaves the other reconciled.")
+
+            manager.deleteItemMetadata(itemIdentifier: "mount-a")
+            manager.deleteItemMetadata(itemIdentifier: "mount-b")
+            #expect(manager.reviveTombstones(itemIdentifiers: ["mount-a"]))
+            #expect(manager.itemMetadata(NSFileProviderItemIdentifier("mount-a"))?.deleted == false)
+            #expect(manager.itemMetadata(NSFileProviderItemIdentifier("mount-b"))?.deleted == true, "The other mount's tombstone stands.")
         }
 
         @Test func externalStoragesBelowADirectoryAreFound() throws {
@@ -203,7 +226,7 @@ extension DatabaseTestSuites {
             try manager.insertForTesting(DatabaseTestSuites.makeFile(ocId: "d-file", fileName: "d", serverUrl: root))
             #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == false, "A file cannot hold the old directory's children.")
 
-            manager.deleteItemMetadata(ocId: "d-file")
+            manager.deleteItemMetadata(itemIdentifier: "d-file")
             try manager.insertForTesting(makeDirectory(ocId: "d-new", fileName: "d"))
 
             #expect(manager.liveDirectoryOccupies(serverUrl: root, fileName: "d", otherThan: "d-old") == true)
@@ -216,7 +239,7 @@ extension DatabaseTestSuites {
             try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
 
             #expect(manager.scannedRemoteStates() == nil)
-            #expect(manager.scannedRemoteStates(ocIds: ["a"]) == nil)
+            #expect(manager.scannedRemoteStates(itemIdentifiers: ["a"]) == nil)
             #expect(manager.hasMaterialisedItem(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)
             #expect(manager.hasMaterialisedItem(of: DatabaseTestSuites.account) == nil)
             #expect(manager.hasExternalStorage(below: DatabaseTestSuites.account.davFilesUrl + "/a") == nil)

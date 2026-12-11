@@ -124,12 +124,12 @@ extension DatabaseTestSuites {
                 try manager.insertForTesting(row)
             }
 
-            let unstamped = try #require(manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "dir"))
+            let unstamped = try #require(manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "dir"))
             #expect(Set(unstamped.map(\.ocId)) == ["dir", "child", "sub", "grand"])
             #expect(manager.itemMetadata(ocId: "grand")?.syncTime == old, "The default leaves the stamps alone.")
 
             let stamp = Date(timeIntervalSinceReferenceDate: 5000)
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "dir", stampingSyncTime: stamp)
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "dir", stampingSyncTime: stamp)
             for ocId in ["dir", "child", "sub", "grand"] {
                 let row = try #require(manager.itemMetadata(ocId: ocId))
                 #expect(row.deleted)
@@ -148,7 +148,7 @@ extension DatabaseTestSuites {
                 try manager.insertForTesting(row)
             }
 
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "dir", stampingSyncTime: Date(timeIntervalSinceReferenceDate: 5000))
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "dir", stampingSyncTime: Date(timeIntervalSinceReferenceDate: 5000))
 
             #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "The deletion keeps the upload.")
             let pending = try #require(manager.pendingWorkingSetChanges(since: Date(timeIntervalSinceReferenceDate: 2000)))

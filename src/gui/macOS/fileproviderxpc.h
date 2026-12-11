@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
 #include <optional>
 
 #include "accountstate.h"
@@ -35,6 +36,13 @@ public:
 
     [[nodiscard]] bool fileProviderDomainReachable(const QString &fileProviderDomainIdentifier);
     [[nodiscard]] bool processFileIdsChanged(const QString &fileProviderDomainIdentifier, const QList<qint64> &fileIds) const;
+
+    //! Ask the extension of a domain for the item identifier of the server item ocId at remotePath, relative to the account's files root.
+    //! completionHandler runs once on the main queue, with an empty string when the extension knows no such item or did not answer in time.
+    void itemIdentifierForOcId(const QString &fileProviderDomainIdentifier,
+                               const QString &ocId,
+                               const QString &remotePath,
+                               const std::function<void(const QString &itemIdentifier)> &completionHandler) const;
 
 public Q_SLOTS:
     void connectToFileProviderDomains();

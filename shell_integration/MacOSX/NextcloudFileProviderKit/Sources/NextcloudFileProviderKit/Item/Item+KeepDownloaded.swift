@@ -80,7 +80,7 @@ public extension Item {
             do {
                 try await signalKeepDownloaded(
                     keepDownloaded: keepDownloaded,
-                    identifier: NSFileProviderItemIdentifier(child.ocId),
+                    identifier: NSFileProviderItemIdentifier(child.itemIdentifier),
                     isDirectory: child.directory,
                     isDownloaded: child.downloaded,
                     manager: manager
@@ -148,7 +148,7 @@ public extension Item {
         // them down with the path.
         for cousin in outcome.newlyPinnedCousins {
             do {
-                try await signalKeepDownloaded(keepDownloaded: true, identifier: NSFileProviderItemIdentifier(cousin.ocId), isDirectory: cousin.directory, isDownloaded: cousin.downloaded, manager: manager)
+                try await signalKeepDownloaded(keepDownloaded: true, identifier: NSFileProviderItemIdentifier(cousin.itemIdentifier), isDirectory: cousin.directory, isDownloaded: cousin.downloaded, manager: manager)
             } catch {
                 logger.error("Could not signal newly-pinned cousin during unpin-path fragmentation.", [.item: cousin.ocId, .name: cousin.fileName, .error: error])
             }
@@ -160,7 +160,7 @@ public extension Item {
         // downward".
         for ancestor in outcome.unpinnedAncestors.reversed() {
             do {
-                try await signalKeepDownloaded(keepDownloaded: false, identifier: NSFileProviderItemIdentifier(ancestor.ocId), isDirectory: ancestor.directory, isDownloaded: ancestor.downloaded, manager: manager)
+                try await signalKeepDownloaded(keepDownloaded: false, identifier: NSFileProviderItemIdentifier(ancestor.itemIdentifier), isDirectory: ancestor.directory, isDownloaded: ancestor.downloaded, manager: manager)
             } catch {
                 logger.error("Could not signal fragmented ancestor unpin to framework.", [.item: ancestor.ocId, .name: ancestor.fileName, .error: error])
             }
@@ -199,7 +199,7 @@ public extension Item {
     ///
     internal func fragmentPathToRootInDatabase() -> FragmentationOutcome {
         // (ancestor, ocId of the child along the path) bottom-up.
-        var pinnedAncestorsAndPathChildren: [(ancestor: SendableItemMetadata, pathChildOcId: String)] = []
+        var pinnedAncestorsAndPathChildren: [(ancestor: SendableItemMetadata, pathChildItemIdentifier: String)] = []
         var cursor = metadata
 
         while let parent = dbManager.parentDirectoryMetadataForItem(cursor) {
@@ -207,17 +207,17 @@ public extension Item {
                 break
             }
 
-            pinnedAncestorsAndPathChildren.append((ancestor: parent, pathChildOcId: cursor.ocId))
+            pinnedAncestorsAndPathChildren.append((ancestor: parent, pathChildItemIdentifier: cursor.itemIdentifier))
             cursor = parent
         }
 
         var newlyPinnedCousins: [SendableItemMetadata] = []
 
-        for (ancestor, pathChildOcId) in pinnedAncestorsAndPathChildren {
+        for (ancestor, pathChildItemIdentifier) in pinnedAncestorsAndPathChildren {
             // Pin every immediate child of this ancestor except the one along
             // the path. Cousins already flagged are skipped to avoid noisy
             // DB writes (and noisy framework signals downstream).
-            for cousin in dbManager.immediateChildItems(directoryMetadata: ancestor) where cousin.ocId != pathChildOcId && !cousin.keepDownloaded {
+            for cousin in dbManager.immediateChildItems(directoryMetadata: ancestor) where cousin.itemIdentifier != pathChildItemIdentifier && !cousin.keepDownloaded {
                 do {
                     _ = try dbManager.set(keepDownloaded: true, for: cousin)
                     newlyPinnedCousins.append(cousin)

@@ -475,7 +475,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(reported?.filename, original.fileName)
         XCTAssertEqual(remoteItem.data, contents)
         XCTAssertEqual(activeRemote.uploadOperationCount, 1)
-        XCTAssertFalse(dbManager.hasActiveItemModification(ocId: original.ocId))
+        XCTAssertFalse(dbManager.hasActiveItemModification(itemIdentifier: original.ocId))
     }
 
     func testCancellationDuringSuccessfulChunkAssemblyPersistsModifiedItem() async throws {
@@ -1804,7 +1804,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNotNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
 
         // Returning `.excludedFromSync` makes macOS fetch the package, then call deleteItem.
         // Replacing the metadata here models writes made while that fetch/materialization runs.
@@ -1812,7 +1812,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         materializedMetadata.contentType = UTType.bundle.identifier
         materializedMetadata.downloaded = true
         Self.dbManager.addItemMetadata(materializedMetadata)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
 
         let storedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: bundleMetadata.ocId))
         let storedBundle = Item(
@@ -1828,7 +1828,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(deleteError)
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteBundle.identifier })
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: bundleMetadata.ocId)?.deleted, true)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
     }
 
     /// A package on the ignore list is still excluded from sync on modification, but without the bundle warning in the activity view.
@@ -1838,7 +1838,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNotNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
         XCTAssertTrue(proxy.captured.isEmpty)
     }
 
@@ -1850,7 +1850,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNotNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
         XCTAssertEqual(proxy.captured.map(\.fileName), [filename])
         XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
     }
@@ -1862,7 +1862,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertEqual(modifiedItem?.filename, "Talk.pages")
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
         XCTAssertEqual(proxy.captured.count, 1)
         XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
     }
@@ -1880,7 +1880,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertEqual(modifiedItem?.parentItemIdentifier, NSFileProviderItemIdentifier("Documents-id"))
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: bundleMetadata.itemIdentifier))
         XCTAssertEqual(proxy.captured.count, 1)
         XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundle))
     }
@@ -1979,7 +1979,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let ignoredMatcher = IgnoredFilesMatcher(ignoreList: ["*.blend1"], log: FileProviderLogMock())
         let markerRecorder = ExclusionMarkerRecorder()
         remoteInterface.deleteCallHandler = {
-            markerRecorder.recordMarkerPresence(Self.dbManager.isItemExcludedFromSync(ocId: "item"))
+            markerRecorder.recordMarkerPresence(Self.dbManager.isItemExcludedFromSync(itemIdentifier: "item"))
         }
 
         let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
@@ -2017,7 +2017,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.lastDeleteRemotePath, itemMetadata.remotePath())
         XCTAssertTrue(markerRecorder.wasPresent)
         XCTAssertFalse(rootItem.children.contains { $0.identifier == remoteItem.identifier })
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testModifyIntoIgnoredDestinationRemovesExclusionMarkerWhenRemoteDeleteFails() async {
@@ -2058,7 +2058,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteItem.identifier })
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testModifyIntoIgnoredFolderDeletesRemoteFileAfterPersistingExclusionMarker() async {
@@ -2115,7 +2115,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertEqual(error as? NSFileProviderError, NSFileProviderError(.excludedFromSync))
         XCTAssertEqual(modifiedItem?.parentItemIdentifier, .init(ignoredFolder.identifier))
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
         XCTAssertFalse(rootItem.children.contains { $0.identifier == remoteItem.identifier })
         XCTAssertTrue(rootTrashItem.children.contains { $0.identifier == itemMetadata.ocId + trashedItemIdSuffix })
         XCTAssertEqual(proxy.captured.count, 1)
@@ -2201,7 +2201,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertEqual(error as? NSFileProviderError, NSFileProviderError(.excludedFromSync))
         XCTAssertEqual(modifiedItem?.filename, targetMetadata.fileName)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: folderMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: folderMetadata.itemIdentifier))
         XCTAssertFalse(rootItem.children.contains { $0.identifier == remoteFolder.identifier })
         XCTAssertTrue(rootTrashItem.children.contains { $0.identifier == folderMetadata.ocId + trashedItemIdSuffix })
         XCTAssertFalse(FileManager.default.fileExists(atPath: chunksDirectory.path))
@@ -2248,7 +2248,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
         XCTAssertNil(remoteInterface.lastDeleteRemotePath)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteItem.identifier })
     }
 
@@ -2307,7 +2307,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(error as? NSFileProviderError, NSFileProviderError(.excludedFromSync))
         XCTAssertEqual(modifiedItem?.parentItemIdentifier, .init(ignoredFolder.identifier))
         XCTAssertNil(remoteInterface.lastDeleteRemotePath)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
         XCTAssertFalse(rootItem.children.contains { $0.identifier == itemMetadata.ocId })
     }
 
@@ -2354,7 +2354,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(modifiedItem?.filename, "trashItem.blend1")
         XCTAssertNil(remoteInterface.lastDeleteRemotePath)
         XCTAssertTrue(rootTrashItem.children.contains { $0.identifier == remoteTrashItem.identifier })
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
 
         let storedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId))
         let storedItem = Item(
@@ -2369,7 +2369,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(deletionError)
         XCTAssertNil(remoteInterface.lastDeleteRemotePath)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testDestinationWithSimilarFilesRootPrefixIsNotExcluded() async {
@@ -2414,7 +2414,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertNil(modifiedItem)
         XCTAssertNil(remoteInterface.lastDeleteRemotePath)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testMoveFileToTrash() async throws {
@@ -2504,7 +2504,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(error)
         XCTAssertEqual(trashedItem?.metadata.isTrashed, true)
         XCTAssertEqual(remoteInterface.lastDeleteRemotePath, targetMetadata.remotePath())
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testRenameMoveFileToTrash() async throws {
@@ -3364,7 +3364,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         Self.dbManager.addItemMetadata(itemMetadata)
-        XCTAssertTrue(Self.dbManager.markItemAsExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.markItemAsExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
 
         let item = Item(
             metadata: itemMetadata,
@@ -3378,7 +3378,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(deletionError)
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteItem.identifier })
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testModifyIntoIgnoredDestinationKeepsRemoteItemWhenCleanupFails() async {
@@ -3420,7 +3420,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteItem.identifier })
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
     }
 
     func testModifyIntoIgnoredDestinationKeepsExclusionAfterPermanentRemoteDeleteFailure() async throws {
@@ -3467,7 +3467,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertEqual(modifiedItem?.filename, "item.blend1")
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteItem.identifier })
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
         XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .remoteDeletionFailed))
 
         let storedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId))
@@ -3481,7 +3481,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let deletionError = await storedItem.delete(dbManager: Self.dbManager)
         XCTAssertNil(deletionError)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemMetadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: itemMetadata.itemIdentifier))
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteItem.identifier })
     }
 

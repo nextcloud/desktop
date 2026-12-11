@@ -48,6 +48,8 @@ constexpr auto passwordDeletionReplyTimeout = std::chrono::seconds{1};
 constexpr auto passwordDeletionShortTimeout = std::chrono::milliseconds{50};
 constexpr auto latePasswordDeletionReplyDelay = std::chrono::milliseconds{200};
 constexpr auto setupTimeoutUpperBoundMs = 7000;
+// The reply timeout of FileProviderXPC.
+constexpr auto xpcReplyTimeoutMs = 1000;
 NSString *const communicationServiceName = @"com.nextcloud.desktopclient.ClientCommunicationService";
 
 NSArray<NSFileProviderDomain *> *discoveredDomains = nil;
@@ -272,6 +274,11 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 @property (nonatomic, assign) NSTimeInterval passwordDeletionReplyDelay;
 @property (atomic, assign) NSUInteger passwordDeletionRequestCount;
 @property (atomic, assign) BOOL passwordDeletionReplied;
+@property (nonatomic, copy) NSString *itemIdentifierReply;
+@property (nonatomic, assign) BOOL deferItemIdentifierReply;
+@property (nonatomic, copy) void (^pendingItemIdentifierReply)(NSString *);
+@property (nonatomic, copy) NSString *requestedOcId;
+@property (nonatomic, copy) NSString *requestedRemotePath;
 @end
 
 @implementation TestClientCommunicationService
@@ -332,6 +339,19 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 - (void)processFileIdsChanged:(NSArray<NSNumber *> *)fileIds completionHandler:(void (^)(BOOL))completionHandler
 {
     completionHandler(NO);
+}
+
+- (void)itemIdentifierForOcId:(NSString *)ocId remotePath:(NSString *)remotePath completionHandler:(void (^)(NSString *))completionHandler
+{
+    self.requestedOcId = ocId;
+    self.requestedRemotePath = remotePath;
+
+    if (self.deferItemIdentifierReply) {
+        self.pendingItemIdentifierReply = completionHandler;
+        return;
+    }
+
+    completionHandler(self.itemIdentifierReply);
 }
 
 - (void)dealloc
@@ -1652,6 +1672,101 @@ private Q_SLOTS:
 
         QVERIFY(owner.fileProviderDomainReachable(u"registered-domain"_s));
         QCOMPARE(QString::fromNSString(extension.serverUrl), u"https://cloud.example.test"_s);
+    }
+
+    void anItemIdentifierLookupDeliversTheAnswerOnceOnTheMainThread()
+    {
+        installDomainLookupMocks();
+        addTestAccount(u"registered-domain"_s);
+        const auto manager = installRegisteredDomain();
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager);
+        extension.itemIdentifierReply = @"mount-b";
+
+        OCC::Mac::FileProviderXPC owner;
+        owner.connectToFileProviderDomains();
+
+        QStringList answers;
+        auto answeredOnMainThread = true;
+        owner.itemIdentifierForOcId(u"registered-domain"_s, u"shared"_s, u"Talk/2025/shared.png"_s, [&](const QString &itemIdentifier) {
+            answeredOnMainThread = answeredOnMainThread && QThread::currentThread() == qApp->thread();
+            answers.append(itemIdentifier);
+        });
+
+        QVERIFY(answers.isEmpty());
+        QTRY_COMPARE(answers.size(), 1);
+        QCOMPARE(answers.first(), u"mount-b"_s);
+        QVERIFY(answeredOnMainThread);
+        QCOMPARE(QString::fromNSString(extension.requestedOcId), u"shared"_s);
+        QCOMPARE(QString::fromNSString(extension.requestedRemotePath), u"Talk/2025/shared.png"_s);
+
+        QTest::qWait(xpcReplyTimeoutMs * 2);
+        QCOMPARE(answers.size(), 1);
+    }
+
+    void anUnansweredItemIdentifierLookupTimesOutWithoutBlocking()
+    {
+        installDomainLookupMocks();
+        addTestAccount(u"registered-domain"_s);
+        const auto manager = installRegisteredDomain();
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager);
+        extension.deferItemIdentifierReply = YES;
+
+        OCC::Mac::FileProviderXPC owner;
+        owner.connectToFileProviderDomains();
+
+        QStringList answers;
+        QElapsedTimer timer;
+        timer.start();
+        owner.itemIdentifierForOcId(u"registered-domain"_s, u"shared"_s, u"shared.png"_s, [&](const QString &itemIdentifier) {
+            answers.append(itemIdentifier);
+        });
+
+        QVERIFY(timer.elapsed() < xpcReplyTimeoutMs);
+        QVERIFY(answers.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(answers.size(), 1, backgroundThreadTimeoutMs);
+        QVERIFY(answers.first().isEmpty());
+
+        const auto lateReply = extension.pendingItemIdentifierReply;
+        QVERIFY(lateReply != nil);
+        std::thread([lateReply] {
+            lateReply(@"late");
+        }).join();
+        QTest::qWait(xpcReplyTimeoutMs);
+        QCOMPARE(answers.size(), 1);
+    }
+
+    void anItemIdentifierLookupWithoutAnswerDeliversAnEmptyIdentifier_data()
+    {
+        QTest::addColumn<QString>("domainIdentifier");
+        QTest::newRow("unknown item") << u"registered-domain"_s;
+        QTest::newRow("unconnected domain") << u"unconnected-domain"_s;
+    }
+
+    void anItemIdentifierLookupWithoutAnswerDeliversAnEmptyIdentifier()
+    {
+        QFETCH(QString, domainIdentifier);
+        installDomainLookupMocks();
+        addTestAccount(u"registered-domain"_s);
+        const auto manager = installRegisteredDomain();
+        manager.synchronousServiceReply = YES;
+        serveExtension(manager);
+
+        OCC::Mac::FileProviderXPC owner;
+        owner.connectToFileProviderDomains();
+
+        QStringList answers;
+        QElapsedTimer timer;
+        timer.start();
+        owner.itemIdentifierForOcId(domainIdentifier, u"unknown"_s, u"unknown.txt"_s, [&](const QString &itemIdentifier) {
+            answers.append(itemIdentifier);
+        });
+
+        QVERIFY(answers.isEmpty());
+        QTRY_COMPARE(answers.size(), 1);
+        QVERIFY(timer.elapsed() < xpcReplyTimeoutMs);
+        QVERIFY(answers.first().isEmpty());
     }
 
     void concurrentServiceLookupsCanBeCollected()

@@ -12,6 +12,7 @@ struct ItemLogicalAddressRow: Codable, Sendable, FetchableRecord, TableRecord {
             Column("deleted"),
             Column("fileName"),
             Column("isLockFileOfLocalOrigin"),
+            Column("itemIdentifier"),
             Column("normalizedFileName"),
             Column("normalizedServerUrl"),
             Column("ocId"),
@@ -25,6 +26,7 @@ struct ItemLogicalAddressRow: Codable, Sendable, FetchableRecord, TableRecord {
         .timeIntervalSinceReferenceDate
     }
 
+    var itemIdentifier: String
     var ocId: String
     var serverUrl: String
     var fileName: String

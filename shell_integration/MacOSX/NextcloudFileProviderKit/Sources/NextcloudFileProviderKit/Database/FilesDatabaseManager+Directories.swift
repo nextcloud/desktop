@@ -42,7 +42,7 @@ public extension FilesDatabaseManager {
         } ?? []
     }
 
-    /// The remote path of every row stored at `serverUrl` or directly below it, keyed by identifier, or `nil` when the read fails.
+    /// The remote path of every row stored at `serverUrl` or directly below it, keyed by item identifier, or `nil` when the read fails.
     func remotePathsStored(atOrDirectlyBelow serverUrl: String) -> [String: String]? {
         guard let slash = serverUrl.lastIndex(of: "/") else {
             return [:]
@@ -53,7 +53,7 @@ public extension FilesDatabaseManager {
             let rows = try Row.fetchCursor(
                 db,
                 ItemMetadataRecord
-                    .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
+                    .select(ItemMetadataRecord.Columns.itemIdentifier, ItemMetadataRecord.Columns.serverUrl, ItemMetadataRecord.Columns.fileName)
                     .filter(
                         ItemMetadataRecord.hasServerUrl(equalTo: serverUrl, includingDescendants: false)
                             || ItemMetadataRecord.hasLocation(serverUrl: String(serverUrl[..<slash]), fileName: String(serverUrl[serverUrl.index(after: slash)...]))
@@ -74,14 +74,14 @@ public extension FilesDatabaseManager {
     func childItemCount(directoryMetadata: SendableItemMetadata) -> Int {
         let directoryServerUrl = fullServerPathUrl(for: directoryMetadata)
         let account = directoryMetadata.account
-        let ocId = directoryMetadata.ocId
+        let itemIdentifier = directoryMetadata.itemIdentifier
 
         return read("Could not count the items below a directory.", [.url: directoryServerUrl]) { db in
             try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.Columns.account == account
                         && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.ocId != ocId
+                        && ItemMetadataRecord.Columns.itemIdentifier != itemIdentifier
                         && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false)
                 )
                 .fetchCount(db)
@@ -138,7 +138,7 @@ public extension FilesDatabaseManager {
                     ItemMetadataRecord.isEvictableFile
                         && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
                 )
-                .select(ItemMetadataRecord.Columns.ocId, as: String.self)
+                .select(ItemMetadataRecord.Columns.itemIdentifier, as: String.self)
                 .fetchAll(db)
                 .map { NSFileProviderItemIdentifier($0) }
         } ?? []
@@ -147,7 +147,7 @@ public extension FilesDatabaseManager {
     ///
     /// Identifiers of the files below a directory whose status is below `status`, for example everything which is not part of an upload in progress.
     ///
-    func descendantFileOcIds(underRemotePath remotePath: String, account: String, statusBelow status: Status) -> [String] {
+    func descendantFileItemIdentifiers(underRemotePath remotePath: String, account: String, statusBelow status: Status) -> [String] {
         read("Could not fetch the files below a directory.", [.url: remotePath]) { db in
             try ItemMetadataRecord
                 .filter(
@@ -156,7 +156,7 @@ public extension FilesDatabaseManager {
                         && ItemMetadataRecord.Columns.status < status.rawValue
                         && ItemMetadataRecord.hasServerUrl(equalTo: remotePath, includingDescendants: true)
                 )
-                .select(ItemMetadataRecord.Columns.ocId, as: String.self)
+                .select(ItemMetadataRecord.Columns.itemIdentifier, as: String.self)
                 .fetchAll(db)
         } ?? []
     }
@@ -172,18 +172,18 @@ public extension FilesDatabaseManager {
     /// "Remove download" can evict everything materialized in the domain —
     /// symmetric with pinning the whole file provider "Always keep downloaded".
     /// This returns the set to nudge; the framework signaling is the extension's
-    /// job. Non-file ocIds are ignored — only a file's materialization state feeds
+    /// job. Identifiers of directories are ignored — only a file's materialization state feeds
     /// an ancestor's `displayEvict`.
     ///
     /// The trash container is excluded: trashed items are not subject to
     /// on-demand eviction. `parentItemIdentifierFromMetadata` maps the account
     /// root to `.rootContainer`, which terminates the walk cleanly.
     ///
-    func ancestorContainerIdentifiers(ofFileItemsWithOcIds ocIds: Set<String>) -> Set<NSFileProviderItemIdentifier> {
+    func ancestorContainerIdentifiers(ofFileItemIdentifiers itemIdentifiers: Set<String>) -> Set<NSFileProviderItemIdentifier> {
         var ancestors = Set<NSFileProviderItemIdentifier>()
 
-        for ocId in ocIds {
-            guard let start = itemMetadata(ocId: ocId), start.directory == false else { continue }
+        for itemIdentifier in itemIdentifiers {
+            guard let start = itemMetadata(NSFileProviderItemIdentifier(itemIdentifier)), start.directory == false else { continue }
 
             var current: SendableItemMetadata? = start
             while let metadata = current, let parent = parentItemIdentifierFromMetadata(metadata) {
@@ -197,7 +197,7 @@ public extension FilesDatabaseManager {
                 guard inserted else { break }
                 // The root container has no further walkable parent — stop once added.
                 guard parent != .rootContainer else { break }
-                current = directoryMetadata(ocId: parent.rawValue)
+                current = directoryMetadata(itemIdentifier: parent.rawValue)
             }
         }
 
@@ -208,29 +208,29 @@ public extension FilesDatabaseManager {
         self.itemMetadata(account: itemMetadata.account, locatedAtRemoteUrl: itemMetadata.serverUrl)
     }
 
-    func directoryMetadata(ocId: String) -> SendableItemMetadata? {
-        read("Could not look up directory metadata.", [.item: ocId]) { db in
-            try directoryMetadata(ocId: ocId, in: db)?.metadata
+    func directoryMetadata(itemIdentifier: String) -> SendableItemMetadata? {
+        read("Could not look up directory metadata.", [.item: itemIdentifier]) { db in
+            try directoryMetadata(itemIdentifier: itemIdentifier, in: db)?.metadata
         } ?? nil
     }
 
     /// Mark the directory and everything below it deleted.
     ///
     /// - Parameters:
-    ///   - ocId: The directory.
+    ///   - itemIdentifier: The directory.
     ///   - stampingSyncTime: When given, every row marked here gets this `syncTime`, so the working-set derivation finds the deletions by date. The default leaves the stamps alone.
     ///   - expectedDirectory: For deletion inferred from a listing, the row before the network read. Require it to be unchanged and preserve pending descendants.
     ///
     /// - Returns: The rows as they were before, or `nil` when the deletion could not be applied.
     ///
     func deleteDirectoryAndSubdirectoriesMetadata(
-        ocId: String,
+        itemIdentifier: String,
         stampingSyncTime: Date? = nil,
         preservingPendingUploadsFor expectedDirectory: SendableItemMetadata? = nil
     ) -> [SendableItemMetadata]? {
-        write("Failure to delete directory metadata in recursive delete.", [.item: ocId]) { db in
-            guard var directoryMetadata = try directoryMetadata(ocId: ocId, in: db) else {
-                logger.error("Could not find directory metadata for ocId. Not proceeding with deletion.", [.item: ocId])
+        write("Failure to delete directory metadata in recursive delete.", [.item: itemIdentifier]) { db in
+            guard var directoryMetadata = try directoryMetadata(itemIdentifier: itemIdentifier, in: db) else {
+                logger.error("Could not find directory metadata for the item identifier. Not proceeding with deletion.", [.item: itemIdentifier])
                 return nil
             }
 
@@ -349,10 +349,10 @@ public extension FilesDatabaseManager {
     }
 
     func renameDirectoryAndPropagateToChildren(
-        ocId: String, newServerUrl: String, newFileName: String
+        itemIdentifier: String, newServerUrl: String, newFileName: String
     ) -> [SendableItemMetadata]? {
-        write("Could not rename directory metadata.", [.item: ocId, .url: newServerUrl]) { db in
-            try renameDirectoryAndPropagateToChildren(ocId: ocId, newServerUrl: newServerUrl, newFileName: newFileName, in: db)
+        write("Could not rename directory metadata.", [.item: itemIdentifier, .url: newServerUrl]) { db in
+            try renameDirectoryAndPropagateToChildren(itemIdentifier: itemIdentifier, newServerUrl: newServerUrl, newFileName: newFileName, in: db)
         } ?? nil
     }
 }
@@ -375,10 +375,15 @@ extension FilesDatabaseManager {
         in db: Database
     ) throws {
         guard ocId != NSFileProviderItemIdentifier.rootContainer.rawValue else { return }
-        guard let directory = try directoryMetadata(ocId: ocId, in: db),
-              !directory.deleted || readStartedAt.map({ directory.syncTime <= $0 }) == true,
-              directory.account == account.ncKitAccount,
-              directory.hasSameRemotePath(as: path)
+        // Several rows may share the directory's ocId when it is mounted more than once; the one at the path is the one listed.
+        let candidates = try ItemMetadataRecord
+            .filter(ItemMetadataRecord.Columns.ocId == ocId && ItemMetadataRecord.Columns.directory == true)
+            .fetchRecords(db, logger: logger)
+        guard candidates.contains(where: { directory in
+            (!directory.deleted || readStartedAt.map { directory.syncTime <= $0 } == true)
+                && directory.account == account.ncKitAccount
+                && directory.hasSameRemotePath(as: path)
+        })
         else { throw NKError.staleRemoteRead }
     }
 
@@ -419,24 +424,24 @@ extension FilesDatabaseManager {
         }
     }
 
-    func directoryMetadata(ocId: String, in db: Database) throws -> ItemMetadataRecord? {
+    func directoryMetadata(itemIdentifier: String, in db: Database) throws -> ItemMetadataRecord? {
         try ItemMetadataRecord
-            .filter(key: ocId)
+            .filter(key: itemIdentifier)
             .filter(ItemMetadataRecord.Columns.directory == true)
             .fetchRecord(db, logger: logger)
     }
 
     /// Whether a live directory other than the deleted directory took its location, so what is below that location belongs to that directory. A file cannot hold anything, so one at the location leaves what is below to the deleted directory.
     func isRecreated(_ deletedDirectory: any ItemMetadata, in db: Database) throws -> Bool {
-        try liveItemOccupies(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName, otherThan: deletedDirectory.ocId, directoriesOnly: true, in: db)
+        try liveItemOccupies(serverUrl: deletedDirectory.serverUrl, fileName: deletedDirectory.fileName, otherThan: deletedDirectory.itemIdentifier, directoriesOnly: true, in: db)
     }
 
     /// Whether a live item with another identifier occupies the logical address, only a directory counting when `directoriesOnly`.
-    func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String, directoriesOnly: Bool, in db: Database) throws -> Bool {
+    func liveItemOccupies(serverUrl: String, fileName: String, otherThan itemIdentifier: String, directoriesOnly: Bool, in db: Database) throws -> Bool {
         var occupants = ItemMetadataRecord.filter(
             ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
                 && ItemMetadataRecord.Columns.deleted == false
-                && ItemMetadataRecord.Columns.ocId != ocId
+                && ItemMetadataRecord.Columns.itemIdentifier != itemIdentifier
         )
 
         if directoriesOnly {
@@ -463,9 +468,9 @@ extension FilesDatabaseManager {
             return []
         }
 
-        try parkDirectories(at: incoming.serverUrl, fileName: incoming.fileName, otherThan: incoming.ocId, in: db)
+        try parkDirectories(at: incoming.serverUrl, fileName: incoming.fileName, otherThan: incoming.itemIdentifier, in: db)
 
-        guard let stored = try directoryMetadata(ocId: incoming.ocId, in: db), !stored.hasSameLocation(as: incoming) else {
+        guard let stored = try directoryMetadata(itemIdentifier: incoming.itemIdentifier, in: db), !stored.hasSameLocation(as: incoming) else {
             return []
         }
 
@@ -477,16 +482,16 @@ extension FilesDatabaseManager {
                 ItemMetadataRecord.hasLocation(serverUrl: stored.serverUrl, fileName: stored.fileName)
                     && ItemMetadataRecord.Columns.directory == true
                     && ItemMetadataRecord.Columns.deleted == false
-                    && ItemMetadataRecord.Columns.ocId != stored.ocId
+                    && ItemMetadataRecord.Columns.itemIdentifier != stored.itemIdentifier
             )
             .fetchCount(db) > 0
 
         guard !movesAlone else {
-            try renameItemMetadata(ocId: incoming.ocId, newServerUrl: incoming.serverUrl, newFileName: incoming.fileName, in: db)
+            try renameItemMetadata(itemIdentifier: incoming.itemIdentifier, newServerUrl: incoming.serverUrl, newFileName: incoming.fileName, in: db)
             return []
         }
 
-        return try renameDirectoryAndPropagateToChildren(ocId: incoming.ocId, newServerUrl: incoming.serverUrl, newFileName: incoming.fileName, includingDeleted: countsAsLive, in: db) ?? []
+        return try renameDirectoryAndPropagateToChildren(itemIdentifier: incoming.itemIdentifier, newServerUrl: incoming.serverUrl, newFileName: incoming.fileName, includingDeleted: countsAsLive, in: db) ?? []
     }
 
     ///
@@ -496,8 +501,8 @@ extension FilesDatabaseManager {
     /// with only its own contents. Nothing is parked when the directory `ocId` is already stored at the location, because
     /// the descendants of the two directories cannot then be told apart.
     ///
-    func parkDirectories(at serverUrl: String, fileName: String, otherThan ocId: String, in db: Database) throws {
-        guard try ItemMetadataRecord.filter(key: ocId).filter(ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)).fetchCount(db) == 0 else {
+    func parkDirectories(at serverUrl: String, fileName: String, otherThan itemIdentifier: String, in db: Database) throws {
+        guard try ItemMetadataRecord.filter(key: itemIdentifier).filter(ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)).fetchCount(db) == 0 else {
             return
         }
 
@@ -505,16 +510,16 @@ extension FilesDatabaseManager {
             .filter(
                 ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
                     && ItemMetadataRecord.Columns.directory == true
-                    && ItemMetadataRecord.Columns.ocId != ocId
+                    && ItemMetadataRecord.Columns.itemIdentifier != itemIdentifier
             )
             .fetchRecords(db, logger: logger)
 
         for occupant in occupants {
             let separator = occupant.deleted ? Self.holdingNameSeparator + Self.holdingNameSeparator : Self.holdingNameSeparator
-            _ = try renameDirectoryAndPropagateToChildren(ocId: occupant.ocId, newServerUrl: occupant.serverUrl, newFileName: occupant.fileName + separator + occupant.ocId, in: db)
+            _ = try renameDirectoryAndPropagateToChildren(itemIdentifier: occupant.itemIdentifier, newServerUrl: occupant.serverUrl, newFileName: occupant.fileName + separator + occupant.ocId, in: db)
 
             try ItemMetadataRecord
-                .filter(key: occupant.ocId)
+                .filter(key: occupant.itemIdentifier)
                 .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true), ItemMetadataRecord.Columns.syncTime.set(to: Date().timeIntervalSinceReferenceDate))
 
             logger.info("Parked a directory whose location another directory takes.", [.item: occupant.ocId, .name: occupant.fileName, .url: occupant.serverUrl])
@@ -522,10 +527,10 @@ extension FilesDatabaseManager {
     }
 
     func renameDirectoryAndPropagateToChildren(
-        ocId: String, newServerUrl: String, newFileName: String, includingDeleted: Bool = true, in db: Database
+        itemIdentifier: String, newServerUrl: String, newFileName: String, includingDeleted: Bool = true, in db: Database
     ) throws -> [SendableItemMetadata]? {
-        guard let directoryMetadata = try directoryMetadata(ocId: ocId, in: db) else {
-            logger.error("Could not find a directory with ocID \(ocId), cannot proceed with recursive renaming.", [.item: ocId])
+        guard let directoryMetadata = try directoryMetadata(itemIdentifier: itemIdentifier, in: db) else {
+            logger.error("Could not find a directory with this item identifier, cannot proceed with recursive renaming.", [.item: itemIdentifier])
             return nil
         }
 
@@ -546,8 +551,8 @@ extension FilesDatabaseManager {
             !child.deleted && !pathsLeftBehind.contains { child.serverUrl == $0 || child.serverUrl.hasPrefix($0 + "/") }
         }
 
-        try renameItemMetadata(ocId: ocId, newServerUrl: newServerUrl, newFileName: newFileName, in: db)
-        logger.debug("Renamed root renaming directory from \"\(oldDirectoryServerUrl)\" to \"\(newDirectoryServerUrl)\".", [.item: ocId])
+        try renameItemMetadata(itemIdentifier: itemIdentifier, newServerUrl: newServerUrl, newFileName: newFileName, in: db)
+        logger.debug("Renamed root renaming directory from \"\(oldDirectoryServerUrl)\" to \"\(newDirectoryServerUrl)\".", [.item: itemIdentifier])
 
         var movedChildren: [SendableItemMetadata] = []
         movedChildren.reserveCapacity(childItemResults.count)

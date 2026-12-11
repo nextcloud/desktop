@@ -480,7 +480,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         var metadata = remoteBundle.toNKFile().toItemMetadata()
         metadata.contentType = UTType.bundle.identifier
         Self.dbManager.addItemMetadata(metadata)
-        XCTAssertTrue(Self.dbManager.markItemAsExcludedFromSync(ocId: metadata.ocId))
+        XCTAssertTrue(Self.dbManager.markItemAsExcludedFromSync(itemIdentifier: metadata.itemIdentifier))
 
         let item = Item(
             metadata: metadata,
@@ -495,7 +495,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(error)
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteBundle.identifier })
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: metadata.ocId)?.deleted, true)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: metadata.ocId))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(itemIdentifier: metadata.itemIdentifier))
 
         let read = await Enumerator.readServerUrl(rootItem.remotePath, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())
         XCTAssertNil(read.error)

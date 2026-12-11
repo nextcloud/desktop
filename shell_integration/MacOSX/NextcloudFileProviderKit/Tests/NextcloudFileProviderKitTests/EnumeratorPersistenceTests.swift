@@ -186,7 +186,7 @@ struct EnumeratorPersistenceTests {
         persisted.session = status == Status.uploading.rawValue ? UUID().uuidString : nil
         manager.addItemMetadata(persisted)
         if mutation == .excludedDelete {
-            try #require(manager.markItemAsExcludedFromSync(ocId: persisted.ocId))
+            try #require(manager.markItemAsExcludedFromSync(itemIdentifier: persisted.itemIdentifier))
         }
 
         let reopened = try reopenDatabase()
@@ -244,8 +244,8 @@ struct EnumeratorPersistenceTests {
         }
 
         do {
-            try #require(reopened.beginItemModification(ocId: pending.ocId))
-            defer { reopened.endItemModification(ocId: pending.ocId) }
+            try #require(reopened.beginItemModification(itemIdentifier: pending.ocId))
+            defer { reopened.endItemModification(itemIdentifier: pending.ocId) }
             let read = await readFolder()
             #expect(read.error == nil)
             #expect(reopened.itemMetadata(ocId: pending.ocId) == pending)
@@ -343,7 +343,7 @@ struct EnumeratorPersistenceTests {
         #expect((error as? CocoaError)?.code == .fileWriteUnknown)
         #expect(remote.lastDeleteRemotePath == nil)
         #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
-        #expect(try !manager.excludedFromSyncMarkerExists(ocId: pending.ocId))
+        #expect(try !manager.excludedFromSyncMarkerExists(itemIdentifier: pending.itemIdentifier))
         #expect(remote.item(remotePath: path, account: account.ncKitAccount)?.identifier == "replacement")
     }
 
@@ -353,11 +353,11 @@ struct EnumeratorPersistenceTests {
         let parent = NSFileProviderItemIdentifier(folder.identifier)
         let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
         if mutation == .excludedDelete {
-            try #require(manager.markItemAsExcludedFromSync(ocId: current.ocId))
+            try #require(manager.markItemAsExcludedFromSync(itemIdentifier: current.itemIdentifier))
         }
 
-        try #require(manager.beginItemModification(ocId: current.ocId))
-        defer { manager.endItemModification(ocId: current.ocId) }
+        try #require(manager.beginItemModification(itemIdentifier: current.ocId))
+        defer { manager.endItemModification(itemIdentifier: current.ocId) }
         if mutation == .rename {
             let (moved, error) = await item.move(
                 newFileName: "renamed.txt",
@@ -1001,7 +1001,7 @@ struct EnumeratorPersistenceTests {
 
     @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
     func workingSetAndTargetReadsKeepPendingUpload(status: Int) async throws {
-        manager.setMaterializationStates([(ocId: folder.identifier, downloaded: nil, visitedDirectory: false)])
+        manager.setMaterializationStates([(itemIdentifier: folder.identifier, downloaded: nil, visitedDirectory: false)])
         var pending = try #require(manager.itemMetadata(ocId: file.identifier))
         pending.status = status
         pending.uploaded = false
@@ -2013,7 +2013,7 @@ struct EnumeratorPersistenceTests {
 
         if outcome == .abandonedAfterServerMove {
             let started = try manager.beginContentUpload(
-                ocId: copy.ocId,
+                itemIdentifier: copy.ocId,
                 destinationURL: copy.remotePath(),
                 baseVersion: Data(copy.etag.utf8)
             )
@@ -2022,7 +2022,7 @@ struct EnumeratorPersistenceTests {
             #expect(active.uploadRecovery?.isConflictCopyStaging == true)
             let session = try #require(active.session)
             _ = try manager.markConflictCopyDestinationStarted(
-                ocId: active.ocId,
+                itemIdentifier: active.ocId,
                 stagingSession: session,
                 destinationURL: active.remotePath()
             )
@@ -2156,7 +2156,7 @@ struct EnumeratorPersistenceTests {
         let copy = makePendingConflictCopy()
 
         let attempt = try manager.beginContentUpload(
-            ocId: copy.ocId,
+            itemIdentifier: copy.ocId,
             destinationURL: copy.remotePath(),
             baseVersion: Data(copy.etag.utf8)
         )

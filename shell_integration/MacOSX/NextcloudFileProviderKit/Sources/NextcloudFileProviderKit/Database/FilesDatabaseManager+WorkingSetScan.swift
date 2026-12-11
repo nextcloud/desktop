@@ -18,16 +18,16 @@ extension FilesDatabaseManager {
         "\(metadata.etag)|\(metadata.permissions)"
     }
 
-    /// The remembered states of the given directories, keyed by identifier and leaving out the ones never reconciled, or `nil` when the read fails.
-    func scannedRemoteStates(ocIds: [String]) -> [String: String]? {
+    /// The remembered states of the given directories, keyed by item identifier and leaving out the ones never reconciled, or `nil` when the read fails.
+    func scannedRemoteStates(itemIdentifiers: [String]) -> [String: String]? {
         read("Could not read which of the directories the working-set scan reconciled.") { db in
             var states: [String: String] = [:]
-            for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
+            for chunk in itemIdentifiers.chunked(into: Self.inClauseChunkSize) {
                 let rows = try Row.fetchCursor(
                     db,
                     ItemMetadataRecord
-                        .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.scannedRemoteStateColumn)
-                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.scannedRemoteStateColumn != nil)
+                        .select(ItemMetadataRecord.Columns.itemIdentifier, ItemMetadataRecord.scannedRemoteStateColumn)
+                        .filter(chunk.contains(ItemMetadataRecord.Columns.itemIdentifier) && ItemMetadataRecord.scannedRemoteStateColumn != nil)
                 )
                 while let row = try rows.next() {
                     states[row[0]] = row[1]
@@ -37,13 +37,13 @@ extension FilesDatabaseManager {
         }
     }
 
-    /// The remembered states of every directory the scan reconciled, keyed by identifier, or `nil` when the read fails.
+    /// The remembered states of every directory the scan reconciled, keyed by item identifier, or `nil` when the read fails.
     func scannedRemoteStates() -> [String: String]? {
         read("Could not read which directories the working-set scan reconciled.") { db in
             var states: [String: String] = [:]
             let rows = try Row.fetchCursor(
                 db,
-                sql: "SELECT ocId, scannedRemoteState FROM itemMetadata WHERE directory = 1 AND scannedRemoteState IS NOT NULL"
+                sql: "SELECT itemIdentifier, scannedRemoteState FROM itemMetadata WHERE directory = 1 AND scannedRemoteState IS NOT NULL"
             )
 
             while let row = try rows.next() {
@@ -59,21 +59,21 @@ extension FilesDatabaseManager {
     ///
     /// A lost write costs one extra pass over those directories, never state, so the write is relaxed.
     ///
-    func recordScannedRemoteStates(_ states: [String: String], forgetting forgottenOcIds: Set<String>) {
-        guard !states.isEmpty || !forgottenOcIds.isEmpty else {
+    func recordScannedRemoteStates(_ states: [String: String], forgetting forgottenItemIdentifiers: Set<String>) {
+        guard !states.isEmpty || !forgottenItemIdentifiers.isEmpty else {
             return
         }
 
         write("Could not record which directories the working-set scan reconciled.", durability: .relaxed) { db in
-            for chunk in Array(forgottenOcIds).chunked(into: Self.inClauseChunkSize) {
+            for chunk in Array(forgottenItemIdentifiers).chunked(into: Self.inClauseChunkSize) {
                 try ItemMetadataRecord
-                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                    .filter(keys: chunk)
                     .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: nil))
             }
 
-            let statement = try db.cachedStatement(sql: "UPDATE itemMetadata SET scannedRemoteState = ? WHERE ocId = ?")
-            for (ocId, state) in states where !forgottenOcIds.contains(ocId) {
-                try statement.execute(arguments: [state, ocId])
+            let statement = try db.cachedStatement(sql: "UPDATE itemMetadata SET scannedRemoteState = ? WHERE itemIdentifier = ?")
+            for (itemIdentifier, state) in states where !forgottenItemIdentifiers.contains(itemIdentifier) {
+                try statement.execute(arguments: [state, itemIdentifier])
             }
         }
     }
@@ -118,7 +118,7 @@ extension FilesDatabaseManager {
             }
 
             try ItemMetadataRecord
-                .filter(key: directory.ocId)
+                .filter(key: directory.itemIdentifier)
                 .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: state))
             return true
         } ?? false
@@ -131,20 +131,22 @@ extension FilesDatabaseManager {
     ///
     /// - Returns: Whether the write succeeded.
     ///
-    func reviveTombstones(ocIds: [String]) -> Bool {
-        guard !ocIds.isEmpty else {
+    func reviveTombstones(itemIdentifiers: [String]) -> Bool {
+        guard !itemIdentifiers.isEmpty else {
             return true
         }
 
         return write("Could not revive the tombstones of a pass which stopped early.", durability: .relaxed) { db in
-            for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
+            for chunk in itemIdentifiers.chunked(into: Self.inClauseChunkSize) {
                 try ItemMetadataRecord
-                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.Columns.deleted == true)
+                    .filter(keys: chunk)
+                    .filter(ItemMetadataRecord.Columns.deleted == true)
                     .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: false))
 
                 // The tombstone and the revive are the only revisions since the row was reported.
                 try ItemMetadataRecord
-                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn - 2)
+                    .filter(keys: chunk)
+                    .filter(ItemMetadataRecord.reportedRevisionColumn == ItemMetadataRecord.revisionColumn - 2)
                     .updateAll(db, ItemMetadataRecord.reportedRevisionColumn.set(to: ItemMetadataRecord.revisionColumn))
             }
             return true
@@ -196,14 +198,14 @@ extension FilesDatabaseManager {
     }
 
     /// Whether a live directory with another identifier occupies the logical address, as after a delete and re-create under the same name, or `nil` when the read fails.
-    func liveDirectoryOccupies(serverUrl: String, fileName: String, otherThan ocId: String) -> Bool? {
-        liveItemOccupies(serverUrl: serverUrl, fileName: fileName, otherThan: ocId, directoriesOnly: true)
+    func liveDirectoryOccupies(serverUrl: String, fileName: String, otherThan itemIdentifier: String) -> Bool? {
+        liveItemOccupies(serverUrl: serverUrl, fileName: fileName, otherThan: itemIdentifier, directoriesOnly: true)
     }
 
     /// Whether a live item with another identifier occupies the logical address, a file as well as a directory unless `directoriesOnly`, or `nil` when the read fails.
-    func liveItemOccupies(serverUrl: String, fileName: String, otherThan ocId: String, directoriesOnly: Bool = false) -> Bool? {
+    func liveItemOccupies(serverUrl: String, fileName: String, otherThan itemIdentifier: String, directoriesOnly: Bool = false) -> Bool? {
         read("Could not look up the occupant of a logical address.", [.url: serverUrl, .name: fileName]) { db in
-            try liveItemOccupies(serverUrl: serverUrl, fileName: fileName, otherThan: ocId, directoriesOnly: directoriesOnly, in: db)
+            try liveItemOccupies(serverUrl: serverUrl, fileName: fileName, otherThan: itemIdentifier, directoriesOnly: directoriesOnly, in: db)
         }
     }
 }

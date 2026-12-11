@@ -76,7 +76,7 @@ extension DatabaseTestSuites {
             _ = manager.setStatusForItemMetadata(row, status: .uploading)
             try expectRaised("A status write.")
 
-            manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
+            manager.renameItemMetadata(itemIdentifier: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
             try expectRaised("A rename.")
 
             let lock = NKLock(owner: "alice", ownerEditor: "text", ownerType: .app, ownerDisplayName: "Alice", time: Date(), timeOut: nil, token: "token")
@@ -86,7 +86,7 @@ extension DatabaseTestSuites {
             _ = try manager.set(keepDownloaded: true, for: row)
             try expectRaised("A pin.")
 
-            manager.deleteItemMetadata(ocId: "row")
+            manager.deleteItemMetadata(itemIdentifier: "row")
             try expectRaised("A partial update of one column.")
 
             try manager.markReported([#require(manager.itemMetadata(ocId: "row"))])
@@ -105,10 +105,10 @@ extension DatabaseTestSuites {
             manager.addItemMetadata(changed)
             #expect(manager.revisionsForTesting(ocId: "row")?.reported == mark, "The full-row upsert leaves the column alone.")
 
-            manager.renameItemMetadata(ocId: "row", newServerUrl: changed.serverUrl, newFileName: "renamed.txt")
+            manager.renameItemMetadata(itemIdentifier: "row", newServerUrl: changed.serverUrl, newFileName: "renamed.txt")
             #expect(manager.revisionsForTesting(ocId: "row")?.reported == mark)
 
-            manager.deleteItemMetadata(ocId: "row")
+            manager.deleteItemMetadata(itemIdentifier: "row")
             #expect(manager.revisionsForTesting(ocId: "row")?.reported == mark)
         }
 
@@ -121,7 +121,7 @@ extension DatabaseTestSuites {
             manager.addItemMetadata(row)
             manager.markReported([row])
 
-            manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
+            manager.renameItemMetadata(itemIdentifier: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
 
             #expect(manager.pendingWorkingSetChanges(since: anchor)?.updated.map(\.ocId) == ["row"])
 
@@ -319,7 +319,7 @@ extension DatabaseTestSuites {
             v1.downloaded = true
             manager.addItemMetadata(v1)
             manager.markReported([v1])
-            manager.setMaterializationStates([(ocId: "file", downloaded: false, visitedDirectory: false)])
+            manager.setMaterializationStates([(itemIdentifier: "file", downloaded: false, visitedDirectory: false)])
             let queued = try #require(manager.pendingWorkingSetChanges(since: anchorDate))
             #expect(queued.updated.map(\.etag) == ["v1"])
 
@@ -336,7 +336,7 @@ extension DatabaseTestSuites {
             v2.etag = "v2"
             manager.addItemMetadata(v2)
             manager.markReported([v2])
-            manager.setMaterializationStates([(ocId: "file", downloaded: true, visitedDirectory: nil)])
+            manager.setMaterializationStates([(itemIdentifier: "file", downloaded: true, visitedDirectory: nil)])
             let markLeftByThePage = try #require(manager.revisionsForTesting(ocId: "file")?.reported)
 
             let observer = MockChangeObserver(enumerator: enumerator)
@@ -444,7 +444,7 @@ extension DatabaseTestSuites {
             manager.addItemMetadata(row)
             manager.markReported([row])
 
-            manager.deleteItemMetadata(ocId: "row")
+            manager.deleteItemMetadata(itemIdentifier: "row")
 
             let changes = try #require(manager.pendingWorkingSetChanges(since: anchor))
             #expect(changes.updated.isEmpty)

@@ -52,6 +52,15 @@
 - (void)processFileIdsChanged:(NSArray<NSNumber *> *)fileIds
              completionHandler:(void(^)(BOOL processed))completionHandler;
 
+/**
+ * @brief Look up the item identifier the system knows for a server item.
+ *
+ * remotePath is relative to the files root of the account.
+ * An item mounted at several paths has an item identifier for each, so the one at remotePath wins over another one of the same ocId.
+ * itemIdentifier is nil when the extension has no live item with this ocId.
+ */
+- (void)itemIdentifierForOcId:(NSString *)ocId remotePath:(NSString *)remotePath completionHandler:(void (^)(NSString *itemIdentifier))completionHandler;
+
 @end
 
 #endif /* ClientCommunicationProtocol_h */
