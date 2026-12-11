@@ -49,9 +49,16 @@ final class Broker: NSObject, NSXPCListenerDelegate, FinderSyncBrokerProtocol, @
     /// Connections that have asked for an endpoint and therefore expect to be pushed changes.
     private var pushTargets: Set<ObjectIdentifier> = []
 
-    init(log: Logger, brokerVersion: String) {
+    /// Connections that asked for the app to be relaunched if they drop without disarming first.
+    private var relaunchOnLoss: Set<ObjectIdentifier> = []
+
+    /// Nil when the app bundle could not be located, which disables relaunching.
+    private let relauncher: AppRelauncher?
+
+    init(log: Logger, brokerVersion: String, relauncher: AppRelauncher?) {
         self.log = log
         self.brokerVersion = brokerVersion
+        self.relauncher = relauncher
         super.init()
     }
 
@@ -112,6 +119,7 @@ final class Broker: NSObject, NSXPCListenerDelegate, FinderSyncBrokerProtocol, @
         lock.unlock()
 
         log.info("App published endpoint, generation \(generation, privacy: .public); pushing to \(targets.count, privacy: .public) extension(s)")
+        relauncher?.appConnected()
         reply(generation)
 
         push(endpoint: endpoint, generation: generation, to: targets)
@@ -153,6 +161,32 @@ final class Broker: NSObject, NSXPCListenerDelegate, FinderSyncBrokerProtocol, @
         reply()
     }
 
+    func setRelaunchAfterUnexpectedExit(_ enabled: Bool, reply: @escaping () -> Void) {
+        guard let connection = NSXPCConnection.current() else {
+            log.error("setRelaunchAfterUnexpectedExit called with no current connection; ignoring")
+            reply()
+            return
+        }
+
+        let id = ObjectIdentifier(connection)
+
+        lock.lock()
+        if enabled {
+            relaunchOnLoss.insert(id)
+        } else {
+            relaunchOnLoss.remove(id)
+        }
+        lock.unlock()
+
+        if enabled {
+            log.info("App asked to be relaunched if it terminates without quitting")
+        } else {
+            log.info("App is quitting deliberately; it will not be relaunched")
+        }
+
+        reply()
+    }
+
     // MARK: - Private
 
     /// Drop a connection, and with it the endpoint if that connection was the app's.
@@ -166,6 +200,7 @@ final class Broker: NSObject, NSXPCListenerDelegate, FinderSyncBrokerProtocol, @
 
         let wasKnown = connections.removeValue(forKey: id) != nil
         pushTargets.remove(id)
+        let wasArmed = relaunchOnLoss.remove(id) != nil
 
         var targets: [NSXPCConnection] = []
         var generation: UInt64 = 0
@@ -187,6 +222,11 @@ final class Broker: NSObject, NSXPCListenerDelegate, FinderSyncBrokerProtocol, @
         if wasApp {
             log.info("App connection \(reason, privacy: .public); cleared endpoint, generation \(generation, privacy: .public); \(remaining, privacy: .public) connection(s) left")
             push(endpoint: nil, generation: generation, to: targets)
+
+            if wasArmed {
+                log.notice("App connection \(reason, privacy: .public) without a deliberate quit; scheduling a relaunch")
+                relauncher?.appTerminatedUnexpectedly()
+            }
         } else {
             log.info("Connection \(reason, privacy: .public); \(remaining, privacy: .public) connection(s) left")
         }

@@ -97,6 +97,23 @@ NS_ASSUME_NONNULL_BEGIN
  */
 - (void)pingWithReply:(void(^)(void))reply;
 
+/**
+ * @brief Ask the broker to relaunch the app if this connection ends without a deliberate quit.
+ *
+ * macOS terminates background apps without asking them, for example when CacheDelete purges
+ * their container caches under disk pressure (exit reason 0xBADDD15C). Nothing relaunches the
+ * app afterwards. The broker is a separate launchd job that is not part of that termination and
+ * sees the app's connection drop, so it can bring the app back.
+ *
+ * The app arms this once it has confirmed the broker runs its own version, and disarms it while
+ * quitting deliberately, so a quit the user asked for is never undone. The setting belongs to the
+ * calling connection and ends with it.
+ *
+ * @param enabled Whether to relaunch the app when this connection is interrupted.
+ * @param reply Invoked once the broker has recorded the setting.
+ */
+- (void)setRelaunchAfterUnexpectedExit:(BOOL)enabled reply:(void(^)(void))reply;
+
 @end
 
 NS_ASSUME_NONNULL_END
