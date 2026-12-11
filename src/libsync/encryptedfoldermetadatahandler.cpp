@@ -280,6 +280,12 @@ void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult r
     unlockJob->start();
 }
 
+void EncryptedFolderMetadataHandler::repairMetadata(const QList<FolderMetadata::DatabaseEncryptedFile> &childItems,
+                                                    OwncloudPropagator *propagator)
+{
+    _folderMetadata->repair(childItems, propagator);
+}
+
 void EncryptedFolderMetadataHandler::startUploadMetadata()
 {
     qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Metadata created, sending to the server.";
