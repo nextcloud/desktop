@@ -5,29 +5,77 @@
 
 #include "nativetitlebar_mac.h"
 
-#include <QColor>
+#include <QApplication>
+#include <QDialog>
+#include <QEvent>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QWindow>
 
 #import <AppKit/AppKit.h>
 
 static_assert(__has_feature(objc_arc), "nativetitlebar_mac requires ARC.");
 
-namespace OCC {
+using namespace Qt::StringLiterals;
 
-void styleNativeTitleBar(QWindow *window, bool hideTitleText)
+namespace OCC::Mac
 {
-    auto backgroundColor = QColor();
-    if (auto *const quickWindow = qobject_cast<QQuickWindow *>(window)) {
-        backgroundColor = quickWindow->color();
-    }
 
-    styleNativeTitleBar(window, hideTitleText, backgroundColor);
+NativeTitleBar::NativeTitleBar(QApplication *application)
+    : QObject(application)
+{
+    if (application->platformName() == "cocoa"_L1) {
+        application->installEventFilter(this);
+    }
 }
 
-void styleNativeTitleBar(QWindow *window, bool hideTitleText, const QColor &backgroundColor)
+bool NativeTitleBar::eventFilter(QObject *watched, QEvent *event)
 {
-    if (!window) {
+    switch (event->type()) {
+    case QEvent::Show:
+    case QEvent::PaletteChange:
+    case QEvent::ApplicationPaletteChange:
+    case QEvent::StyleChange:
+    case QEvent::ThemeChange:
+        break;
+    default:
+        return false;
+    }
+
+    // Let Qt finish showing the window or applying the new appearance before styling its native handle.
+    if (auto *window = qobject_cast<QQuickWindow *>(watched); window && window->isTopLevel() && window->isVisible()
+        && (window->type() == Qt::Window || window->type() == Qt::Dialog || window->type() == Qt::Sheet)
+        && !window->flags().testFlag(Qt::FramelessWindowHint)) {
+        connect(window, &QQuickWindow::colorChanged, this, &NativeTitleBar::quickWindowAppearanceChanged, Qt::UniqueConnection);
+        connect(window, &QWindow::windowTitleChanged, this, &NativeTitleBar::quickWindowAppearanceChanged, Qt::UniqueConnection);
+        QTimer::singleShot(0, window, [window] {
+            styleQuickWindow(window);
+        });
+    } else if (auto *dialog = qobject_cast<QDialog *>(watched); dialog && dialog->isWindow() && dialog->isVisible()) {
+        QTimer::singleShot(0, dialog, [dialog] {
+            if (dialog->isVisible()) {
+                styleWindow(dialog->windowHandle(), false, dialog->palette().color(QPalette::Window));
+            }
+        });
+    }
+    return false;
+}
+
+void NativeTitleBar::quickWindowAppearanceChanged()
+{
+    styleQuickWindow(qobject_cast<QQuickWindow *>(sender()));
+}
+
+void NativeTitleBar::styleQuickWindow(QQuickWindow *window)
+{
+    if (window && window->isVisible()) {
+        styleWindow(window, window->title().isEmpty(), window->color());
+    }
+}
+
+void NativeTitleBar::styleWindow(QWindow *window, bool hideTitleText, const QColor &backgroundColor)
+{
+    if (!window || !window->handle()) {
         return;
     }
 
@@ -38,13 +86,10 @@ void styleNativeTitleBar(QWindow *window, bool hideTitleText, const QColor &back
 
     auto *const view = (__bridge NSView *)reinterpret_cast<void *>(viewId);
     NSWindow *const nsWindow = view.window;
-    if (!nsWindow) {
+    if (!(nsWindow.styleMask & NSWindowStyleMaskTitled)) {
         return;
     }
 
-    // Keep the native (draggable) title bar, but let it blend into the window: transparent
-    // background and no separator hairline. The content stays below the title bar (no full-size
-    // content view), so macOS keeps handling window dragging itself.
     nsWindow.titlebarAppearsTransparent = YES;
     nsWindow.titleVisibility = hideTitleText ? NSWindowTitleHidden : NSWindowTitleVisible;
     nsWindow.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
