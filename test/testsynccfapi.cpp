@@ -442,6 +442,15 @@ private Q_SLOTS:
         QCOMPARE(completeSpy.findItem("new")->_instruction, CSYNC_INSTRUCTION_NEW);
     }
 
+    void testCancellationPreservesOutstandingRanges()
+    {
+        using CfApiWrapper::canCancelWholeHydration;
+        QVERIFY(!canCancelWholeHydration(0, 8192, 0, 8192));
+        QVERIFY(!canCancelWholeHydration(42, 8192, 0, 4096));
+        QVERIFY(!canCancelWholeHydration(42, 8192, 4096, 4096));
+        QVERIFY(canCancelWholeHydration(42, 8192, 0, 8192));
+    }
+
     void testOnlineOnlyVirtualDirectoryRename()
     {
         FakeFolder fakeFolder{FileInfo{}};
