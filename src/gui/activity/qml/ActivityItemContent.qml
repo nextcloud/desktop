@@ -31,6 +31,15 @@ RowLayout {
 
     signal dismissButtonClicked()
 
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: {
+            if (fileDetailsButton.visible) {
+                fileDetailsButton.menu.popup()
+            }
+        }
+    }
+
     spacing: Style.standardSpacing
 
     Item {
@@ -183,6 +192,8 @@ RowLayout {
 
                     onFileDetailsRequested: path => Systray.presentShareViewInTray(path)
                     onFileActionsRequested: path => Systray.presentFileActionsViewInSystray(path)
+                    onOpenLocalFileRequested: path => Qt.openUrlExternally("file://" + path)
+                    onShowInFileManagerRequested: path => Systray.showInFileManager(path)
                 }
 
                 Button {

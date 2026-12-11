@@ -31,6 +31,16 @@ Item {
             signalName: "fileActionsRequested"
         }
 
+        SignalSpy {
+            id: openLocalFileRequestedSpy
+            signalName: "openLocalFileRequested"
+        }
+
+        SignalSpy {
+            id: showInFileManagerRequestedSpy
+            signalName: "showInFileManagerRequested"
+        }
+
         Component {
             id: buttonComponent
 
@@ -51,13 +61,15 @@ Item {
 
             fileDetailsRequestedSpy.target = button;
             fileActionsRequestedSpy.target = button;
+            openLocalFileRequestedSpy.target = button;
+            showInFileManagerRequestedSpy.target = button;
         }
 
         function test_contentFitsWithoutScrolling()
         {
             button.menu.popup();
             tryCompare(button.menu, "opened", true);
-            compare(button.menu.count, 2);
+            compare(button.menu.count, 4);
             const lastItem = button.menu.itemAt(button.menu.count - 1);
             verify(lastItem);
             verify(button.menu.availableHeight >= lastItem.y + lastItem.height);
@@ -98,6 +110,30 @@ Item {
 
             compare(fileActionsRequestedSpy.count, 1);
             compare(fileActionsRequestedSpy.signalArguments[0][0], "/sync/folder/file.txt");
+        }
+
+        function test_openLocalFileItemEmitsCapturedPath()
+        {
+            openMenu();
+
+            const openLocalFileItem = button.menu.itemAt(2);
+            verify(openLocalFileItem);
+            mouseClick(openLocalFileItem);
+
+            compare(openLocalFileRequestedSpy.count, 1);
+            compare(openLocalFileRequestedSpy.signalArguments[0][0], "/sync/folder/file.txt");
+        }
+
+        function test_showInFileManagerItemEmitsCapturedPath()
+        {
+            openMenu();
+
+            const showInFileManagerItem = button.menu.itemAt(3);
+            verify(showInFileManagerItem);
+            mouseClick(showInFileManagerItem);
+
+            compare(showInFileManagerRequestedSpy.count, 1);
+            compare(showInFileManagerRequestedSpy.signalArguments[0][0], "/sync/folder/file.txt");
         }
     }
 }

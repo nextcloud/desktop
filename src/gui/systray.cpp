@@ -16,6 +16,7 @@
 #include "config.h"
 #include "configfile.h"
 #include "guiutility.h"
+#include "openfilemanager.h"
 #include "theme.h"
 #include "tray/svgimageprovider.h"
 #include "tray/trayimageprovider.h"
@@ -1068,6 +1069,12 @@ void Systray::presentFileActionsViewInSystray(const QString &localPath)
 {
     qCDebug(lcSystray) << "Opening file actions view in tray for " << localPath;
     createFileActionsDialog(localPath);
+}
+
+void Systray::showInFileManager(const QString &localPath)
+{
+    qCDebug(lcSystray) << "Showing in file manager " << localPath;
+    OCC::showInFileManager(localPath);
 }
 
 void Systray::slotUnpauseAllFolders()
