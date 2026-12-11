@@ -374,7 +374,7 @@ void BulkPropagatorJob::slotStartUpload(SyncFileItemPtr item,
         }
     }
     if (prevModtime > 0 && prevModtime != item->_modtime) {
-        propagator()->_anotherSyncNeeded = true;
+        propagator()->markLocalFileChanged(*item);
         _pendingChecksumFiles.remove(item->_file);
 
         qCDebug(lcBulkPropagatorJob) << "trigger another sync after checking modified time of item" << item->_file
@@ -393,7 +393,7 @@ void BulkPropagatorJob::slotStartUpload(SyncFileItemPtr item,
     // That usually indicates a file that is still being changed
     // or not yet fully copied to the destination.
     if (fileIsStillChanging(*item)) {
-        propagator()->_anotherSyncNeeded = true;
+        propagator()->markLocalFileChanged(*item);
         _pendingChecksumFiles.remove(item->_file);
         slotOnErrorStartFolderUnlock(item, SyncFileItem::SoftError, tr("Local file changed during sync."), ErrorCategory::GenericError);
         checkPropagationIsDone();
@@ -727,15 +727,9 @@ bool BulkPropagatorJob::checkFileChanged(SyncFileItemPtr item,
                                          const bool finished,
                                          const QString &fullFilePath)
 {
-    if (!FileSystem::verifyFileUnchanged(fullFilePath, item->_size, item->_modtime)) {
-        propagator()->_anotherSyncNeeded = true;
-
-        if (!finished) {
-            abortWithError(item, SyncFileItem::SoftError, tr("Local file changed during sync."));
-            // FIXME:  the legacy code was retrying for a few seconds.
-            //         and also checking that after the last chunk, and removed the file in case of INSTRUCTION_NEW
-            return false;
-        }
+    if (propagator()->localFileChangedDuringUpload(*item, fullFilePath, finished)) {
+        abortWithError(item, SyncFileItem::SoftError, tr("Local file changed during sync."));
+        return false;
     }
 
     return true;
