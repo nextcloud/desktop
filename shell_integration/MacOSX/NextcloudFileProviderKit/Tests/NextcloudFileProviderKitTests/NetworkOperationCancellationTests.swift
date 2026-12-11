@@ -28,6 +28,24 @@ struct NetworkOperationCancellationTests {
     }
 
     @Test
+    func completedWorkerCancelsNetworkBeforeClearingProgressHandlers() async throws {
+        let progress = Progress()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let url = try #require(URL(string: "https://example.invalid/resource"))
+        let (networkTask, completion) = observedNetworkTask(in: session, url: url)
+
+        await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { cancellation in
+            cancellation.register(task: networkTask)
+            // Model a worker that sees cancellation before Progress delivers its asynchronous callback.
+            progress.cancellationHandler = nil
+            progress.cancel()
+        }
+
+        #expect(try await nextTestValue(from: completion) == NSURLErrorCancelled)
+    }
+
+    @Test
     func parentCancellationReachesOperationTask() async throws {
         let progress = Progress()
         let (started, continuation) = AsyncStream<Void>.makeStream()
