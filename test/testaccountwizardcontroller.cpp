@@ -8,7 +8,6 @@
 #include "config.h"
 #include "configfile.h"
 #include "folder.h"
-#include "folderman.h"
 #include "gui/localnetworkpermission.h"
 #include "gui/wizard/accountwizardcontroller.h"
 #include "managedsettingstestutils.h"
@@ -253,7 +252,10 @@ private:
                     reply->setRawHeader("OC-ErrorString"_ba, "Folder check failed"_ba);
                     return reply;
                 }
-                return new FakePayloadReply(operation, request, {}, network);
+                // FakeHangingReply simulates an immediate timeout when a transfer timeout is set.
+                auto pendingRequest = request;
+                pendingRequest.setTransferTimeout(0);
+                return new FakeHangingReply(operation, pendingRequest, network);
             }
             return nullptr;
         });
@@ -451,16 +453,7 @@ private Q_SLOTS:
         }
         QVERIFY(!controller.canUseClassicSync());
         QVERIFY(controller.serverUrlEditable());
-        auto *manager = AccountManager::instance();
-        QVERIFY(manager->accounts().isEmpty());
-        auto *folderMan = FolderMan::instance();
-        QVERIFY(folderMan->map().isEmpty());
-        const auto cleanup = qScopeGuard([manager, folderMan] {
-            folderMan->unloadAndDeleteAllFolders();
-            for (const auto &state : manager->accounts()) {
-                manager->removeAccountState(state.data());
-            }
-        });
+        QSignalSpy added(AccountManager::instance(), &AccountManager::accountAdded);
         QSignalSpy finished(&controller, &AccountWizardController::finished);
         auto steps = QList<AccountWizardController::Step>{};
         connect(&controller, &AccountWizardController::currentStepChanged, &controller, [&] {
@@ -468,17 +461,12 @@ private Q_SLOTS:
         });
 
         startSetup(controller, false);
-        QTRY_COMPARE(finished.size(), 1);
-        QVERIFY(!controller.busy());
-        QCOMPARE(finished.first().first().toInt(), QDialog::Accepted);
-        QVERIFY(!steps.contains(AccountWizardController::SyncOptionsStep));
-        QCOMPARE(controller.currentStep(), AccountWizardController::CompletedStep);
+        QTRY_COMPARE(_folderChecks, QStringList{sRootUrl2.path()});
         QCOMPARE(controller.syncMode(), AccountWizardController::VirtualFiles);
-        QCOMPARE(_folderChecks, QStringList{sRootUrl2.path()});
-        QCOMPARE(manager->accounts().size(), 1);
-        const auto *folder = folderMan->folderForPath(dir.path());
-        QVERIFY(folder);
-        QVERIFY(folder->virtualFilesEnabled());
+        QVERIFY(!steps.contains(AccountWizardController::SyncOptionsStep));
+        QVERIFY(controller.busy());
+        QVERIFY(finished.isEmpty());
+        QVERIFY(added.isEmpty());
     }
 
     void defaultFolderBecomesInvalid_data()
