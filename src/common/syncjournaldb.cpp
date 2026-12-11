@@ -584,7 +584,8 @@ bool SyncJournalDb::checkConnect()
         return sqlFail(QStringLiteral("Create table e2EeLockedFolders"), createQuery);
     }
 
-    bool forceRemoteDiscovery = false;
+    auto forceRemoteDiscovery = false;
+    auto correctEncryptionStatus = false;
 
     SqlQuery versionQuery("SELECT major, minor, patch FROM version;", _db);
     if (!versionQuery.next().hasData) {
@@ -598,11 +599,10 @@ bool SyncJournalDb::checkConnect()
         if (!createQuery.exec()) {
             return sqlFail(QStringLiteral("Update version"), createQuery);
         }
-
     } else {
-        int major = versionQuery.intValue(0);
-        int minor = versionQuery.intValue(1);
-        int patch = versionQuery.intValue(2);
+        const auto major = versionQuery.intValue(0);
+        const auto minor = versionQuery.intValue(1);
+        const auto patch = versionQuery.intValue(2);
 
         if (major == 1 && minor == 8 && (patch == 0 || patch == 1)) {
             qCInfo(lcDb) << "possibleUpgradeFromMirall_1_8_0_or_1 detected!";
@@ -633,10 +633,7 @@ bool SyncJournalDb::checkConnect()
             }
 
             if (major < MAJOR_VERSION_3 || (major == MAJOR_VERSION_3 && minor <= MINOR_VERSION_16)) {
-                const auto fixEncryptionResult = ensureCorrectEncryptionStatus();
-                if (!fixEncryptionResult) {
-                    qCWarning(lcDb) << "Failed to update the encryption status";
-                }
+                correctEncryptionStatus = true;
             }
         }
     }
@@ -661,6 +658,14 @@ bool SyncJournalDb::checkConnect()
     if (forceRemoteDiscovery) {
         forceRemoteDiscoveryNextSyncLocked();
     }
+
+    if (correctEncryptionStatus) {
+        const auto fixEncryptionResult = ensureCorrectEncryptionStatus();
+        if (!fixEncryptionResult) {
+            qCWarning(lcDb) << "Failed to update the encryption status";
+        }
+    }
+
     const auto deleteDownloadInfo = _queryManager.get(PreparedSqlQueryManager::DeleteDownloadInfoQuery, QByteArrayLiteral("DELETE FROM downloadinfo WHERE path=?1"), _db);
     if (!deleteDownloadInfo) {
         qCWarning(lcDb) << "database error:" << deleteDownloadInfo->error();
