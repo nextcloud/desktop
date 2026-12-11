@@ -8,7 +8,6 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
-#include <QSet>
 #include <QStringList>
 #include <QTimer>
 
@@ -64,24 +63,18 @@ private:
     quint64 beginAccountSessionRequest(const QString &domainIdentifier);
     void restoreAccountSession(const QString &domainIdentifier);
     void sendAccountWithdrawal(QString domainIdentifier);
-    void stopBeforeConfiguring(QString domainIdentifier);
-    void configureAccountSession(QString domainIdentifier, QString stopIdentifier = {});
-
-    struct AccountRestart {
-        QString stopIdentifier;
-        QStringList binding;
-    };
+    void finishAccountWithdrawal(const QString &domainIdentifier, bool acknowledged);
 
     struct AccountWithdrawal {
         bool forgetPassword = false;
+        bool offlineReported = false;
         std::function<void()> onOffline;
     };
 
     QHash<QString, quint64> _accountSessionRequests;
-    QHash<QString, QStringList> _activeAccountBindings;
-    QHash<QString, AccountRestart> _accountRestarts;
+    // An empty binding means configuration has been sent but has yet to succeed.
+    QHash<QString, QStringList> _configuredAccountBindings;
     QHash<QString, AccountWithdrawal> _accountWithdrawals;
-    QSet<QString> _accountSetupRetries;
     quint64 _nextAccountSessionRequest = 0;
 
     //! keys are File Provider domain identifiers

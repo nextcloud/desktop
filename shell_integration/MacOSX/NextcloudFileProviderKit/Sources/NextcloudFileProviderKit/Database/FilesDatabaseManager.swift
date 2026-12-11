@@ -129,7 +129,7 @@ public final class FilesDatabaseManager: Sendable {
     ///     - fileProviderDomainIdentifier: The domain whose data this database holds; also names the file.
     ///     - log: The log to write to.
     ///     - defaults: Where the domain's settings, including the last seen store version, are kept.
-    ///     - allowDAVRebind: A Finder retry can reopen the current DAV binding. Changing it requires the old session to acknowledge the stop.
+    ///     - allowDAVRebind: Desktop configuration can change the DAV binding. A Finder retry can reopen only the current binding.
     ///
     /// - Throws: ``OpenError`` when no usable database can be opened. The caller must not set the domain up with a substitute, because nothing written to one would survive, and the next attempt may well succeed.
     ///

@@ -11,16 +11,20 @@ import os
 import Testing
 
 @Suite(
+    .serialized,
     .enabled(
         if: LoginKeychainFixture.isUsable() || LoginKeychainFixture.isRequired,
         "The default keychain is not usable. Set NEXTCLOUD_REQUIRE_LOGIN_KEYCHAIN_TESTS=1 to fail instead of skipping."
     )
 )
 struct AccountSetupCredentialTests {
+    private static let callbackTimeout: Duration = .seconds(15)
+    private static let heldValidationTimeout: Duration = .seconds(45)
+
     enum ReplacementOutcome: CaseIterable {
         case accepted
         case unauthorized
-        case databaseUnavailable
+        case databaseDirectoryUnavailable
     }
 
     private struct HeldValidationResponse: @unchecked Sendable {
@@ -29,7 +33,7 @@ struct AccountSetupCredentialTests {
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: ReplacementOutcome.allCases)
-    func validatesReplacementBeforeUsingItForFinderRequests(outcome: ReplacementOutcome) async throws {
+    func replacingPasswordKeepsTheExistingSession(outcome: ReplacementOutcome) async throws {
         try #require(LoginKeychainFixture.isUsable())
         let id = UUID().uuidString.lowercased()
         let host = id + ".invalid"
@@ -37,15 +41,16 @@ struct AccountSetupCredentialTests {
         let account = Account(user: id, id: "server-user", serverUrl: "https://" + host, password: "working-password")
         let replacementPassword = "replacement-password"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let databaseDirectory = directory.appendingPathComponent("database", isDirectory: true)
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: true)
         defer {
             try? FileManager.default.removeItem(at: directory)
             LoginKeychainFixture.removeAll(service: id)
             UserDefaults.standard.removeObject(forKey: id)
             MockHTTPURLProtocol.removeHandlers(forHost: host)
         }
-        let setupDirectory = outcome == .databaseUnavailable ? directory.appendingPathComponent("not-a-directory") : directory
-        if outcome == .databaseUnavailable {
+        let setupDirectory = outcome == .databaseDirectoryUnavailable ? directory.appendingPathComponent("not-a-directory") : databaseDirectory
+        if outcome == .databaseDirectoryUnavailable {
             try Data().write(to: setupDirectory)
         }
 
@@ -55,6 +60,7 @@ struct AccountSetupCredentialTests {
             domain: domain,
             ncKit: remote,
             databaseDirectory: setupDirectory,
+            accountValidationTimeout: Self.heldValidationTimeout,
             makeDAVValidationSession: { remote, account, _ in
                 let key = UUID().uuidString
                 Self.installSession(in: remote, account: account, key: key)
@@ -64,12 +70,19 @@ struct AccountSetupCredentialTests {
         defer { provider.invalidate() }
         let database = try FilesDatabaseManager(
             account: account,
-            databaseDirectory: directory,
+            databaseDirectory: databaseDirectory,
             fileProviderDomainIdentifier: domain.identifier,
             log: FileProviderLogMock()
         )
-        provider.syncSession = AccountSyncSession(account: account, dbManager: database)
+        let session = AccountSyncSession(account: account, dbManager: database)
+        provider.syncSession = session
         try #require(provider.keychain.savePassword(account.password, for: account.username))
+        let setupGeneration = provider.setupGeneration
+        let oldTransport = try #require(remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.sessionData)
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let runningOperation = session.begin(cancellation: { cancelled.withLock { $0 = true } })
+        let operation = try #require(runningOperation)
+        defer { operation.finish() }
 
         let response = Data("""
         <d:multistatus xmlns:d="DAV:">
@@ -109,49 +122,66 @@ struct AccountSetupCredentialTests {
         )
 
         let (setupResults, finishSetup) = AsyncStream<NSError?>.makeStream()
-        provider.setupDomainAccount(
-            user: account.username,
+        provider.configureAccount(
+            withUser: account.username,
             userId: account.id,
-            serverUrl: account.serverUrl,
-            password: replacementPassword
+            serverUrl: account.serverUrl + "/",
+            password: replacementPassword,
+            userAgent: "FileProvider-test"
         ) { error in
-            finishSetup.yield(error)
+            finishSetup.yield(error as NSError?)
             finishSetup.finish()
         }
 
         do {
-            let probe = try #require(try await nextTestValue(from: validationProbes))
+            let probe = try #require(
+                try? await nextTestValue(from: validationProbes, timeout: Self.callbackTimeout),
+                "The mock server did not receive the DAV validation request."
+            )
             defer { probe.respond() }
             let encodedCredentials = Data((account.username + ":" + replacementPassword).utf8).base64EncodedString()
             #expect(probe.request.value(forHTTPHeaderField: "Authorization") == "Basic " + encodedCredentials)
-            let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
-            #expect(livePassword == account.password)
+            #expect(provider.currentSession() === session)
             #expect(provider.keychain.getPassword(for: account.username) == account.password)
 
             let (finderResults, finishFinderRequest) = AsyncStream<(identifier: NSFileProviderItemIdentifier?, error: Error?)>.makeStream()
-            _ = provider.item(for: .rootContainer, request: NSFileProviderRequest()) { item, error in
+            let progress = provider.item(for: .rootContainer, request: NSFileProviderRequest()) { item, error in
                 finishFinderRequest.yield((item?.itemIdentifier, error))
                 finishFinderRequest.finish()
             }
-            let finderResult = try #require(try await nextTestValue(from: finderResults))
+            defer {
+                if !progress.isFinished {
+                    progress.cancel()
+                }
+            }
+            let finderResult = try #require(
+                try? await nextTestValue(from: finderResults, timeout: Self.callbackTimeout),
+                "The Finder item request did not complete while DAV validation was pending."
+            )
             #expect(finderResult.identifier == .rootContainer)
             #expect(finderResult.error == nil)
-            let finderRequests = finderAuthorizations.withLock { $0 }
             let workingCredentials = Data((account.username + ":" + account.password).utf8).base64EncodedString()
-            #expect(finderRequests == ["Basic " + workingCredentials])
+            let authorizations = finderAuthorizations.withLock { $0 }
+            #expect(authorizations == ["Basic " + workingCredentials])
         }
 
-        let setupError = try #require(try await nextTestValue(from: setupResults))
-        let expectedError: NSError? = switch outcome {
-            case .accepted: nil
-            case .unauthorized: NSError(.invalidCredentials)
-            case .databaseUnavailable: NSError(.databaseUnavailable)
-        }
+        let setupError = try #require(
+            try? await nextTestValue(from: setupResults, timeout: Self.callbackTimeout),
+            "Account setup did not complete after the validation response."
+        )
+        let expectedError = outcome == .unauthorized ? NSError(.invalidCredentials) : nil
+        let expectedPassword = outcome == .unauthorized ? account.password : replacementPassword
         #expect(setupError == expectedError)
-        let expectedPassword = outcome == .accepted ? replacementPassword : account.password
-        let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
-        #expect(livePassword == expectedPassword)
+        #expect(provider.currentSession() === session)
+        #expect(provider.setupGeneration == setupGeneration)
+        #expect(session.isOpen)
+        let receivedCancellation = cancelled.withLock { $0 }
+        #expect(!receivedCancellation)
+        #expect(session.account.password == expectedPassword)
         #expect(provider.keychain.getPassword(for: account.username) == expectedPassword)
+        let transport = try #require(remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount))
+        #expect(transport.password == expectedPassword)
+        #expect(transport.sessionData === oldTransport)
     }
 
     private static func installSession(in remote: NextcloudKit, account: Account, key: String) {

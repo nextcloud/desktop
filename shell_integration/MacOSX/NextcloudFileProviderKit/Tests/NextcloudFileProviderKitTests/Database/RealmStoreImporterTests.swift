@@ -177,6 +177,58 @@ struct RealmStoreImporterTests {
         #expect(try manager.storedDAVPathsForTesting(ocId: lock.ocId)?.path == "files:/Docs/")
     }
 
+    @Test(arguments: [true, false])
+    func importedFileWithAnOlderParentPathNeedsAMatchingLegacyDirectory(sameLogin: Bool) throws {
+        let fixture = Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let previous = Self.account
+        let current = Account(
+            user: sameLogin ? previous.username : "another-login",
+            id: "new-id",
+            serverUrl: "https://new.example.com/cloud",
+            password: "password"
+        )
+        var directory = DatabaseTestSuites.makeFile(ocId: "docs", fileName: "Docs", account: previous)
+        directory.directory = true
+        var edit = DatabaseTestSuites.makeFile(
+            ocId: "edit",
+            fileName: "revision.txt",
+            serverUrl: directory.remotePath(),
+            account: current
+        )
+        edit.status = Status.uploadError.rawValue
+        edit.uploaded = false
+        edit.downloaded = true
+        edit.keepDownloaded = true
+
+        try autoreleasepool {
+            let realm = try Realm(configuration: RealmStoreImporter.legacyConfiguration(fileURL: fixture.realmURL))
+            defer { realm.invalidate() }
+            try realm.write {
+                realm.add(LegacyRealmItemMetadata(value: directory))
+                realm.add(LegacyRealmItemMetadata(value: edit))
+            }
+        }
+
+        let manager = try fixture.openManager(account: current)
+        let restoredDirectory = try #require(manager.directoryMetadata(ocId: directory.ocId))
+        let restoredEdit = try #require(manager.itemMetadata(ocId: edit.ocId))
+        #expect(restoredDirectory.remotePath() == current.davFilesUrl + "/Docs")
+        #expect(restoredEdit.hasPendingUpload)
+        #expect(restoredEdit.downloaded)
+        #expect(restoredEdit.keepDownloaded)
+        if sameLogin {
+            #expect(restoredEdit.serverUrl == restoredDirectory.remotePath())
+            #expect(try manager.storedDAVPathsForTesting(ocId: edit.ocId)?.serverUrl == "files:/Docs")
+            #expect(manager.parentItemIdentifierFromMetadata(restoredEdit)?.rawValue == directory.ocId)
+            #expect(manager.childItems(directoryMetadata: restoredDirectory).map(\.ocId) == [edit.ocId])
+        } else {
+            #expect(restoredEdit.serverUrl == edit.serverUrl)
+            #expect(try manager.storedDAVPathsForTesting(ocId: edit.ocId)?.serverUrl == edit.serverUrl)
+            #expect(manager.childItems(directoryMetadata: restoredDirectory).isEmpty)
+        }
+    }
+
     @Test func anOlderSchemaIsUpgradedByRealmBeforeTheCopy() throws {
         let fixture = Self.makeFixture()
         let nfdServerUrl = "https://example.com/pre\u{0302}t"

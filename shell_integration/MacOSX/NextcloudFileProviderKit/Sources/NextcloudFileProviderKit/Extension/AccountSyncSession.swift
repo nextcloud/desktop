@@ -5,29 +5,42 @@ import Darwin
 import Foundation
 
 /// Binds File Provider requests to a domain's active account and metadata store.
-/// When the account stops, the session rejects new work, requests cancellation where supported, and waits for admitted operations to finish.
-/// It holds the domain's lease until those operations finish so a replacement session cannot start while the previous one can still sync.
+/// When the account stops, the session rejects new work and requests cancellation where supported.
+/// It holds the domain's lease through admitted operations. A new DAV binding can share that lease while the store identity fences stale writes.
 final class AccountSyncSession: @unchecked Sendable {
     @TaskLocal static var uploadSession: AccountSyncSession?
 
-    let account: Account
     let dbManager: FilesDatabaseManager
     let ancestorRefreshCoalescer = AncestorRefreshCoalescer()
 
     private let lock = NSLock()
+    private var activeAccount: Account
     private var lease: Lease?
     private var acceptsWork = true
+    private var cancelsWrites = false
     private var operations: [UUID: (@Sendable () -> Void)?] = [:]
     private var drainWaiters: [UUID: AsyncStream<Bool>.Continuation] = [:]
 
     init(account: Account, dbManager: FilesDatabaseManager, lease: Lease? = nil) {
-        self.account = account
+        activeAccount = account
         self.dbManager = dbManager
         self.lease = lease
     }
 
+    var account: Account {
+        lock.withLock { activeAccount }
+    }
+
+    func updateCredentials(_ account: Account) {
+        lock.withLock { activeAccount = account }
+    }
+
     var isOpen: Bool {
         lock.withLock { acceptsWork }
+    }
+
+    var shouldCancelWrites: Bool {
+        lock.withLock { cancelsWrites }
     }
 
     func retainLease() -> Lease? {
@@ -44,10 +57,12 @@ final class AccountSyncSession: @unchecked Sendable {
     }
 
     /// Revoke admission before requesting cancellation. Operations keep their lease through their final Finder reply.
-    func close() {
+    func close(cancellingWrites: Bool = false) {
         let cancellations: [@Sendable () -> Void] = lock.withLock {
-            guard acceptsWork else { return [] }
+            let escalating = cancellingWrites && !cancelsWrites
+            guard acceptsWork || escalating else { return [] }
             acceptsWork = false
+            cancelsWrites = cancellingWrites
             finishDrainIfEmpty()
             return operations.values.compactMap(\.self)
         }

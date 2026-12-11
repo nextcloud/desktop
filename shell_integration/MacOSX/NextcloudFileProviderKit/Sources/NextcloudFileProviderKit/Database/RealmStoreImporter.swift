@@ -173,7 +173,7 @@ enum RealmStoreImporter {
 
             for row in realm.objects(LegacyRealmItemMetadata.self) {
                 try autoreleasepool {
-                    var record = importedItem(row)
+                    var record = importedItem(row, in: realm)
                     // The keys are copied as stored so the startup repair treats them exactly as it treated the Realm rows.
                     record.normalizedServerUrl = row.normalizedServerUrl
                     record.normalizedFileName = row.normalizedFileName
@@ -219,7 +219,7 @@ enum RealmStoreImporter {
                 try ChangeDeliveryItemRecord(
                     sessionId: row.sessionId,
                     sequence: row.sequence,
-                    metadataData: importedChangeMetadata(row.metadataData),
+                    metadataData: importedChangeMetadata(row.metadataData, in: realm),
                     deleted: row.deleted
                 ).insert(db, onConflict: .ignore)
                 rows += 1
@@ -231,8 +231,15 @@ enum RealmStoreImporter {
         }
     }
 
-    private static func importedItem(_ metadata: any ItemMetadata) -> ItemMetadataRecord {
+    private static func importedItem(_ metadata: any ItemMetadata, in realm: Realm) -> ItemMetadataRecord {
         var record = ItemMetadataRecord(metadata)
+        if !PersistedItemPaths.isManagedParent(record.storedServerUrl),
+           let paths = legacyParentPaths(for: metadata, in: realm)
+        {
+            record.urlBase = paths.serverUrl
+            record.userId = paths.userId
+        }
+
         // Older lock records stored the document URL where NextcloudKit stores the containing folder's path.
         if record.isLockFileOfLocalOrigin, record.path.utf8.starts(with: (record.serverUrl + "/").utf8) {
             let path = record.persistedPaths.ncKitPath(forParentURL: record.serverUrl)
@@ -243,9 +250,36 @@ enum RealmStoreImporter {
         return record
     }
 
-    private static func importedChangeMetadata(_ data: Data) throws -> Data {
+    /// A local create can use the current account with a parent path from an earlier DAV binding.
+    private static func legacyParentPaths(for metadata: any ItemMetadata, in realm: Realm) -> PersistedItemPaths? {
+        let path = metadata.serverUrl.utf8
+        guard !metadata.user.isEmpty,
+              metadata.account.utf8.elementsEqual(Account.ncKitAccountString(from: metadata.user, serverUrl: metadata.urlBase).utf8),
+              let separator = path.lastIndex(of: UInt8(ascii: "/"))
+        else { return nil }
+
+        let parentURL = String(decoding: path[..<separator], as: UTF8.self)
+        let parentName = String(decoding: path[path.index(after: separator)...], as: UTF8.self)
+        let parents = realm.objects(LegacyRealmItemMetadata.self).filter(
+            "normalizedFileName == %@ AND fileName == %@ AND serverUrl == %@ AND user == %@ AND directory == true AND deleted == false",
+            parentName.precomposedStringWithCanonicalMapping,
+            parentName,
+            parentURL,
+            metadata.user
+        )
+        guard parents.count == 1,
+              let parent = parents.first,
+              parent.account.utf8.elementsEqual(Account.ncKitAccountString(from: parent.user, serverUrl: parent.urlBase).utf8)
+        else { return nil }
+
+        let paths = PersistedItemPaths.forMetadata(parent)
+        let location = paths.storedParent(for: metadata.serverUrl)
+        return location.utf8.starts(with: "files:/".utf8) ? paths : nil
+    }
+
+    private static func importedChangeMetadata(_ data: Data, in realm: Realm) throws -> Data {
         guard let original = try? JSONDecoder().decode(SendableItemMetadata.self, from: data) else { return data }
-        let stored = ChangeDeliveryItemRecord.storedMetadata(importedItem(original))
+        let stored = ChangeDeliveryItemRecord.storedMetadata(importedItem(original, in: realm))
         guard stored != original else { return data }
         return try JSONEncoder().encode(stored)
     }

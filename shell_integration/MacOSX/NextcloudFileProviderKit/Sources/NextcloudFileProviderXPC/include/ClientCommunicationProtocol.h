@@ -11,9 +11,7 @@
 static NSString *const FileProviderAccountSetupErrorDomain = @"com.nextcloud.desktopclient.FileProvider.AccountSetup";
 
 typedef NS_ENUM(NSInteger, FileProviderAccountSetupErrorCode) {
-    FileProviderAccountSetupErrorStopRequired = 1,
     FileProviderAccountSetupErrorTimedOut = 2,
-    FileProviderAccountSetupErrorInvalidStopIdentifier = 3,
 };
 
 @protocol ClientCommunicationProtocol
@@ -29,28 +27,20 @@ typedef NS_ENUM(NSInteger, FileProviderAccountSetupErrorCode) {
 - (void)hasDirtyUserDataWithCompletionHandler:(void(^)(BOOL hasDirtyUserData))completionHandler;
 
 /**
- * @brief Take the account offline and return a restart identifier once its previous operations have stopped.
+ * @brief Take the account offline. On logout, also delete its saved password.
+ * stopped is YES when the account is offline and any requested password deletion succeeded.
  */
-- (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(NSString *_Nullable stopIdentifier))completionHandler;
+- (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(BOOL stopped))completionHandler;
 
 /**
- * @brief Validate and publish an account, replying with nil on success.
- * A missing restart identifier allows setup with the current DAV binding.
- * FileProviderAccountSetupErrorStopRequired means that the app must stop the domain before configuring it.
+ * @brief Replace the domain's account session with the supplied configuration, replying with nil on success.
  */
 - (void)configureAccountWithUser:(NSString *)user
                           userId:(NSString *)userId
                        serverUrl:(NSString *)serverUrl
                         password:(NSString *)password
                        userAgent:(NSString *)userAgent
-                       afterStop:(NSString *_Nullable)stopIdentifier
                completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
-
-- (void)configureAccountWithUser:(NSString *)user
-                          userId:(NSString *)userId
-                       serverUrl:(NSString *)serverUrl
-                        password:(NSString *)password
-                       userAgent:(NSString *)userAgent;
 
 /**
  * @brief Forget the account and delete the password the extension stored for this domain, then call the completion handler.

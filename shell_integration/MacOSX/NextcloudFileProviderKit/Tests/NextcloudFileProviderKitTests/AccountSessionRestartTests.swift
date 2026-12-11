@@ -6,8 +6,8 @@ import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
-import NextcloudFileProviderXPC
 @testable import NextcloudKit
+import os
 import Testing
 import TestInterface
 
@@ -79,14 +79,7 @@ struct AccountSessionRestartTests {
         let provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
         defer { provider.invalidate() }
 
-        let beforeStop = await configure(provider, account: legacy) as NSError?
-        try #require(beforeStop?.domain == FileProviderAccountSetupErrorDomain)
-        #expect(beforeStop?.code == FileProviderAccountSetupErrorCode.stopRequired.rawValue)
-        #expect(provider.currentSession() == nil)
-        #expect(legacyStore.isForCurrentDAVAccount())
-
-        let token = try #require(await stop(provider))
-        try #require(await configure(provider, account: legacy, afterStop: token) == nil)
+        try #require(await configure(provider, account: legacy) == nil)
         let session = try #require(provider.currentSession())
         #expect(session.account == canonical)
         #expect(session.dbManager.databaseURL == legacyStore.databaseURL)
@@ -98,13 +91,18 @@ struct AccountSessionRestartTests {
         #expect(provider.currentSession() === session)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func configuringADifferentBindingRequiresStopping(cold: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func desktopRebindsWithoutWaitingForOldDAVWork(cold: Bool, changesHost: Bool) async throws {
         let id = UUID().uuidString.lowercased()
         let host = id + ".invalid"
         let account = Account(user: id, id: "server-user", serverUrl: "https://" + host, password: "working-password")
-        let replacement = Account(user: id, id: account.id, serverUrl: "https://new-" + host, password: "replacement-password")
-        let replacementDAV = try #require(URL(string: replacement.davFilesUrl + "/"))
+        let replacementHost = changesHost ? "new-" + host : host
+        let replacement = Account(
+            user: id,
+            id: changesHost ? account.id : "replacement-user",
+            serverUrl: "https://" + replacementHost,
+            password: "replacement-password"
+        )
         let domain = NSFileProviderDomain(identifier: .init(id), displayName: "Account binding test")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         let databaseDirectory = directory.appendingPathComponent("database", isDirectory: true)
@@ -113,11 +111,10 @@ struct AccountSessionRestartTests {
             try? FileManager.default.removeItem(at: directory)
             UserDefaults.standard.removeObject(forKey: id)
             MockHTTPURLProtocol.removeHandlers(forHost: host)
-            MockHTTPURLProtocol.removeResponse(for: replacementDAV)
+            MockHTTPURLProtocol.removeHandlers(forHost: replacementHost)
         }
 
         Self.acceptDAV(of: account, at: host)
-        MockHTTPURLProtocol.setResponse(for: replacementDAV, statusCode: 401, body: Data())
 
         var provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
         defer { provider.invalidate() }
@@ -128,28 +125,38 @@ struct AccountSessionRestartTests {
             provider = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
         }
 
-        let error = await configure(provider, account: replacement) as NSError?
-        #expect(error?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
-        #expect(error?.code == 1)
-        #expect(MockHTTPURLProtocol.requests(for: replacementDAV).isEmpty)
-
+        let cancellationRequested = OSAllocatedUnfairLock(initialState: false)
+        let oldOperation: AccountSyncSession.Operation?
         if cold {
-            #expect(provider.currentSession() == nil)
-            try #require(await configure(provider, account: account) == nil)
-            #expect(provider.currentSession()?.dbManager.storeIdentity == previous.dbManager.storeIdentity)
+            oldOperation = nil
         } else {
-            #expect(await configure(provider, account: account) == nil)
-            MockHTTPURLProtocol.setHandlers(forHost: host, start: { $0.respond(status: 401) }, stop: { _ in })
-            let refresh = Account(user: account.username, id: account.id, serverUrl: account.serverUrl, password: "wrong-password")
-            let refreshError = await configure(provider, account: refresh) as NSError?
-            #expect(refreshError == NSError(.invalidCredentials))
-            #expect(provider.currentSession() === previous)
-            #expect(previous.isOpen)
+            let operation = previous.begin(cancellation: { cancellationRequested.withLock { $0 = true } })
+            let admitted: AccountSyncSession.Operation = try #require(operation)
+            oldOperation = admitted
         }
+        defer { oldOperation?.finish() }
+        Self.acceptDAV(of: replacement, at: replacementHost)
+
+        try #require(await configure(provider, account: replacement) == nil)
+        let current = try #require(provider.currentSession())
+        #expect(current.account == replacement)
+        #expect(current.dbManager.databaseURL == previous.dbManager.databaseURL)
+        #expect(current.dbManager.storeIdentity != previous.dbManager.storeIdentity)
+        #expect(!previous.isOpen)
+        #expect(cancellationRequested.withLock { $0 } == !cold)
+        #expect(throws: NSFileProviderError(.cannotSynchronize)) {
+            try previous.dbManager.write(durability: .full) { _ in }
+        }
+
+        let independent = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
+        defer { independent.invalidate() }
+        let error = await configure(independent, account: replacement)
+        #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
+        #expect(independent.currentSession() == nil)
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func restartWaitsForOldWorkAndSurvivesExtensionInvalidation() async throws {
+    func logoutBlocksCachedRetryAcrossExtensionInvalidation() async throws {
         let id = UUID().uuidString.lowercased()
         let oldHost = "old-" + id + ".invalid"
         let newHost = "new-" + id + ".invalid"
@@ -172,41 +179,19 @@ struct AccountSessionRestartTests {
         let setupError = await configure(provider, account: account)
         try #require(setupError == nil)
         let previous = try #require(provider.currentSession())
-        let mutation = try #require(previous.begin())
-        defer { mutation.finish() }
 
-        // The stop closes admission immediately, but an outstanding write prevents a successful reply.
-        let stoppedWhileWriting = await stop(provider)
-        #expect(stoppedWhileWriting == nil)
+        #expect(await stop(provider))
         #expect(provider.currentSession() == nil)
         #expect(previous.begin() == nil)
-        mutation.finish()
-        let firstStop = await stop(provider)
-        let firstToken = try #require(firstStop)
         provider.invalidate()
 
         let restarted = Self.makeExtension(domain: domain, databaseDirectory: databaseDirectory)
         defer { restarted.invalidate() }
-        let cachedSetupError: NSError? = await withCheckedContinuation { continuation in
-            restarted.setupDomainAccount(
-                user: account.username, userId: account.id, serverUrl: account.serverUrl, password: account.password,
-                completionHandler: { continuation.resume(returning: $0) }
-            )
-        }
-        #expect(cachedSetupError?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
-        #expect(cachedSetupError?.code == 1)
+        let cachedSetupError = await restarted.resumeCachedAccount()
+        #expect((cachedSetupError as? NSFileProviderError)?.code == .serverUnreachable)
         #expect(restarted.currentSession() == nil)
 
-        let newestStop = await stop(restarted)
-        let newestToken = try #require(newestStop)
-        try #require(newestToken != firstToken)
-
-        let staleError = await configure(restarted, account: replacement, afterStop: firstToken) as NSError?
-        #expect(staleError?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
-        #expect(staleError?.code == 3)
-        #expect(restarted.currentSession() == nil)
-
-        let replacementError = await configure(restarted, account: replacement, afterStop: newestToken)
+        let replacementError = await configure(restarted, account: replacement)
         try #require(replacementError == nil)
         let current = try #require(restarted.currentSession())
         #expect(current.account == replacement)
@@ -264,16 +249,20 @@ struct AccountSessionRestartTests {
         )
     }
 
-    private func configure(_ provider: FileProviderExtension, account: Account, afterStop: String? = nil) async -> Error? {
+    private func configure(_ provider: FileProviderExtension, account: Account) async -> Error? {
         await withCheckedContinuation { continuation in
             provider.configureAccount(
-                withUser: account.username, userId: account.id, serverUrl: account.serverUrl, password: account.password,
-                userAgent: "FileProvider-test", afterStop: afterStop, completionHandler: { continuation.resume(returning: $0) }
+                withUser: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl,
+                password: account.password,
+                userAgent: "FileProvider-test",
+                completionHandler: { continuation.resume(returning: $0) }
             )
         }
     }
 
-    private func stop(_ provider: FileProviderExtension) async -> String? {
+    private func stop(_ provider: FileProviderExtension) async -> Bool {
         await withCheckedContinuation { continuation in
             provider.stopAccountSessionForgettingPassword(false, completionHandler: { continuation.resume(returning: $0) })
         }

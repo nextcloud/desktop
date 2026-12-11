@@ -10,6 +10,7 @@ final class NetworkOperationCancellation: @unchecked Sendable {
     private let logger: FileProviderLogger
     private let lock = NSLock()
     private var cancelled = false
+    private var cancelledBySessionStop = false
     private var finished = false
     private var allowsPause = true
     private var progress: Progress?
@@ -30,14 +31,20 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         return wasCancelled || activeProgress?.isCancelled == true
     }
 
+    var wasCancelledBySessionStop: Bool {
+        let (stopped, activeProgress) = lock.withLock { (cancelledBySessionStop, progress) }
+        return stopped && activeProgress?.isCancelled != true
+    }
+
     func checkCancellation() throws {
         guard !isCancelled else { throw CocoaError(.userCancelled) }
     }
 
-    func cancel() {
+    func cancel(forSessionStop: Bool = false) {
         lock.lock()
         let shouldLog = !cancelled && !finished
         cancelled = true
+        cancelledBySessionStop = cancelledBySessionStop || forSessionStop
         let taskCancellation = taskCancellation
         let request = request
         let sessionTask = sessionTask
@@ -107,9 +114,16 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         operation: sending @escaping (NetworkOperationCancellation) async -> Result
     ) async -> Result {
         let session = AccountSyncSession.uploadSession
-        let drainOperation = session?.begin(cancellation: { self.prepareForDrain() })
+        let stopWrite: @Sendable () -> Void = { [weak session] in
+            if session?.shouldCancelWrites == true {
+                self.cancel(forSessionStop: true)
+            } else {
+                self.prepareForDrain()
+            }
+        }
+        let drainOperation = session?.begin(cancellation: stopWrite)
         if session != nil, drainOperation == nil {
-            prepareForDrain()
+            stopWrite()
         }
         defer { drainOperation?.finish() }
 

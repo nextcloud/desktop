@@ -723,8 +723,12 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
     case AccountState::MaintenanceMode:
         // Do nothing, File Provider will by itself figure out connection issue
         break;
-    case AccountState::SignedOut:
     case AccountState::AskingCredentials:
+        if (!accountState->shouldForgetCredentials()) {
+            break;
+        }
+        [[fallthrough]];
+    case AccountState::SignedOut:
     case AccountState::RedirectDetected:
     case AccountState::NeedToSignTermsOfService:
     {

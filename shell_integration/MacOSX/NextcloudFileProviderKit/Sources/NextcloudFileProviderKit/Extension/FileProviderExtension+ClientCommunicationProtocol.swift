@@ -30,12 +30,7 @@ extension FileProviderExtension: ClientCommunicationProtocol {
         completionHandler(domain.identifier.rawValue, nil)
     }
 
-    public func configureAccount(withUser user: String, userId: String, serverUrl: String, password: String, userAgent: String) {
-        logger.info("Received account to configure.")
-        setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password, userAgent: userAgent)
-    }
-
-    public func stopAccountSessionForgettingPassword(_ forgettingPassword: Bool, completionHandler: (@Sendable (String?) -> Void)?) {
+    public func stopAccountSessionForgettingPassword(_ forgettingPassword: Bool, completionHandler: (@Sendable (Bool) -> Void)?) {
         stopSyncSession(forgettingPassword: forgettingPassword, completionHandler: completionHandler)
     }
 
@@ -45,7 +40,6 @@ extension FileProviderExtension: ClientCommunicationProtocol {
         serverUrl: String?,
         password: String?,
         userAgent: String?,
-        afterStop stopIdentifier: String?,
         completionHandler: (@Sendable (Error?) -> Void)?
     ) {
         guard let user, let userId, let serverUrl, let password, let userAgent else {
@@ -53,8 +47,12 @@ extension FileProviderExtension: ClientCommunicationProtocol {
             return
         }
         setupDomainAccount(
-            user: user, userId: userId, serverUrl: serverUrl, password: password, userAgent: userAgent,
-            afterStop: stopIdentifier, completionHandler: { completionHandler?($0) }
+            user: user,
+            userId: userId,
+            serverUrl: serverUrl,
+            password: password,
+            userAgent: userAgent,
+            completionHandler: { completionHandler?($0) }
         )
     }
 

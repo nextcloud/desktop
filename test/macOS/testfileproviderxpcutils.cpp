@@ -49,6 +49,7 @@ constexpr auto passwordDeletionReplyTimeout = std::chrono::seconds{1};
 constexpr auto passwordDeletionShortTimeout = std::chrono::milliseconds{50};
 constexpr auto latePasswordDeletionReplyDelay = std::chrono::milliseconds{200};
 constexpr auto setupTimeoutUpperBoundMs = 7000;
+constexpr auto accountWithdrawalTimeoutUpperBoundMs = 35000;
 NSString *const communicationServiceName = @"com.nextcloud.desktopclient.ClientCommunicationService";
 
 NSArray<NSFileProviderDomain *> *discoveredDomains = nil;
@@ -261,17 +262,17 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 @interface TestClientCommunicationService : NSObject <ClientCommunicationProtocol>
 @property (nonatomic, copy) NSString *domainIdentifier;
 @property (nonatomic, copy) NSString *serverUrl;
+@property (nonatomic, copy) NSString *password;
 @property (nonatomic, copy) NSArray<NSString *> *ignoreList;
 @property (nonatomic, strong) NSError *error;
 @property (nonatomic, assign) BOOL *deallocatedFlag;
 @property (nonatomic, assign) BOOL suppressDomainIdentifierReply;
 @property (nonatomic, assign) BOOL busyAfterAccountConfiguration;
 @property (nonatomic, assign) BOOL deferStopReply;
-@property (nonatomic, copy) void (^pendingStopReply)(NSString *);
-@property (nonatomic, copy) NSString *configureStopIdentifier;
-@property (nonatomic, strong) NSError *configurationErrorWithoutStop;
-@property (nonatomic, strong) NSError *configurationErrorAfterStop;
-@property (nonatomic, assign) BOOL suppressConfigurationReply;
+@property (nonatomic, copy) void (^pendingStopReply)(BOOL);
+@property (nonatomic, strong) NSError *configurationError;
+@property (nonatomic, assign) BOOL deferConfigurationReply;
+@property (nonatomic, copy) void (^pendingConfigurationReply)(NSError *);
 @property (nonatomic, assign) NSUInteger configurationRequestCount;
 @property (nonatomic, assign) NSUInteger stopRequestCount;
 @property (nonatomic, assign) BOOL forgetPasswordOnStop;
@@ -298,24 +299,14 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
     completionHandler(NO);
 }
 
-- (void)configureAccountWithUser:(NSString *)user
-                          userId:(NSString *)userId
-                       serverUrl:(NSString *)serverUrl
-                        password:(NSString *)password
-                       userAgent:(NSString *)userAgent
-{
-    self.serverUrl = serverUrl;
-    self.suppressDomainIdentifierReply = self.busyAfterAccountConfiguration;
-}
-
-- (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(NSString *))completionHandler
+- (void)stopAccountSessionForgettingPassword:(BOOL)forgetPassword completionHandler:(void (^)(BOOL))completionHandler
 {
     ++self.stopRequestCount;
     self.forgetPasswordOnStop = forgetPassword;
     if (self.deferStopReply) {
         self.pendingStopReply = completionHandler;
     } else {
-        completionHandler(@"stop-identifier");
+        completionHandler(YES);
     }
 }
 
@@ -324,19 +315,20 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
                        serverUrl:(NSString *)serverUrl
                         password:(NSString *)password
                        userAgent:(NSString *)userAgent
-                       afterStop:(NSString *)stopIdentifier
                completionHandler:(void (^)(NSError *))completionHandler
 {
     ++self.configurationRequestCount;
-    self.configureStopIdentifier = stopIdentifier;
-    if (self.suppressConfigurationReply) {
+    if (self.deferConfigurationReply) {
+        self.pendingConfigurationReply = completionHandler;
         return;
     }
-    if (const auto error = stopIdentifier ? self.configurationErrorAfterStop : self.configurationErrorWithoutStop) {
+    if (const auto error = self.configurationError) {
         completionHandler(error);
         return;
     }
-    [self configureAccountWithUser:user userId:userId serverUrl:serverUrl password:password userAgent:userAgent];
+    self.serverUrl = serverUrl;
+    self.password = password;
+    self.suppressDomainIdentifierReply = self.busyAfterAccountConfiguration;
     completionHandler(nil);
 }
 
@@ -479,6 +471,16 @@ private:
         return testAccountState;
     }
 
+    static void installCredentialsWithCookieJar(const OCC::AccountPtr &account, const QString &password = u"password"_s)
+    {
+        const auto makeNetworkAccessManager = [] {
+            const auto networkAccessManager = new QNetworkAccessManager;
+            networkAccessManager->setCookieJar(new OCC::CookieJar);
+            return networkAccessManager;
+        };
+        account->setCredentials(new CredentialsStub(u"alice"_s, password, makeNetworkAccessManager));
+    }
+
     TestFileProviderManager *installRegisteredDomain(const QString &identifier = u"registered-domain"_s)
     {
         const auto domain = [[NSFileProviderDomain alloc] initWithIdentifier:identifier.toNSString() displayName:@"Test domain"];
@@ -514,19 +516,21 @@ private:
         return OCC::Mac::FileProvider::instance()->domainManager();
     }
 
-    void verifyAuthenticationLossDisconnectsDomain(OCC::AccountState *accountState, TestFileProviderManager *manager)
+    void verifyLogoutDisconnectsDomain(OCC::AccountState *accountState, TestFileProviderManager *manager)
     {
+        installCredentialsWithCookieJar(accountState->account());
         manager.synchronousServiceReply = YES;
         const auto extension = serveExtension(manager);
         extension.deferStopReply = YES;
         OCC::Mac::FileProvider::instance()->configureXPC();
 
-        accountState->handleInvalidCredentials();
+        accountState->signOutByUi();
 
         QTRY_VERIFY(extension.pendingStopReply != nil);
         QCOMPARE(extension.stopRequestCount, NSUInteger{1});
+        QVERIFY(extension.forgetPasswordOnStop);
         QCOMPARE(manager.disconnectCount, NSUInteger{0});
-        extension.pendingStopReply(@"acknowledged-stop");
+        extension.pendingStopReply(YES);
         extension.pendingStopReply = nil;
 
         QTRY_COMPARE(manager.disconnectCount, NSUInteger{1});
@@ -784,7 +788,7 @@ private Q_SLOTS:
         QCOMPARE(accountState->account()->fileProviderDomainIdentifier(), pendingIdentifier);
     }
 
-    void losingAuthenticationDisconnectsDomainThatExistedAtStart()
+    void logoutDisconnectsDomainThatExistedAtStart()
     {
         installDomainLookupMocks();
         const auto manager = installRegisteredDomain();
@@ -794,10 +798,10 @@ private Q_SLOTS:
             delete OCC::Mac::FileProvider::instance();
         });
 
-        verifyAuthenticationLossDisconnectsDomain(accountState, manager);
+        verifyLogoutDisconnectsDomain(accountState, manager);
     }
 
-    void losingAuthenticationDisconnectsDomainOfAccountAddedAfterStart()
+    void logoutDisconnectsDomainOfAccountAddedAfterStart()
     {
         installDomainLookupMocks();
         const auto manager = installRegisteredDomain();
@@ -807,10 +811,10 @@ private Q_SLOTS:
         });
         const auto accountState = addTestAccount(u"registered-domain"_s);
 
-        verifyAuthenticationLossDisconnectsDomain(accountState, manager);
+        verifyLogoutDisconnectsDomain(accountState, manager);
     }
 
-    void losingAuthenticationDisconnectsOnceAfterDomainWasAddedRepeatedly()
+    void logoutDisconnectsOnceAfterDomainWasAddedRepeatedly()
     {
         installDomainLookupMocks();
         const auto manager = installRegisteredDomain();
@@ -822,7 +826,59 @@ private Q_SLOTS:
         QCOMPARE(owner->addDomainForAccount(accountState), u"registered-domain"_s);
         QCOMPARE(owner->addDomainForAccount(accountState), u"registered-domain"_s);
 
-        verifyAuthenticationLossDisconnectsDomain(accountState, manager);
+        verifyLogoutDisconnectsDomain(accountState, manager);
+    }
+
+    void logoutDisconnectsWithAnUnacknowledgedStop_data()
+    {
+        QTest::addColumn<QString>("replyMode");
+        QTest::newRow("no XPC service") << u"missing"_s;
+        QTest::newRow("stop rejected") << u"rejected"_s;
+        QTest::newRow("stop times out") << u"silent"_s;
+    }
+
+    void logoutDisconnectsWithAnUnacknowledgedStop()
+    {
+        QFETCH(QString, replyMode);
+        installDomainLookupMocks();
+        const auto domainIdentifier = u"registered-domain"_s;
+        const auto manager = installRegisteredDomain(domainIdentifier);
+        manager.synchronousServiceReply = YES;
+        const auto accountState = addTestAccount(domainIdentifier);
+        installCredentialsWithCookieJar(accountState->account());
+        restartFileProvider();
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+
+        const auto extension = replyMode == u"missing"_s ? nil : serveExtension(manager);
+        extension.deferStopReply = YES;
+        OCC::Mac::FileProvider::instance()->configureXPC();
+        accountState->signOutByUi();
+        QVERIFY(accountState->fileProviderPasswordDeletionPending());
+        if (extension) {
+            QVERIFY(extension.pendingStopReply != nil);
+            QCOMPARE(manager.disconnectCount, NSUInteger{0});
+            if (replyMode == u"rejected"_s) {
+                extension.pendingStopReply(NO);
+                extension.pendingStopReply = nil;
+            }
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(manager.disconnectCount, NSUInteger{1}, accountWithdrawalTimeoutUpperBoundMs);
+
+        // Rebuild the main app's XPC owner before the first acknowledged stop.
+        restartFileProvider();
+        const auto retryExtension = serveExtension(manager);
+        retryExtension.deferStopReply = YES;
+        OCC::Mac::FileProvider::instance()->configureXPC();
+        QVERIFY(accountState->fileProviderPasswordDeletionPending());
+        QCOMPARE(retryExtension.configurationRequestCount, NSUInteger{0});
+        QVERIFY(retryExtension.pendingStopReply != nil);
+        QVERIFY(retryExtension.forgetPasswordOnStop);
+        retryExtension.pendingStopReply(YES);
+        retryExtension.pendingStopReply = nil;
+        QTRY_VERIFY(!accountState->fileProviderPasswordDeletionPending());
+        QCOMPARE(manager.disconnectCount, NSUInteger{1});
     }
 
     void removeAllDomainsReportsDiscoveryAndRemovalFailures()
@@ -1558,14 +1614,13 @@ private Q_SLOTS:
         QTRY_COMPARE(QString::fromNSString(remoteService.serverUrl), u"https://xn--bcher-kva.com/nextcloud"_s);
     }
 
-    void rebuildingConnectionsPreservesTheLastConfiguredBinding()
+    void changedBindingIsConfiguredWithoutAnAppRequestedStop()
     {
         installDomainLookupMocks();
         const auto accountState = addTestAccount(u"registered-domain"_s);
         const auto manager = installRegisteredDomain();
         manager.synchronousServiceReply = YES;
         const auto extension = serveExtension(manager);
-        extension.deferStopReply = YES;
 
         restartFileProvider();
         const auto deleteFileProvider = qScopeGuard([] {
@@ -1576,96 +1631,25 @@ private Q_SLOTS:
         owner->authenticateFileProviderDomains();
         QTRY_COMPARE(manager.signalCount, NSUInteger{1});
         QCOMPARE(extension.configurationRequestCount, NSUInteger{1});
-        QVERIFY(extension.pendingStopReply == nil);
 
-        const auto reconnected = serveExtension(manager);
-        reconnected.deferStopReply = YES;
-        reconnected.configurationErrorWithoutStop = [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorServerUnreachable userInfo:nil];
-        owner->connectToFileProviderDomains();
-        owner->authenticateFileProviderDomains();
-        QCOMPARE(reconnected.configurationRequestCount, NSUInteger{1});
-        QCoreApplication::processEvents();
+        accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
         QVERIFY(QMetaObject::invokeMethod(owner, "checkFileProviderDomains"));
-        QCOMPARE(reconnected.configurationRequestCount, NSUInteger{2});
-        QCoreApplication::processEvents();
-        QVERIFY(reconnected.pendingStopReply == nil);
 
-        accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
-        owner->authenticateFileProviderDomains();
-        QVERIFY(reconnected.pendingStopReply != nil);
-        QCOMPARE(reconnected.configurationRequestCount, NSUInteger{2});
-    }
-
-    void stopRequiredReplyRestartsAnUnknownBinding()
-    {
-        installDomainLookupMocks();
-        addTestAccount(u"registered-domain"_s);
-        const auto manager = installRegisteredDomain();
-        manager.synchronousServiceReply = YES;
-        const auto extension = serveExtension(manager);
-        extension.deferStopReply = YES;
-        extension.configurationErrorWithoutStop =
-            [NSError errorWithDomain:FileProviderAccountSetupErrorDomain code:FileProviderAccountSetupErrorStopRequired userInfo:nil];
-
-        restartFileProvider();
-        const auto deleteFileProvider = qScopeGuard([] {
-            delete OCC::Mac::FileProvider::instance();
-        });
-        const auto owner = OCC::Mac::FileProvider::instance()->xpc();
-        owner->connectToFileProviderDomains();
-        owner->authenticateFileProviderDomains();
-        QCOMPARE(extension.configurationRequestCount, NSUInteger{1});
-        QTRY_VERIFY(extension.pendingStopReply != nil);
-        extension.pendingStopReply(@"acknowledged-stop");
-        extension.pendingStopReply = nil;
-        QTRY_COMPARE(extension.configurationRequestCount, NSUInteger{2});
-        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
-        QCOMPARE(QString::fromNSString(extension.configureStopIdentifier), u"acknowledged-stop"_s);
-    }
-
-    void changedBindingWaitsForAnAcknowledgedStop()
-    {
-        installDomainLookupMocks();
-        const auto accountState = addTestAccount(u"registered-domain"_s);
-        const auto manager = installRegisteredDomain();
-        manager.synchronousServiceReply = YES;
-        const auto extension = serveExtension(manager);
-
-        OCC::Mac::FileProviderXPC owner;
-        owner.connectToFileProviderDomains();
-        owner.authenticateFileProviderDomains();
-        QTRY_COMPARE(QString::fromNSString(extension.serverUrl), u"https://cloud.example.test"_s);
-        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
-
-        extension.deferStopReply = YES;
-        accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
-        owner.authenticateFileProviderDomains();
-        QVERIFY(extension.pendingStopReply != nil);
-        QCOMPARE(QString::fromNSString(extension.serverUrl), u"https://cloud.example.test"_s);
-
-        extension.pendingStopReply(nil);
-        extension.pendingStopReply = nil;
-        QCoreApplication::processEvents();
-        QCOMPARE(QString::fromNSString(extension.serverUrl), u"https://cloud.example.test"_s);
+        QCOMPARE(QString::fromNSString(extension.serverUrl), u"https://replacement.example.test"_s);
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{2});
+        QCOMPARE(extension.stopRequestCount, NSUInteger{0});
         QCOMPARE(manager.signalCount, NSUInteger{1});
-
-        QVERIFY(QMetaObject::invokeMethod(&owner, "checkFileProviderDomains"));
-        QVERIFY(extension.pendingStopReply != nil);
-        extension.pendingStopReply(@"acknowledged-stop");
-        extension.pendingStopReply = nil;
-        QTRY_COMPARE(QString::fromNSString(extension.serverUrl), u"https://replacement.example.test"_s);
-        QCOMPARE(QString::fromNSString(extension.configureStopIdentifier), u"acknowledged-stop"_s);
         QTRY_COMPARE(manager.signalCount, NSUInteger{2});
     }
 
-    void configurationRetryReusesTheAcknowledgedStop_data()
+    void configurationRetriesAfterFailure_data()
     {
         QTest::addColumn<bool>("reconnect");
-        QTest::newRow("DAV validation times out") << false;
+        QTest::newRow("DAV validation fails") << false;
         QTest::newRow("XPC disconnects before the reply") << true;
     }
 
-    void configurationRetryReusesTheAcknowledgedStop()
+    void configurationRetriesAfterFailure()
     {
         QFETCH(bool, reconnect);
         installDomainLookupMocks();
@@ -1674,67 +1658,39 @@ private Q_SLOTS:
         manager.synchronousServiceReply = YES;
         const auto extension = serveExtension(manager);
 
-        OCC::Mac::FileProviderXPC owner;
-        owner.connectToFileProviderDomains();
-        owner.authenticateFileProviderDomains();
+        restartFileProvider();
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+        const auto owner = OCC::Mac::FileProvider::instance()->xpc();
+        owner->connectToFileProviderDomains();
+        owner->authenticateFileProviderDomains();
         QTRY_COMPARE(manager.signalCount, NSUInteger{1});
 
-        extension.deferStopReply = YES;
-        if (reconnect) {
-            extension.suppressConfigurationReply = YES;
-        } else {
-            extension.configurationErrorAfterStop =
-                [NSError errorWithDomain:FileProviderAccountSetupErrorDomain code:FileProviderAccountSetupErrorTimedOut userInfo:nil];
-        }
+        extension.deferConfigurationReply = reconnect;
+        extension.configurationError = [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorServerUnreachable userInfo:nil];
         accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
-        owner.authenticateFileProviderDomains();
-        QVERIFY(extension.pendingStopReply != nil);
-        extension.pendingStopReply(@"acknowledged-stop");
-        extension.pendingStopReply = nil;
-        QTRY_COMPARE(extension.configurationRequestCount, NSUInteger{2});
-        QCOMPARE(QString::fromNSString(extension.configureStopIdentifier), u"acknowledged-stop"_s);
-        QCOMPARE(manager.signalCount, NSUInteger{1});
+        owner->authenticateFileProviderDomains();
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{2});
         QCoreApplication::processEvents();
+        QCOMPARE(manager.signalCount, NSUInteger{1});
 
         auto retryExtension = extension;
         if (reconnect) {
+            QVERIFY(extension.pendingConfigurationReply != nil);
             retryExtension = serveExtension(manager);
-            retryExtension.deferStopReply = YES;
-            owner.connectToFileProviderDomains();
-            owner.authenticateFileProviderDomains();
+            owner->connectToFileProviderDomains();
+            owner->authenticateFileProviderDomains();
             QCOMPARE(retryExtension.configurationRequestCount, NSUInteger{1});
-            QCOMPARE(retryExtension.stopRequestCount, NSUInteger{0});
         } else {
-            extension.configurationErrorAfterStop = nil;
-            QVERIFY(QMetaObject::invokeMethod(&owner, "checkFileProviderDomains"));
+            extension.configurationError = nil;
+            QVERIFY(QMetaObject::invokeMethod(owner, "checkFileProviderDomains"));
             QCOMPARE(retryExtension.configurationRequestCount, NSUInteger{3});
         }
-        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
-        QCOMPARE(QString::fromNSString(retryExtension.configureStopIdentifier), u"acknowledged-stop"_s);
+        QCOMPARE(QString::fromNSString(retryExtension.serverUrl), u"https://replacement.example.test"_s);
+        QCOMPARE(extension.stopRequestCount, NSUInteger{0});
+        QCOMPARE(retryExtension.stopRequestCount, NSUInteger{0});
         QTRY_COMPARE(manager.signalCount, NSUInteger{2});
-    }
-
-    void invalidStopTokenRetriesOrdinaryConfigurationBeforeStoppingAgain()
-    {
-        installDomainLookupMocks();
-        const auto accountState = addTestAccount(u"registered-domain"_s);
-        const auto manager = installRegisteredDomain();
-        manager.synchronousServiceReply = YES;
-        const auto extension = serveExtension(manager);
-
-        OCC::Mac::FileProviderXPC owner;
-        owner.connectToFileProviderDomains();
-        owner.authenticateFileProviderDomains();
-        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
-
-        extension.configurationErrorAfterStop =
-            [NSError errorWithDomain:FileProviderAccountSetupErrorDomain code:FileProviderAccountSetupErrorInvalidStopIdentifier userInfo:nil];
-        accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
-        owner.authenticateFileProviderDomains();
-        QTRY_COMPARE(manager.signalCount, NSUInteger{2});
-        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
-        QCOMPARE(extension.configurationRequestCount, NSUInteger{3});
-        QVERIFY(extension.configureStopIdentifier == nil);
     }
 
     void withdrawingADisconnectedAccountForgetsPasswordOnExplicitLogout_data()
@@ -1753,12 +1709,7 @@ private Q_SLOTS:
         QFETCH(bool, explicitLogout);
         installDomainLookupMocks();
         const auto accountState = addTestAccount(u"registered-domain"_s);
-        const auto makeNetworkAccessManager = [] {
-            const auto networkAccessManager = new QNetworkAccessManager;
-            networkAccessManager->setCookieJar(new OCC::CookieJar);
-            return networkAccessManager;
-        };
-        accountState->account()->setCredentials(new CredentialsStub(u"alice"_s, u"password"_s, makeNetworkAccessManager));
+        installCredentialsWithCookieJar(accountState->account());
         const auto manager = installRegisteredDomain();
         manager.synchronousServiceReply = YES;
         const auto extension = serveExtension(manager);
@@ -1782,11 +1733,50 @@ private Q_SLOTS:
             OCC::Mac::FileProvider::instance()->configureXPC();
         }
 
-        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
+        QCOMPARE(extension.stopRequestCount, explicitLogout ? NSUInteger{1} : NSUInteger{0});
         QCOMPARE(extension.forgetPasswordOnStop, explicitLogout ? YES : NO);
+        QCOMPARE(extension.configurationRequestCount, alreadyConnectedToExtension ? NSUInteger{1} : NSUInteger{0});
     }
 
-    void withdrawalSupersedesAnInFlightAccountStop()
+    void renewingCredentialsKeepsTheRunningDomain()
+    {
+        installDomainLookupMocks();
+        const auto domainIdentifier = u"registered-domain"_s;
+        const auto accountState = addTestAccount(domainIdentifier);
+        installCredentialsWithCookieJar(accountState->account());
+        const auto manager = installRegisteredDomain(domainIdentifier);
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager);
+        restartFileProvider();
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+        const auto owner = OCC::Mac::FileProvider::instance()->xpc();
+
+        QVERIFY(QMetaObject::invokeMethod(accountState, "slotPushNotificationsReady"));
+        // Deliver the XPC reply without running the startup timer that fetches credentials.
+        QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
+        QCOMPARE(manager.signalCount, NSUInteger{1});
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{1});
+
+        accountState->handleInvalidCredentials();
+        QCOMPARE(accountState->state(), OCC::AccountState::AskingCredentials);
+        installCredentialsWithCookieJar(accountState->account(), u"renewed-password"_s);
+        owner->authenticateFileProviderDomains();
+        QVERIFY(QMetaObject::invokeMethod(owner, "checkFileProviderDomains"));
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{1});
+        QCOMPARE(extension.stopRequestCount, NSUInteger{0});
+        QCOMPARE(manager.disconnectCount, NSUInteger{0});
+
+        QVERIFY(QMetaObject::invokeMethod(accountState, "slotPushNotificationsReady"));
+        QTRY_COMPARE(manager.signalCount, NSUInteger{2});
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{2});
+        QCOMPARE(QString::fromNSString(extension.password), u"renewed-password"_s);
+        QCOMPARE(extension.stopRequestCount, NSUInteger{0});
+        QCOMPARE(manager.disconnectCount, NSUInteger{0});
+    }
+
+    void withdrawalSupersedesAnInFlightConfiguration()
     {
         installDomainLookupMocks();
         const auto accountState = addTestAccount(u"registered-domain"_s);
@@ -1799,11 +1789,11 @@ private Q_SLOTS:
         owner.authenticateFileProviderDomains();
         QTRY_COMPARE(manager.signalCount, NSUInteger{1});
 
-        extension.deferStopReply = YES;
+        extension.deferConfigurationReply = YES;
         accountState->account()->setUrl(QUrl(u"https://replacement.example.test"_s));
         owner.authenticateFileProviderDomains();
-        const auto pendingSetupStop = extension.pendingStopReply;
-        QVERIFY(pendingSetupStop != nil);
+        QVERIFY(extension.pendingConfigurationReply != nil);
+        extension.deferStopReply = YES;
 
         auto disconnected = false;
         owner.unauthenticateFileProviderDomain(u"registered-domain"_s, true, [&disconnected] {
@@ -1812,22 +1802,23 @@ private Q_SLOTS:
         QVERIFY(extension.pendingStopReply != nil);
         QVERIFY(!disconnected);
         QVERIFY(extension.forgetPasswordOnStop);
-        pendingSetupStop(@"superseded-stop");
-        extension.pendingStopReply(@"withdrawn");
+        extension.pendingConfigurationReply(nil);
+        extension.pendingConfigurationReply = nil;
+        extension.pendingStopReply(YES);
         extension.pendingStopReply = nil;
         QTRY_VERIFY(disconnected);
         QCOMPARE(QString::fromNSString(extension.serverUrl), u"https://cloud.example.test"_s);
         QCOMPARE(manager.signalCount, NSUInteger{1});
     }
 
-    void withdrawalWaitsForAnAcknowledgedRetry_data()
+    void withdrawalRetriesUntilAcknowledged_data()
     {
         QTest::addColumn<bool>("reconnect");
         QTest::newRow("retry on the same connection") << false;
         QTest::newRow("retry after reconnecting") << true;
     }
 
-    void withdrawalWaitsForAnAcknowledgedRetry()
+    void withdrawalRetriesUntilAcknowledged()
     {
         QFETCH(bool, reconnect);
         installDomainLookupMocks();
@@ -1856,23 +1847,25 @@ private Q_SLOTS:
             owner.authenticateFileProviderDomains();
             QCOMPARE(retryExtension.configurationRequestCount, NSUInteger{0});
             QCOMPARE(retryExtension.stopRequestCount, NSUInteger{1});
-            staleStop(@"withdrawn-on-old-connection");
+            staleStop(YES);
             QCoreApplication::processEvents();
         } else {
-            extension.pendingStopReply(nil);
+            extension.pendingStopReply(NO);
             extension.pendingStopReply = nil;
             QCoreApplication::processEvents();
-            QCOMPARE(offlineReplies, 0);
+            QCOMPARE(offlineReplies, 1);
             QVERIFY(QMetaObject::invokeMethod(&owner, "checkFileProviderDomains"));
             QCOMPARE(retryExtension.stopRequestCount, NSUInteger{2});
         }
         QVERIFY(retryExtension.pendingStopReply != nil);
         QVERIFY(retryExtension.forgetPasswordOnStop);
-        QCOMPARE(offlineReplies, 0);
+        QCOMPARE(offlineReplies, reconnect ? 0 : 1);
 
-        retryExtension.pendingStopReply(@"withdrawn");
+        retryExtension.pendingStopReply(YES);
         retryExtension.pendingStopReply = nil;
         QTRY_COMPARE(offlineReplies, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(offlineReplies, 1);
     }
 
     void authenticationSupersedesAnInFlightWithdrawal()
@@ -1897,7 +1890,7 @@ private Q_SLOTS:
 
         owner.authenticateFileProviderDomain(domainIdentifier);
         QTRY_COMPARE(manager.signalCount, NSUInteger{1});
-        staleStop(@"withdrawn");
+        staleStop(YES);
         QCoreApplication::processEvents();
 
         QCOMPARE(offlineReplies, 0);
@@ -1974,6 +1967,7 @@ private Q_SLOTS:
 
         QVERIFY(extension.serverUrl == nil);
         QVERIFY(extension.ignoreList != nil);
+        QCOMPARE(extension.stopRequestCount, NSUInteger{0});
     }
 
     void aSignedOutAccountIsNotSentWhenReconfiguring()
@@ -1983,13 +1977,16 @@ private Q_SLOTS:
         const auto manager = installRegisteredDomain();
         manager.synchronousServiceReply = YES;
         const auto extension = serveExtension(manager);
-        accountState->handleInvalidCredentials();
+        installCredentialsWithCookieJar(accountState->account());
+        accountState->signOutByUi();
 
         OCC::Mac::FileProviderXPC owner;
         owner.connectToFileProviderDomains();
         owner.authenticateFileProviderDomains();
 
         QVERIFY(extension.serverUrl == nil);
+        QCOMPARE(extension.stopRequestCount, NSUInteger{1});
+        QVERIFY(extension.forgetPasswordOnStop);
     }
 
     void anUnregisteredDomainStartsNoExtension()

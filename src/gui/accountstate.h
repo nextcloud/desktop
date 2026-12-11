@@ -7,6 +7,7 @@
 #ifndef ACCOUNTINFO_H
 #define ACCOUNTINFO_H
 
+#include "config.h"
 #include "connectionvalidator.h"
 #include "creds/abstractcredentials.h"
 
@@ -97,8 +98,12 @@ public:
 
     bool isSignedOut() const;
 
-    /// Whether consumers should discard cached credentials while the account is unauthenticated.
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    /// Whether the extension should discard cached credentials while the account is unauthenticated.
     bool shouldForgetCredentials() const;
+    bool fileProviderPasswordDeletionPending() const;
+    void clearFileProviderPasswordDeletionPending();
+#endif
 
     AccountAppList appList() const;
     AccountApp* findApp(const QString &appId) const;
@@ -125,7 +130,7 @@ public:
     bool needsToSignTermsOfService() const;
 
     /** Returns a new settings object for this account, already in the right groups. */
-    std::unique_ptr<QSettings> settings();
+    std::unique_ptr<QSettings> settings() const;
 
     /** Mark the timestamp when the last successful ETag check happened for
      *  this account.
@@ -224,7 +229,6 @@ private:
     ConnectionStatus _lastConnectionValidatorStatus = ConnectionStatus::Undefined;
     QStringList _connectionErrors;
     bool _waitingForNewCredentials = false;
-    bool _signOutRequested = false;
     QDateTime _timeOfLastETagCheck;
     QPointer<ConnectionValidator> _connectionValidator;
     bool _networkRetryPending = false;

@@ -28,9 +28,7 @@ extension NKFile {
             return false
         }
 
-        return Account.davResponseForms(of: url, below: urlBase).contains {
-            $0.utf8.elementsEqual(listedPath.utf8)
-        }
+        return Account.davResponseForms(of: url, below: urlBase).contains(listedPath)
     }
 
     func fullUrlMatches(_ urlString: String) -> Bool {

@@ -11,7 +11,7 @@ import Testing
 
 struct AccountValidationDeadlineTests {
     @Test(.timeLimit(.minutes(1)))
-    func deadlineCancelsSharedValidationAndAllowsRetryWithTheSameStopToken() async throws {
+    func deadlineCancelsSharedValidationAndAllowsDesktopToRetry() async throws {
         let id = UUID().uuidString.lowercased()
         let host = id + ".invalid"
         let account = Account(user: id, id: "server-user", serverUrl: "https://" + host, password: "test-password")
@@ -34,10 +34,10 @@ struct AccountValidationDeadlineTests {
             saveAccountCredentials: { _, _, bind in try bind() }
         )
         defer { provider.invalidate() }
-        let stopped: String? = await withCheckedContinuation { continuation in
+        let stopped: Bool = await withCheckedContinuation { continuation in
             provider.stopAccountSessionForgettingPassword(false, completionHandler: { continuation.resume(returning: $0) })
         }
-        let stopToken = try #require(stopped)
+        try #require(stopped)
 
         let davRoot = try #require(URL(string: account.davFilesUrl)).path
         let body = Data("""
@@ -70,11 +70,11 @@ struct AccountValidationDeadlineTests {
             stop: { cancel.yield($0) }
         )
 
-        let firstSetup = configure(provider, account: account, afterStop: stopToken)
+        let firstSetup = configure(provider, account: account)
         let request = try #require(try await nextTestValue(from: started))
         #expect(request.httpMethod == "PROPFIND")
 
-        let duplicateSetup = configure(provider, account: account, afterStop: stopToken)
+        let duplicateSetup = configure(provider, account: account)
         for setup in [firstSetup, duplicateSetup] {
             let error = try #require(try await nextTestValue(from: setup))
             #expect(error?.domain == "com.nextcloud.desktopclient.FileProvider.AccountSetup")
@@ -86,13 +86,13 @@ struct AccountValidationDeadlineTests {
         #expect(provider.currentSession() == nil)
 
         probes.withLock { $0.canRespond = true }
-        let retry = configure(provider, account: account, afterStop: stopToken)
+        let retry = configure(provider, account: account)
         let retryResult = try #require(try await nextTestValue(from: retry))
         #expect(retryResult == nil)
         #expect(provider.currentSession()?.account == account)
         #expect(probes.withLock { $0.count } == 2)
 
-        let replay = configure(provider, account: account, afterStop: stopToken)
+        let replay = configure(provider, account: account)
         let replayResult = try #require(try await nextTestValue(from: replay))
         #expect(replayResult == nil)
         #expect(probes.withLock { $0.count } == 2)
@@ -119,11 +119,14 @@ struct AccountValidationDeadlineTests {
         return key
     }
 
-    private func configure(_ provider: FileProviderExtension, account: Account, afterStop stopToken: String) -> AsyncStream<NSError?> {
+    private func configure(_ provider: FileProviderExtension, account: Account) -> AsyncStream<NSError?> {
         let (results, continuation) = AsyncStream<NSError?>.makeStream()
         provider.configureAccount(
-            withUser: account.username, userId: account.id, serverUrl: account.serverUrl, password: account.password,
-            userAgent: "FileProvider-test", afterStop: stopToken,
+            withUser: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl,
+            password: account.password,
+            userAgent: "FileProvider-test",
             completionHandler: { error in
                 continuation.yield(error as NSError?)
                 continuation.finish()

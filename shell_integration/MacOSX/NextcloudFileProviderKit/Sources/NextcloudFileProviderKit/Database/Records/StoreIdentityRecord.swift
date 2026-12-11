@@ -11,7 +11,7 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
     var id = 1
     var identity: String
 
-    struct RebindRequiresStopping: Error {}
+    struct RebindNotAllowed: Error {}
 
     /// Scope both persisted paths and outstanding sync anchors to this domain account.
     static func bind(to account: Account, in db: Database, allowDAVRebind: Bool = true) throws -> String {
@@ -26,7 +26,7 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
             return identity
         }
 
-        guard allowDAVRebind || previous == nil else { throw RebindRequiresStopping() }
+        guard allowDAVRebind || previous == nil else { throw RebindNotAllowed() }
 
         try db.execute(
             sql: """
@@ -60,7 +60,7 @@ struct StoreIdentityRecord: Codable, Sendable, FetchableRecord, PersistableRecor
             false
         }
 
-        guard allowDAVRebind || (!reboundRows && !reboundDelivery) else { throw RebindRequiresStopping() }
+        guard allowDAVRebind || (!reboundRows && !reboundDelivery) else { throw RebindNotAllowed() }
 
         if let previous {
             let previousBinding = try JSONDecoder().decode([String].self, from: previous)

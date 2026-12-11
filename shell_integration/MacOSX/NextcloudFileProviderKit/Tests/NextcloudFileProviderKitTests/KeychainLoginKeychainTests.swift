@@ -126,11 +126,16 @@ final class KeychainLoginKeychainTests: Sendable {
         #expect(makeKeychain(service: service).deletePassword())
     }
 
-    @Test func stoppingAccountCanForgetTheDomainPassword() async throws {
+    @Test(arguments: [false, true])
+    func stoppingAccountCanForgetTheDomainPassword(markerWriteFails: Bool) async throws {
         try plantDecoy()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(service, isDirectory: true)
         let databaseDirectory = directory.appendingPathComponent("database", isDirectory: true)
         try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: true)
+        if markerWriteFails {
+            let marker = directory.appendingPathComponent(service).appendingPathExtension("sync-stopped")
+            try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        }
         defer {
             try? FileManager.default.removeItem(at: directory)
             UserDefaults.standard.removeObject(forKey: service)
@@ -149,11 +154,11 @@ final class KeychainLoginKeychainTests: Sendable {
         ext.syncSession = AccountSyncSession(account: current, dbManager: database)
         try #require(ext.keychain.savePassword("x", for: account))
 
-        let stopIdentifier: String? = await withCheckedContinuation { continuation in
+        let stopped: Bool = await withCheckedContinuation { continuation in
             ext.stopAccountSessionForgettingPassword(true, completionHandler: { continuation.resume(returning: $0) })
         }
 
-        #expect(stopIdentifier != nil)
+        #expect(stopped == !markerWriteFails)
         #expect(LoginKeychainFixture.count(service: service) == 0)
         #expect(ext.ncAccount == nil)
         #expect(LoginKeychainFixture.password(service: decoyService, account: account) == "decoy-secret")
