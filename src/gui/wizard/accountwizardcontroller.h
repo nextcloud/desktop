@@ -271,6 +271,12 @@ private Q_SLOTS:
     void slotCreateRemoteFolderFinished(QNetworkReply *reply);
 
 private:
+    enum class AutomaticFinish {
+        Inactive,
+        LockedSetup,
+        EnforcedVirtualFiles,
+    };
+
     using LocalNetworkPermissionCheck = std::function<void(const QUrl &, QObject *, std::function<void(bool)>)>;
     // Reports the chosen folder, or an empty path when cancelled, and its security-scoped bookmark if any.
     using LocalSyncFolderPicker = std::function<void(const QString &, const QString &, std::function<void(const QString &, const QByteArray &)>)>;
@@ -308,7 +314,8 @@ private:
     void startRemoteFolderCheck();
     [[nodiscard]] bool virtualFilesEnforced() const;
     void showSyncOptionsAfterAutomaticFinishFailed();
-    void finishAutomatically();
+    void finishAutomatically(AutomaticFinish reason);
+    void cancelAutomaticFinish();
     void discardCapabilitiesJob();
     void createRemoteFolder();
     void completeRemoteFolderCheck();
@@ -388,7 +395,7 @@ private:
     bool _localSyncFolderPickerOpen = false;
     SyncMode _syncMode = SyncEverything;
     bool _needsSyncOptions = false;
-    bool _finishingAutomatically = false;
+    AutomaticFinish _automaticFinish = AutomaticFinish::Inactive;
     bool _syncModeChosen = false;
     bool _askBeforeLargeFolders = true;
     int _largeFolderThresholdMb = 500;

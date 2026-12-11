@@ -414,14 +414,20 @@ bool AccountWizardController::virtualFilesEnforced() const
     return Theme::instance()->enforceVirtualFilesSyncFolder() || (managedVfs.isEnforced && managedVfs.enabled);
 }
 
-void AccountWizardController::finishAutomatically()
+void AccountWizardController::finishAutomatically(AutomaticFinish reason)
 {
-    _finishingAutomatically = true;
+    _automaticFinish = reason;
     QTimer::singleShot(0, this, [this] {
-        if (_finishingAutomatically) {
+        if (_automaticFinish != AutomaticFinish::Inactive) {
             finish();
         }
     });
+}
+
+void AccountWizardController::cancelAutomaticFinish()
+{
+    _automaticFinish = AutomaticFinish::Inactive;
+    discardCapabilitiesJob();
 }
 
 void AccountWizardController::discardCapabilitiesJob()
@@ -437,12 +443,11 @@ void AccountWizardController::discardCapabilitiesJob()
 
 void AccountWizardController::showSyncOptionsAfterAutomaticFinishFailed()
 {
-    if (!_finishingAutomatically) {
-        return;
+    const auto reason = _automaticFinish;
+    _automaticFinish = AutomaticFinish::Inactive;
+    if (reason == AutomaticFinish::EnforcedVirtualFiles) {
+        setCurrentStep(SyncOptionsStep);
     }
-
-    _finishingAutomatically = false;
-    setCurrentStep(SyncOptionsStep);
 }
 
 bool AccountWizardController::needsSyncOptions() const
@@ -1268,15 +1273,17 @@ void AccountWizardController::chooseSyncModeAfterCapabilities()
             setSyncMode(VirtualFiles);
             // setSyncMode only validates when the mode changes, and the folder may have changed since.
             validateLocalSyncFolder();
-        }
-
-        ConfigFile cfg;
-        const auto localDirLocked = cfg.isEnforced(QLatin1String(ConfigFile::overrideLocalDirC)) || cfg.hasUserOverrideLocalDir();
-        const auto setupLocked = Theme::instance()->forceOverrideServerUrl() && localDirLocked && !applicableOverrideLocalDir().isEmpty();
-        const auto canSkipSyncOptions = enforcedVirtualFiles ? canFinish() : setupLocked;
-        if (canSkipSyncOptions) {
-            finishAutomatically();
-            return;
+            if (canFinish()) {
+                finishAutomatically(AutomaticFinish::EnforcedVirtualFiles);
+                return;
+            }
+        } else {
+            ConfigFile cfg;
+            const auto localDirLocked = cfg.isEnforced(QLatin1String(ConfigFile::overrideLocalDirC)) || cfg.hasUserOverrideLocalDir();
+            if (Theme::instance()->forceOverrideServerUrl() && localDirLocked && !applicableOverrideLocalDir().isEmpty()) {
+                finishAutomatically(AutomaticFinish::LockedSetup);
+                return;
+            }
         }
 
         setCurrentStep(SyncOptionsStep);
@@ -1351,13 +1358,13 @@ void AccountWizardController::fetchRootFolderSize()
 
 void AccountWizardController::cancel()
 {
+    cancelAutomaticFinish();
     Q_EMIT finished(QDialog::Rejected);
 }
 
 void AccountWizardController::goBack()
 {
-    _finishingAutomatically = false;
-    discardCapabilitiesJob();
+    cancelAutomaticFinish();
     setErrorText({});
     if (_currentStep == BrowserAuthStep || _currentStep == BasicAuthStep || _currentStep == SyncOptionsStep) {
         discardFlow2Auth();
@@ -1733,7 +1740,7 @@ void AccountWizardController::completeRemoteFolderCheck()
     }
 
     _account = AccountManager::createAccount();
-    _finishingAutomatically = false;
+    _automaticFinish = AutomaticFinish::Inactive;
     setBusy(false);
     clearOneShotOverrides();
     setCurrentStep(CompletedStep);
