@@ -278,6 +278,34 @@ private Q_SLOTS:
         QVERIFY(editor.isNull());
     }
 
+    void autostartLinuxNote()
+    {
+        using namespace Qt::StringLiterals;
+
+        OCC::SettingsDialog dialog(nullptr);
+        const auto autostartSwitch = dialog.findChild<QAbstractButton *>(u"autostartCheckBox"_s);
+        const auto banner = dialog.findChild<QWidget *>(u"autostartLinuxNoteBanner"_s);
+        const auto icon = dialog.findChild<QLabel *>(u"autostartLinuxNoteIcon"_s);
+        const auto note = dialog.findChild<QLabel *>(u"autostartLinuxNoteLabel"_s);
+        QVERIFY(autostartSwitch);
+        QVERIFY(banner);
+        QVERIFY(icon);
+        QVERIFY(note);
+
+        autostartSwitch->setChecked(true);
+        QVERIFY(banner->isHidden());
+
+        autostartSwitch->setChecked(false);
+#ifdef Q_OS_LINUX
+        QVERIFY(!banner->isHidden());
+        QVERIFY(!icon->pixmap().isNull());
+        QVERIFY(note->openExternalLinks());
+        QVERIFY(note->text().contains(u"/desktop/autostart.html\""_s));
+#else
+        QVERIFY(banner->isHidden());
+#endif
+    }
+
     void moveFilesToTrashVfsWarningVisibility()
     {
         using namespace Qt::StringLiterals;
