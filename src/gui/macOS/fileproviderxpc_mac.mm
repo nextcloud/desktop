@@ -161,17 +161,21 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProvider
 
     connect(accountState.data(), &AccountState::stateChanged, this, &FileProviderXPC::slotAccountStateChanged, Qt::UniqueConnection);
 
+    const auto account = accountState->account();
+    if (account->fileProviderDomainNeedsReset()) {
+        return;
+    }
+
     if (accountWithdrawnFromExtension(accountState->state())) {
         // The account reaches the extension through slotAccountStateChanged once it is connected again.
         qCInfo(lcFileProviderXPC) << "Not authenticating file provider domain" << fileProviderDomainIdentifier << "while its account is signed out.";
         return;
     }
 
-    const auto account = accountState->account();
     const auto credentials = account->credentials();
     NSString *const user = credentials->user().toNSString();
     NSString *const userId = account->davUser().toNSString();
-    NSString *const serverUrl = FileProviderXPCUtils::urlForFileProviderXPC(account->url()).toNSString();
+    NSString *const serverUrl = FileProviderXPCUtils::urlForFileProviderXPC(account->fileProviderServerUrl()).toNSString();
     NSString *const password = credentials->password().toNSString();
     NSString *const passwordDescription = password.length > 0 ? @"SOME PASSWORD" : @"EMPTY PASSWORD";
     NSString *const userAgent = QString::fromUtf8(Utility::userAgentString()).toNSString();

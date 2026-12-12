@@ -190,6 +190,7 @@ class OWNCLOUDSYNC_EXPORT PropfindJob : public AbstractNetworkJob
 public:
     explicit PropfindJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
     void start() override;
+    void startWithUrl(const QUrl &url);
 
     /**
      * Used to specify which properties shall be retrieved.

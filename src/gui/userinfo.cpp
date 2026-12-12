@@ -6,9 +6,10 @@
 #include "userinfo.h"
 #include "account.h"
 #include "accountstate.h"
-#include "networkjobs.h"
-#include "folderman.h"
 #include "creds/abstractcredentials.h"
+#include "folderman.h"
+#include "networkjobs.h"
+#include "ocsjob.h"
 #include <theme.h>
 
 #include <QTimer>
@@ -98,11 +99,30 @@ void UserInfo::slotFetchInfo()
 
 void UserInfo::slotUpdateLastInfo(const QJsonDocument &json)
 {
-    auto objData = json.object().value("ocs"_L1).toObject().value("data"_L1).toObject();
-
-    AccountPtr account = _accountState->account();
-
-    if (const auto newUserId = objData.value("id"_L1).toString(); !newUserId.isEmpty()) {
+    const auto ocs = json.object().value("ocs"_L1).toObject();
+    const auto objData = ocs.value("data"_L1).toObject();
+    const auto account = _accountState->account();
+    const auto newUserId = objData.value("id"_L1).toString();
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    const auto discoverDavUser = _accountState->canDiscoverFileProviderDavUser();
+#else
+    constexpr auto discoverDavUser = false;
+#endif
+    if (discoverDavUser) {
+        const auto invalidId = newUserId.isEmpty() || newUserId.contains(u'/') || newUserId.contains(u'\\') || newUserId == "."_L1 || newUserId == ".."_L1;
+        if (ocs.value("meta"_L1).toObject().value("statuscode"_L1).toInt() != OCS_SUCCESS_STATUS_CODE || invalidId) {
+            _davUser.clear();
+            slotRequestFailed();
+            Q_EMIT fetchedLastInfo(this);
+            return;
+        }
+        // A quota refresh can discover a migration. Only the connectivity check may adopt it.
+        if (!_allowDisconnectedAccountState && account->davUser() != newUserId) {
+            _accountState->freshConnectionAttempt();
+            return;
+        }
+        _davUser = newUserId;
+    } else if (!newUserId.isEmpty()) {
         if (QString::compare(account->davUser(), newUserId, Qt::CaseInsensitive) != 0) {
             // TODO: the error message should be in the UI
             qInfo() << "Authenticated with the wrong user! Please login with the account:" << account->prettyName();
@@ -133,7 +153,7 @@ void UserInfo::slotUpdateLastInfo(const QJsonDocument &json)
     _lastInfoReceived = QDateTime::currentDateTime();
 
     if(_fetchAvatarImage && !account->isPublicShareLink()) {
-        auto *job = new AvatarJob(account, account->davUser(), 128, this);
+        const auto job = new AvatarJob(account, newUserId.isEmpty() ? account->davUser() : newUserId, 128, this);
         job->setTimeout(20 * 1000);
         QObject::connect(job, &AvatarJob::avatarPixmap, this, &UserInfo::slotAvatarImage);
         job->start();
