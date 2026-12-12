@@ -1,0 +1,70 @@
+//  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+//  SPDX-License-Identifier: GPL-2.0-or-later
+
+@preconcurrency import FileProvider
+import Foundation
+@testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
+import Testing
+import TestInterface
+
+struct BufferedUpdateHandOverTests {
+    let account = Account(user: UUID().uuidString, id: "user", serverUrl: "https://mock.nc.com", password: "password")
+
+    private func enumerateBufferedChanges(_ updated: [SendableItemMetadata], manager: FilesDatabaseManager, afterBuffering change: () -> Void) async throws -> MockChangeObserver {
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: manager.storeIdentity)
+        let anchorKey = try #require(String(data: anchor.rawValue, encoding: .utf8))
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account)),
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        enumerator.changeBuffer.prime(key: anchorKey, finalAnchorRawValue: anchor.rawValue, updated: updated, deleted: [])
+        change()
+
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges(from: anchor)
+        return observer
+    }
+
+    @Test func aFolderMovedAfterBufferingIsReportedAtItsStoredLocationBeforeItsChildren() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "a", account: account)
+        folder.directory = true
+        let child = DatabaseTestSuites.makeFile(ocId: "child", fileName: "c.txt", serverUrl: account.davFilesUrl + "/a", account: account)
+        var destination = DatabaseTestSuites.makeFile(ocId: "destination", fileName: "destination", account: account)
+        destination.directory = true
+        for row in [folder, child, destination] {
+            try manager.insertForTesting(row)
+        }
+
+        let observer = try await enumerateBufferedChanges([folder, child, destination], manager: manager) {
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "folder", newServerUrl: account.davFilesUrl + "/destination", newFileName: "a")
+        }
+
+        #expect(observer.changedItems.map(\.itemIdentifier.rawValue) == ["destination", "folder", "child"])
+        #expect((observer.changedItems.last as? Item)?.metadata.serverUrl == account.davFilesUrl + "/destination/a")
+    }
+
+    @Test func rowsDeletedOrRemovedAfterBufferingAreLeftOut() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder", account: account)
+        folder.directory = true
+        let child = DatabaseTestSuites.makeFile(ocId: "child", fileName: "child.txt", serverUrl: account.davFilesUrl + "/folder", account: account)
+        let kept = DatabaseTestSuites.makeFile(ocId: "kept", fileName: "kept.txt", account: account)
+        for row in [kept, folder, child] {
+            try manager.insertForTesting(row)
+        }
+
+        let observer = try await enumerateBufferedChanges([kept, folder, child], manager: manager) {
+            var deletedChild = child
+            deletedChild.deleted = true
+            manager.addItemMetadata(deletedChild)
+            manager.removeItemMetadata(ocId: "folder")
+        }
+
+        #expect(observer.changedItems.map(\.itemIdentifier.rawValue) == ["kept"])
+    }
+}
