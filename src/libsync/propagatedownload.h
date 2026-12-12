@@ -45,6 +45,8 @@ class OWNCLOUDSYNC_EXPORT GETFileJob : public AbstractNetworkJob
 
     /// Will be set to true once we've seen a 2xx response header
     bool _saveBodyToFile = false;
+    /// Set once a reply of this job has written body bytes to the device
+    bool _bodyWritten = false;
     qint64 _decompressionThresholdBase = 0;
 
 protected:
@@ -114,6 +116,7 @@ public:
 
 protected:
     virtual qint64 writeToDevice(const QByteArray &data);
+    virtual bool restartBody();
 
 Q_SIGNALS:
     void finishedSignal();
@@ -143,6 +146,7 @@ public:
 
 protected:
     qint64 writeToDevice(const QByteArray &data) override;
+    bool restartBody() override;
 
 private:
     QSharedPointer<EncryptionHelper::StreamingDecryptor> _decryptor;
