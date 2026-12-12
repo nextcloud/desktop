@@ -6,7 +6,14 @@
 #pragma once
 
 #include <QString>
+#include <QVariantMap>
 
-namespace VfsShellExtensions {
+class QLocalSocket;
+
+namespace VfsShellExtensions
+{
 QString findServerNameForPath(const QString &filePath);
+bool isPathWithinSyncRoot(const QString &filePath, const QString &syncRootPath);
+QVariantMap sendIpcRequestAndReadReply(QLocalSocket &socket, const QVariantMap &message, int timeoutMs, qint64 maxReplyBytes);
+bool disconnectLocalSocket(QLocalSocket &socket, int timeoutMs);
 }
