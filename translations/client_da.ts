@@ -3171,6 +3171,17 @@ Du kan også gendanne alle slettede filer ved at hente dem fra serveren.</transl
         <translation>En gammel synkroniseringsjournal &quot;%1&quot; blev fundet, men kunne ikke fjernes. Sørg for, at intet program bruger den i øjeblikket.</translation>
     </message>
     <message>
+        <location filename="../src/gui/folderman.cpp" line="1850"/>
+        <source>Are you sure you want to leave the share %1?</source>
+        <extracomment>%1 is the local path of the incoming share.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="1851"/>
+        <source>Leave share</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
         <source>Undefined state.</source>
         <translation>Udefineret tilstand.</translation>
@@ -3991,7 +4002,7 @@ For avancerede brugere: Problemet kan skyldes, at der findes flere synkroniserin
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>Global udelukkelsesliste for alle konti og synkroniserede mapper</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="64"/>
@@ -4006,13 +4017,13 @@ For avancerede brugere: Problemet kan skyldes, at der findes flere synkroniserin
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>Indstillinger for ignorering i mappen</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Disse mønstre gælder for “%1”. &lt;a href=&quot;%2&quot;&gt;Globale indstillinger for udelukkelse&lt;/a&gt; gælder også.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="62"/>

@@ -64,7 +64,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="285"/>
         <source>Sign up</source>
-        <translation>Aanmelden</translation>
+        <translation>Registreren</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="297"/>
@@ -226,7 +226,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="100"/>
         <source>Assistant is thinking…</source>
-        <translation>Assistent denkt na…</translation>
+        <translation>De assistent denkt na…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="110"/>
@@ -253,7 +253,7 @@
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="37"/>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="40"/>
         <source>Delete assistant task?</source>
-        <translation>Assistent-taak verwijderen?</translation>
+        <translation>Assistenttaak verwijderen?</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="49"/>
@@ -303,7 +303,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskList.qml" line="52"/>
         <source>No assistant tasks for this type.</source>
-        <translation>Geen assistent-taken voor dit type.</translation>
+        <translation>Geen assistenttaken voor dit type.</translation>
     </message>
 </context>
 <context>
@@ -312,7 +312,7 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskTypeDelegate.qml" line="101"/>
         <source>Select assistant task type %1</source>
         <extracomment>%1 is the name of an assistant task type, for example &quot;Chat&quot;.</extracomment>
-        <translation>Assistent-taaktype %1 selecteren</translation>
+        <translation>Taaktype %1 van de assistent selecteren</translation>
     </message>
 </context>
 <context>
@@ -326,12 +326,12 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="65"/>
         <source>Type a message</source>
-        <translation>Typ een bericht</translation>
+        <translation>Een bericht typen</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="66"/>
         <source>Describe the task</source>
-        <translation>Beschrijf de taak</translation>
+        <translation>De taak beschrijven</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="138"/>
@@ -373,7 +373,7 @@
     <message>
         <location filename="../src/gui/AssistantWindow.qml" line="236"/>
         <source>Ask Assistant …</source>
-        <translation>Vraag het de Assistent …</translation>
+        <translation>De assistent iets vragen …</translation>
     </message>
 </context>
 <context>
@@ -1533,7 +1533,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/accountstate.cpp" line="157"/>
         <source>Signed out</source>
-        <translation>Afgemeld</translation>
+        <translation>Uitgelogd</translation>
     </message>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="159"/>
@@ -1998,12 +1998,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="219"/>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="337"/>
         <source>Assistant is not available for this account.</source>
-        <translation>Assistent is niet beschikbaar voor dit account.</translation>
+        <translation>De assistent is niet beschikbaar voor dit account.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="342"/>
         <source>Assistant is already processing a request.</source>
-        <translation>Assistent verwerkt al een verzoek.</translation>
+        <translation>De assistent verwerkt al een verzoek.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="431"/>
@@ -2014,17 +2014,17 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
-        <translation>Er zijn geen ondersteunde assistent-taaktypen ontvangen.</translation>
+        <translation>Er zijn geen ondersteunde taaktypen van de assistent ontvangen.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
         <source>Assistant task scheduled.</source>
-        <translation>Assistent-taak ingepland.</translation>
+        <translation>Taak van de assistent ingepland.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="770"/>
         <source>Scheduling assistant task…</source>
-        <translation>Assistent-taak inplannen…</translation>
+        <translation>Taak van de assistent inplannen…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="840"/>
@@ -2243,7 +2243,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="23"/>
         <source>The file could not be synced because it generates a case clash conflict with an existing file on this system.</source>
-        <translation>Dit bestand kon niet worden gesynchroniseerd omdat er een conflict is in hoofdlettergebruik.</translation>
+        <translation>Dit bestand kon niet worden gesynchroniseerd omdat er een conflict in hoofdlettergebruik is met een bestaand bestand op dit systeem.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="36"/>
@@ -2312,7 +2312,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="93"/>
         <source>The file &quot;%1&quot; could not be synced because of a case clash conflict with an existing file on this system.</source>
-        <translation>Het bestand %1 kan niet worden gesynchroniseerd vanwege een conflict in hoofdlettergebruik met een bestaand bestand op dit systeem.</translation>
+        <translation>Het bestand &quot;%1&quot; kan niet worden gesynchroniseerd vanwege een conflict in hoofdlettergebruik met een bestaand bestand op dit systeem.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="94"/>
@@ -2385,7 +2385,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/clientsideencryption.cpp" line="2270"/>
         <source>Enter E2E passphrase</source>
-        <translation>Invoeren E2E wachtwoord</translation>
+        <translation>E2E-wachtwoordzin invoeren</translation>
     </message>
 </context>
 <context>
@@ -2432,7 +2432,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/conflictdialog.ui" line="110"/>
         <source>&lt;a href=&quot;%1&quot;&gt;Open local version&lt;/a&gt;</source>
-        <translation>&lt;a href=&quot;%1&quot;&gt;Open lokale versie&lt;/a&gt;</translation>
+        <translation>&lt;a href=&quot;%1&quot;&gt;Lokale versie openen&lt;/a&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictdialog.ui" line="154"/>
@@ -2442,7 +2442,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/conflictdialog.ui" line="218"/>
         <source>&lt;a href=&quot;%1&quot;&gt;Open server version&lt;/a&gt;</source>
-        <translation>&lt;a href=&quot;%1&quot;&gt;Open serverversie&lt;/a&gt;</translation>
+        <translation>&lt;a href=&quot;%1&quot;&gt;Serverversie openen&lt;/a&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictdialog.cpp" line="46"/>
@@ -2497,12 +2497,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="198"/>
         <source>Do you want to delete the directory &lt;i&gt;%1&lt;/i&gt; and all its contents permanently?</source>
-        <translation>Wil je de map &lt;i&gt;%1&lt;/i&gt;met gehele inhoud permanent verwijderen?</translation>
+        <translation>Wil je de map &lt;i&gt;%1&lt;/i&gt; met gehele inhoud permanent verwijderen?</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="199"/>
         <source>Do you want to delete the file &lt;i&gt;%1&lt;/i&gt; permanently?</source>
-        <translation>Wil je het bestand &lt;i&gt;%1&lt;/i&gt;permanent verwijderen?</translation>
+        <translation>Wil je het bestand &lt;i&gt;%1&lt;/i&gt; permanent verwijderen?</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="200"/>
@@ -2654,7 +2654,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="360"/>
         <source>Could not find a remote file info for local editing. Make sure its path is valid.</source>
-        <translation>Kon geen remote bestandsinformatie vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is.</translation>
+        <translation>Kon geen externe bestandsinformatie vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="427"/>
@@ -2686,7 +2686,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
         <location filename="../src/gui/editlocallyjob.cpp" line="525"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="539"/>
         <source>Lock will last for %1 minutes. You can also unlock this file manually once you are finished editing.</source>
-        <translation>Vergrendeling duurt %1 minuten. Als je klaar bent met verwerken, kan je het bestand ook handmatig ontgrendelen.</translation>
+        <translation>Vergrendeling duurt %1 minuten. Als je klaar bent met bewerken, kan je het bestand ook handmatig ontgrendelen.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="541"/>
@@ -2850,7 +2850,7 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="122"/>
         <source>%1 hour(s) ago</source>
         <comment>hours elapsed since file last modified</comment>
-        <translation><numerusform>%1 uur geleden</numerusform><numerusform>%1 uren geleden</numerusform></translation>
+        <translation><numerusform>%1 uur geleden</numerusform><numerusform>%1 uur geleden</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="125"/>
@@ -2868,7 +2868,7 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="131"/>
         <source>%1 year(s) ago</source>
         <comment>years elapsed since file last modified</comment>
-        <translation><numerusform>%1 jaar geleden</numerusform><numerusform>%1 jaren geleden</numerusform></translation>
+        <translation><numerusform>%1 jaar geleden</numerusform><numerusform>%1 jaar geleden</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
@@ -3171,6 +3171,17 @@ Je kunt ook alle verwijderde bestanden herstellen door ze van de server te downl
         <translation>Een oud synchronisatieverslag &quot;%1&quot; is gevonden maar kan niet worden verwijderd. Zorg ervoor dat geen applicatie dit bestand gebruikt.</translation>
     </message>
     <message>
+        <location filename="../src/gui/folderman.cpp" line="1850"/>
+        <source>Are you sure you want to leave the share %1?</source>
+        <extracomment>%1 is the local path of the incoming share.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="1851"/>
+        <source>Leave share</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
         <source>Undefined state.</source>
         <translation>Ongedefinieerde status.</translation>
@@ -3370,7 +3381,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="286"/>
         <source>Signed out</source>
-        <translation>Afgemeld</translation>
+        <translation>Uitgelogd</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="326"/>
@@ -3712,7 +3723,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="58"/>
         <source>You cannot disable autostart because system-wide autostart is enabled.</source>
-        <translation>Je kunt autostart niet uitschakelen omdat systeem-brede autostart is ingeschakeld.</translation>
+        <translation>Je kunt autostart niet uitschakelen omdat systeembrede autostart is ingeschakeld.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
@@ -3991,7 +4002,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>Algemene uitsluitingslijst voor alle accounts en gesynchroniseerde mappen</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="64"/>
@@ -4006,13 +4017,13 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>Instellingen voor negeren in map</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Deze patronen gelden voor “%1”. De &lt;a href=&quot;%2&quot;&gt;algemene uitsluitingsinstellingen&lt;/a&gt; gelden ook.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="62"/>
@@ -4251,7 +4262,7 @@ Terugschakelen naar een eerdere versie is niet direct mogelijk: overstappen van 
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="93"/>
         <source>The file &quot;%1&quot; could not be synced because the name contains characters which are not allowed on this system.</source>
-        <translation>Het bestand %1 kan niet worden gesynchroniseerd omdat de naam tekens bevat die niet zijn toegestaan op dit systeem.</translation>
+        <translation>Het bestand &quot;%1&quot; kan niet worden gesynchroniseerd omdat de naam tekens bevat die niet zijn toegestaan op dit systeem.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="94"/>
@@ -4261,7 +4272,7 @@ Terugschakelen naar een eerdere versie is niet direct mogelijk: overstappen van 
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="98"/>
         <source>The file &quot;%1&quot; could not be synced because the name contains characters which are not allowed on the server.</source>
-        <translation>Het bestand %1 kan niet worden gesynchroniseerd omdat de naam tekens bevat die niet zijn toegestaan op dit systeem.</translation>
+        <translation>Het bestand &quot;%1&quot; kan niet worden gesynchroniseerd omdat de naam tekens bevat die niet zijn toegestaan op de server.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="109"/>
@@ -4543,7 +4554,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <location filename="../src/gui/networksettings.ui" line="335"/>
         <location filename="../src/gui/networksettings.ui" line="445"/>
         <source>Limit to</source>
-        <translation>Beperkt tot</translation>
+        <translation>Beperken tot</translation>
     </message>
     <message>
         <location filename="../src/gui/networksettings.ui" line="373"/>
@@ -4618,12 +4629,12 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="99"/>
         <source>New %1 update ready</source>
-        <translation>Nieuwe %1 update is klaar</translation>
+        <translation>Nieuwe %1-update is klaar</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="100"/>
         <source>A new update for %1 is about to be installed. The updater may ask for additional privileges during the process. Your computer may reboot to complete the installation.</source>
-        <translation>Een nieuwe update voor %1 wordt geïnstalleerd. De updater kan om extra privileges vragen tijdens het update proces. Je computer kan herstart worden om de installatie te voltooien.</translation>
+        <translation>Een nieuwe update voor %1 wordt geïnstalleerd. De updater kan om extra privileges vragen tijdens het updateproces. Je computer kan herstart worden om de installatie te voltooien.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="147"/>
@@ -4956,7 +4967,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
         <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Genegeerd vanwege de &quot;wat synchroniseren&quot; negeerlijst</translation>
+        <translation>Genegeerd vanwege de negeerlijst van &quot;wat synchroniseren&quot;</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2201"/>
@@ -5993,7 +6004,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="201"/>
         <source>No support for SSL session tickets/identifiers</source>
-        <translation>Geen ondersteuning voor SSL-sessie tickets/identifiers</translation>
+        <translation>Geen ondersteuning voor SSL-sessietickets/-identifiers</translation>
     </message>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="211"/>
@@ -6157,7 +6168,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="622"/>
         <source>Unable to read the blacklist from the local database</source>
-        <translation>Kan de blacklist niet lezen uit de lokale database</translation>
+        <translation>Kan de negeerlijst niet lezen uit de lokale database</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
@@ -6634,12 +6645,12 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1968"/>
         <source>Assistant is not available for this account.</source>
-        <translation>Assistent is niet beschikbaar voor dit account.</translation>
+        <translation>De assistent is niet beschikbaar voor dit account.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1974"/>
         <source>Assistant is already processing a request.</source>
-        <translation>Assistent verwerkt al een verzoek.</translation>
+        <translation>De assistent verwerkt al een verzoek.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2011"/>
@@ -6654,7 +6665,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2103"/>
         <source>No supported assistant task types were returned.</source>
-        <translation>Er zijn geen ondersteunde assistent-taaktypen ontvangen.</translation>
+        <translation>Er zijn geen ondersteunde taaktypen van de assistent ontvangen.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2185"/>
@@ -7575,7 +7586,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="700"/>
         <source>Enter a note for the recipient</source>
-        <translation>Voer een notitie in voor de ontvanger</translation>
+        <translation>Een notitie voor de ontvanger invoeren</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="721"/>
@@ -8221,7 +8232,7 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/gui/search/UnifiedSearchResultSectionItem.qml" line="26"/>
         <source>Search results section %1</source>
         <extracomment>%1 is the search results section heading, for example &quot;Partial matches&quot;.</extracomment>
-        <translation>Zoekresultaten sectie %1</translation>
+        <translation>Sectie %1 met zoekresultaten</translation>
     </message>
 </context>
 <context>

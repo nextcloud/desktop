@@ -3157,6 +3157,17 @@ Alternatively, you can restore all deleted files by downloading them from the se
         <translation>Yettwaf-d yiwen uɣmis amtawi aqbur &quot;%1&quot;, maca ur yezmir ara ad yettwakkes. Ttxil-k·m, ẓer ma ulac asnas ara t-yesseqdacen akka tura.</translation>
     </message>
     <message>
+        <location filename="../src/gui/folderman.cpp" line="1850"/>
+        <source>Are you sure you want to leave the share %1?</source>
+        <extracomment>%1 is the local path of the incoming share.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="1851"/>
+        <source>Leave share</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
         <source>Undefined state.</source>
         <translation>Addad ur yettwassen ara.</translation>

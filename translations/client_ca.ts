@@ -3165,6 +3165,17 @@ També podeu restaurar tots els fitxers suprimits baixant-los del servidor.</tra
         <translation>S&apos;ha trobat un diari de sincronització antic («%1»), però no s&apos;ha pogut suprimir. Assegureu-vos que cap aplicació l&apos;estigui utilitzant.</translation>
     </message>
     <message>
+        <location filename="../src/gui/folderman.cpp" line="1850"/>
+        <source>Are you sure you want to leave the share %1?</source>
+        <extracomment>%1 is the local path of the incoming share.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="1851"/>
+        <source>Leave share</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
         <source>Undefined state.</source>
         <translation>Estat no definit.</translation>
@@ -3983,7 +3994,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>Llista d&apos;exclusió global per a tots els comptes i totes les carpetes sincronitzades</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="64"/>
@@ -3998,13 +4009,13 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>Paràmetres de fitxers ignorats de la carpeta</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Aquests patrons s&apos;apliquen a «%1». També s&apos;hi apliquen els &lt;a href=&quot;%2&quot;&gt;paràmetres d&apos;exclusió globals&lt;/a&gt;.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="62"/>
