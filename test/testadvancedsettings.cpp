@@ -7,22 +7,35 @@
 
 #include "application.h"
 #include "logger.h"
+#include "theme.h"
 
 #include <KZip>
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+
+#ifndef Q_OS_WIN
+#include <sys/time.h>
+#endif
 
 #include <memory>
 
 using namespace Qt::StringLiterals;
+
+namespace
+{
+constexpr auto archiveTimeoutMilliseconds = 10000;
+}
 
 namespace OCC
 {
@@ -82,6 +95,31 @@ class TestAdvancedSettings : public QObject
         button->click();
     }
 
+    static QAbstractButton *anonymizeCheckBox(AdvancedSettings &settings)
+    {
+        return settings.findChild<QAbstractButton *>(u"anonymizeDebugArchiveCheckBox"_s);
+    }
+
+    // The complete archive is collected and written synchronously, which is what these tests rely on.
+    static void createCompleteArchive(AdvancedSettings &settings)
+    {
+        const auto checkBox = anonymizeCheckBox(settings);
+        QVERIFY(checkBox);
+        checkBox->setChecked(false);
+    }
+
+    // The anonymized archive is staged in the background, so message boxes show up later and are accepted by a timer.
+    void acceptDialogsAsTheyAppear()
+    {
+        _dialogsAccepted = 0;
+        _lastDialogText.clear();
+        _dialogAcceptor.start();
+    }
+
+    QTimer _dialogAcceptor;
+    int _dialogsAccepted = 0;
+    QString _lastDialogText;
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -115,6 +153,22 @@ private Q_SLOTS:
         _argv.append(nullptr);
         _argc = static_cast<int>(_arguments.size());
         _application = ApplicationTestAccess::createForCommandLineOptions(_argc, _argv.data());
+
+        _dialogAcceptor.setInterval(10);
+        connect(&_dialogAcceptor, &QTimer::timeout, this, [this] {
+            if (const auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                ++_dialogsAccepted;
+                if (const auto messageBox = qobject_cast<QMessageBox *>(dialog)) {
+                    _lastDialogText = messageBox->text();
+                }
+                dialog->accept();
+            }
+        });
+    }
+
+    void cleanup()
+    {
+        _dialogAcceptor.stop();
     }
 
     void chosenLocationReceivesRedactedStartupDiagnostics()
@@ -139,6 +193,7 @@ private Q_SLOTS:
 
         const auto destination = _configDir.filePath(u"diagnostics.zip"_s);
         auto settings = AdvancedSettings{};
+        createCompleteArchive(settings);
         AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
             completion(destination);
         });
@@ -180,6 +235,7 @@ private Q_SLOTS:
         }
 
         AdvancedSettings settings;
+        createCompleteArchive(settings);
         AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
             completion(destination);
         });
@@ -214,6 +270,7 @@ private Q_SLOTS:
         });
 
         AdvancedSettings settings;
+        createCompleteArchive(settings);
         AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
             completion(destination);
         });
@@ -228,12 +285,224 @@ private Q_SLOTS:
         QVERIFY(!zip.directory()->entry(u"logs/debug.zip"_s));
     }
 
+    void anonymizeLogsIsCheckedByDefault()
+    {
+        AdvancedSettings settings;
+        const auto checkBox = anonymizeCheckBox(settings);
+        QVERIFY(checkBox);
+        QVERIFY(checkBox->isChecked());
+        QCOMPARE(checkBox->text(), u"Anonymize logs"_s);
+    }
+
+    void anonymizedArchiveHoldsAnonymizedLogsWithoutJournals()
+    {
+        QTemporaryDir logDir;
+        QVERIFY(logDir.isValid());
+        QFile logFile(logDir.filePath(u"client.log"_s));
+        QVERIFY(logFile.open(QIODevice::WriteOnly));
+        logFile.write("connecting to 192.168.1.77\n");
+        logFile.close();
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto previousLogDir = Logger::instance()->logDir();
+        Logger::instance()->setLogDir(logDir.path());
+        const auto restoreLogDir = qScopeGuard([&previousLogDir] {
+            Logger::instance()->setLogDir(previousLogDir);
+        });
+
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        KZip zip(destination);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        QVERIFY(zip.directory()->entry(u"logs/client.log.gz"_s));
+        QVERIFY(!zip.directory()->entry(u"logs/client.log"_s));
+        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
+        QVERIFY(QFile::exists(destination + u"-lookup.txt"_s));
+        QVERIFY(_lastDialogText.contains(u"Redact information deemed sensitive before sharing!"_s));
+        QVERIFY(_lastDialogText.contains(u"databases are not included"_s));
+        // A stock name identifies nobody, so it is not replaced by a pseudonym.
+        if (!Theme::instance()->isBranded()) {
+            const auto buildInfo = zip.directory()->file(u"_client_buildinfo.txt"_s);
+            QVERIFY(buildInfo);
+            QVERIFY(!buildInfo->data().contains("app1"));
+        }
+    }
+
+    void anonymizedArchiveStagesInCacheFolderAndShowsProgressUntilLocationIsChosen()
+    {
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+
+        AdvancedSettings settings;
+        const auto button = settings.findChild<QAbstractButton *>(u"debugArchiveButton"_s);
+        QVERIFY(button);
+        const auto originalText = button->text();
+
+        auto buttonTextWhenPickerOpened = QString();
+        auto buttonEnabledWhenPickerOpened = true;
+        auto stagingFoldersWhenPickerOpened = 0;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&](const auto &completion) {
+            buttonTextWhenPickerOpened = button->text();
+            buttonEnabledWhenPickerOpened = button->isEnabled();
+            stagingFoldersWhenPickerOpened = static_cast<int>(QDir(cacheDirectory).entryList({u"debug-archive.*"_s}, QDir::Dirs | QDir::NoDotAndDotDot).size());
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        QVERIFY(buttonTextWhenPickerOpened != originalText);
+        QVERIFY(!buttonEnabledWhenPickerOpened);
+        QVERIFY(stagingFoldersWhenPickerOpened >= 1);
+        QCOMPARE(button->text(), originalText);
+        QVERIFY(button->isEnabled());
+    }
+
+    void staleStagingFoldersAreRemovedBeforeStaging()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Setting the modification time of a folder is not available through Qt on Windows.");
+#else
+        const auto cacheDirectory = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+        QVERIFY(cacheDirectory.mkpath(u"."_s));
+        const auto staleFolder = cacheDirectory.filePath(u"debug-archive.stale"_s);
+        const auto recentFolder = cacheDirectory.filePath(u"debug-archive.recent"_s);
+        QVERIFY(QDir().mkpath(staleFolder));
+        QVERIFY(QDir().mkpath(recentFolder));
+        const auto removeLeftovers = qScopeGuard([&] {
+            QDir(staleFolder).removeRecursively();
+            QDir(recentFolder).removeRecursively();
+        });
+        const auto twoDaysAgo = QDateTime::currentDateTime().addDays(-2).toSecsSinceEpoch();
+        const struct timeval staleTimes[2] = {{static_cast<time_t>(twoDaysAgo), 0}, {static_cast<time_t>(twoDaysAgo), 0}};
+        QCOMPARE(utimes(QFile::encodeName(staleFolder).constData(), staleTimes), 0);
+
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destinationDir](const auto &completion) {
+            completion(destinationDir.filePath(u"debug.zip"_s));
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        QVERIFY(!QFileInfo::exists(staleFolder));
+        QVERIFY(QFileInfo::exists(recentFolder));
+#endif
+    }
+
+    void anonymizedArchiveUsesTheLogFilesListedWhenTheButtonWasClicked()
+    {
+        QTemporaryDir clickedLogDir;
+        QTemporaryDir laterLogDir;
+        QVERIFY(clickedLogDir.isValid() && laterLogDir.isValid());
+        for (const auto &path : {clickedLogDir.filePath(u"clicked.log"_s), laterLogDir.filePath(u"later.log"_s)}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("content\n");
+        }
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto previousLogDir = Logger::instance()->logDir();
+        Logger::instance()->setLogDir(clickedLogDir.path());
+        const auto restoreLogDir = qScopeGuard([&previousLogDir] {
+            Logger::instance()->setLogDir(previousLogDir);
+        });
+
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        // The worker must not look at the logger again, so a change while it runs has no effect.
+        Logger::instance()->setLogDir(laterLogDir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        KZip zip(destination);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        QVERIFY(zip.directory()->entry(u"logs/clicked.log.gz"_s));
+        QVERIFY(!zip.directory()->entry(u"logs/later.log.gz"_s));
+    }
+
+    void anonymizedArchiveLeavesEarlierArchivesAndLookupFilesOut()
+    {
+        QTemporaryDir logDir;
+        QVERIFY(logDir.isValid());
+        for (const auto &fileName : {u"client.log"_s, u"earlier.zip"_s, u"earlier.zip-lookup.txt"_s}) {
+            QFile file(logDir.filePath(fileName));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("content\n");
+        }
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto previousLogDir = Logger::instance()->logDir();
+        Logger::instance()->setLogDir(logDir.path());
+        const auto restoreLogDir = qScopeGuard([&previousLogDir] {
+            Logger::instance()->setLogDir(previousLogDir);
+        });
+
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        KZip zip(destination);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        QVERIFY(zip.directory()->entry(u"logs/client.log.gz"_s));
+        const auto logsDirectory = dynamic_cast<const KArchiveDirectory *>(zip.directory()->entry(u"logs"_s));
+        QVERIFY(logsDirectory);
+        QCOMPARE(logsDirectory->entries(), QStringList{u"client.log.gz"_s});
+    }
+
+    void cancellingAnonymizedArchiveEnablesTheButtonAgain()
+    {
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [](const auto &completion) {
+            completion({});
+        });
+
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        const auto button = settings.findChild<QAbstractButton *>(u"debugArchiveButton"_s);
+        QVERIFY(button);
+        QVERIFY(!button->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), archiveTimeoutMilliseconds);
+
+        QCOMPARE(_dialogsAccepted, 0);
+        QVERIFY(QDir(destinationDir.path()).isEmpty());
+    }
+
     void cancellingCreatesNoArchive()
     {
         QTemporaryDir destinationDir;
         QVERIFY(destinationDir.isValid());
 
         AdvancedSettings settings;
+        createCompleteArchive(settings);
         AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [](const auto &completion) {
             completion({});
         });
@@ -256,6 +525,7 @@ private Q_SLOTS:
         std::function<void(const QString &)> pendingCompletion;
         {
             AdvancedSettings settings;
+            createCompleteArchive(settings);
             AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&pendingCompletion](auto completion) {
                 pendingCompletion = std::move(completion);
             });
@@ -321,6 +591,7 @@ private Q_SLOTS:
 
         const auto destination = destinationDir.filePath(u"debug.zip"_s);
         AdvancedSettings settings;
+        createCompleteArchive(settings);
         AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
             completion(destination);
         });

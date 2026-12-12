@@ -6,20 +6,26 @@
 #include "advancedsettings.h"
 #include "ui_advancedsettings.h"
 
+#include "account.h"
 #include "accountmanager.h"
 #include "application.h"
 #include "capabilities.h"
+#include "common/syncjournaldb.h"
 #include "common/utility.h"
 #include "common/vfs.h"
 #include "configfile.h"
-#include "folderman.h"
 #include "folder.h"
+#include "folderman.h"
 #include "ignorelisteditor.h"
 #include "logger.h"
 #include "owncloudgui.h"
 #include "settingspanelstyle.h"
 #include "theme.h"
-#include "common/syncjournaldb.h"
+
+#include "archive/anonymizer.h"
+#include "archive/debugarchiveanonymizer.h"
+#include "archive/journalnamecollector.h"
+#include "version.h"
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "macOS/fileproviderutils.h"
@@ -32,186 +38,401 @@
 #include <KZip>
 
 #include <QAbstractButton>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QLabel>
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QOperatingSystemVersion>
+#include <QPointer>
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QStyle>
+#include <QTemporaryDir>
 #include <QVector>
+#include <QtConcurrent>
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 
 Q_LOGGING_CATEGORY(lcAdvancedSettings, "nextcloud.settings.advanced")
 
 using namespace Qt::StringLiterals;
 
-namespace {
+namespace
+{
 struct ZipEntry {
     QString localFilename;
     QString zipFilename;
 };
 
-ZipEntry fileInfoToZipEntry(const QFileInfo &info)
+void seedAnonymizer(OCC::Anonymizer &anonymizer)
 {
-    return {
-        info.absoluteFilePath(),
-        info.fileName()
-    };
-}
+    // A stock server reports these values, which are not a brand, so only custom values are hidden.
+    const auto stockName = QStringLiteral("Nextcloud");
+    const auto stockSlogan = QStringLiteral("a safe home for all your data");
+    const auto stockHost = QStringLiteral("nextcloud.com");
 
-void appendLogDirectory(QVector<ZipEntry> &list, const QString &path, const QString &archivePrefix, const QStringList &nameFilters = {})
-{
-    const auto files = QDir(path).entryInfoList(nameFilters, QDir::Files);
-    for (const auto &file : files) {
-        list.append({file.absoluteFilePath(), archivePrefix + file.fileName()});
-    }
-}
-
-QVector<ZipEntry> syncFolderToDatabaseZipEntry(OCC::Folder *f)
-{
-    QVector<ZipEntry> result;
-
-    const auto journalPath = f->journalDb()->databaseFilePath();
-    const auto journalInfo = QFileInfo(journalPath);
-    const auto walJournalInfo = QFileInfo(journalPath + "-wal");
-    const auto shmJournalInfo = QFileInfo(journalPath + "-shm");
-
-    result += fileInfoToZipEntry(journalInfo);
-    if (walJournalInfo.exists()) {
-        result += fileInfoToZipEntry(walJournalInfo);
-    }
-    if (shmJournalInfo.exists()) {
-        result += fileInfoToZipEntry(shmJournalInfo);
+    const auto theme = OCC::Theme::instance();
+    // The stock name identifies nobody, so only a white label brand is hidden.
+    if (theme->isBranded()) {
+        anonymizer.seedApplicationName(theme->appNameGUI());
+        // The short name only leaks a brand; keep the generic "nextcloud" log category prefix readable.
+        anonymizer.seedApplicationName(theme->appName());
     }
 
-    return result;
+    const auto accounts = OCC::AccountManager::instance()->accounts();
+    for (const auto &accountState : accounts) {
+        const auto account = accountState->account();
+        if (!account) {
+            continue;
+        }
+        anonymizer.seedServer(account->url().toString());
+        anonymizer.seedUser(account->davUser());
+        anonymizer.seedUser(account->davDisplayName());
+        anonymizer.seedUser(account->displayName());
+        if (account->credentials()) {
+            anonymizer.seedUser(account->userFromCredentials());
+        }
+        // Accounts keep their own proxy, next to the global one seeded below.
+        anonymizer.seedServer(account->proxyHostName());
+        anonymizer.seedServer(account->accountProxyHostName());
+        anonymizer.seedUser(account->proxyUser());
+        // The server version is four numbers and would otherwise be scrubbed as an IPv4 address.
+        anonymizer.protect(account->serverVersion());
+
+        const auto &capabilities = account->capabilities();
+        for (const auto &themingName : {capabilities.serverThemingName(), capabilities.serverThemingProductName()}) {
+            if (themingName != stockName) {
+                anonymizer.seedApplicationName(themingName);
+            }
+        }
+        if (capabilities.serverThemingSlogan() != stockSlogan) {
+            anonymizer.seedApplicationName(capabilities.serverThemingSlogan());
+        }
+        for (const auto &themingUrl : {capabilities.serverThemingUrl(), capabilities.serverThemingImprintUrl(), capabilities.serverThemingPrivacyUrl()}) {
+            if (QUrl(themingUrl).host() != stockHost) {
+                anonymizer.seedServer(themingUrl);
+            }
+        }
+    }
+
+    const OCC::ConfigFile configFile;
+    anonymizer.seedServer(configFile.proxyHostName());
+    anonymizer.seedUser(configFile.proxyUser());
+
+    anonymizer.seedUser(QFileInfo(QDir::homePath()).fileName());
+
+    const auto homePrefix = QDir::homePath() + QLatin1Char('/');
+    const auto folders = OCC::FolderMan::instance()->map().values();
+    for (const auto folder : folders) {
+        anonymizer.seedPath(folder->path());
+        anonymizer.seedPath(folder->remotePath());
+        // Logs also print the sync root relative to the home folder, e.g. "Documents/Nextcloud".
+        if (folder->path().startsWith(homePrefix)) {
+            anonymizer.seedPath(folder->path().mid(homePrefix.size()));
+        }
+    }
+    anonymizer.seedPath(QDir::homePath());
+
+    // The client's own file name helps support and is not user content.
+    anonymizer.protect(QStringLiteral(".sync-exclude.lst"));
+    anonymizer.protect(QStringLiteral(MIRALL_VERSION_STRING));
+    anonymizer.protect(QString::fromLatin1(MIRALL_STRINGIFY(MIRALL_VERSION_FULL)));
+    anonymizer.protect(QString::fromLatin1(qVersion()));
 }
 
-QVector<ZipEntry> createDebugArchiveFileList()
+struct LogFile {
+    QFileInfo fileInfo;
+    QString zipPrefix;
+};
+
+// The log folder, plus the temporary capture folder when logging has moved on from it.
+QList<LogFile> debugArchiveLogFiles()
 {
-    auto list = QVector<ZipEntry>();
-    OCC::ConfigFile cfg;
-
-    list.append(fileInfoToZipEntry(QFileInfo(cfg.configFile())));
-
     const auto logger = OCC::Logger::instance();
     const auto logDir = logger->logDir();
+    QList<LogFile> logFiles;
+    const auto addDirectory = [&logFiles](const QString &path, const QString &zipPrefix, const QStringList &nameFilters = {}) {
+        const auto files = QDir(path).entryInfoList(nameFilters, QDir::Files);
+        for (const auto &fileInfo : files) {
+            logFiles.append({fileInfo, zipPrefix});
+        }
+    };
 
     if (!logDir.isEmpty()) {
-        appendLogDirectory(list, logDir, u"logs/"_s);
+        addDirectory(logDir, u"logs/"_s);
     } else if (!logger->logFile().isEmpty()) {
-        list.append(fileInfoToZipEntry(QFileInfo(logger->logFile())));
+        logFiles.append({QFileInfo(logger->logFile()), {}});
     }
 
     const auto temporaryLogDir = logger->lastTemporaryLogDir();
     if (!temporaryLogDir.isEmpty() && (logDir.isEmpty() || QDir(temporaryLogDir) != QDir(logDir))) {
-        appendLogDirectory(list, temporaryLogDir, u"temporary-logs/"_s, {u"*_nextcloud.log.*"_s, u"*_permanent_delete.log.*"_s});
+        addDirectory(temporaryLogDir, u"temporary-logs/"_s, {u"*_nextcloud.log.*"_s, u"*_permanent_delete.log.*"_s});
+    }
+    return logFiles;
+}
+
+// A log folder can also hold earlier debug archives and their private lookup files, which are not logs.
+bool isDebugArchiveOutput(const QFileInfo &fileInfo)
+{
+    return fileInfo.suffix().compare(u"zip", Qt::CaseInsensitive) == 0 || fileInfo.fileName().endsWith(u"-lookup.txt");
+}
+
+QList<QPointer<OCC::SyncJournalDb>> folderJournals()
+{
+    QList<QPointer<OCC::SyncJournalDb>> journals;
+    const auto folders = OCC::FolderMan::instance()->map().values();
+    for (const auto folder : folders) {
+        journals.append(folder->journalDb());
+    }
+    return journals;
+}
+
+// The macOS sandbox only allows the chosen archive file, so the lookup file falls back to the app data folder.
+QString writeLookupFile(const OCC::Anonymizer &anonymizer, const QString &archivePath)
+{
+    const auto lookupName = QStringLiteral("%1-lookup.txt").arg(QFileInfo(archivePath).fileName());
+    const auto nextToArchive = QFileInfo(archivePath).absoluteDir().filePath(lookupName);
+    if (OCC::DebugArchiveAnonymizer::writeLookupTable(anonymizer, nextToArchive)) {
+        return nextToArchive;
+    }
+
+    const auto appDataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto inAppData = QDir(appDataDirectory).filePath(lookupName);
+    if (QDir().mkpath(appDataDirectory) && OCC::DebugArchiveAnonymizer::writeLookupTable(anonymizer, inAppData)) {
+        return inAppData;
+    }
+    qWarning() << "Failed to write anonymization lookup table for" << archivePath;
+    return {};
+}
+
+// The files of a debug archive, ready to be zipped without a worker. Anonymized copies live in the staging directory,
+// a complete archive points at the original files.
+struct StagedDebugArchive {
+    std::shared_ptr<QTemporaryDir> stagingDirectory;
+    QVector<ZipEntry> entries;
+    QStringList skippedFiles; // files left out because they could not be anonymized or added
+    bool anonymized = false;
+    OCC::Anonymizer anonymizer;
+    QString errorMessage;
+};
+
+struct DebugArchiveResult {
+    bool success = false;
+    QString errorMessage;
+    QString lookupFile; // empty when it could not be written or the archive is not anonymized
+    QStringList skippedFiles;
+};
+
+constexpr auto stagingDirectoryPrefix = "debug-archive"_L1;
+constexpr auto stagingDirectoryPattern = "debug-archive.*"_L1;
+constexpr auto staleStagingDirectoryAge = std::chrono::hours(24);
+
+// A crash or kill leaves its staging folder behind. The age limit keeps the folder of a run that is still going.
+void removeStaleStagingDirectories(const QDir &cacheDirectory)
+{
+    const auto staleBefore = QDateTime::currentDateTime().addSecs(-std::chrono::duration_cast<std::chrono::seconds>(staleStagingDirectoryAge).count());
+    const auto candidates = cacheDirectory.entryInfoList(QStringList{QString(stagingDirectoryPattern)}, QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const auto &candidate : candidates) {
+        if (candidate.lastModified() < staleBefore) {
+            QDir(candidate.absoluteFilePath()).removeRecursively();
+        }
+    }
+}
+
+std::shared_ptr<StagedDebugArchive> createStagedArchive()
+{
+    auto staged = std::make_shared<StagedDebugArchive>();
+    // Staged logs can be large and the system temp folder is often a small tmpfs, so the cache folder comes first.
+    const auto cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (!cacheDirectory.isEmpty() && QDir().mkpath(cacheDirectory)) {
+        removeStaleStagingDirectories(QDir(cacheDirectory));
+        staged->stagingDirectory = std::make_shared<QTemporaryDir>(QDir(cacheDirectory).filePath(QString(stagingDirectoryPrefix)));
+    }
+    if (!staged->stagingDirectory || !staged->stagingDirectory->isValid()) {
+        staged->stagingDirectory = std::make_shared<QTemporaryDir>();
+    }
+    if (!staged->stagingDirectory->isValid()) {
+        staged->errorMessage = QObject::tr("Could not create a temporary staging directory!");
+    }
+    return staged;
+}
+
+void stageText(StagedDebugArchive &staged, const QString &name, const QString &content)
+{
+    const auto stagedPath = staged.stagingDirectory->filePath(name);
+    const auto bytes = content.toUtf8();
+    QFile stagedFile(stagedPath);
+    if (stagedFile.open(QIODevice::WriteOnly) && stagedFile.write(bytes) == bytes.size()) {
+        staged.entries.append({stagedPath, name});
+    } else {
+        staged.skippedFiles.append(name);
+    }
+}
+
+std::shared_ptr<StagedDebugArchive> collectCompleteDebugArchive(const QString &clientParameters, const QString &buildInfo)
+{
+    auto staged = createStagedArchive();
+    if (!staged->errorMessage.isEmpty()) {
+        return staged;
+    }
+    auto &entries = staged->entries;
+    const auto addFile = [&entries](const QFileInfo &fileInfo, const QString &zipPrefix = {}) {
+        entries.append({fileInfo.absoluteFilePath(), zipPrefix + fileInfo.fileName()});
+    };
+
+    addFile(QFileInfo(OCC::ConfigFile().configFile()));
+
+    for (const auto &logFile : debugArchiveLogFiles()) {
+        addFile(logFile.fileInfo, logFile.zipPrefix);
     }
 
     const auto folders = OCC::FolderMan::instance()->map().values();
-    std::for_each(std::cbegin(folders), std::cend(folders),
-                  [&list] (auto &folderIt) {
-                      const auto &newEntries = syncFolderToDatabaseZipEntry(folderIt);
-                      std::copy(std::cbegin(newEntries), std::cend(newEntries), std::back_inserter(list));
-                  });
-
-    return list;
-}
-
-bool createDebugArchive(const QString &filename)
-{
-    auto entries = createDebugArchiveFileList();
-    // An archive which overwrites a file in the log folder would otherwise read itself while it is written.
-    const auto destination = QFileInfo(filename).canonicalFilePath();
-    entries.removeIf([&destination](const ZipEntry &entry) {
-        return !destination.isEmpty() && QFileInfo(entry.localFilename).canonicalFilePath() == destination;
-    });
-
-    // Write into the chosen file itself: the macOS sandbox grants access to that path only, so neither a temporary
-    // file next to it (KZip with a file name) nor a copy across volumes (QFile::rename()) can be created.
-    QFile archiveFile(filename);
-    KZip zip(&archiveFile);
-
-    if (!zip.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to open debug archive for writing:" << filename << "because of error:" << zip.errorString();
-
-        QMessageBox::critical(
-            nullptr,
-            QObject::tr("Failed to create debug archive"),
-            QObject::tr("Could not create debug archive in selected location!"),
-            QMessageBox::Ok
-        );
-
-        return false;
-    }
-
-    for (const auto &entry : entries) {
-        zip.addLocalFile(entry.localFilename, entry.zipFilename);
+    for (const auto folder : folders) {
+        const auto journalPath = folder->journalDb()->databaseFilePath();
+        addFile(QFileInfo(journalPath));
+        for (const auto &sidecarSuffix : {QStringLiteral("-wal"), QStringLiteral("-shm")}) {
+            if (const QFileInfo sidecarInfo(journalPath + sidecarSuffix); sidecarInfo.exists()) {
+                addFile(sidecarInfo);
+            }
+        }
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
-    qDebug() << "Trying to add file provider domain database and log files...";
     const auto fileProviderDomainsSupportDirectory = OCC::Mac::FileProviderUtils::fileProviderDomainsSupportDirectory();
-
     if (fileProviderDomainsSupportDirectory.exists()) {
-        QDirIterator it(fileProviderDomainsSupportDirectory.path(),
-                        QStringList() << "*.jsonl" << "*.sqlite" << "*.sqlite-wal" << "*.realm" << "*.realm.import-failed",
-                        QDir::Files | QDir::NoDotAndDotDot,
-                        QDirIterator::Subdirectories);
-
-        while (it.hasNext()) {
-            const auto filePath = it.next();
-            const auto relativePath = fileProviderDomainsSupportDirectory.relativeFilePath(filePath);
-            const auto zipPath = QStringLiteral("File Provider Domains/%1").arg(relativePath);
-
-            zip.addLocalFile(filePath, zipPath);
-            qDebug() << "Added file from" << filePath;
+        QDirIterator fileProviderFiles(fileProviderDomainsSupportDirectory.path(),
+                                       QStringList() << "*.jsonl" << "*.sqlite" << "*.sqlite-wal" << "*.realm" << "*.realm.import-failed",
+                                       QDir::Files | QDir::NoDotAndDotDot,
+                                       QDirIterator::Subdirectories);
+        while (fileProviderFiles.hasNext()) {
+            const auto filePath = fileProviderFiles.next();
+            entries.append({filePath, QStringLiteral("File Provider Domains/%1").arg(fileProviderDomainsSupportDirectory.relativeFilePath(filePath))});
         }
     } else {
         qWarning() << "file provider domain container log directory not found at" << fileProviderDomainsSupportDirectory.path();
     }
 #endif
 
-    if (const auto *application = qobject_cast<OCC::Application *>(qApp)) {
-        const auto parameters = application->diagnosticCommandLineOptions().join(u' ').toUtf8();
-        if (!zip.writeFile(u"_client_parameters.txt"_s, parameters)) {
-            qCWarning(lcAdvancedSettings) << "Failed to write command-line options to debug archive.";
+    stageText(*staged, QStringLiteral("_client_parameters.txt"), clientParameters);
+    stageText(*staged, QStringLiteral("_client_buildinfo.txt"), buildInfo);
+    return staged;
+}
+
+// The logger and the config file settings belong to the GUI thread, so the caller resolves the log files and the
+// config path and the worker only reads them.
+std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnonymizer,
+                                                      const QList<LogFile> &logFiles,
+                                                      const QString &configFilePath,
+                                                      const QString &clientParameters,
+                                                      const QString &buildInfo)
+{
+    auto staged = createStagedArchive();
+    if (!staged->errorMessage.isEmpty()) {
+        return staged;
+    }
+    staged->anonymized = true;
+    staged->anonymizer = std::move(seededAnonymizer);
+
+    auto &anonymizer = staged->anonymizer;
+    auto &entries = staged->entries;
+    auto &skippedFiles = staged->skippedFiles;
+    const auto &stagingDir = *staged->stagingDirectory;
+
+    const auto configStaged = stagingDir.filePath(QStringLiteral("nextcloud.cfg"));
+    if (OCC::DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, configFilePath, configStaged)) {
+        entries.append({configStaged, QStringLiteral("nextcloud.cfg")});
+    } else {
+        skippedFiles.append(QStringLiteral("nextcloud.cfg"));
+    }
+
+    for (const auto &logFile : logFiles) {
+        const auto &logInfo = logFile.fileInfo;
+        if (isDebugArchiveOutput(logInfo)) {
+            continue;
+        }
+        // A log can be named after a user or a folder, so the name is anonymized too, without path separators.
+        auto anonymizedName = anonymizer.anonymizeText(logInfo.fileName());
+        anonymizedName.replace(QLatin1Char('/'), QLatin1Char('_')).replace(QLatin1Char('\\'), QLatin1Char('_'));
+        // Every log is staged and stored as gzip, so many large logs do not fill the temporary folder as plain text.
+        QString zipName = logFile.zipPrefix + anonymizedName;
+        if (!zipName.endsWith(QStringLiteral(".gz"))) {
+            zipName.append(QStringLiteral(".gz"));
+        }
+        // "a.log" and "a.log.gz" both map to "a.log.gz", so the later one gets a counter instead of being dropped.
+        const auto isStaged = [&entries](const QString &name) {
+            return std::any_of(entries.cbegin(), entries.cend(), [&name](const ZipEntry &entry) {
+                return entry.zipFilename == name;
+            });
+        };
+        const auto zipBaseName = zipName.chopped(QStringLiteral(".gz").size());
+        for (auto counter = 2; isStaged(zipName); ++counter) {
+            zipName = QStringLiteral("%1-%2.gz").arg(zipBaseName).arg(counter);
+        }
+        const auto stagedLogPath = stagingDir.filePath(zipName);
+        if (QDir().mkpath(QFileInfo(stagedLogPath).absolutePath())
+            && OCC::DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, logInfo.absoluteFilePath(), stagedLogPath)) {
+            entries.append({stagedLogPath, zipName});
+        } else {
+            skippedFiles.append(logInfo.fileName());
         }
     }
 
-    const auto buildInfo = QString(OCC::Theme::instance()->aboutInfo() + "\n\n" + OCC::Theme::instance()->aboutDetails()).toUtf8();
-    zip.prepareWriting("_client_buildinfo.txt", {}, {}, buildInfo.size());
-    zip.writeData(buildInfo, buildInfo.size());
-    zip.finishWriting(buildInfo.size());
+    stageText(*staged, QStringLiteral("_client_parameters.txt"), anonymizer.anonymizeText(clientParameters));
+    stageText(*staged, QStringLiteral("_client_buildinfo.txt"), anonymizer.anonymizeText(buildInfo));
+
+    return staged;
+}
+
+// Writes straight into the chosen file, because the macOS sandbox grants access to that path only and only
+// while the save panel completion runs. A temporary file next to it or a rename would be refused.
+DebugArchiveResult writeDebugArchive(const QString &destination, const StagedDebugArchive &staged)
+{
+    QFile archiveFile(destination);
+    KZip zip(&archiveFile);
+    if (!zip.open(QIODevice::WriteOnly)) {
+        qWarning() << "Failed to open debug archive for writing:" << destination << "because of error:" << zip.errorString();
+        return {false, QObject::tr("Could not create debug archive in selected location!"), {}, {}};
+    }
+
+    // An archive that overwrites a file in the log folder would otherwise read itself while it is written.
+    const auto destinationPath = QFileInfo(destination).canonicalFilePath();
+    auto skippedFiles = staged.skippedFiles;
+    for (const auto &entry : staged.entries) {
+        if (!destinationPath.isEmpty() && QFileInfo(entry.localFilename).canonicalFilePath() == destinationPath) {
+            continue;
+        }
+        // A gzip file does not shrink further, so store it as it is.
+        zip.setCompression(entry.zipFilename.endsWith(QStringLiteral(".gz")) ? KZip::NoCompression : KZip::DeflateCompression);
+        if (!zip.addLocalFile(entry.localFilename, entry.zipFilename)) {
+            skippedFiles.append(entry.zipFilename);
+        }
+    }
 
     // KArchive ignores errors from closing a device it does not own, which flushes the last part of the archive.
     if (!zip.close() || archiveFile.error() != QFileDevice::NoError) {
-        qWarning() << "Failed to write debug archive:" << filename << "because of error:" << zip.errorString() << archiveFile.errorString();
+        qWarning() << "Failed to write debug archive:" << destination << "because of error:" << zip.errorString() << archiveFile.errorString();
         archiveFile.remove();
-        QMessageBox::critical(nullptr,
-                              QObject::tr("Failed to create debug archive"),
-                              QObject::tr("Could not create debug archive in selected location!"),
-                              QMessageBox::Ok);
-        return false;
+        return {false, QObject::tr("Could not create debug archive in selected location!"), {}, {}};
     }
 
-    return true;
+    return {true, {}, staged.anonymized ? writeLookupFile(staged.anonymizer, destination) : QString(), std::move(skippedFiles)};
 }
 
 } // namespace
 
-namespace OCC {
+namespace OCC
+{
 
 AdvancedSettings::AdvancedSettings(QWidget *parent)
     : QWidget(parent)
@@ -252,7 +473,10 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
-    connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
+    connect(_ui->remotePollIntervalSpinBox,
+            static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+            this,
+            &AdvancedSettings::slotRemotePollIntervalChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
     connect(_ui->debugArchiveButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotCreateDebugArchive);
 
@@ -294,10 +518,7 @@ AdvancedSettings::~AdvancedSettings()
 
 QSize AdvancedSettings::sizeHint() const
 {
-    return {
-        ownCloudGui::settingsDialogSize().width(),
-        QWidget::sizeHint().height()
-    };
+    return {ownCloudGui::settingsDialogSize().width(), QWidget::sizeHint().height()};
 }
 
 void AdvancedSettings::loadMiscSettings()
@@ -437,16 +658,134 @@ void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString
 
 void AdvancedSettings::slotCreateDebugArchive()
 {
-    const QPointer<AdvancedSettings> settings(this);
-    _debugArchiveLocationPicker([settings](const QString &destination) {
-        if (!settings || destination.isEmpty() || !createDebugArchive(destination)) {
+    // The application already leaves out secrets such as the app password, so the raw arguments are never used.
+    const auto *application = qobject_cast<Application *>(qApp);
+    const auto clientParameters = application ? application->diagnosticCommandLineOptions().join(u' ') : QString();
+    const auto buildInfo = Theme::instance()->aboutInfo() + u"\n\n"_s + Theme::instance()->aboutDetails();
+
+    const auto buttonText = _ui->debugArchiveButton->text();
+    const auto enableButton = [buttonText](QAbstractButton *button) {
+        button->setEnabled(true);
+        button->setText(buttonText);
+    };
+
+    // The chosen file can only be written while the save panel completion runs, so the files are collected first.
+    const auto offerLocation = [this, enableButton](const std::shared_ptr<StagedDebugArchive> &staged) {
+        if (!staged->errorMessage.isEmpty()) {
+            enableButton(_ui->debugArchiveButton);
+            QMessageBox::critical(this, tr("Failed to create debug archive"), staged->errorMessage);
             return;
         }
 
-        QMessageBox::information(settings,
-                                 tr("Debug Archive Created"),
-                                 tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
+        const QPointer<AdvancedSettings> settings(this);
+        _debugArchiveLocationPicker([settings, staged, enableButton](const QString &destination) {
+            if (!settings) {
+                return;
+            }
+            enableButton(settings->_ui->debugArchiveButton);
+            if (destination.isEmpty()) {
+                return;
+            }
+
+            const auto result = writeDebugArchive(destination, *staged);
+            if (!result.success) {
+                QMessageBox::critical(settings, tr("Failed to create debug archive"), result.errorMessage);
+                return;
+            }
+
+            const auto archiveInfo = QFileInfo(destination);
+            QStringList messageLines;
+            if (staged->anonymized) {
+                //: %1 is the archive file name, %2 the folder it was saved in.
+                messageLines.append(tr("The anonymized debug archive %1 was created in %2.").arg(archiveInfo.fileName(), archiveInfo.absoluteDir().path()));
+                if (!result.lookupFile.isEmpty()) {
+                    //: %1 is the full path of the lookup file.
+                    messageLines.append(tr("Keep %1 private and never share it with the archive.").arg(QDir::toNativeSeparators(result.lookupFile)));
+                } else {
+                    messageLines.append(tr("The lookup file could not be written, so anonymized names cannot be matched to real ones."));
+                }
+                messageLines.append(tr("Names of files that are not in the sync journal yet may still appear in the logs."));
+                messageLines.append(tr("Sync journals and other databases are not included. Turn off \"Anonymize logs\" to include them."));
+                messageLines.append(tr("Redact information deemed sensitive before sharing!"));
+            } else {
+                //: %1 is the full path of the debug archive.
+                messageLines.append(tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
+            }
+            // A long list would make the dialog too tall, so many skipped files are only counted.
+            constexpr auto maxListedSkippedFiles = 5;
+            const auto skippedCount = static_cast<int>(result.skippedFiles.size());
+            if (skippedCount > maxListedSkippedFiles) {
+                //: %n is the number of files that are missing from the debug archive.
+                messageLines.append(tr("%n file(s) could not be added and are missing from the archive.", nullptr, skippedCount));
+            }
+            if (skippedCount > 0 && skippedCount <= maxListedSkippedFiles) {
+                //: %1 is a comma separated list of file names.
+                messageLines.append(tr("These files could not be added and are missing from the archive: %1").arg(result.skippedFiles.join(u", "_s)));
+            }
+            QMessageBox::information(settings, tr("Debug Archive Created"), messageLines.join(u'\n'));
+        });
+    };
+
+    if (!_ui->anonymizeDebugArchiveCheckBox->isChecked()) {
+        offerLocation(collectCompleteDebugArchive(clientParameters, buildInfo));
+        return;
+    }
+
+    // Accounts and folders belong to the GUI thread, so seed them here and hand the result to the worker.
+    OCC::Anonymizer anonymizer;
+    seedAnonymizer(anonymizer);
+    const auto logFiles = debugArchiveLogFiles();
+    const auto configFilePath = ConfigFile().configFile();
+
+    // Anonymizing every log can take a while, so the button says what is going on until the save panel opens.
+    _ui->debugArchiveButton->setEnabled(false);
+    _ui->debugArchiveButton->setText(tr("Preparing debug archive..."));
+
+    auto watcher = new QFutureWatcher<std::shared_ptr<StagedDebugArchive>>(this);
+    connect(watcher, &QFutureWatcher<std::shared_ptr<StagedDebugArchive>>::finished, this, [watcher, offerLocation]() {
+        const auto staged = watcher->result();
+        watcher->deleteLater();
+        offerLocation(staged);
     });
+
+    // The journals are read here in short slices, because the folders that own them live on this thread.
+    auto journalNameCollector = new OCC::JournalNameCollector(folderJournals(), OCC::JournalNameCollector::defaultSliceBudget, this);
+    connect(journalNameCollector,
+            &OCC::JournalNameCollector::finished,
+            this,
+            [this,
+             enableButton,
+             watcher,
+             journalNameCollector,
+             logFiles,
+             configFilePath,
+             clientParameters,
+             buildInfo,
+             anonymizer = std::move(anonymizer)]() mutable {
+                if (!journalNameCollector->isComplete()) {
+                    // Without every file name an anonymized archive could still show real names.
+                    qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
+                    watcher->deleteLater();
+                    journalNameCollector->deleteLater();
+                    enableButton(_ui->debugArchiveButton);
+                    QMessageBox::critical(this,
+                                          tr("Debug Archive Not Created"),
+                                          tr("The file names in the sync journals could not be read, so the names cannot be anonymized. "
+                                             "Try again, or turn off \"Anonymize logs\" to create a complete archive."));
+                    return;
+                }
+                watcher->setFuture(QtConcurrent::run([logFiles,
+                                                      configFilePath,
+                                                      clientParameters,
+                                                      buildInfo,
+                                                      anonymizer = std::move(anonymizer),
+                                                      journalNames = journalNameCollector->names()]() mutable {
+                    OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
+                    return stageDebugArchive(std::move(anonymizer), logFiles, configFilePath, clientParameters, buildInfo);
+                }));
+                journalNameCollector->deleteLater();
+            });
+    journalNameCollector->start();
 }
 
 void AdvancedSettings::slotRemotePollIntervalChanged(int seconds)

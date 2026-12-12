@@ -65,6 +65,14 @@ public:
     [[nodiscard]] QColor serverColor() const;
     [[nodiscard]] QColor serverTextColor() const;
 
+    /// Names, slogan and links set in the server theming app, empty when not themed.
+    [[nodiscard]] QString serverThemingName() const;
+    [[nodiscard]] QString serverThemingProductName() const;
+    [[nodiscard]] QString serverThemingSlogan() const;
+    [[nodiscard]] QString serverThemingUrl() const;
+    [[nodiscard]] QString serverThemingImprintUrl() const;
+    [[nodiscard]] QString serverThemingPrivacyUrl() const;
+
     /// Returns which kind of push notifications are available
     [[nodiscard]] PushNotificationTypes availablePushNotifications() const;
 

@@ -62,6 +62,12 @@ set(libsync_SRCS
     updatechannel.cpp
     logger.h
     logger.cpp
+    archive/anonymizer.h
+    archive/anonymizer.cpp
+    archive/debugarchiveanonymizer.h
+    archive/debugarchiveanonymizer.cpp
+    archive/journalnamecollector.h
+    archive/journalnamecollector.cpp
     accessmanager.h
     accessmanager.cpp
     configfile.h
