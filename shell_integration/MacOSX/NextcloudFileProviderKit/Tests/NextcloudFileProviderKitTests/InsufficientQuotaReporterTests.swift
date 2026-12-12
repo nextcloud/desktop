@@ -43,7 +43,8 @@ private final class CapturingAppProxy: NSObject, AppProtocol {
         fromSync _: String,
         fileName _: String,
         reason _: String,
-        forDomainIdentifier _: String
+        forDomainIdentifier _: String,
+        itemIdentifier _: String?
     ) {}
 
     func reportInsufficientQuota(

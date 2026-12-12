@@ -328,13 +328,6 @@ public extension Item {
         let logger = FileProviderLogger(category: "Item", log: log)
         let tempId = itemTemplate.itemIdentifier.rawValue
 
-        guard itemTemplate.contentType != .symbolicLink else {
-            logger.error(
-                "Cannot create item \(tempId), symbolic links not supported."
-            )
-            return (nil, NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError))
-        }
-
         if options.contains(.mayAlreadyExist) {
             // TODO: This needs to be properly handled with a check in the db
             logger.info(
@@ -368,7 +361,7 @@ public extension Item {
                 .itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)?
                 .keepDownloaded ?? false
             parentItemRemotePath = account.davFilesUrl
-            parentItemRelativePath = "/"
+            parentItemRelativePath = ""
         } else {
             guard let parentMetadata = dbManager.directoryMetadata(
                 ocId: parentItemIdentifier.rawValue
@@ -397,6 +390,27 @@ public extension Item {
         let itemTemplateIsFolder = itemTemplate.contentType?.conforms(to: .directory) ?? false
         let relativePath = parentItemRelativePath + "/" + itemTemplate.filename
         let isOnIgnoreList = ignoredFiles?.isExcluded(relativePath) ?? false
+        if itemTemplate.contentType == .symbolicLink {
+            // Reuse the template identifier for the local exclusion. The system may ask us to
+            // delete that identifier after the exclusion, even though it was never uploaded.
+            guard dbManager.markItemAsExcludedFromSync(ocId: tempId, onlyIfUntracked: true) else {
+                return (nil, NSFileProviderError(.cannotSynchronize))
+            }
+
+            if let domain, !isOnIgnoreList {
+                ItemExclusionReporter.report(
+                    relativePath: relativePath,
+                    fileName: itemTemplate.filename,
+                    reason: .symbolicLink,
+                    domainIdentifier: domain.identifier,
+                    itemIdentifier: itemTemplate.itemIdentifier,
+                    appProxy: appProxy,
+                    log: log
+                )
+            }
+            return (nil, NSFileProviderError(.excludedFromSync))
+        }
+
         let refusalInParkedFolder = { () -> (Item?, Error?) in
             logger.info("Not creating an item in a folder that waits to be placed again by a listing.", [.item: itemTemplate.itemIdentifier, .name: itemTemplate.filename])
             return (nil, NSFileProviderError(.cannotSynchronize))

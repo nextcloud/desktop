@@ -41,6 +41,7 @@
 #include <QPushButton>
 #include <QDateTime>
 #include <theme.h>
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -764,30 +765,49 @@ void User::slotCheckExpiredActivities()
 }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
-void User::slotFileProviderItemExcludedFromSync(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, const QString &reason)
+void User::slotFileProviderItemExcludedFromSync(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, const QString &reason, const QString &itemIdentifier)
 {
     const auto reportedAccount = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
     if (!reportedAccount || reportedAccount != _account) {
         return;
     }
 
-    if (_reportedExcludedBundles.contains(relativePath)) {
-        qCDebug(lcActivity) << "Suppressing duplicate bundle-exclusion entry for" << relativePath;
-        return;
+    if (itemIdentifier.isEmpty()) {
+        if (_reportedExcludedBundles.contains(relativePath)) {
+            return;
+        }
+        _reportedExcludedBundles.insert(relativePath);
     }
-    _reportedExcludedBundles.insert(relativePath);
 
     Activity activity;
     activity._type = Activity::SyncFileItemType;
     activity._syncFileItemStatus = SyncFileItem::FileIgnored;
-    activity._subject = tr("“%1” was not synchronized").arg(fileName);
+    const auto displayPath = relativePath.startsWith(u'/') ? relativePath.sliced(1) : relativePath;
+    activity._subject = tr("“%1” was not synchronized").arg(itemIdentifier.isEmpty() ? fileName : displayPath);
     activity._message = reason;
     activity._link = relativePath;
     const auto currentDateTime = QDateTime::currentDateTime();
     activity._dateTime = QDateTime::fromString(currentDateTime.toString(), Qt::ISODate);
     activity._expireAtMsecs = currentDateTime.addMSecs(activityDefaultExpirationTimeMsecs).toMSecsSinceEpoch();
     activity._accName = _account->account()->displayName();
-    activity._id = -static_cast<int>(qHash(QStringLiteral("bundle-excluded:") + relativePath + fileName));
+    if (itemIdentifier.isEmpty()) {
+        activity._id = -static_cast<int>(qHash(QStringLiteral("bundle-excluded:") + relativePath + fileName));
+    } else {
+        activity._folder = domainIdentifier;
+        activity._id = -static_cast<qint64>(qHashMulti(0, QStringLiteral("fp-excluded"), domainIdentifier, itemIdentifier) >> 1) - 1;
+
+        const auto &errors = _activityModel->errorsList();
+        const auto existing = std::find_if(errors.cbegin(), errors.cend(), [&activity](const auto &error) {
+            return error == activity && error._folder == activity._folder;
+        });
+        if (existing != errors.cend()) {
+            if (existing->_subject == activity._subject && existing->_message == activity._message) {
+                return;
+            }
+            const auto previous = *existing;
+            _activityModel->removeActivityFromActivityList(previous);
+        }
+    }
 
     _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
 
@@ -795,7 +815,7 @@ void User::slotFileProviderItemExcludedFromSync(const QString &domainIdentifier,
         _expiredActivitiesCheckTimer.start(expiredActivitiesCheckIntervalMsecs);
     }
 
-    qCInfo(lcActivity) << "Surfaced bundle-exclusion in activity view for" << fileName << "in domain" << domainIdentifier;
+    qCInfo(lcActivity) << "Reported file provider exclusion in activity view for" << fileName << "in domain" << domainIdentifier;
 }
 
 void User::slotFileProviderInsufficientQuotaForItem(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, qint64 fileBytes, qint64 availableBytes)

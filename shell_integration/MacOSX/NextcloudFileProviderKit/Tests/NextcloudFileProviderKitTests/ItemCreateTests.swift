@@ -30,7 +30,7 @@ final class QuotaCapturingAppProxy: NSObject, AppProtocol {
     func openItemInBrowser(_: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
     func copyInternalLink(forItem _: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
     func reportSyncStatus(_: String, forDomainIdentifier _: String) {}
-    func reportItemExcluded(fromSync _: String, fileName _: String, reason _: String, forDomainIdentifier _: String) {}
+    func reportItemExcluded(fromSync _: String, fileName _: String, reason _: String, forDomainIdentifier _: String, itemIdentifier _: String?) {}
 
     func reportInsufficientQuota(
         forItem _: String,
@@ -1508,6 +1508,147 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(parentDbItem.serverUrl, folderItemMetadata.serverUrl)
         XCTAssertTrue(parentDbItem.downloaded)
         XCTAssertTrue(parentDbItem.uploaded)
+    }
+
+    func testCreateSymbolicLinkReportsLocalExclusionWithoutTouchingRemoteFile() async throws {
+        let filename = "tool"
+        let folderName = "Scripts"
+        let folderID = "scripts-id"
+        let existingContents = Data("existing remote file".utf8)
+        let existingFile = MockRemoteItem(
+            identifier: "remote-tool",
+            name: filename,
+            remotePath: Self.account.davFilesUrl + "/" + folderName + "/" + filename,
+            data: existingContents,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        let folder = MockRemoteItem(
+            identifier: folderID,
+            name: folderName,
+            remotePath: Self.account.davFilesUrl + "/" + folderName,
+            directory: true,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        existingFile.parent = folder
+        folder.children = [existingFile]
+        folder.parent = rootItem
+        rootItem.children = [folder]
+        var folderMetadata = SendableItemMetadata(ocId: folderID, fileName: folderName, account: Self.account)
+        folderMetadata.directory = true
+        folderMetadata.serverUrl = Self.account.davFilesUrl
+        Self.dbManager.addItemMetadata(folderMetadata)
+
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test"), displayName: "test")
+        for (itemID, parentIdentifier, expectedPath) in [
+            ("__fp/fs/fileID(100)", NSFileProviderItemIdentifier.rootContainer, "/tool"),
+            ("__fp/fs/fileID(101)", NSFileProviderItemIdentifier(folderID), "/Scripts/tool")
+        ] {
+            var metadata = SendableItemMetadata(ocId: itemID, fileName: filename, account: Self.account)
+            metadata.contentType = UTType.symbolicLink.identifier
+            let template = Item(
+                metadata: metadata,
+                parentItemIdentifier: parentIdentifier,
+                account: Self.account,
+                remoteInterface: remoteInterface,
+                dbManager: Self.dbManager
+            )
+
+            let (created, error) = await Item.create(
+                basedOn: template,
+                contents: nil,
+                domain: domain,
+                account: Self.account,
+                remoteInterface: remoteInterface,
+                progress: Progress(),
+                dbManager: Self.dbManager,
+                appProxy: proxy,
+                log: FileProviderLogMock()
+            )
+
+            XCTAssertNil(created)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+            let report = try XCTUnwrap(proxy.captured.last)
+            XCTAssertEqual(report.itemIdentifier, itemID)
+            XCTAssertEqual(report.relativePath, expectedPath)
+            XCTAssertEqual(report.fileName, filename)
+            XCTAssertEqual(report.domainIdentifier, domain.identifier.rawValue)
+            XCTAssertEqual(report.reason, ItemExclusionReporter.reasonText(for: .symbolicLink))
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: itemID))
+            XCTAssertTrue(Self.dbManager.acknowledgeUntrackedExclusionDeletion(ocId: itemID))
+            XCTAssertFalse(Self.dbManager.acknowledgeUntrackedExclusionDeletion(ocId: itemID))
+        }
+
+        XCTAssertEqual(proxy.captured.count, 2)
+        XCTAssertEqual(rootItem.children.map(\.identifier), [folderID])
+        XCTAssertEqual(folder.children.map(\.identifier), [existingFile.identifier])
+        XCTAssertEqual(folder.children.first?.data, existingContents)
+    }
+
+    func testSymbolicLinkExclusionAndCleanupFinishSyncWithoutError() async {
+        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-symlink-exclusion"), displayName: "Test")
+        let log = FileProviderLogMock()
+        let fileProvider = FileProviderExtension(domain: domain)
+        let proxy = ExclusionCapturingAppProxy()
+        fileProvider.ncAccount = Self.account
+        fileProvider.dbManager = Self.dbManager
+        fileProvider.ignoredFiles = IgnoredFilesMatcher(ignoreList: [], log: log)
+        fileProvider.app = proxy
+
+        let itemID = "__fp/fs/fileID(102)"
+        var metadata = SendableItemMetadata(ocId: itemID, fileName: "tool", account: Self.account)
+        metadata.contentType = UTType.symbolicLink.identifier
+        let template = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account, rootItem: rootItem),
+            dbManager: Self.dbManager
+        )
+
+        let createError: Error? = await withCheckedContinuation { continuation in
+            _ = fileProvider.createItem(basedOn: template, fields: [], contents: nil, request: NSFileProviderRequest()) {
+                _, _, _, error in
+                continuation.resume(returning: error)
+            }
+        }
+        XCTAssertEqual((createError as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FINISHED"])
+        XCTAssertEqual(proxy.captured.map(\.itemIdentifier), [itemID])
+
+        guard Self.dbManager.isItemExcludedFromSync(ocId: itemID) else {
+            XCTFail("The extension must record the exclusion before acknowledging deletion.")
+            return
+        }
+        let deleteError: Error? = await withCheckedContinuation { continuation in
+            _ = fileProvider.deleteItem(identifier: template.itemIdentifier, baseVersion: template.itemVersion, request: NSFileProviderRequest()) {
+                continuation.resume(returning: $0)
+            }
+        }
+        XCTAssertNil(deleteError)
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemID))
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FINISHED", "SYNC_STARTED", "SYNC_FINISHED"])
+    }
+
+    func testUntrackedExclusionDoesNotMarkAnExistingItem() {
+        let itemID = "existing-item"
+        var metadata = SendableItemMetadata(ocId: itemID, fileName: "tool", account: Self.account)
+        metadata.serverUrl = Self.account.davFilesUrl
+        Self.dbManager.addItemMetadata(metadata)
+
+        XCTAssertFalse(Self.dbManager.markItemAsExcludedFromSync(ocId: itemID, onlyIfUntracked: true))
+        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: itemID))
+
+        XCTAssertTrue(Self.dbManager.markItemAsExcludedFromSync(ocId: itemID))
+        XCTAssertFalse(Self.dbManager.acknowledgeUntrackedExclusionDeletion(ocId: itemID))
+        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: itemID))
     }
 
     /// Verify that bundles are refused at the file provider boundary with `.excludedFromSync`

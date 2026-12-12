@@ -616,6 +616,13 @@ import OSLog
 
         let progress = Progress(totalUnitCount: 1)
         Task {
+            if dbManager.acknowledgeUntrackedExclusionDeletion(ocId: identifier.rawValue) {
+                removeSyncAction(actionId)
+                progress.completedUnitCount = 1
+                completionHandler(nil)
+                return
+            }
+
             let item: Item
             do {
                 item = try await Item.resolveStoredItem(

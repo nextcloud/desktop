@@ -2171,11 +2171,16 @@ public final class FilesDatabaseManager: Sendable {
     /// The marker is stored separately from item metadata so remote enumeration and
     /// materialization updates cannot overwrite it before the system calls `deleteItem`.
     ///
-    /// - Parameter ocId: The file provider item identifier to mark.
+    /// - Parameters:
+    ///   - ocId: The file provider item identifier to mark.
+    ///   - onlyIfUntracked: Require that the identifier has no item metadata, as for a new local symlink.
     /// - Returns: `true` when the marker was stored successfully.
     @discardableResult
-    func markItemAsExcludedFromSync(ocId: String) -> Bool {
+    func markItemAsExcludedFromSync(ocId: String, onlyIfUntracked: Bool = false) -> Bool {
         write("Could not mark item as excluded from sync.", [.item: ocId]) { db in
+            if onlyIfUntracked, try ItemMetadataRecord.exists(db, key: ocId) {
+                return false
+            }
             try ExcludedFromSyncItemRecord(ocId: ocId).upsert(db)
             return true
         } ?? false
@@ -2205,6 +2210,16 @@ public final class FilesDatabaseManager: Sendable {
         write("Could not remove excluded-from-sync marker.", [.item: ocId]) { db in
             _ = try ExcludedFromSyncItemRecord.deleteOne(db, key: ocId)
             return true
+        } ?? false
+    }
+
+    /// Consumes the system's deletion callback for an excluded item that never acquired metadata.
+    /// If the identifier has metadata, deletion must follow the normal item deletion path.
+    func acknowledgeUntrackedExclusionDeletion(ocId: String) -> Bool {
+        guard isItemExcludedFromSync(ocId: ocId) else { return false }
+        return write("Could not acknowledge an untracked exclusion.", [.item: ocId]) { db in
+            guard try !ItemMetadataRecord.exists(db, key: ocId) else { return false }
+            return try ExcludedFromSyncItemRecord.deleteOne(db, key: ocId)
         } ?? false
     }
 
