@@ -266,26 +266,36 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
-    /// Check that the path still identifies this file before using its ETag in a conditional request.
+    /// Check that the path still identifies this item before writing to it.
     ///
     /// - Parameters:
     ///   - path: Server path to verify.
+    ///   - isDirectory: Whether the item is a directory. SabreDAV only honors If-Match on files.
+    ///   - requiresExactPath: Whether to distinguish DAV path spellings that are Unicode-equivalent.
     ///   - progress: Progress whose cancellation stops the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
-    /// - Returns: A strong ETag and success, the lookup error, or a stale-read error when the response cannot identify the expected file and version.
+    /// - Returns: Success with a strong ETag for a file or no ETag for a directory. A lookup error or stale read prevents the write.
     internal func verifySourceETag(
         at path: String,
+        isDirectory: Bool = false,
+        requiresExactPath: Bool = false,
         progress: Progress = Progress(),
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (etag: String?, error: NKError) {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
-            let source = await readSourceFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
+            let source = await readSourceFile(
+                at: path,
+                requiresExactPath: requiresExactPath,
+                cancellation: cancellation,
+                taskHandler: taskHandler
+            )
             guard source.error == .success else { return (nil, source.error) }
             guard let file = source.file,
-                  file.ocId == itemIdentifier.rawValue,
-                  !file.directory,
-                  let etag = etagForConditionalWrite(file.etag)
+                  file.ocId.utf8.elementsEqual(itemIdentifier.rawValue.utf8),
+                  file.directory == isDirectory
             else { return (nil, .staleRemoteRead) }
+            if isDirectory { return (nil, .success) }
+            guard let etag = etagForConditionalWrite(file.etag) else { return (nil, .staleRemoteRead) }
             return (etag, .success)
         }
     }
@@ -294,11 +304,13 @@ public extension Item {
     ///
     /// - Parameters:
     ///   - path: Server path of the entry to read.
+    ///   - requiresExactPath: Whether to distinguish DAV path spellings that are Unicode-equivalent.
     ///   - cancellation: Cancellation scope that owns the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
     /// - Returns: The matching DAV entry and the request result. A successful request can return no usable entry.
     internal func readSourceFile(
         at path: String,
+        requiresExactPath: Bool = false,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (file: NKFile?, error: NKError) {
@@ -321,12 +333,14 @@ public extension Item {
               let file = files.first,
               !file.ocId.isEmpty
         else { return (nil, error) }
-        if !file.fullUrlMatches(path) {
-            let response = file.toItemMetadata()
-            guard account.matchesDAVResponsePath(response.remotePath(), to: path, sourceMetadata: response) else {
-                return (nil, error)
-            }
+        if !requiresExactPath, file.fullUrlMatches(path) {
+            return (file, .success)
         }
+        let response = file.toItemMetadata()
+        let responsePath = response.remotePath()
+        let exactMatch = requiresExactPath && responsePath.utf8.elementsEqual(path.utf8)
+        guard exactMatch || account.matchesDAVResponsePath(responsePath, to: path, sourceMetadata: response)
+        else { return (nil, error) }
         return (file, .success)
     }
 
