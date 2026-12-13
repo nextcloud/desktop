@@ -16,6 +16,8 @@ Menu {
 
     signal fileDetailsRequested(string filePath)
     signal fileActionsRequested(string filePath)
+    signal openLocalFileRequested(string filePath)
+    signal showInFileManagerRequested(string filePath)
 
     closePolicy: Menu.CloseOnPressOutsideParent | Menu.CloseOnEscape
 
@@ -33,6 +35,20 @@ Menu {
         onTriggered: root.fileActionsRequested(root.filePath)
     }
 
+    property Action openLocalFileAction: Action {
+        id: openLocalFileAction
+        objectName: "openLocalFileAction"
+        text: qsTr("Open local file")
+        onTriggered: root.openLocalFileRequested(root.filePath)
+    }
+
+    property Action showInFileManagerAction: Action {
+        id: showInFileManagerAction
+        objectName: "showInFileManagerAction"
+        text: qsTr("Show in file manager")
+        onTriggered: root.showInFileManagerRequested(root.filePath)
+    }
+
     MenuItem {
         id: fileDetailsMenuItem
         action: root.fileDetailsAction
@@ -42,5 +58,17 @@ Menu {
         id: fileActionsMenuItem
         action: root.fileActionsAction
         visible: root.serverHasIntegration
+    }
+
+    MenuItem {
+        id: openLocalFileMenuItem
+        action: root.openLocalFileAction
+        visible: root.filePath !== ""
+    }
+
+    MenuItem {
+        id: showInFileManagerMenuItem
+        action: root.showInFileManagerAction
+        visible: root.filePath !== ""
     }
 }
