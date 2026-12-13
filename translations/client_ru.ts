@@ -3174,12 +3174,12 @@ Alternatively, you can restore all deleted files by downloading them from the se
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Покинуть общий ресурс «%1»?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Покинуть общий ресурс</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
@@ -4002,7 +4002,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>Общий список исключений для всех учётных записей и синхронизированных папок</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="64"/>
@@ -4017,13 +4017,13 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>Настройки исключений папки</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Эти шаблоны применяются к «%1». Также применяются &lt;a href=&quot;%2&quot;&gt;общие настройки исключений&lt;/a&gt;.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="62"/>

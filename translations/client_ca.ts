@@ -3168,12 +3168,12 @@ També podeu restaurar tots els fitxers suprimits baixant-los del servidor.</tra
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Segur que voleu abandonar la compartició %1?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Abandona la compartició</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>

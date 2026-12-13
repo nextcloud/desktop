@@ -3174,12 +3174,12 @@ Alternativ können Sie auch alle gelöschten Dateien wiederherstellen, indem Sie
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Soll die Freigabe %1 verlassen werden?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Freigabe verlassen</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>

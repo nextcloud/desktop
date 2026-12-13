@@ -3174,12 +3174,12 @@ Je kunt ook alle verwijderde bestanden herstellen door ze van de server te downl
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Weet je zeker dat je de deling %1 wilt verlaten?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Deling verlaten</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
