@@ -20,6 +20,8 @@ TabButton {
     padding: Style.smallSpacing
     background: Rectangle {
         radius: Style.slightlyRoundedButtonRadius
+        border.width: tabButton.visualFocus ? Style.normalBorderWidth : 0
+        border.color: palette.highlight
         color: tabButton.pressed ? palette.highlight : "transparent"
     }
 
