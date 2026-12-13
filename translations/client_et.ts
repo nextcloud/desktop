@@ -3174,12 +3174,12 @@ Alternatiivina saad nad taastada serverist uuesti allalaadides.</translation>
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Kas sa oled kindel, et soovid „%1“ jagamisest lahkuda?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Lahku jagamisest</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
@@ -3984,7 +3984,7 @@ Lisateave asjatundjatele: see olukord võib olla ka seotud asjaoluga, et ühes k
         <location filename="../src/libsync/hydrationjob.cpp" line="63"/>
         <source>Unexpected file size transferred. Expected %1 received %2</source>
         <extracomment>%1: expected file size in bytes, %2: actual file size in bytes</extracomment>
-        <translation>Edastatud failisuurus polnud ootuspärane: eeldatud oli %1, tegelikult sa vastu võetud %2</translation>
+        <translation>Edastatud failisuurus polnud ootuspärane: eeldatud oli %1, tegelikult sai vastuvõetud %2</translation>
     </message>
 </context>
 <context>

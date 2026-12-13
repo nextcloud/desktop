@@ -3174,12 +3174,12 @@ De rogha air sin, is féidir leat gach comhad a scriosadh a chur ar ais trína n
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>An bhfuil tú cinnte gur mian leat an scair %1 a fhágáil?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Fág scair</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
@@ -4002,7 +4002,7 @@ D&apos;úsáideoirí ardleibhéil: d&apos;fhéadfadh an cheist seo a bheith bain
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>Liosta eisiaimh domhanda do gach cuntas agus fillteán sioncronaithe</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="64"/>
@@ -4017,13 +4017,13 @@ D&apos;úsáideoirí ardleibhéil: d&apos;fhéadfadh an cheist seo a bheith bain
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>Socruithe um Fhillteáin a Neamhaird</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Baineann na patrúin seo le “%1”. Tá feidhm freisin ag &lt;a href=&quot;%2&quot;&gt;socruithe eisiaimh dhomhanda&lt;/a&gt;.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="62"/>
@@ -4066,7 +4066,11 @@ D&apos;úsáideoirí ardleibhéil: d&apos;fhéadfadh an cheist seo a bheith bain
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>Ní sioncronófar comhaid ná fillteáin a mheaitseálann patrún.
+
+Cuir / ag deireadh patrúin chun fillteáin amháin a mheaitseáil. Mar shampla, déanann Cache/ neamhaird d’aon fhillteán a bhfuil an t-ainm Cache air, is cuma cén doimhneacht ina bhfuil sé, agus áirítear leis sin a bhfuil istigh ann freisin.
+
+Scriosfar míreanna – i gcásanna ina gceadaítear iad a scriosadh – má chuireann siad bac ar eolaire a bhaint. Tá sé seo úsáideach i gcás meiteashonraí.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
@@ -4413,7 +4417,8 @@ Tabhair faoi deara go sárófar an socrú seo trí úsáid a bhaint as aon rogha
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Fanann an socrú seo i bhfeidhm fiú tar éis don chliant atosú.
+Má shonraítear comhad logála nó eolaire ar an líne ordaithe, beidh an tsonraíocht sin i réim thar an socrú seo.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4715,7 +4720,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>Ní thacaíonn an córas comhad do %1 le tréithe leathnaithe.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -7689,7 +7694,7 @@ D&apos;fhreagair an freastalaí le hearráid: % 2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Nasc cóipeáilte chuig an ngearrthaisce</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>

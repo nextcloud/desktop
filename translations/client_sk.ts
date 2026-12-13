@@ -3174,12 +3174,12 @@ Prípadne môžete obnoviť všetky odstránené súbory ich stiahnutím zo serv
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Naozaj chcete opustiť zdieľanie %1?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Opustiť zdieľanie</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
