@@ -96,7 +96,6 @@ static const char optionsC[] =
     "  --reverse                         Reverse the interface layout direction for this run.\n"
     "\n"
     "Logging options:\n"
-    "  --logwindow, -l                  Open the log output window.\n"
     "  --logfile <filename>             Write logs to this file. Use '-' for standard output.\n"
     "                                     Takes precedence over --logdir.\n"
     "  --logdir <directory>             Write rotating log files to this directory.\n"
@@ -469,9 +468,6 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
     // setup that follows, like folder setup
     _gui = new ownCloudGui(this);
     connect(_theme, &Theme::systrayUseMonoIconsChanged, _gui, &ownCloudGui::slotComputeOverallSyncStatus);
-    if (_showLogWindow) {
-        _gui->slotToggleLogBrowser(); // _showLogWindow is set in parseOptions.
-    }
 
 #if WITH_LIBCLOUDPROVIDERS
     _gui->setupCloudProviders();
@@ -763,13 +759,9 @@ void Application::showMainDialogRemoteCommand()
 
 void Application::parseOptionsRemoteCommand(const QStringList &options)
 {
-    _showLogWindow = false;
     _requestedSyncPaused.reset();
     parseOptions(options);
     setupLogging();
-    if (_showLogWindow) {
-        _gui->slotToggleLogBrowser(); // _showLogWindow is set in parseOptions.
-    }
     applyRequestedSyncPaused();
     if (_quitInstance) {
         qCInfo(lcApplication) << "Quitting because another instance was started with --quit";
@@ -968,40 +960,17 @@ void Application::slotownCloudWizardDone(int res)
     }
 }
 
-bool Application::hasLogOutputOverride() const
-{
-    return !_logFile.isEmpty() || !_logDir.isEmpty();
-}
-
-void Application::setTemporaryFolderLoggingEnabled(bool enabled)
-{
-    if (hasLogOutputOverride()) {
-        return;
-    }
-    setupLogOutput(enabled);
-    ConfigFile().setAutomaticLogDir(Logger::instance()->isLoggingToTemporaryFolder());
-}
-
-void Application::setupLogOutput(bool temporaryFolder)
-{
-    const auto config = ConfigFile();
-    const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
-    auto logger = Logger::instance();
-    _logFile = logger->configureLogOutput(_logFile, config.logDir(), expiry, temporaryFolder, _logDir);
-    _logDir = logger->explicitLogDir();
-    Q_EMIT logOutputChanged();
-}
-
 void Application::setupLogging()
 {
     // might be called from second instance
+    const auto config = ConfigFile();
     auto logger = Logger::instance();
 #if defined NEXTCLOUD_DEV && NEXTCLOUD_DEV
     logger->setLogFlush(true);
     logger->setLogDebug(true);
 #else
-    logger->setLogFlush(_logFlush || ConfigFile().logFlush());
-    logger->setLogDebug(_logDebug || ConfigFile().logDebug());
+    logger->setLogFlush(_logFlush || config.logFlush());
+    logger->setLogDebug(_logDebug || config.logDebug());
 #endif
 
 #if defined QT_DEBUG
@@ -1009,7 +978,9 @@ void Application::setupLogging()
     logger->setLogDebug(true);
 #endif
 
-    setupLogOutput(ConfigFile().automaticLogDir());
+    const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
+    _logFile = logger->configureLogOutput(_logFile, config.logDir(), expiry, _logDir);
+    _logDir = logger->explicitLogDir();
 
     qCInfo(lcApplication) << "##################" << _theme->appName()
                           << "locale:" << QLocale::system().name()
@@ -1031,9 +1002,6 @@ QStringList Application::summarizeCommandLineOptions() const
     auto options = QStringList{};
     if (_backgroundMode) {
         options.append(u"--background"_s);
-    }
-    if (_showLogWindow) {
-        options.append(u"--logwindow"_s);
     }
     if (_logFlush) {
         options.append(u"--logflush"_s);
@@ -1092,8 +1060,6 @@ void Application::parseOptions(const QStringList &options)
             _quitInstance = true;
         } else if (const auto requestedSyncPaused = requestedSyncPausedForOption(option); requestedSyncPaused.has_value()) {
             _requestedSyncPaused = requestedSyncPaused;
-        } else if (option == QLatin1String("--logwindow") || option == QLatin1String("-l")) {
-            _showLogWindow = true;
         } else if (option == QLatin1String("--logfile")) {
             if (it.hasNext() && !it.peekNext().startsWith(QLatin1String("--"))) {
                 _logFile = it.next();

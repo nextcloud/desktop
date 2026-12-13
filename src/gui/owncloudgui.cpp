@@ -32,7 +32,6 @@
 #include "governance/governancelabelslistmodel.h"
 #include "guiutility.h"
 #include "integration/fileactionsmodel.h"
-#include "logbrowser.h"
 #include "logger.h"
 #include "notificationsoundplayer.h"
 #include "openfilemanager.h"
@@ -95,7 +94,6 @@ ownCloudGui::ownCloudGui(Application *parent)
     : QObject(parent)
     , _tray(nullptr)
     , _settingsDialog(nullptr)
-    , _logBrowser(nullptr)
 #ifdef WITH_LIBCLOUDPROVIDERS
     , _bus(QDBusConnection::sessionBus())
 #endif
@@ -742,29 +740,9 @@ void ownCloudGui::slotShowSyncProtocol()
 
 void ownCloudGui::slotShutdown()
 {
-    // explicitly close windows. This is somewhat of a hack to ensure
-    // that saving the geometries happens ASAP during a OS shutdown
-    // those do delete on close
+    // Save the settings window geometry before the OS shuts down.
     if (!_settingsDialog.isNull()) {
         _settingsDialog->close();
-    }
-    if (!_logBrowser.isNull()) {
-        _logBrowser->deleteLater();
-    }
-}
-
-void ownCloudGui::slotToggleLogBrowser()
-{
-    if (_logBrowser.isNull()) {
-        // init the log browser.
-        _logBrowser = new LogBrowser;
-        // ## TODO: allow new log name maybe?
-    }
-
-    if (_logBrowser->isVisible()) {
-        _logBrowser->hide();
-    } else {
-        raiseDialog(_logBrowser);
     }
 }
 

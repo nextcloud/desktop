@@ -60,21 +60,13 @@ public:
     {
         return _logDebug;
     }
-    /** Enables or disables debug messages for the client's logging categories.
-     *
-     * They stay enabled while the temporary folder log dir is set up.
-     */
+    /** Enables or disables debug messages for the client's logging categories. */
     void setLogDebug(bool debug);
 
-    /** Returns where the automatic logdir would be */
-    [[nodiscard]] QString temporaryFolderLogDirPath() const;
-
-    [[nodiscard]] QString lastTemporaryLogDir() const;
-    [[nodiscard]] bool isLoggingToTemporaryFolder() const;
     [[nodiscard]] QString explicitLogDir() const;
 
     // Returns the active explicit file, or an empty string when using directory logging.
-    QString configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder, const QString &logDirOverride = {});
+    QString configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, const QString &logDirOverride = {});
 
     void addLogRule(const QSet<QString> &rules) {
         setLogRules(_logRules + rules);
@@ -85,8 +77,6 @@ public:
     void setLogRules(const QSet<QString> &rules);
 
 Q_SIGNALS:
-    void logWindowLog(const QString &);
-
     void guiLog(const QString &, const QString &);
     void guiMessage(const QString &, const QString &);
 
@@ -100,7 +90,7 @@ private:
     void closeNoLock();
     void dumpCrashLog();
     bool configureLogOverrideNoLock(const QString &logFile, const QString &logDir, int expiry);
-    bool configureLogDirectoryNoLock(const QString &directory, int expiry, bool temporary);
+    bool configureLogDirectoryNoLock(const QString &directory, int expiry);
     bool enterNextLogFileNoLock(const QString &directory, int expiry, const QString &baseFileName, LogType type);
     bool setLogFileNoLock(const QString &name, LogType type, QIODevice::OpenMode openMode = QIODevice::WriteOnly);
     void applyLogRules();
@@ -115,8 +105,6 @@ private:
     QString _logDirectory;
     QString _explicitLogFile;
     QString _explicitLogDir;
-    QString _lastTemporaryLogDir;
-    bool _temporaryFolderLogDir = false;
     QSet<QString> _logRules;
     QVector<QString> _crashLog;
     int _crashLogIndex = 0;

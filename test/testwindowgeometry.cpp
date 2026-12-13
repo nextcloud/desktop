@@ -5,9 +5,9 @@
 
 #include "configfile.h"
 #include "guiutility.h"
-#include "logbrowser.h"
 
 #include <QApplication>
+#include <QFile>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -137,25 +137,6 @@ private Q_SLOTS:
         QWindow reopenedWindow;
         Utility::rememberWindowGeometry(&reopenedWindow, QStringLiteral("ShareDialog"));
         QCOMPARE(reopenedWindow.geometry(), movedGeometry);
-    }
-
-    void logWindowSavesItsSizeWhenClosedWithEscape()
-    {
-        const auto area = availableArea();
-        const auto resizedSize = QSize(area.width() * 3 / 4, area.height() * 3 / 4);
-        {
-            LogBrowser logBrowser;
-            logBrowser.show();
-            QVERIFY(QTest::qWaitForWindowExposed(&logBrowser));
-            logBrowser.resize(resizedSize);
-            QTRY_COMPARE(logBrowser.size(), resizedSize);
-
-            QTest::keyClick(&logBrowser, Qt::Key_Escape);
-            QVERIFY(!logBrowser.isVisible());
-        }
-
-        LogBrowser reopenedLogBrowser;
-        QCOMPARE(reopenedLogBrowser.size(), resizedSize);
     }
 };
 
