@@ -7,6 +7,7 @@
 #define ADVANCEDSETTINGS_H
 
 #include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
 #include <functional>
@@ -47,6 +48,7 @@ private:
 
     void customizeStyle();
     void pickDebugArchiveLocation(std::function<void(const QString &)> completion);
+    [[nodiscard]] QString debugArchiveSummary(bool anonymized, const QString &destination, const QString &lookupFile, const QStringList &skippedFiles) const;
     void updateMoveFilesToTrashVfsWarningIcon();
     void updateMoveFilesToTrashVfsWarningVisibility();
 
