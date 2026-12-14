@@ -1496,6 +1496,139 @@ struct ItemDeleteDAVRequestTests {
           </d:response>
         </d:multistatus>
         """.utf8)
+        let (error, sent) = await deleteWithDAVResponse(
+            body,
+            host: host,
+            account: account,
+            metadata: metadata,
+            manager: manager
+        )
+        #expect(sent.map(\.url) == (canDelete ? [targetURL, targetURL] : [targetURL]))
+        #expect(sent.map(\.httpMethod) == (canDelete ? ["PROPFIND", "DELETE"] : ["PROPFIND"]))
+        #expect(sent.first?.value(forHTTPHeaderField: "Depth") == "0")
+        #expect(sent.first?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
+        if canDelete {
+            #expect(error == nil)
+            #expect(sent.last?.value(forHTTPHeaderField: "If-Match") == (isDirectory ? nil : responseETag))
+        } else {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(manager.itemMetadata(ocId: metadata.ocId)?.deleted == canDelete)
+    }
+
+    @Test
+    func refusesTrashEntryFromAnotherParentWithoutRawListing() async {
+        let root = MockRemoteItem.rootItem(account: account)
+        let trash = MockRemoteItem.rootTrashItem(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let report = makeReport(parent: root)
+        trash.children = [report]
+        var metadata = report.toItemMetadata(account: account)
+        metadata.serverUrl = account.trashUrl
+        manager.addItemMetadata(metadata)
+        let item = Item(
+            metadata: metadata,
+            parentItemIdentifier: .trashContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        let error = await item.delete(dbManager: manager)
+
+        #expect((error as? CocoaError)?.code == .fileReadUnknown)
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(manager.itemMetadata(ocId: metadata.ocId)?.deleted == false)
+    }
+
+    enum TrashListing: CaseIterable {
+        case empty
+        case unexpectedXML
+        case wrongRoot
+        case failedRoot
+        case wrongParent
+        case missingID
+        case samePathTwice
+        case rootLast
+        case valid
+    }
+
+    @Test(arguments: TrashListing.allCases)
+    func purgesOnlyAnUnambiguousTrashEntry(_ scenario: TrashListing) async {
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(user: "test", id: "user", serverUrl: "https://\(host)", password: "test")
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        var metadata = SendableItemMetadata(ocId: "original", fileName: "report.txt", account: account)
+        metadata.serverUrl = account.trashUrl
+        metadata.fileId = "123"
+        manager.addItemMetadata(metadata)
+        let root = "/remote.php/dav/trashbin/user/trash/"
+        let fileName = "report.txt.d1234567890"
+        let listingPath = scenario == .wrongParent ? root + "other/" : root
+        let listedID = scenario == .missingID ? "" : "<oc:id>original</oc:id>"
+        let entry = """
+        <d:response>
+          <d:href>\(listingPath)\(fileName)</d:href>
+          <d:propstat>
+            <d:prop>\(listedID)<d:resourcetype/></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat>
+        </d:response>
+        """
+        let anotherEntry = entry.replacingOccurrences(of: "original", with: "another")
+        let listedRoot = scenario == .wrongRoot ? "/other/" : root
+        let rootStatus = scenario == .failedRoot ? "403 Forbidden" : "200 OK"
+        let collection = """
+        <d:response>
+          <d:href>\(listedRoot)</d:href>
+          <d:propstat>
+            <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+            <d:status>HTTP/1.1 \(rootStatus)</d:status>
+          </d:propstat>
+        </d:response>
+        """
+        let responses = switch scenario {
+            case .empty, .failedRoot: collection
+            case .rootLast: entry + collection
+            case .samePathTwice: collection + entry + anotherEntry
+            default: collection + entry
+        }
+        let listing = """
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+          \(responses)
+        </d:multistatus>
+        """
+        let body = Data((scenario == .unexpectedXML ? "<error/>" : listing).utf8)
+        let (error, sent) = await deleteWithDAVResponse(
+            body,
+            host: host,
+            account: account,
+            metadata: metadata,
+            manager: manager
+        )
+        let shouldPurge = [.valid, .rootLast].contains(scenario)
+        let completed = shouldPurge || scenario == .empty
+        #expect(sent.first?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
+        #expect(sent.map(\.httpMethod) == (shouldPurge ? ["PROPFIND", "DELETE"] : ["PROPFIND"]))
+        if shouldPurge {
+            #expect(sent.last?.url?.path == root + fileName)
+        }
+        if completed {
+            #expect(error == nil)
+        } else {
+            #expect((error as? CocoaError)?.code == .fileReadUnknown)
+        }
+        #expect(manager.itemMetadata(ocId: metadata.ocId)?.deleted == completed)
+    }
+
+    private func deleteWithDAVResponse(
+        _ body: Data,
+        host: String,
+        account: Account,
+        metadata: SendableItemMetadata,
+        manager: FilesDatabaseManager
+    ) async -> (Error?, [URLRequest]) {
         let requests = OSAllocatedUnfairLock(initialState: [URLRequest]())
         MockHTTPURLProtocol.setHandlers(
             forHost: host,
@@ -1534,7 +1667,7 @@ struct ItemDeleteDAVRequestTests {
         remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
         let item = Item(
             metadata: metadata,
-            parentItemIdentifier: .rootContainer,
+            parentItemIdentifier: metadata.isTrashed ? .trashContainer : .rootContainer,
             account: account,
             remoteInterface: remote,
             dbManager: manager
@@ -1542,17 +1675,6 @@ struct ItemDeleteDAVRequestTests {
 
         let error = await item.delete(dbManager: manager)
 
-        let sent = requests.withLock { $0 }
-        #expect(sent.map(\.url) == (canDelete ? [targetURL, targetURL] : [targetURL]))
-        #expect(sent.map(\.httpMethod) == (canDelete ? ["PROPFIND", "DELETE"] : ["PROPFIND"]))
-        #expect(sent.first?.value(forHTTPHeaderField: "Depth") == "0")
-        #expect(sent.first?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
-        if canDelete {
-            #expect(error == nil)
-            #expect(sent.last?.value(forHTTPHeaderField: "If-Match") == (isDirectory ? nil : responseETag))
-        } else {
-            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
-        }
-        #expect(manager.itemMetadata(ocId: metadata.ocId)?.deleted == canDelete)
+        return (error, requests.withLock { $0 })
     }
 }
