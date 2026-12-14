@@ -206,7 +206,7 @@ bool anonymizeConfigFile(Anonymizer &anonymizer, const QString &sourcePath, cons
     }
 
     destinationStream.flush();
-    if (sourceFile.error() != QFileDevice::NoError) {
+    if (sourceFile.error() != QFileDevice::NoError || destinationStream.status() != QTextStream::Ok) {
         return false;
     }
     return destinationFile.commit();
