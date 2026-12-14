@@ -4887,6 +4887,21 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <translation>De bestandsnaam staat op de negeerlijst van de server.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="500"/>
+        <source>The filename is not allowed on the server.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="2167"/>
+        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
+        <translation>Genegeerd vanwege de negeerlijst van &quot;wat synchroniseren&quot;</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="2173"/>
+        <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="496"/>
         <source>Reason: the entire filename is forbidden.</source>
         <translation>Reden: de volledige bestandsnaam is niet toegestaan.</translation>
@@ -4963,11 +4978,6 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <location filename="../src/libsync/discovery.cpp" line="2101"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
         <translation>Kan versleuteld item niet wijzigen omdat het geselecteerde certificaat niet geldig is.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2167"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Genegeerd vanwege de negeerlijst van &quot;wat synchroniseren&quot;</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2201"/>
@@ -6124,6 +6134,11 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/libsync/syncengine.cpp" line="594"/>
         <source>Unable to open or create the local sync database. Make sure you have write access in the sync folder.</source>
         <translation>Kon de lokale sync-database niet openen of maken. Zorg ervoor dat je schrijftoegang hebt in de sync-map</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/syncengine.cpp" line="619"/>
+        <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1493"/>
