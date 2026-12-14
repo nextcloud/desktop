@@ -111,26 +111,26 @@ private Q_SLOTS:
     void testStructuralPathSegmentsKept()
     {
         Anonymizer anonymizer;
-        anonymizer.seedUser(QStringLiteral("camila"));
-        const auto scrubbed = anonymizer.anonymizePath(QStringLiteral("/Users/camila/Nextcloud/Taxes/Q3 Report.docx"));
+        anonymizer.seedUser(QStringLiteral("alice"));
+        const auto scrubbed = anonymizer.anonymizePath(QStringLiteral("/Users/alice/Nextcloud/Taxes/Q3 Report.docx"));
         QCOMPARE(scrubbed, QStringLiteral("/Users/user1/dir_1/dir_2/file_1.docx"));
     }
 
     void testTrailingFolderClassifiedAsDirectory()
     {
         Anonymizer anonymizer;
-        anonymizer.seedUser(QStringLiteral("camila"));
+        anonymizer.seedUser(QStringLiteral("alice"));
         // A sync root such as admin2 has no extension, so it must be a directory token, not a file.
-        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("/Users/camila/Nextcloud/data/admin2")), QStringLiteral("/Users/user1/dir_1/dir_2/dir_3"));
-        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("/Users/camila/Nextcloud/data/admin2/Media/photo.jpeg")),
+        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("/Users/alice/Nextcloud/data/admin2")), QStringLiteral("/Users/user1/dir_1/dir_2/dir_3"));
+        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("/Users/alice/Nextcloud/data/admin2/Media/photo.jpeg")),
                  QStringLiteral("/Users/user1/dir_1/dir_2/dir_3/dir_4/file_1.jpeg"));
     }
 
     void testWindowsDriveAndAppDataKept()
     {
         Anonymizer anonymizer;
-        anonymizer.seedUser(QStringLiteral("camila"));
-        const auto scrubbed = anonymizer.anonymizePath(QStringLiteral("C:/Users/camila/AppData/Roaming/Nextcloud/sync.log"));
+        anonymizer.seedUser(QStringLiteral("alice"));
+        const auto scrubbed = anonymizer.anonymizePath(QStringLiteral("C:/Users/alice/AppData/Roaming/Nextcloud/sync.log"));
         QCOMPARE(scrubbed, QStringLiteral("C:/Users/user1/AppData/Roaming/dir_1/file_1.log"));
     }
 
@@ -230,9 +230,9 @@ private Q_SLOTS:
     void testSeedPathMatchesBackslashForm()
     {
         Anonymizer anonymizer;
-        anonymizer.seedPath(QStringLiteral("C:/Users/camila/Work"));
-        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("C:\\Users\\camila\\Work\\a.txt")), QStringLiteral("C:\\Users\\dir_1\\dir_2\\a.txt"));
-        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("C:/Users/camila/Work/a.txt")), QStringLiteral("C:/Users/dir_1/dir_2/a.txt"));
+        anonymizer.seedPath(QStringLiteral("C:/Users/alice/Work"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("C:\\Users\\alice\\Work\\a.txt")), QStringLiteral("C:\\Users\\dir_1\\dir_2\\a.txt"));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("C:/Users/alice/Work/a.txt")), QStringLiteral("C:/Users/dir_1/dir_2/a.txt"));
     }
 
     void testIpv4MappedIpv6AddressIsScrubbed()
@@ -448,6 +448,49 @@ private Q_SLOTS:
         QVERIFY(scrubbed.contains(QLatin1String("3.16.3.0")));
         QVERIFY(!scrubbed.contains(QLatin1String("192.168.1.5")));
         QVERIFY(scrubbed.contains(QLatin1String("127.0.0.1")));
+    }
+
+    void testSeededValuesMatchOtherCasings()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(u"Alice"_s);
+        anonymizer.seedServer(u"https://Cloud.Example.com"_s);
+        anonymizer.seedPath(u"/Users/Bob/Work"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"by ALICE, alice and Alice"_s), u"by user1, user1 and user1"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"CLOUD.EXAMPLE.COM"_s), u"server1.example"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"/users/bob/work/a.txt"_s), u"/Users/dir_1/dir_2/a.txt"_s);
+    }
+
+    void testSeededNamesStayCaseSensitive()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(u"Data.txt"_s, false);
+        QCOMPARE(anonymizer.anonymizeText(u"\"Data.txt\" \"data.txt\""_s), u"\"file_1.txt\" \"data.txt\""_s);
+    }
+
+    void testEmailAddressesAreReplaced()
+    {
+        Anonymizer anonymizer;
+        QCOMPARE(anonymizer.anonymizeText(u"mail bob@corp.example.org and bob@corp.example.org, carol@other.net"_s),
+                 u"mail email1@example.invalid and email1@example.invalid, email2@example.invalid"_s);
+        // The scale suffix of an image is not an address.
+        QCOMPARE(anonymizer.anonymizeText(u"icon@2x.png"_s), u"icon@2x.png"_s);
+    }
+
+    void testSeededUserAddressIsNotReplacedTwice()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(u"alice@corp.example.org"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"from alice@corp.example.org"_s), u"from user1"_s);
+        QCOMPARE(anonymizer.mapping().size(), 1);
+    }
+
+    void testUrlHostsAreReplacedExceptReadableOnes()
+    {
+        Anonymizer anonymizer;
+        QCOMPARE(
+            anonymizer.anonymizeText(u"GET https://cloud.corp.org/status.php, https://github.com/nextcloud, wss://cloud.corp.org:443/x, http://10.0.0.5/"_s),
+            u"GET https://server1.example/status.php, https://github.com/nextcloud, wss://server1.example:443/x, http://127.0.0.1/"_s);
     }
 };
 
