@@ -102,15 +102,21 @@ extension FilesDatabaseManager {
             return snapshots
         }
 
-        return snapshots
-            .compactMap { snapshot -> SendableItemMetadata? in
-                guard let row = stored[snapshot.ocId], !row.deleted else {
-                    return nil
-                }
-
-                return row.hasSameLocation(as: snapshot) ? snapshot : row
+        var moved = false
+        let current = snapshots.compactMap { snapshot -> SendableItemMetadata? in
+            guard let row = stored[snapshot.ocId], !row.deleted else {
+                return nil
             }
-            .sorted { $0.remotePath().count < $1.remotePath().count }
+
+            guard row.hasSameLocation(as: snapshot) else {
+                moved = true
+                return row
+            }
+
+            return snapshot
+        }
+
+        return moved ? current.sorted { $0.remotePath().count < $1.remotePath().count } : current
     }
 
     ///
