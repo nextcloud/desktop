@@ -285,7 +285,7 @@ private Q_SLOTS:
         QVERIFY(!QFile::exists(destination));
     }
 
-    void archiveIncludesForwardedLogFileWithUnicodeName()
+    void forwardedLogPathPreservesUnicode()
     {
         const auto logPath = _configDir.filePath(u"p\u0159\u00EDloha.log"_s);
         const auto logger = Logger::instance();
@@ -296,6 +296,18 @@ private Q_SLOTS:
         const auto message = u"MSG_PARSEOPTIONS:nextcloud|--logfile|"_s + logPath;
         QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotParseMessage", Qt::DirectConnection, message.toUtf8()));
         QCOMPARE(logger->logFile(), logPath);
+    }
+
+    void archiveIncludesExplicitLogFile()
+    {
+        const auto logPath = _configDir.filePath(u"client.log"_s);
+        const auto logger = Logger::instance();
+        const auto closeLog = qScopeGuard([logger] {
+            logger->configureLogOutput({}, {}, ConfigFile().logExpire());
+        });
+        QCOMPARE(logger->configureLogOutput(logPath, {}, ConfigFile().logExpire()), logPath);
+        const auto message = u"Explicit log entry for the debug archive"_s;
+        logger->doLog(QtWarningMsg, QMessageLogContext(), message);
 
         const auto destination = _configDir.filePath(u"explicit-log.zip"_s);
         createArchiveAt(destination);
@@ -303,7 +315,7 @@ private Q_SLOTS:
         QVERIFY(zip.open(QIODevice::ReadOnly));
         const auto archivedLog = zip.directory()->file(QFileInfo(logPath).fileName());
         QVERIFY(archivedLog);
-        QVERIFY(archivedLog->data().contains("--logflush"_ba));
+        QVERIFY(archivedLog->data().contains(message.toUtf8()));
     }
 };
 
