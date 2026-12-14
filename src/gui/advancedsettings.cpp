@@ -98,9 +98,7 @@ QVector<ZipEntry> createDebugArchiveFileList()
     list.append(fileInfoToZipEntry(QFileInfo(cfg.configFile())));
 
     const auto logger = OCC::Logger::instance();
-    const auto logDir = logger->logDir();
-
-    if (!logDir.isEmpty()) {
+    if (const auto logDir = logger->logDir(); !logDir.isEmpty()) {
         const auto files = QDir(logDir).entryInfoList(QDir::Files);
         for (const auto &file : files) {
             list.append({file.absoluteFilePath(), u"logs/"_s + file.fileName()});

@@ -227,7 +227,7 @@ QString Logger::explicitLogDir() const
     return _explicitLogDir;
 }
 
-QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, const QString &logDirOverride)
+QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, const int logExpire, const QString &logDirOverride)
 {
     const auto lock = QMutexLocker(&_mutex);
     const auto overrideRequested = !logFile.isEmpty() || !logDirOverride.isEmpty();
@@ -256,7 +256,7 @@ bool Logger::configureLogOverrideNoLock(const QString &logFile, const QString &l
     return false;
 }
 
-bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry)
+bool Logger::configureLogDirectoryNoLock(const QString &directory, const int expiry)
 {
     if (directory.isEmpty()) {
         setLogFileNoLock({}, LogType::Log);
