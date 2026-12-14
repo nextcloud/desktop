@@ -24,6 +24,7 @@ public extension Item {
     }
 
     private func deleteRemoteItem(
+        progress: Progress,
         domain: NSFileProviderDomain?,
         dbManager: FilesDatabaseManager
     ) async -> RemoteDeletionResult {
@@ -38,22 +39,29 @@ public extension Item {
                 )
             }
         }
-        var headers: [String: String]?
-        if metadata.requiresSourceVerificationForMutation {
-            guard let etag = await verifySourceETag(at: remotePath, taskHandler: registerTask).etag else {
-                signalUploadReconciliation(for: domain)
-                return .retryableFailure(CocoaError(Task.isCancelled ? .userCancelled : .fileWriteUnknown))
-            }
-            headers = ["If-Match": "\"\(etag)\""]
+        let relativePath = account.filesRootRelativePath(for: remotePath, sourceMetadata: metadata)
+        guard let current = dbManager.itemMetadata(ocId: metadata.ocId),
+              !current.deleted,
+              current.hasSameLocation(as: metadata),
+              hasValidDeletionSource(relativePath: relativePath, isTrashbinPurge: false)
+        else {
+            signalUploadReconciliation(for: domain)
+            return .retryableFailure(CocoaError(.fileWriteUnknown))
         }
-        let (_, _, error) = await remoteInterface.delete(
-            remotePath: remotePath,
-            account: account,
-            options: .init(customHeader: headers),
-            taskHandler: registerTask
-        )
-
-        if metadata.requiresSourceVerificationForMutation, error.isNotFoundError || error.isPreconditionFailedError {
+        let error: NKError
+        do {
+            error = try await deleteDAVItem(
+                at: remotePath,
+                isTrashbinPurge: false,
+                pendingEdit: current.requiresSourceVerificationForMutation,
+                domain: domain,
+                progress: progress,
+                taskHandler: registerTask
+            )
+        } catch {
+            return .retryableFailure(error)
+        }
+        if current.requiresSourceVerificationForMutation, error.isNotFoundError {
             signalUploadReconciliation(for: domain)
             return .retryableFailure(CocoaError(.fileWriteUnknown))
         }
@@ -1322,7 +1330,7 @@ public extension Item {
 
             let hasRemoteCounterpart = modifiedItem.isUploaded || !modifiedItem.metadata.etag.isEmpty
             if hasRemoteCounterpart, !modifiedItem.metadata.isTrashed {
-                switch await modifiedItem.deleteRemoteItem(domain: domain, dbManager: dbManager) {
+                switch await modifiedItem.deleteRemoteItem(progress: progress, domain: domain, dbManager: dbManager) {
                     case .success:
                         if let domain, let destinationRelativePath {
                             ItemExclusionReporter.report(

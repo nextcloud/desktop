@@ -201,57 +201,35 @@ public extension Item {
             }
         }
 
-        var headers: [String: String]?
-        let verifiesPendingEdit = current.requiresSourceVerificationForMutation
-        if !isTrashbinPurge || verifiesPendingEdit {
-            let source = await verifySourceETag(
+        let error: NKError
+        do {
+            error = try await deleteDAVItem(
                 at: serverFileNameUrl,
-                isDirectory: metadata.directory,
-                requiresExactPath: true,
+                isTrashbinPurge: isTrashbinPurge,
+                pendingEdit: current.requiresSourceVerificationForMutation,
+                domain: domain,
+                progress: Progress(),
                 taskHandler: registerTask
             )
-            guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
-            if source.error.isNotFoundError {
-                if current.status == Status.uploadError.rawValue || current.awaitsUploadVerification,
-                   !trashing,
-                   !isTrashbinPurge,
-                   !current.directory
-                {
-                    return discardLocalEdit()
-                }
-                if !verifiesPendingEdit {
-                    return finishMissingDeletion()
-                }
-            }
-            guard source.error == .success else {
-                signalUploadReconciliation(for: domain)
-                if !verifiesPendingEdit,
-                   source.error != .staleRemoteRead,
-                   let error = source.error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
-                {
-                    return error
-                }
-                return CocoaError(.fileWriteUnknown)
-            }
-            headers = source.etag.map { ["If-Match": "\"\($0)\""] }
+        } catch {
+            return error
         }
-        guard !Task.isCancelled else { return CocoaError(.userCancelled) }
-        let (_, _, error) = await remoteInterface.delete(
-            remotePath: serverFileNameUrl,
-            account: account,
-            options: .init(customHeader: headers),
-            taskHandler: registerTask
-        )
 
-        guard error == .success else {
-            let lostPendingEditSource = verifiesPendingEdit && error.isNotFoundError
-            if lostPendingEditSource || error.isPreconditionFailedError {
+        if error.isNotFoundError {
+            if current.status == Status.uploadError.rawValue || current.awaitsUploadVerification,
+               !trashing,
+               !isTrashbinPurge,
+               !current.directory
+            {
+                return discardLocalEdit()
+            }
+            if current.requiresSourceVerificationForMutation {
                 signalUploadReconciliation(for: domain)
                 return CocoaError(.fileWriteUnknown)
             }
-            if error.isNotFoundError {
-                return finishMissingDeletion()
-            }
+            return finishMissingDeletion()
+        }
+        guard error == .success else {
             logger.error("Could not delete item.", [.item: ocId, .url: serverFileNameUrl, .error: error])
             return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
         }
@@ -265,6 +243,58 @@ public extension Item {
         }
 
         return handleMetadataTrashModification()
+    }
+
+    /// Throw on a failed source check or conflict so an excluded rename can roll back its marker.
+    /// A missing source at lookup is left to the caller's pending-edit policy.
+    internal func deleteDAVItem(
+        at path: String,
+        isTrashbinPurge: Bool,
+        pendingEdit: Bool,
+        domain: NSFileProviderDomain?,
+        progress: Progress,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async throws -> NKError {
+        var headers: [String: String]?
+        if !isTrashbinPurge || pendingEdit {
+            let source = await verifySourceETag(
+                at: path,
+                isDirectory: metadata.directory,
+                requiresExactPath: true,
+                progress: progress,
+                taskHandler: taskHandler
+            )
+            guard !Task.isCancelled, !progress.isCancelled, !source.error.isCancelledError else {
+                throw CocoaError(.userCancelled)
+            }
+            if source.error.isNotFoundError { return source.error }
+            guard source.error == .success else {
+                signalUploadReconciliation(for: domain)
+                if !pendingEdit,
+                   source.error != .staleRemoteRead,
+                   !source.error.isPreconditionFailedError,
+                   let error = source.error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
+                {
+                    throw error
+                }
+                throw CocoaError(.fileWriteUnknown)
+            }
+            headers = source.etag.map { ["If-Match": "\"\($0)\""] }
+        }
+        guard !Task.isCancelled, !progress.isCancelled else { throw CocoaError(.userCancelled) }
+        let (_, _, error) = await remoteInterface.delete(
+            remotePath: path,
+            account: account,
+            options: .init(customHeader: headers),
+            taskHandler: taskHandler
+        )
+        if error.isCancelledError { throw CocoaError(.userCancelled) }
+        let lostPendingEditSource = pendingEdit && error.isNotFoundError
+        if lostPendingEditSource || error.isPreconditionFailedError {
+            signalUploadReconciliation(for: domain)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return error
     }
 
     internal func hasValidDeletionSource(relativePath: String?, isTrashbinPurge: Bool) -> Bool {
