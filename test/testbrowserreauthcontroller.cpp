@@ -245,8 +245,16 @@ private Q_SLOTS:
         QCOMPARE(result.first().at(2).toString(), u"alice"_s);
     }
 
+    void reauthenticationRejectsAnotherLoginAndAllowsRetry_data()
+    {
+        QTest::addColumn<QString>("retryLogin");
+        QTest::newRow("same spelling") << u"old-user"_s;
+        QTest::newRow("different capitalization") << u"OLD-USER"_s;
+    }
+
     void reauthenticationRejectsAnotherLoginAndAllowsRetry()
     {
+        QFETCH(QString, retryLogin);
         BrowserOpeningHandler browser;
         QDesktopServices::setUrlHandler(u"http"_s, &browser, "openUrl");
         QSignalSpy opened(&browser, &BrowserOpeningHandler::urlOpened);
@@ -273,12 +281,13 @@ private Q_SLOTS:
         QCOMPARE(account->url(), originalUrl);
         QCOMPARE(account->davUser(), u"backend-id"_s);
 
-        configureSuccessfulLoginFlow(network, credentials->user());
+        configureSuccessfulLoginFlow(network, retryLogin);
         controller.openBrowserLogin();
         QTRY_COMPARE(opened.size(), 2);
         controller.pollNow();
-        QTRY_COMPARE(accepted.size(), 1);
-        QCOMPARE(accepted.first().first().toString(), credentials->user());
+        QTRY_VERIFY(controller.finished() || !controller.errorText().isEmpty());
+        QCOMPARE(accepted.size(), 1);
+        QCOMPARE(accepted.first().first().toString(), retryLogin);
         QVERIFY(controller.errorText().isEmpty());
         QCOMPARE(account->url(), QUrl(u"http://cloud.example"_s));
     }
