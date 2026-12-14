@@ -64,6 +64,7 @@ nextcloud_add_test(ClientSideEncryptionV2)
 nextcloud_add_test(ExcludedFiles)
 
 nextcloud_add_test(Utility)
+nextcloud_add_test(Anonymizer)
 
 if (APPLE)
     add_subdirectory(macOS)
