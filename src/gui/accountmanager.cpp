@@ -33,6 +33,8 @@
 #include <qt6keychain/keychain.h>
 
 namespace {
+using namespace Qt::StringLiterals;
+
 constexpr auto urlC = "url";
 constexpr auto authTypeC = "authType";
 constexpr auto userC = "user";
@@ -61,6 +63,8 @@ constexpr auto networkDownloadLimitC = "networkDownloadLimit";
 constexpr auto encryptionCertificateSha256FingerprintC = "encryptionCertificateSha256Fingerprint";
 #ifdef BUILD_FILE_PROVIDER_MODULE
 constexpr auto fileProviderDomainIdentifierC = "fileProviderDomainIdentifier";
+constexpr auto fileProviderServerUrlC = "fileProviderServerUrl"_L1;
+constexpr auto fileProviderDavUserC = "fileProviderDavUser"_L1;
 #endif
 
 constexpr auto dummyAuthTypeC = "dummy";
@@ -420,6 +424,13 @@ void AccountManager::saveAccountHelper(const AccountPtr &account, QSettings &set
     settings.setValue(QLatin1String(encryptionCertificateSha256FingerprintC), account->encryptionCertificateFingerprint());
 #ifdef BUILD_FILE_PROVIDER_MODULE
     settings.setValue(QLatin1String(fileProviderDomainIdentifierC), account->fileProviderDomainIdentifier());
+    if (account->fileProviderDomainIdentifier().isEmpty()) {
+        settings.remove(fileProviderServerUrlC);
+        settings.remove(fileProviderDavUserC);
+    } else {
+        settings.setValue(fileProviderServerUrlC, account->_fileProviderServerUrl.toString(QUrl::RemovePassword));
+        settings.setValue(fileProviderDavUserC, account->_fileProviderDavUser);
+    }
 #endif
     if (!account->_skipE2eeMetadataChecksumValidation) {
         settings.remove(QLatin1String(skipE2eeMetadataChecksumValidationC));
@@ -656,9 +667,6 @@ AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
     acc->_skipE2eeMetadataChecksumValidation = settings.value(QLatin1String(skipE2eeMetadataChecksumValidationC), {}).toBool();
     acc->_davUser = settings.value(QLatin1String(davUserC)).toString();
     acc->_uuid = QUuid{settings.value(QLatin1String(accountUuidC)).toString()};
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    acc->setFileProviderDomainIdentifier(settings.value(QLatin1String(fileProviderDomainIdentifierC)).toString());
-#endif
 
     acc->_settingsMap.insert(QLatin1String(userC), settings.value(userC));
     acc->setDavDisplayName(settings.value(QLatin1String(displayNameC), "").toString());
@@ -671,6 +679,15 @@ AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
         acc->_settingsMap.insert(key, settings.value(key));
     }
     acc->setCredentials(CredentialsFactory::create(authType));
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    acc->_fileProviderDomainIdentifier = settings.value(QLatin1String(fileProviderDomainIdentifierC)).toString();
+    if (!acc->_fileProviderDomainIdentifier.isEmpty()) {
+        // Older versions stored only the account URL and DAV user alongside the domain ID.
+        const auto registeredUrl = acc->isPublicShareLink() ? acc->url() : urlConfig.toUrl();
+        acc->_fileProviderServerUrl = settings.value(fileProviderServerUrlC, registeredUrl).toUrl().adjusted(QUrl::RemovePassword);
+        acc->_fileProviderDavUser = settings.value(fileProviderDavUserC, acc->davUser()).toString();
+    }
+#endif
 
     auto uploadLimitSetting = settings.value(
         networkUploadLimitSettingC,

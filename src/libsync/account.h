@@ -191,6 +191,7 @@ public:
 
     /** Returns webdav entry URL, based on url() */
     [[nodiscard]] QUrl davUrl() const;
+    [[nodiscard]] QUrl davUrlForUser(const QString &davUser) const;
 
     /** @brief Builds an internal link using the Global Scale token when available.
      * @returns An empty URL when the numeric file ID is empty.
@@ -452,6 +453,9 @@ public:
 #ifdef BUILD_FILE_PROVIDER_MODULE
     [[nodiscard]] QString fileProviderDomainIdentifier() const;
     void setFileProviderDomainIdentifier(const QString &identifier);
+    /// Keep the registered spelling for the extension's cached absolute URLs.
+    [[nodiscard]] QUrl fileProviderServerUrl() const;
+    [[nodiscard]] bool fileProviderDomainNeedsReset() const;
 
     /**
      * Runtime-only property for tracking the last fetched root folder ETag.
@@ -552,6 +556,7 @@ private:
     void updateProxyInUse();
 
     [[nodiscard]] static QString davPathBase();
+    [[nodiscard]] QString davPathRootForUser(const QString &davUser) const;
     [[nodiscard]] QColor serverColor() const;
 
     bool _trustCertificates = false;
@@ -638,6 +643,8 @@ private:
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
     QString _fileProviderDomainIdentifier;
+    QUrl _fileProviderServerUrl;
+    QString _fileProviderDavUser;
     QByteArray _lastRootETag; // Runtime-only, not persisted
 #endif
 

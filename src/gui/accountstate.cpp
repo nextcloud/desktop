@@ -6,17 +6,18 @@
 
 #include "accountstate.h"
 
-#include "accountmanager.h"
-#include "remotewipe.h"
 #include "account.h"
+#include "accountmanager.h"
+#include "configfile.h"
 #include "creds/abstractcredentials.h"
 #include "creds/httpcredentials.h"
+#include "folderman.h"
 #include "logger.h"
-#include "configfile.h"
+#include "networkjobs.h"
 #include "ocsnavigationappsjob.h"
 #include "ocsuserstatusconnector.h"
 #include "pushnotifications.h"
-#include "networkjobs.h"
+#include "remotewipe.h"
 #include "settings/migration.h"
 
 #include <QSettings>
@@ -221,6 +222,28 @@ bool AccountState::isConnected() const
     return _state == Connected;
 }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+bool AccountState::canDiscoverFileProviderDavUser(const ConnectionValidator *validator) const
+{
+    if (validator && (validator != _connectionValidator || isSignedOut())) {
+        return false;
+    }
+    if (_account->fileProviderDomainIdentifier().isEmpty() || _account->isPublicShareLink()) {
+        return false;
+    }
+    if (!ConfigFile().macFileProviderModeEnabled() || _account->credentials()->authType() != "webflow"_L1) {
+        return false;
+    }
+    // During a mode conflict, changing the account DAV root would also redirect classic sync.
+    for (const auto folder : FolderMan::instance()->map()) {
+        if (folder->accountState()->account() == _account) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 bool AccountState::needsToSignTermsOfService() const
 {
     return _state == NeedToSignTermsOfService;
@@ -387,6 +410,12 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
         return;
     }
 
+    // Reauthentication schedules the previous validator for deletion. It can still finish first.
+    const auto validator = qobject_cast<ConnectionValidator *>(sender());
+    if (validator && validator != _connectionValidator) {
+        return;
+    }
+
     const auto oldConnectionValidatorStatus = _lastConnectionValidatorStatus;
     _lastConnectionValidatorStatus = status;
 
@@ -429,6 +458,11 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
             // Setup push notifications after a successful connection
             account()->trySetupPushNotifications();
         }
+#ifdef BUILD_FILE_PROVIDER_MODULE
+        if (validator && validator->hasValidatedFileProviderBinding()) {
+            Q_EMIT fileProviderBindingValidated();
+        }
+#endif
         break;
     case ConnectionValidator::Undefined:
     case ConnectionValidator::NotConfigured:
@@ -546,6 +580,12 @@ void AccountState::slotCredentialsAsked(AbstractCredentials *credentials)
         _connectionValidator = nullptr;
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    if (canDiscoverFileProviderDavUser()) {
+        freshConnectionAttempt();
+        return;
+    }
+#endif
     checkConnectivity();
 }
 
@@ -603,6 +643,13 @@ void AccountState::checkConnection(const bool skipRetryBackoff)
     }
 
     const auto currentState = state();
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    // A live push connection can still belong to the previous server URL.
+    if (isConnected() && _account->fileProviderDomainNeedsReset() && !_connectionValidator && canDiscoverFileProviderDavUser()) {
+        freshConnectionAttempt();
+        return;
+    }
+#endif
 
     // Don't check if we're manually signed out or
     // when the error is permanent.
