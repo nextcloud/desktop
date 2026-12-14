@@ -9,18 +9,12 @@
 #include "folderman.h"
 #include "generalsettings.h"
 #include "ignorelisteditor.h"
+#include "settingspanelstyle.h"
 #include "ui_ignorelisteditor.h"
 
 #include <QDir>
+#include <QEvent>
 #include <QPushButton>
-
-#ifdef Q_OS_WIN
-    // "light" looks too bright on dark mode on Windows only
-    #define BACKGROUND_PALETTE "alternate-base"
-#else
-    // ...and "alternate-base" looks too bright on macOS only. On Linux/Plasma either one looked fine ...
-    #define BACKGROUND_PALETTE "light"
-#endif
 
 using namespace Qt::StringLiterals;
 
@@ -41,27 +35,10 @@ IgnoreListEditor::IgnoreListEditor(QWidget *parent, const QString &folderPath)
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     ui->setupUi(this);
 
-    setStyleSheet(QStringLiteral(
-        "QFrame#globalIgnoreSettingsPanel, QFrame#ignoredPatternsPanel {"
-        " background: palette(" BACKGROUND_PALETTE ");"
-        " border: none;"
-        " border-radius: 12px;"
-        " margin: 0px;"
-        " padding: 6px;"
-        " }"
-        "QWidget#globalIgnoreSettingsPanelContents, QWidget#ignoredPatternsPanelContents {"
-        " background: transparent;"
-        " }"));
-    ui->globalIgnoreSettingsPanel->setAutoFillBackground(true);
-    ui->globalIgnoreSettingsPanel->setAttribute(Qt::WA_StyledBackground, true);
-    ui->globalIgnoreSettingsPanelContents->setAutoFillBackground(false);
-    ui->globalIgnoreSettingsPanelContents->setAttribute(Qt::WA_StyledBackground, false);
-    ui->globalIgnoreSettingsPanelContents->setContentsMargins(0, 0, 0, 0);
-    ui->ignoredPatternsPanel->setAutoFillBackground(true);
-    ui->ignoredPatternsPanel->setAttribute(Qt::WA_StyledBackground, true);
-    ui->ignoredPatternsPanelContents->setAutoFillBackground(false);
-    ui->ignoredPatternsPanelContents->setAttribute(Qt::WA_StyledBackground, false);
-    ui->ignoredPatternsPanelContents->setContentsMargins(0, 0, 0, 0);
+    SettingsPanelStyle::applyDialogLayout(ui->dialogLayout);
+    SettingsPanelStyle::applyRowLayout(ui->globalIgnoreSettingsPanelLayout);
+    SettingsPanelStyle::applyRowLayout(ui->ignoredPatternsPanelLayout);
+    updatePanelStyle();
 
     if (!folderPath.isEmpty()) {
         const auto folder = QDir(QDir::cleanPath(folderPath));
@@ -117,6 +94,23 @@ IgnoreListEditor::IgnoreListEditor(QWidget *parent, const QString &folderPath)
 IgnoreListEditor::~IgnoreListEditor()
 {
     delete ui;
+}
+
+bool IgnoreListEditor::event(QEvent *event)
+{
+    const auto handled = QDialog::event(event);
+    if (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::ThemeChange) {
+        updatePanelStyle();
+    }
+    return handled;
+}
+
+void IgnoreListEditor::updatePanelStyle()
+{
+    setStyleSheet(
+        u"QFrame#globalIgnoreSettingsPanel, QFrame#ignoredPatternsPanel {"
+        " background: %1; border: none; border-radius: 12px; margin: 0px; padding: 0px;"
+        " }"_s.arg(SettingsPanelStyle::panelColorCss()));
 }
 
 void IgnoreListEditor::setupTableReadOnlyItems()
