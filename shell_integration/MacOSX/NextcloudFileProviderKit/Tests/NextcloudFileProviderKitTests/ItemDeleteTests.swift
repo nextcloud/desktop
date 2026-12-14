@@ -1505,18 +1505,20 @@ struct ItemDeleteDAVRequestTests {
     }
 
     @Test(arguments: [
-        (false, "\"fresh-version\"", nil, true),
-        (false, nil, nil, false),
-        (false, "W/\"fresh-version\"", nil, false),
-        (true, nil, nil, true),
-        (true, "\"fresh-version\"", nil, true),
-        (false, "\"fresh-version\"", "other-report", false),
-        (false, "\"fresh-version\"", "cafe\u{0301}", false)
-    ] as [(Bool, String?, String?, Bool)])
+        (false, "\"fresh-version\"", nil, true, true),
+        (false, nil, nil, true, false),
+        (false, "\"fresh-version\"", nil, false, false),
+        (false, "W/\"fresh-version\"", nil, true, false),
+        (true, nil, nil, true, true),
+        (true, "\"fresh-version\"", nil, true, true),
+        (false, "\"fresh-version\"", "other-report", true, false),
+        (false, "\"fresh-version\"", "cafe\u{0301}", true, false)
+    ] as [(Bool, String?, String?, Bool, Bool)])
     func verifiesDAVIdentityBeforeDeleting(
         isDirectory: Bool,
         responseETag: String?,
         responseFileName: String?,
+        hasType: Bool,
         canDelete: Bool
     ) async throws {
         let host = "\(UUID().uuidString.lowercased()).example.invalid"
@@ -1536,6 +1538,7 @@ struct ItemDeleteDAVRequestTests {
         let responseName = responseFileName ?? metadata.fileName
         let href = "/instance/nextcloud" + Account.webDavFilesUrlSuffix + account.id + "/" + responseName
         let resourceType = isDirectory ? "<d:collection/>" : ""
+        let typeProperty = hasType ? "<d:resourcetype>\(resourceType)</d:resourcetype>" : ""
         let entityTag = responseETag.map { "<d:getetag>\($0)</d:getetag>" } ?? ""
         let body = Data("""
         <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
@@ -1544,7 +1547,7 @@ struct ItemDeleteDAVRequestTests {
             <d:propstat>
               <d:prop>
                 <oc:id>\(metadata.ocId)</oc:id>
-                <d:resourcetype>\(resourceType)</d:resourcetype>
+                \(typeProperty)
                 \(entityTag)
               </d:prop>
               <d:status>HTTP/1.1 200 OK</d:status>

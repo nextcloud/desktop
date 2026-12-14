@@ -313,6 +313,27 @@ public extension Item {
         }
     }
 
+    /// NextcloudKit also reports directory == false when the resource type was unavailable.
+    private func hasVerifiedDeletionType(_ data: Data, directory: Bool) -> Bool {
+        let dav = "DAV:"
+        guard let document = try? XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever]),
+              let root = document.rootElement(),
+              root.localName == "multistatus",
+              root.uri == dav
+        else { return false }
+        let responses = root.elements(forLocalName: "response", uri: dav)
+        guard responses.count == 1, let response = responses.first else { return false }
+        let types = response.elements(forLocalName: "propstat", uri: dav).flatMap { propstat -> [XMLElement] in
+            let status = propstat.elements(forLocalName: "status", uri: dav).first?.stringValue
+            guard status?.split(separator: " ").dropFirst().first == "200",
+                  let properties = propstat.elements(forLocalName: "prop", uri: dav).first
+            else { return [] }
+            return properties.elements(forLocalName: "resourcetype", uri: dav)
+        }
+        guard types.count == 1, let type = types.first else { return false }
+        return !type.elements(forLocalName: "collection", uri: dav).isEmpty == directory
+    }
+
     /// Request fresh DAV metadata for one path. Accept a server-normalized path only when it matches the account and requested path.
     ///
     /// - Parameters:
@@ -346,6 +367,11 @@ public extension Item {
               let file = files.first,
               !file.ocId.isEmpty
         else { return (nil, nil, error) }
+        if requiresExactPath, let response {
+            guard let data = response.data, hasVerifiedDeletionType(data, directory: file.directory) else {
+                return (nil, nil, .staleRemoteRead)
+            }
+        }
         if !requiresExactPath, file.fullUrlMatches(path) {
             return (file, response?.data, .success)
         }

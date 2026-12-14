@@ -1600,6 +1600,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
                     <d:response><d:propstat><d:prop>
                         <oc:id>\(item.identifier)</oc:id>
+                        <d:resourcetype>\(item.directory ? "<d:collection/>" : "")</d:resourcetype>
                         <oc:checksums>\(checksum)</oc:checksums>
                         <d:getcontentlength>\(item.size)</d:getcontentlength>
                         \(modificationDateProperty)
