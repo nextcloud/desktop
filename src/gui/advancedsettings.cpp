@@ -329,20 +329,24 @@ std::shared_ptr<StagedDebugArchive> collectCompleteDebugArchive(const QString &c
     return staged;
 }
 
-// The logger and the config file settings belong to the GUI thread, so the caller resolves the log files and the
-// config path and the worker only reads them.
-std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnonymizer,
-                                                      const QList<LogFile> &logFiles,
-                                                      const QString &configFilePath,
-                                                      const QString &clientParameters,
-                                                      const QString &buildInfo)
+// The logger, the accounts and the config file settings belong to the GUI thread, so the caller reads them
+// and the worker only uses this copy.
+struct StagingInput {
+    OCC::Anonymizer anonymizer;
+    QList<LogFile> logFiles;
+    QString configFilePath;
+    QString clientParameters;
+    QString buildInfo;
+};
+
+std::shared_ptr<StagedDebugArchive> stageDebugArchive(StagingInput input)
 {
     auto staged = createStagedArchive();
     if (!staged->errorMessage.isEmpty()) {
         return staged;
     }
     staged->anonymized = true;
-    staged->anonymizer = std::move(seededAnonymizer);
+    staged->anonymizer = std::move(input.anonymizer);
 
     auto &anonymizer = staged->anonymizer;
     auto &entries = staged->entries;
@@ -350,13 +354,13 @@ std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnon
     const auto &stagingDir = *staged->stagingDirectory;
 
     const auto configStaged = stagingDir.filePath(QStringLiteral("nextcloud.cfg"));
-    if (OCC::DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, configFilePath, configStaged)) {
+    if (OCC::DebugArchiveAnonymizer::anonymizeConfigFile(anonymizer, input.configFilePath, configStaged)) {
         entries.append({configStaged, QStringLiteral("nextcloud.cfg")});
     } else {
         skippedFiles.append(QStringLiteral("nextcloud.cfg"));
     }
 
-    for (const auto &logFile : logFiles) {
+    for (const auto &logFile : input.logFiles) {
         const auto &logInfo = logFile.fileInfo;
         if (isDebugArchiveOutput(logInfo)) {
             continue;
@@ -388,8 +392,8 @@ std::shared_ptr<StagedDebugArchive> stageDebugArchive(OCC::Anonymizer seededAnon
         }
     }
 
-    stageText(*staged, QStringLiteral("_client_parameters.txt"), anonymizer.anonymizeText(clientParameters));
-    stageText(*staged, QStringLiteral("_client_buildinfo.txt"), anonymizer.anonymizeText(buildInfo));
+    stageText(*staged, QStringLiteral("_client_parameters.txt"), anonymizer.anonymizeText(input.clientParameters));
+    stageText(*staged, QStringLiteral("_client_buildinfo.txt"), anonymizer.anonymizeText(input.buildInfo));
 
     return staged;
 }
@@ -665,59 +669,39 @@ void AdvancedSettings::slotCreateDebugArchive()
     };
 
     // The chosen file can only be written while the save panel completion runs, so the files are collected first.
-    const auto offerLocation = [this, enableButton](const std::shared_ptr<StagedDebugArchive> &staged) {
+    const auto saveArchive = [enableButton](const QPointer<AdvancedSettings> &settings, const StagedDebugArchive &staged, const QString &destination) {
+        if (!settings) {
+            return;
+        }
+        enableButton(settings->_ui->debugArchiveButton);
+        if (destination.isEmpty()) {
+            return;
+        }
+
+        const auto result = writeDebugArchive(destination, staged);
+        if (!result.success) {
+            QMessageBox::critical(settings, tr("Failed to create debug archive"), result.errorMessage);
+            return;
+        }
+        QMessageBox::information(settings,
+                                 tr("Debug Archive Created"),
+                                 settings->debugArchiveSummary(staged.anonymized, destination, result.lookupFile, result.skippedFiles));
+    };
+
+    const auto offerLocation = [this, enableButton, saveArchive](const std::shared_ptr<StagedDebugArchive> &staged) {
         if (!staged->errorMessage.isEmpty()) {
             enableButton(_ui->debugArchiveButton);
             QMessageBox::critical(this, tr("Failed to create debug archive"), staged->errorMessage);
             return;
         }
+        if (!_debugArchiveLocationPicker) {
+            enableButton(_ui->debugArchiveButton);
+            return;
+        }
 
         const QPointer<AdvancedSettings> settings(this);
-        _debugArchiveLocationPicker([settings, staged, enableButton](const QString &destination) {
-            if (!settings) {
-                return;
-            }
-            enableButton(settings->_ui->debugArchiveButton);
-            if (destination.isEmpty()) {
-                return;
-            }
-
-            const auto result = writeDebugArchive(destination, *staged);
-            if (!result.success) {
-                QMessageBox::critical(settings, tr("Failed to create debug archive"), result.errorMessage);
-                return;
-            }
-
-            const auto archiveInfo = QFileInfo(destination);
-            QStringList messageLines;
-            if (staged->anonymized) {
-                //: %1 is the archive file name, %2 the folder it was saved in.
-                messageLines.append(tr("The anonymized debug archive %1 was created in %2.").arg(archiveInfo.fileName(), archiveInfo.absoluteDir().path()));
-                if (!result.lookupFile.isEmpty()) {
-                    //: %1 is the full path of the lookup file.
-                    messageLines.append(tr("Keep %1 private and never share it with the archive.").arg(QDir::toNativeSeparators(result.lookupFile)));
-                } else {
-                    messageLines.append(tr("The lookup file could not be written, so anonymized names cannot be matched to real ones."));
-                }
-                messageLines.append(tr("Names of files that are not in the sync journal yet may still appear in the logs."));
-                messageLines.append(tr("Sync journals and other databases are not included. Turn off \"Anonymize logs\" to include them."));
-                messageLines.append(tr("Redact information deemed sensitive before sharing!"));
-            } else {
-                //: %1 is the full path of the debug archive.
-                messageLines.append(tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
-            }
-            // A long list would make the dialog too tall, so many skipped files are only counted.
-            constexpr auto maxListedSkippedFiles = 5;
-            const auto skippedCount = static_cast<int>(result.skippedFiles.size());
-            if (skippedCount > maxListedSkippedFiles) {
-                //: %n is the number of files that are missing from the debug archive.
-                messageLines.append(tr("%n file(s) could not be added and are missing from the archive.", nullptr, skippedCount));
-            }
-            if (skippedCount > 0 && skippedCount <= maxListedSkippedFiles) {
-                //: %1 is a comma separated list of file names.
-                messageLines.append(tr("These files could not be added and are missing from the archive: %1").arg(result.skippedFiles.join(u", "_s)));
-            }
-            QMessageBox::information(settings, tr("Debug Archive Created"), messageLines.join(u'\n'));
+        _debugArchiveLocationPicker([settings, staged, saveArchive](const QString &destination) {
+            saveArchive(settings, *staged, destination);
         });
     };
 
@@ -727,14 +711,16 @@ void AdvancedSettings::slotCreateDebugArchive()
     }
 
     // Accounts and folders belong to the GUI thread, so seed them here and hand the result to the worker.
-    OCC::Anonymizer anonymizer;
-    seedAnonymizer(anonymizer);
-    const auto logFiles = debugArchiveLogFiles();
-    const auto configFilePath = ConfigFile().configFile();
+    StagingInput input;
+    seedAnonymizer(input.anonymizer);
+    input.logFiles = debugArchiveLogFiles();
+    input.configFilePath = ConfigFile().configFile();
+    input.clientParameters = clientParameters;
+    input.buildInfo = buildInfo;
 
     // Anonymizing every log can take a while, so the button says what is going on until the save panel opens.
     _ui->debugArchiveButton->setEnabled(false);
-    _ui->debugArchiveButton->setText(tr("Preparing debug archive..."));
+    _ui->debugArchiveButton->setText(tr("Preparing debug archive…"));
 
     auto watcher = new QFutureWatcher<std::shared_ptr<StagedDebugArchive>>(this);
     connect(watcher, &QFutureWatcher<std::shared_ptr<StagedDebugArchive>>::finished, this, [watcher, offerLocation]() {
@@ -743,44 +729,71 @@ void AdvancedSettings::slotCreateDebugArchive()
         offerLocation(staged);
     });
 
+    // Without every file name an anonymized archive could still show real names.
+    const auto reportUnreadableJournals = [this, enableButton]() {
+        qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
+        enableButton(_ui->debugArchiveButton);
+        QMessageBox::critical(this,
+                              tr("Debug Archive Not Created"),
+                              tr("The file names in the sync journals could not be read, so the names cannot be anonymized. "
+                                 "Try again, or turn off \"Anonymize logs\" to create a complete archive."));
+    };
+
     // The journals are read here in short slices, because the folders that own them live on this thread.
     auto journalNameCollector = new OCC::JournalNameCollector(folderJournals(), OCC::JournalNameCollector::defaultSliceBudget, this);
     connect(journalNameCollector,
             &OCC::JournalNameCollector::finished,
             this,
-            [this,
-             enableButton,
-             watcher,
-             journalNameCollector,
-             logFiles,
-             configFilePath,
-             clientParameters,
-             buildInfo,
-             anonymizer = std::move(anonymizer)]() mutable {
+            [watcher, journalNameCollector, reportUnreadableJournals, input = std::move(input)]() mutable {
                 if (!journalNameCollector->isComplete()) {
-                    // Without every file name an anonymized archive could still show real names.
-                    qCWarning(lcAdvancedSettings) << "Could not read all file names from the sync journals for the debug archive.";
                     watcher->deleteLater();
                     journalNameCollector->deleteLater();
-                    enableButton(_ui->debugArchiveButton);
-                    QMessageBox::critical(this,
-                                          tr("Debug Archive Not Created"),
-                                          tr("The file names in the sync journals could not be read, so the names cannot be anonymized. "
-                                             "Try again, or turn off \"Anonymize logs\" to create a complete archive."));
+                    reportUnreadableJournals();
                     return;
                 }
-                watcher->setFuture(QtConcurrent::run([logFiles,
-                                                      configFilePath,
-                                                      clientParameters,
-                                                      buildInfo,
-                                                      anonymizer = std::move(anonymizer),
-                                                      journalNames = journalNameCollector->names()]() mutable {
-                    OCC::DebugArchiveAnonymizer::seedJournalNames(anonymizer, journalNames);
-                    return stageDebugArchive(std::move(anonymizer), logFiles, configFilePath, clientParameters, buildInfo);
+                watcher->setFuture(QtConcurrent::run([input = std::move(input), journalNames = journalNameCollector->names()]() mutable {
+                    OCC::DebugArchiveAnonymizer::seedJournalNames(input.anonymizer, journalNames);
+                    return stageDebugArchive(std::move(input));
                 }));
                 journalNameCollector->deleteLater();
             });
     journalNameCollector->start();
+}
+
+QString
+AdvancedSettings::debugArchiveSummary(const bool anonymized, const QString &destination, const QString &lookupFile, const QStringList &skippedFiles) const
+{
+    QStringList messageLines;
+    if (anonymized) {
+        const QFileInfo archiveInfo(destination);
+        //: %1 is the archive file name, %2 the folder it was saved in.
+        messageLines.append(tr("The anonymized debug archive %1 was created in %2.").arg(archiveInfo.fileName(), archiveInfo.absoluteDir().path()));
+        if (!lookupFile.isEmpty()) {
+            //: %1 is the full path of the lookup file.
+            messageLines.append(tr("Keep %1 private and never share it with the archive.").arg(QDir::toNativeSeparators(lookupFile)));
+        } else {
+            messageLines.append(tr("The lookup file could not be written, so anonymized names cannot be matched to real ones."));
+        }
+        messageLines.append(tr("Names of files that are not in the sync journal yet may still appear in the logs."));
+        messageLines.append(tr("Sync journals and other databases are not included. Turn off \"Anonymize logs\" to include them."));
+        messageLines.append(tr("Redact information deemed sensitive before sharing!"));
+    } else {
+        //: %1 is the full path of the debug archive.
+        messageLines.append(tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
+    }
+
+    // A long list would make the dialog too tall, so many skipped files are only counted.
+    constexpr auto maxListedSkippedFiles = 5;
+    const auto skippedCount = static_cast<int>(skippedFiles.size());
+    if (skippedCount > maxListedSkippedFiles) {
+        //: %n is the number of files that are missing from the debug archive.
+        messageLines.append(tr("%n file(s) could not be added and are missing from the archive.", nullptr, skippedCount));
+    }
+    if (skippedCount > 0 && skippedCount <= maxListedSkippedFiles) {
+        //: %1 is a comma separated list of file names.
+        messageLines.append(tr("These files could not be added and are missing from the archive: %1").arg(skippedFiles.join(u", "_s)));
+    }
+    return messageLines.join(u'\n');
 }
 
 void AdvancedSettings::slotRemotePollIntervalChanged(int seconds)
