@@ -48,6 +48,23 @@ struct BufferedUpdateHandOverTests {
         #expect((observer.changedItems.last as? Item)?.metadata.serverUrl == account.davFilesUrl + "/destination/a")
     }
 
+    @Test func unchangedLocationsKeepDeliveryOrderWhenARowDisappears() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let copy = DatabaseTestSuites.makeFile(ocId: "copy", fileName: "note (conflicted copy).txt", account: account)
+        let removed = DatabaseTestSuites.makeFile(ocId: "removed", fileName: "removed.txt", account: account)
+        let replacement = DatabaseTestSuites.makeFile(ocId: "replacement", fileName: "note.txt", account: account)
+        let updates = [copy, removed, replacement]
+        for row in updates {
+            try manager.insertForTesting(row)
+        }
+
+        let observer = try await enumerateBufferedChanges(updates, manager: manager) {
+            manager.removeItemMetadata(ocId: removed.ocId)
+        }
+
+        #expect(observer.changedItems.map(\.itemIdentifier.rawValue) == [copy.ocId, replacement.ocId])
+    }
+
     @Test func rowsDeletedOrRemovedAfterBufferingAreLeftOut() async throws {
         let manager = DatabaseTestSuites.makeManager(account: account)
         var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder", account: account)
