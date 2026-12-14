@@ -63,6 +63,23 @@ constexpr int usernamePrefillServerVersionMinSupportedMajor = 24;
 constexpr int checksumRecalculateRequestServerVersionMinSupportedMajor = 24;
 constexpr auto isSkipE2eeMetadataChecksumValidationAllowedInClientVersion = MIRALL_VERSION_MAJOR == 3 && MIRALL_VERSION_MINOR == 8;
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+QUrl normalizedFileProviderServerUrl(const QUrl &url)
+{
+    auto normalized = url.adjusted(QUrl::StripTrailingSlash | QUrl::RemoveUserInfo | QUrl::RemoveFragment);
+    if (normalized.path() == "/"_L1) {
+        normalized.setPath({});
+    }
+    constexpr auto httpPort = 80;
+    constexpr auto httpsPort = 443;
+    const auto defaultPort = normalized.scheme() == "https"_L1 ? httpsPort : httpPort;
+    if (normalized.port() == defaultPort) {
+        normalized.setPort(-1);
+    }
+    return normalized;
+}
+#endif
+
 bool isPushNotificationsWebSocketUrlAllowed(const QUrl &accountUrl, const QUrl &webSocketUrl)
 {
     const auto webSocketScheme = webSocketUrl.scheme();
@@ -119,10 +136,15 @@ QString Account::davPath() const
 
 QString Account::davPathRoot() const
 {
+    return davPathRootForUser(davUser());
+}
+
+QString Account::davPathRootForUser(const QString &davUser) const
+{
     if (_isPublicLink) {
         return QStringLiteral("/public.php/webdav");
     } else {
-        return davPathBase() + QLatin1Char('/') + davUser();
+        return davPathBase() + QLatin1Char('/') + davUser;
     }
 }
 
@@ -405,6 +427,11 @@ void Account::trySetupPushNotifications()
 QUrl Account::davUrl() const
 {
     return Utility::concatUrlPath(url(), davPath());
+}
+
+QUrl Account::davUrlForUser(const QString &davUser) const
+{
+    return Utility::concatUrlPath(url(), davPathRootForUser(davUser) + u'/');
 }
 
 QUrl Account::internalLinkUrl(const QByteArray &numericFileId) const
@@ -1235,7 +1262,23 @@ void Account::setFileProviderDomainIdentifier(const QString &identifier)
     }
 
     _fileProviderDomainIdentifier = identifier;
+    _fileProviderServerUrl = url().adjusted(QUrl::RemovePassword);
+    _fileProviderDavUser = davUser();
     Q_EMIT wantsAccountSaved(sharedFromThis());
+}
+
+QUrl Account::fileProviderServerUrl() const
+{
+    return _fileProviderServerUrl;
+}
+
+bool Account::fileProviderDomainNeedsReset() const
+{
+    if (_fileProviderDomainIdentifier.isEmpty() || isPublicShareLink()) {
+        return false;
+    }
+
+    return _fileProviderDavUser != davUser() || normalizedFileProviderServerUrl(_fileProviderServerUrl) != normalizedFileProviderServerUrl(url());
 }
 
 QByteArray Account::lastRootETag() const

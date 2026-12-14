@@ -25,11 +25,13 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
+#include <QUrlQuery>
 
 #include <algorithm>
 #include <memory>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class BrowserOpeningHandler : public QObject
 {
@@ -99,12 +101,10 @@ QQuickWindow *findBrowserReAuthWindow()
     return window == windows.cend() ? nullptr : qobject_cast<QQuickWindow *>(*window);
 }
 
-void configureSuccessfulLoginFlow(FakeQNAM *networkAccessManager)
+void configureSuccessfulLoginFlow(FakeQNAM *networkAccessManager, const QString &loginName = QStringLiteral("alice"))
 {
-    networkAccessManager->setOverride([networkAccessManager](
-                                          QNetworkAccessManager::Operation operation,
-                                          const QNetworkRequest &request,
-                                          QIODevice *) -> QNetworkReply * {
+    networkAccessManager->setOverride([networkAccessManager,
+                                       loginName](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
         if (request.url().path() == QStringLiteral("/index.php/login/v2")) {
             const auto response = QJsonObject {
                 {QStringLiteral("poll"), QJsonObject {
@@ -117,9 +117,9 @@ void configureSuccessfulLoginFlow(FakeQNAM *networkAccessManager)
         }
 
         if (request.url().path() == QStringLiteral("/login/v2/poll")) {
-            const auto response = QJsonObject {
+            const auto response = QJsonObject{
                 {QStringLiteral("server"), QStringLiteral("http://cloud.example")},
-                {QStringLiteral("loginName"), QStringLiteral("alice")},
+                {QStringLiteral("loginName"), loginName},
                 {QStringLiteral("appPassword"), QStringLiteral("app-password")},
             };
             return new FakeJsonReply(operation, request, networkAccessManager, 200, QJsonDocument(response));
@@ -190,8 +190,8 @@ private Q_SLOTS:
         const auto account = AccountManager::createAccount();
         account->setUrl(QUrl(QStringLiteral("http://cloud.example")));
         auto *const networkAccessManager = new FakeQNAM({});
-        configureSuccessfulLoginFlow(networkAccessManager);
-        auto *const credentials = new TestWebFlowCredentials(networkAccessManager);
+        const auto credentials = new TestWebFlowCredentials(networkAccessManager);
+        configureSuccessfulLoginFlow(networkAccessManager, credentials->user());
         account->setCredentials(credentials);
 
         const auto registeredAccountCount = AccountManager::instance()->accounts().size();
@@ -210,13 +210,86 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(controller, "pollNow"));
 
         QTRY_COMPARE_WITH_TIMEOUT(askedSpy.count(), 1, 5000);
-        QCOMPARE(credentials->user(), QStringLiteral("alice"));
+        QCOMPARE(credentials->user(), u"old-user"_s);
         QCOMPARE(credentials->password(), QStringLiteral("app-password"));
         QCOMPARE(credentials->persistCount(), 1);
-        QCOMPARE(credentials->persistedUser(), QStringLiteral("alice"));
+        QCOMPARE(credentials->persistedUser(), u"old-user"_s);
         QCOMPARE(credentials->persistedPassword(), QStringLiteral("app-password"));
         QCOMPARE(AccountManager::instance()->accounts().size(), registeredAccountCount);
         QTRY_VERIFY_WITH_TIMEOUT(windowGuard.isNull(), 5000);
+    }
+
+    void initialLoginCanOverridePrefilledName()
+    {
+        BrowserOpeningHandler browser;
+        QDesktopServices::setUrlHandler(u"http"_s, &browser, "openUrl");
+        QSignalSpy opened(&browser, &BrowserOpeningHandler::urlOpened);
+
+        const auto account = AccountManager::createAccount();
+        account->setUrl(QUrl(u"http://cloud.example"_s));
+        const auto network = new FakeQNAM({});
+        account->setServerVersion(u"30.0.0"_s);
+        const auto credentials = new FakeCredentials(network);
+        credentials->setUserName(u"suggested"_s);
+        account->setCredentials(credentials);
+        configureSuccessfulLoginFlow(network);
+
+        Flow2Auth flow(account.data(), this);
+        QSignalSpy result(&flow, &Flow2Auth::result);
+        flow.start();
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(QUrlQuery(flow.authorisationLink()).queryItemValue(u"user"_s), credentials->user());
+        flow.slotPollNow();
+        QTRY_COMPARE(result.size(), 1);
+        QCOMPARE(result.first().at(0).value<Flow2Auth::Result>(), Flow2Auth::LoggedIn);
+        QCOMPARE(result.first().at(2).toString(), u"alice"_s);
+    }
+
+    void reauthenticationRejectsAnotherLoginAndAllowsRetry_data()
+    {
+        QTest::addColumn<QString>("retryLogin");
+        QTest::newRow("same spelling") << u"old-user"_s;
+        QTest::newRow("different capitalization") << u"OLD-USER"_s;
+    }
+
+    void reauthenticationRejectsAnotherLoginAndAllowsRetry()
+    {
+        QFETCH(QString, retryLogin);
+        BrowserOpeningHandler browser;
+        QDesktopServices::setUrlHandler(u"http"_s, &browser, "openUrl");
+        QSignalSpy opened(&browser, &BrowserOpeningHandler::urlOpened);
+
+        const auto account = AccountManager::createAccount();
+        const auto originalUrl = QUrl(u"http://old.example"_s);
+        account->setUrl(originalUrl);
+        const auto network = new FakeQNAM({});
+        const auto credentials = new TestWebFlowCredentials(network);
+        account->setCredentials(credentials);
+        account->setDavUser(u"backend-id"_s);
+        configureSuccessfulLoginFlow(network);
+
+        BrowserReAuthController controller(account.data());
+        QSignalSpy accepted(&controller, &BrowserReAuthController::credentialsReady);
+        controller.start();
+        QTRY_COMPARE(opened.size(), 1);
+        controller.pollNow();
+        QTRY_VERIFY(!controller.errorText().isEmpty() || controller.finished());
+        QVERIFY(controller.errorText().contains(credentials->user()));
+        QCOMPARE(accepted.size(), 0);
+        QVERIFY(!controller.finished());
+        QVERIFY(!controller.authPolling());
+        QCOMPARE(account->url(), originalUrl);
+        QCOMPARE(account->davUser(), u"backend-id"_s);
+
+        configureSuccessfulLoginFlow(network, retryLogin);
+        controller.openBrowserLogin();
+        QTRY_COMPARE(opened.size(), 2);
+        controller.pollNow();
+        QTRY_VERIFY(controller.finished() || !controller.errorText().isEmpty());
+        QCOMPARE(accepted.size(), 1);
+        QCOMPARE(accepted.first().first().toString(), retryLogin);
+        QVERIFY(controller.errorText().isEmpty());
+        QCOMPARE(account->url(), QUrl(u"http://cloud.example"_s));
     }
 
     void closingQmlWindowCancelsWithoutReplacingCredentials()

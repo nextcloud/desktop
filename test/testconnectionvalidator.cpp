@@ -4,15 +4,22 @@
  */
 
 #include "account.h"
+#include "configfile.h"
 #include "gui/connectionvalidator.h"
 #include "gui/localnetworkpermission.h"
+#include "gui/userinfo.h"
+#include "syncenginetestutils.h"
 #include "testhelper.h"
 
+#include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 namespace OCC {
 
@@ -26,6 +33,13 @@ public:
         };
     }
 
+    static void checkAfterServerDiscovery(AccountState &state, ConnectionValidator &validator, const QUrl &url)
+    {
+        FakeAccountState::attachValidator(state, validator);
+        validator._isCheckingServerAndAuth = true;
+        validator.slotStatusFound(url, {});
+    }
+
     static void reportTimeout(ConnectionValidator &validator, const QUrl &url)
     {
         validator.slotJobTimeout(url);
@@ -34,14 +48,61 @@ public:
 
 }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+namespace
+{
+
+enum class DavResponse {
+    Success,
+    Redirect,
+    Missing,
+    Empty,
+    Stale,
+    MovedDuringEncryption,
+};
+
+class FileProviderTestCredentials : public FakeCredentials
+{
+public:
+    using FakeCredentials::FakeCredentials;
+
+    [[nodiscard]] QString authType() const override
+    {
+        return u"webflow"_s;
+    }
+};
+
+}
+#endif
+
 class TestConnectionValidator : public QObject
 {
     Q_OBJECT
+
+    QTemporaryDir _configDirectory;
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    static AccountStatePtr fileProviderAccountState()
+    {
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example"_s));
+        account->setDavUser(u"alice"_s);
+        account->setFileProviderDomainIdentifier(u"registered-domain"_s);
+        const auto network = new FakeQNAM({});
+        network->setOverride([network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakeErrorReply(operation, request, network, 404);
+        });
+        account->setCredentials(new FileProviderTestCredentials(network));
+        return AccountStatePtr(new AccountState(account));
+    }
+#endif
 
 private Q_SLOTS:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(_configDirectory.isValid());
+        QVERIFY(ConfigFile::setConfDir(_configDirectory.path()));
     }
 
     void localNetworkPermissionFailureReplacesTimeout()
@@ -60,6 +121,204 @@ private Q_SLOTS:
         QCOMPARE(result.at(0).value<ConnectionValidator::Status>(), ConnectionValidator::Timeout);
         QCOMPARE(result.at(1).toStringList(), QStringList({LocalNetworkPermission::deniedError()}));
     }
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void pushDoesNotOverrideFileProviderValidation_data()
+    {
+        QTest::addColumn<bool>("askingCredentials");
+        QTest::newRow("browser login pending") << true;
+        QTest::newRow("changed URL on startup") << false;
+    }
+
+    void pushDoesNotOverrideFileProviderValidation()
+    {
+        QFETCH(bool, askingCredentials);
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto state = fileProviderAccountState();
+        const auto account = state->account();
+        if (askingCredentials) {
+            state->handleInvalidCredentials();
+        } else {
+            account->setUrl(QUrl(u"https://cloud.example/moved"_s));
+        }
+
+        Q_EMIT account->pushNotificationsReady(account);
+        QCOMPARE(state->state(), askingCredentials ? AccountState::AskingCredentials : AccountState::Disconnected);
+    }
+
+    void pendingDomainResetDoesNotDisconnectAccount()
+    {
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto state = fileProviderAccountState();
+        const auto account = state->account();
+        Q_EMIT account->pushNotificationsReady(account);
+        QVERIFY(state->isConnected());
+
+        account->setDavUser(u"migrated-id"_s);
+        QVERIFY(account->fileProviderDomainNeedsReset());
+        QSignalSpy changes(state.data(), &AccountState::isConnectedChanged);
+        QVERIFY(QMetaObject::invokeMethod(state.data(), "slotCheckConnection"));
+        QCOMPARE(changes.size(), 0);
+        QVERIFY(state->isConnected());
+    }
+
+    void quotaRefreshWaitsAfterUnconfirmedUserChange()
+    {
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example"_s));
+        account->setDavUser(u"alice"_s);
+        account->setFileProviderDomainIdentifier(u"registered-domain"_s);
+        const auto network = new FakeQNAM({});
+        account->setCredentials(new FileProviderTestCredentials(network));
+        FakeAccountState state(account);
+        UserInfo quota(&state, false, false);
+        QList<QUrl> requests;
+        network->setOverride([&](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            requests.append(request.url());
+            const auto body = R"({"ocs":{"meta":{"statuscode":100},"data":{"id":"migrated-id"}}})";
+            return new FakeJsonReply(operation, request, network, 200, QJsonDocument::fromJson(body));
+        });
+        QSignalSpy finished(network, &QNetworkAccessManager::finished);
+        quota.setActive(true);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().path(), u"/ocs/v1.php/cloud/user"_s);
+        QCOMPARE(account->davUser(), u"alice"_s);
+
+        // The connection check completed without confirming the new DAV root.
+        state.setStateForTesting(AccountState::Disconnected);
+        state.setStateForTesting(AccountState::Connected);
+        QCOMPARE(requests.size(), 1);
+    }
+
+    void validatesFileProviderDavUser_data()
+    {
+        QTest::addColumn<QString>("reportedUser");
+        QTest::addColumn<DavResponse>("response");
+        QTest::addColumn<bool>("moved");
+        QTest::addColumn<bool>("confirmed");
+
+        QTest::newRow("backend ID changed") << u"migrated-id"_s << DavResponse::Success << false << true;
+        QTest::newRow("server URL and backend ID changed") << u"migrated-id"_s << DavResponse::Success << true << true;
+        QTest::newRow("same-origin DAV redirect") << u"alice"_s << DavResponse::Redirect << false << true;
+        QTest::newRow("new server URL") << u"alice"_s << DavResponse::Success << true << true;
+        QTest::newRow("empty DAV response") << u"migrated-id"_s << DavResponse::Empty << true << false;
+        QTest::newRow("missing DAV root") << u"migrated-id"_s << DavResponse::Missing << false << false;
+        QTest::newRow("no authenticated ID") << QString{} << DavResponse::Success << true << false;
+        QTest::newRow("invalid ID") << u"../alice"_s << DavResponse::Success << false << false;
+        QTest::newRow("URL changed during check") << u"migrated-id"_s << DavResponse::Stale << false << false;
+#ifndef TOKEN_AUTH_ONLY
+        QTest::newRow("URL changed during encryption") << u"alice"_s << DavResponse::MovedDuringEncryption << true << false;
+#endif
+    }
+
+    void validatesFileProviderDavUser()
+    {
+        QFETCH(QString, reportedUser);
+        QFETCH(DavResponse, response);
+        QFETCH(bool, moved);
+        QFETCH(bool, confirmed);
+
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example/nextcloud"_s));
+        account->setDavUser(u"alice"_s);
+        account->setFileProviderDomainIdentifier(u"registered-domain"_s);
+        const auto qnam = new FakeQNAM({});
+        account->setCredentials(new FileProviderTestCredentials(qnam));
+        const auto state = AccountStatePtr(new FakeAccountState(account));
+        const auto expectedUser = reportedUser == u"migrated-id"_s ? reportedUser : account->davUser();
+        const auto serverUrl = moved ? QUrl(u"https://moved.example/nextcloud"_s) : account->url();
+        auto expectedRoot = account->davUrlForUser(expectedUser);
+        expectedRoot.setHost(serverUrl.host());
+        auto redirectedRoot = expectedRoot;
+        redirectedRoot.setPath(expectedRoot.path() + u"canonical/"_s);
+        auto userRequests = 0;
+        auto davRequests = QList<QUrl>{};
+        qnam->setOverride([&](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            const auto path = request.url().path();
+            if (path == u"/nextcloud/ocs/v1.php/cloud/user"_s) {
+                ++userRequests;
+                const auto body = uR"({"ocs":{"meta":{"statuscode":100},"data":{"id":"%1"}}})"_s.arg(reportedUser);
+                return new FakeJsonReply(operation, request, qnam, 200, QJsonDocument::fromJson(body.toUtf8()));
+            }
+            if (request.rawHeader("Depth") == "0") {
+                davRequests.append(request.url());
+                if (response == DavResponse::Stale) {
+                    account->setUrl(QUrl(u"https://cloud.example/moved-again"_s));
+                }
+                if (response == DavResponse::Missing) {
+                    return new FakeErrorReply(operation, request, qnam, 404);
+                }
+                if (response == DavResponse::Redirect && request.url() == expectedRoot) {
+                    const auto reply = new FakeErrorReply(operation, request, qnam, 308);
+                    reply->setError(QNetworkReply::NoError, {});
+                    reply->setAttribute(QNetworkRequest::RedirectionTargetAttribute, redirectedRoot);
+                    return reply;
+                }
+                if (response == DavResponse::Empty) {
+                    return new FakePropfindReply(R"(<d:multistatus xmlns:d="DAV:"/>)", operation, request, qnam);
+                }
+                const auto xml =
+                    uR"(<d:multistatus xmlns:d="DAV:"><d:response><d:href>%1</d:href>
+                    <d:propstat><d:prop><d:getlastmodified>Mon, 01 Jun 2026 12:00:00 GMT</d:getlastmodified></d:prop>
+                    <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>)"_s.arg(path)
+                        .toUtf8();
+                return new FakePropfindReply(xml, operation, request, qnam);
+            }
+            return new FakeJsonReply(operation, request, qnam, 200, QJsonDocument::fromJson("{}"));
+        });
+
+        const auto validator = QPointer(new ConnectionValidator(state, {}));
+        const auto rootValidated = QSignalSpy(state.data(), &AccountState::fileProviderBindingValidated);
+        const auto connectionResult = QSignalSpy(validator, &ConnectionValidator::connectionResult);
+#ifndef TOKEN_AUTH_ONLY
+        // Observe the ID used by encryption before the validator handles initializationFinished.
+        QString encryptionUser;
+        connect(account->e2e(), &ClientSideEncryption::initializationFinished, validator.data(), [&] {
+            encryptionUser = account->davUser();
+            QCOMPARE(rootValidated.size(), 0);
+            if (response == DavResponse::MovedDuringEncryption) {
+                account->setUrl(QUrl(u"https://cloud.example/moved-again"_s));
+            }
+        });
+#endif
+        ConnectionValidatorTestAccess::checkAfterServerDiscovery(*state, *validator, serverUrl);
+        QCOMPARE(rootValidated.size(), 0);
+        QCOMPARE(account->davUser(), u"alice"_s);
+        QTRY_VERIFY(validator.isNull());
+        QCOMPARE(userRequests, 1);
+        QCOMPARE(davRequests.size(), response == DavResponse::Redirect ? 2 : 1);
+        QCOMPARE(davRequests.first(), expectedRoot);
+        if (response == DavResponse::Redirect) {
+            QCOMPARE(davRequests.last(), redirectedRoot);
+        }
+        QCOMPARE(connectionResult.size(), 1);
+        const auto status = connectionResult.first().first().value<ConnectionValidator::Status>();
+        QCOMPARE(status == ConnectionValidator::Connected, response != DavResponse::Missing);
+#ifndef TOKEN_AUTH_ONLY
+        if (confirmed) {
+            QCOMPARE(encryptionUser, reportedUser);
+        }
+#endif
+        QCOMPARE(rootValidated.size(), confirmed ? 1 : 0);
+        QCOMPARE(account->davUser(), confirmed ? reportedUser : u"alice"_s);
+        QCOMPARE(account->fileProviderDomainNeedsReset(), response == DavResponse::Stale || moved || (confirmed && reportedUser != u"alice"_s));
+    }
+#endif
 };
 
 QTEST_MAIN(TestConnectionValidator)

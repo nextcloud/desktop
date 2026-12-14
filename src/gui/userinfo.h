@@ -60,6 +60,10 @@ class UserInfo : public QObject
 public:
     explicit UserInfo(OCC::AccountState *accountState, bool allowDisconnectedAccountState, bool fetchAvatarImage, QObject *parent = nullptr);
 
+    [[nodiscard]] QString davUser() const
+    {
+        return _davUser;
+    }
     [[nodiscard]] qint64 lastQuotaTotalBytes() const { return _lastQuotaTotalBytes; }
     [[nodiscard]] qint64 lastQuotaUsedBytes() const { return _lastQuotaUsedBytes; }
 
@@ -90,6 +94,7 @@ private:
     bool _allowDisconnectedAccountState;
     bool _fetchAvatarImage;
 
+    QString _davUser;
     qint64 _lastQuotaTotalBytes = 0;
     qint64 _lastQuotaUsedBytes = 0;
     QTimer _jobRestartTimer;
