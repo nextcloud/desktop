@@ -326,7 +326,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not fetching contents for item because database is unavailable.", [.item: itemIdentifier])
             insertErrorAction(actionId)
-            return (nil, nil, NSFileProviderError(.cannotSynchronize))
+            return (nil, nil, NSFileProviderError(.notAuthenticated))
         }
 
         let item: Item
@@ -397,7 +397,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not creating item because database is unavailable.", [.item: itemTemplate.itemIdentifier])
             insertErrorAction(actionId)
-            completionHandler(itemTemplate, [], false, NSFileProviderError(.cannotSynchronize))
+            completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -482,7 +482,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not modifying item because the database is unavailable.")
             insertErrorAction(actionId)
-            completionHandler(item, [], false, NSFileProviderError(.cannotSynchronize))
+            completionHandler(item, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -610,7 +610,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not deleting item because database unavailable.", [.item: identifier])
             insertErrorAction(actionId)
-            completionHandler(NSFileProviderError(.cannotSynchronize))
+            completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -668,7 +668,7 @@ import OSLog
 
         guard let dbManager else {
             logger.debug("Not providing enumerator for item because database is unavailable.", [.item: containerItemIdentifier])
-            throw NSFileProviderError(.cannotSynchronize)
+            throw NSFileProviderError(.notAuthenticated)
         }
 
         return try Enumerator(
