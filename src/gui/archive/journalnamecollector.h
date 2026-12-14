@@ -7,7 +7,6 @@
 #define OCC_ARCHIVE_JOURNALNAMECOLLECTOR_H
 
 #include "archive/debugarchiveanonymizer.h"
-#include "owncloudlib.h"
 
 #include <QList>
 #include <QObject>
@@ -30,7 +29,7 @@ class SyncJournalDb;
  * A directory is never split, so one directory with a huge number of entries is read in a single slice.
  * @ingroup libsync
  */
-class OWNCLOUDSYNC_EXPORT JournalNameCollector : public QObject
+class JournalNameCollector : public QObject
 {
     Q_OBJECT
 
