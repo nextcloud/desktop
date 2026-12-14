@@ -28,7 +28,7 @@ bool isIpv6Address(const QString &candidate)
 bool isStructuralPathSegment(const QString &segment)
 {
     // Canonical casing on purpose: "/media" is a Linux mount point, but a user folder named "Media" is content.
-    static const QSet<QString> wellKnown = {
+    static const QSet wellKnown = {
         QStringLiteral("Users"),  QStringLiteral("home"),        QStringLiteral("Volumes"),     QStringLiteral("private"),
         QStringLiteral("var"),    QStringLiteral("tmp"),         QStringLiteral("mnt"),         QStringLiteral("media"),
         QStringLiteral("opt"),    QStringLiteral("srv"),         QStringLiteral("Library"),     QStringLiteral("Application Support"),
@@ -54,9 +54,7 @@ using ChildEntries = std::vector<std::pair<char16_t, int>>;
 
 ChildEntries::const_iterator lowerBoundChild(const ChildEntries &children, const char16_t unicode)
 {
-    return std::lower_bound(children.cbegin(), children.cend(), unicode, [](const auto &entry, const char16_t value) {
-        return entry.first < value;
-    });
+    return std::ranges::lower_bound(children, unicode, std::ranges::less{}, &ChildEntries::value_type::first);
 }
 
 bool isWordCharacter(const QChar character)
@@ -205,11 +203,12 @@ QString Anonymizer::anonymizeText(const QString &text)
             ipSpans = findIpSpans(text);
         }
         const auto matchEnd = position + matchLength;
-        const auto cutsIpAddress = std::ranges::any_of(*ipSpans, [position, matchEnd](const IpMatch &span) {
-            const auto overlaps = span.start < matchEnd && span.end > position;
-            return overlaps && !(position <= span.start && matchEnd >= span.end);
-        });
-        if (cutsIpAddress) {
+        if (const auto cutsIpAddress = std::ranges::any_of(*ipSpans,
+                                                           [position, matchEnd](const IpMatch &span) {
+                                                               const auto overlaps = span.start < matchEnd && span.end > position;
+                                                               return overlaps && !(position <= span.start && matchEnd >= span.end);
+                                                           });
+            cutsIpAddress) {
             ++position;
             continue;
         }
@@ -259,10 +258,10 @@ Anonymizer::EdgeRule Anonymizer::edgeRuleForSeed(const QString &value)
     const auto isSingleWord = std::ranges::none_of(value, [](const QChar character) {
         return character == QLatin1Char('@') || character == QLatin1Char('.') || character.isSpace();
     });
-    return isSingleWord ? EdgeRule::NonWord : EdgeRule::None;
+    return isSingleWord ? EdgeRule::NonWord : EdgeRule::Anywhere;
 }
 
-QString Anonymizer::tokenFor(const QString &real, Category category)
+QString Anonymizer::tokenFor(const QString &real, const Category category)
 {
     if (const auto existing = _values.constFind(real); existing != _values.constEnd()) {
         return existing.value();
@@ -305,8 +304,7 @@ void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &t
     addLiteral(real, token, edgeRule);
 
     // Request URLs in logs spell special characters as %XX, for example "alice%40example.com".
-    const auto percentEncoded = QString::fromLatin1(QUrl::toPercentEncoding(real, keptCharacters));
-    if (percentEncoded != real) {
+    if (const auto percentEncoded = QString::fromLatin1(QUrl::toPercentEncoding(real, keptCharacters)); percentEncoded != real) {
         addLiteral(percentEncoded, token, edgeRule);
     }
 
@@ -374,7 +372,7 @@ qsizetype Anonymizer::longestMatchAt(const QString &text, const qsizetype start,
 
 bool Anonymizer::hasValidEdges(const QString &text, const qsizetype start, const qsizetype end, const EdgeRule edgeRule)
 {
-    if (edgeRule == EdgeRule::None) {
+    if (edgeRule == EdgeRule::Anywhere) {
         return true;
     }
 
