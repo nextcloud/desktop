@@ -297,7 +297,8 @@ QString Anonymizer::tokenFor(const QString &real, const Category category)
 void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &token, const EdgeRule edgeRule, const QByteArray &keptCharacters)
 {
     // Each encoder returns the spelling a log uses for a value, or the value itself when nothing changes.
-    static const auto encoders = std::to_array<QString (*)(const QString &, const QByteArray &)>({
+    using Encoder = QString (*)(const QString &, const QByteArray &);
+    static const std::array<Encoder, 3> encoders = {
         // Request URLs spell special characters as %XX, for example "alice%40example.com".
         [](const QString &value, const QByteArray &kept) {
             return QString::fromLatin1(QUrl::toPercentEncoding(value, kept));
@@ -310,7 +311,7 @@ void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &t
         [](const QString &value, const QByteArray &) {
             return byteArrayDebugForm(value);
         },
-    });
+    };
 
     addLiteral(real, token, edgeRule);
     for (const auto encoder : encoders) {
