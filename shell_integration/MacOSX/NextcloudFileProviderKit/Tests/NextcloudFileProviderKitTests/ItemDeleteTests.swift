@@ -1359,6 +1359,33 @@ struct ItemDeleteDAVRequestTests {
         #expect((error as? CocoaError)?.code == .userCancelled)
     }
 
+    @Test(arguments: [502, 504, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed])
+    func excludedRenameRetriesTransientLookupFailure(_ code: Int) async {
+        let root = MockRemoteItem.rootItem(account: account)
+        let trash = MockRemoteItem.rootTrashItem(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let report = makeReport(parent: root)
+        let cached = report.toItemMetadata(account: account)
+        manager.addItemMetadata(cached)
+        remote.enumerateErrorBySuffix = ["/report.txt": NKError(errorCode: code, errorDescription: "Failed PROPFIND")]
+        func item(_ metadata: SendableItemMetadata) -> Item {
+            Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: account, remoteInterface: remote, dbManager: manager)
+        }
+        var target = cached
+        target.apply(fileName: "~report.tmp")
+        let (_, error) = await item(cached).modify(
+            itemTarget: item(target),
+            changedFields: [.filename],
+            contents: nil,
+            ignoredFiles: IgnoredFilesMatcher(ignoreList: ["~*.tmp"], log: FileProviderLogMock()),
+            dbManager: manager
+        )
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(!manager.isItemExcludedFromSync(ocId: cached.ocId))
+        #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
+    }
+
     enum ExcludedRename: CaseIterable {
         case replacement
         case changed
