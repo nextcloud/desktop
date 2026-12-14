@@ -211,7 +211,7 @@ void Flow2Auth::slotPollTimerTimeout()
         _hasToken = false;
 
         // A migration can change the DAV user ID. We assume the login name stays the same.
-        if (!_expectedLogin.isEmpty() && loginName != _expectedLogin) {
+        if (!_expectedLogin.isEmpty() && QString::compare(loginName, _expectedLogin, Qt::CaseInsensitive) != 0) {
             //: %1 is the login name saved for the existing account.
             Q_EMIT result(Error, tr("Please sign in as %1 to reconnect this account.").arg(_expectedLogin));
             return;
