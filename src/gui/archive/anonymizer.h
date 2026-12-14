@@ -77,7 +77,7 @@ private:
 
     // Ordered from the loosest to the strictest rule, so std::min keeps the looser one.
     enum class EdgeRule {
-        None, // matches anywhere, used for seeded users, servers and paths
+        Anywhere, // matches anywhere, used for seeded users, servers and paths
         NonWord, // neighbours must not be letters, digits or underscores
         Delimiter, // both neighbours are separators, quotes or an edge, or one is a separator and neither is a word character
     };
@@ -85,7 +85,7 @@ private:
     struct NameNode {
         std::vector<std::pair<char16_t, int>> children; // sorted by character, values index into _nodes
         QString token; // empty unless a literal ends at this node
-        EdgeRule edgeRule = EdgeRule::None;
+        EdgeRule edgeRule = EdgeRule::Anywhere;
     };
 
     struct IpMatch {
@@ -98,7 +98,7 @@ private:
     [[nodiscard]] QString anonymizeIps(const QString &text);
     [[nodiscard]] std::vector<IpMatch> findIpMatches(const QString &text, bool ipv6) const;
     [[nodiscard]] std::vector<IpMatch> findIpSpans(const QString &text) const;
-    void addLiteral(const QString &real, const QString &token, EdgeRule edgeRule = EdgeRule::None);
+    void addLiteral(const QString &real, const QString &token, EdgeRule edgeRule = EdgeRule::Anywhere);
     void addLiteralWithEncodedForm(const QString &real, const QString &token, EdgeRule edgeRule, const QByteArray &keptCharacters = {});
     [[nodiscard]] int childIndex(int nodeIndex, QChar character) const;
     [[nodiscard]] qsizetype longestMatchAt(const QString &text, qsizetype start, QString &token) const;
