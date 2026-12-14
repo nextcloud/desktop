@@ -37,7 +37,8 @@ void seedJournalNames(Anonymizer &anonymizer, const QList<JournalName> &names);
 /**
  * Anonymize a log file. Handles both plain logs and gzip compressed rotated logs (.gz),
  * streaming line by line for bounded memory. The copy is gzip compressed when the destination
- * path ends in .gz, and plain text otherwise.
+ * path ends in .gz, and plain text otherwise. Entries of Qt internal categories (qt.*) are left out, because
+ * they print displayed text one letter per line.
  */
 [[nodiscard]] bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const QString &destinationPath);
 

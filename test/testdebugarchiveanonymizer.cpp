@@ -405,6 +405,46 @@ private Q_SLOTS:
         QCOMPARE(outputText.count(u'\n'), 2);
     }
 
+    void testQtCategoryEntriesAreDropped_data()
+    {
+        QTest::addColumn<bool>("gzipSource");
+        QTest::newRow("plain source") << false;
+        QTest::newRow("gzip source") << true;
+    }
+
+    void testQtCategoryEntriesAreDropped()
+    {
+        QFETCH(bool, gzipSource);
+        QTemporaryDir temporaryDir;
+        QVERIFY(temporaryDir.isValid());
+        const auto sourcePath = temporaryDir.filePath(gzipSource ? u"nextcloud.log.gz"_s : u"nextcloud.log"_s);
+        const auto destinationPath = temporaryDir.filePath(u"out.log"_s);
+        const auto logContent =
+            u"2026-12-14 13:18:34:866 [ debug qt.text.emojisegmenter unknown:0 ]\t[ unknown ]:\tChecking character 0 , ucs4 == 'x'\n"
+            "{\n"
+            "    \"text\": \"continuation of the dropped entry\"\n"
+            "}\n"
+            "2026-12-14 13:18:34:867 [ warning qt.network.ssl unknown:0 ]\t[ unknown ]:\tHandshake failed for username\n"
+            "{\n"
+            "    \"detail\": \"continuation of a kept entry\"\n"
+            "}\n"
+            "2026-12-14 13:18:35:000 [ info nextcloud.sync.engine /a.cpp:1 ]:\tsync for username\n"
+            "2026-12-14 13:18:36:000 [ debug default /b.cpp:2 ]:\tmentions qt.text in the message\n"_s;
+        QVERIFY(gzipSource ? writeGzip(sourcePath, logContent) : writeText(sourcePath, logContent));
+
+        Anonymizer anonymizer;
+        anonymizer.seedUser(u"username"_s);
+
+        QVERIFY(DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, sourcePath, destinationPath));
+        QCOMPARE(readText(destinationPath),
+                 u"2026-12-14 13:18:34:867 [ warning qt.network.ssl unknown:0 ]\t[ unknown ]:\tHandshake failed for user1\n"
+                 "{\n"
+                 "    \"detail\": \"continuation of a kept entry\"\n"
+                 "}\n"
+                 "2026-12-14 13:18:35:000 [ info nextcloud.sync.engine /a.cpp:1 ]:\tsync for user1\n"
+                 "2026-12-14 13:18:36:000 [ debug default /b.cpp:2 ]:\tmentions qt.text in the message\n"_s);
+    }
+
     void testAnonymizeLogToGzipDestinationFailsForMissingSource()
     {
         QTemporaryDir temporaryDir;
