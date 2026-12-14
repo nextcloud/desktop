@@ -6,8 +6,6 @@
 #ifndef OCC_ARCHIVE_ANONYMIZER_H
 #define OCC_ARCHIVE_ANONYMIZER_H
 
-#include "owncloudlib.h"
-
 #include <QByteArray>
 #include <QHash>
 #include <QMap>
@@ -29,7 +27,7 @@ namespace OCC
  * map lookup, no I/O. The caller seeds known sensitive values before scanning.
  * @ingroup libsync
  */
-class OWNCLOUDSYNC_EXPORT Anonymizer
+class Anonymizer
 {
 public:
     Anonymizer() = default;
