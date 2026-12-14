@@ -81,6 +81,22 @@ class TestConnectionValidator : public QObject
 
     QTemporaryDir _configDirectory;
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    static AccountStatePtr fileProviderAccountState()
+    {
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example"_s));
+        account->setDavUser(u"alice"_s);
+        account->setFileProviderDomainIdentifier(u"registered-domain"_s);
+        const auto network = new FakeQNAM({});
+        network->setOverride([network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakeErrorReply(operation, request, network, 404);
+        });
+        account->setCredentials(new FileProviderTestCredentials(network));
+        return AccountStatePtr(new AccountState(account));
+    }
+#endif
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -107,6 +123,51 @@ private Q_SLOTS:
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
+    void pushDoesNotOverrideFileProviderValidation_data()
+    {
+        QTest::addColumn<bool>("askingCredentials");
+        QTest::newRow("browser login pending") << true;
+        QTest::newRow("changed URL on startup") << false;
+    }
+
+    void pushDoesNotOverrideFileProviderValidation()
+    {
+        QFETCH(bool, askingCredentials);
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto state = fileProviderAccountState();
+        const auto account = state->account();
+        if (askingCredentials) {
+            state->handleInvalidCredentials();
+        } else {
+            account->setUrl(QUrl(u"https://cloud.example/moved"_s));
+        }
+
+        Q_EMIT account->pushNotificationsReady(account);
+        QCOMPARE(state->state(), askingCredentials ? AccountState::AskingCredentials : AccountState::Disconnected);
+    }
+
+    void pendingDomainResetDoesNotDisconnectAccount()
+    {
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto state = fileProviderAccountState();
+        const auto account = state->account();
+        Q_EMIT account->pushNotificationsReady(account);
+        QVERIFY(state->isConnected());
+
+        account->setDavUser(u"migrated-id"_s);
+        QVERIFY(account->fileProviderDomainNeedsReset());
+        QSignalSpy changes(state.data(), &AccountState::isConnectedChanged);
+        QVERIFY(QMetaObject::invokeMethod(state.data(), "slotCheckConnection"));
+        QCOMPARE(changes.size(), 0);
+        QVERIFY(state->isConnected());
+    }
+
     void quotaRefreshWaitsAfterUnconfirmedUserChange()
     {
         ConfigFile().setMacFileProviderModeEnabled(true);
