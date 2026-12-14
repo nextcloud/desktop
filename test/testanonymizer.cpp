@@ -455,17 +455,25 @@ private Q_SLOTS:
         Anonymizer anonymizer;
         anonymizer.seedUser(u"Alice"_s);
         anonymizer.seedServer(u"https://Cloud.Example.com"_s);
-        anonymizer.seedPath(u"/Users/Bob/Work"_s);
-        QCOMPARE(anonymizer.anonymizeText(u"by ALICE, alice and Alice"_s), u"by user1, user1 and user1"_s);
+        anonymizer.seedPath(u"C:/Users/Bob/Work"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"by ALICE, alice and Alice and aLiCe"_s), u"by user1, user1 and user1 and user1"_s);
         QCOMPARE(anonymizer.anonymizeText(u"CLOUD.EXAMPLE.COM"_s), u"server1.example"_s);
-        QCOMPARE(anonymizer.anonymizeText(u"/users/bob/work/a.txt"_s), u"/Users/dir_1/dir_2/a.txt"_s);
+        QCOMPARE(anonymizer.anonymizeText(uR"(c:\Users\bob\Work\a.txt)"_s), uR"(C:\Users\dir_1\dir_2\a.txt)"_s);
+        QCOMPARE(anonymizer.anonymizeText(uR"(C:\USERS\Bob\WORK\a.txt)"_s), uR"(C:\Users\dir_1\dir_2\a.txt)"_s);
     }
 
-    void testSeededNamesStayCaseSensitive()
+    void testSeededNamesAreMatchedIgnoringCase()
     {
         Anonymizer anonymizer;
         anonymizer.seedName(u"Data.txt"_s, false);
-        QCOMPARE(anonymizer.anonymizeText(u"\"Data.txt\" \"data.txt\""_s), u"\"file_1.txt\" \"data.txt\""_s);
+        QCOMPARE(anonymizer.anonymizeText(u"\"Data.txt\" \"data.txt\""_s), u"\"file_1.txt\" \"file_1.txt\""_s);
+    }
+
+    void testReadableDomainsIncludeSubdomains()
+    {
+        Anonymizer anonymizer;
+        QCOMPARE(anonymizer.anonymizeText(u"https://apps.nextcloud.com/x https://notnextcloud.com/x"_s),
+                 u"https://apps.nextcloud.com/x https://server1.example/x"_s);
     }
 
     void testEmailAddressesAreReplaced()

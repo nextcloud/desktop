@@ -56,6 +56,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QStyle>
+#include <QSysInfo>
 #include <QTemporaryDir>
 #include <QVector>
 #include <QtConcurrent>
@@ -110,19 +111,29 @@ void seedAnonymizer(OCC::Anonymizer &anonymizer)
         // The server version is four numbers and would otherwise be scrubbed as an IPv4 address.
         anonymizer.protect(account->serverVersion());
 
-        const auto &capabilities = account->capabilities();
-        for (const auto &themingName : {capabilities.serverThemingName(), capabilities.serverThemingProductName()}) {
-            if (themingName != stockName) {
-                anonymizer.seedApplicationName(themingName);
+        const auto themingMap = account->capabilities().serverThemingMap();
+        const auto themingValue = [&themingMap](const QString &key) {
+            return themingMap.value(key).toString();
+        };
+
+        for (const auto &key : {u"name"_s, u"productName"_s}) {
+            if (themingValue(key) == stockName) {
+                continue;
             }
+
+            anonymizer.seedApplicationName(themingValue(key));
         }
-        if (capabilities.serverThemingSlogan() != stockSlogan) {
-            anonymizer.seedApplicationName(capabilities.serverThemingSlogan());
+
+        if (themingValue(u"slogan"_s) != stockSlogan) {
+            anonymizer.seedApplicationName(themingValue(u"slogan"_s));
         }
-        for (const auto &themingUrl : {capabilities.serverThemingUrl(), capabilities.serverThemingImprintUrl(), capabilities.serverThemingPrivacyUrl()}) {
-            if (QUrl(themingUrl).host() != stockHost) {
-                anonymizer.seedServer(themingUrl);
+
+        for (const auto &key : {u"url"_s, u"imprintUrl"_s, u"privacyUrl"_s}) {
+            if (QUrl(themingValue(key)).host() == stockHost) {
+                continue;
             }
+
+            anonymizer.seedServer(themingValue(key));
         }
     }
 
@@ -131,6 +142,20 @@ void seedAnonymizer(OCC::Anonymizer &anonymizer)
     anonymizer.seedUser(configFile.proxyUser());
 
     anonymizer.seedUser(QFileInfo(QDir::homePath()).fileName());
+
+    // The machine name shows up in logs and paths, for example "workstation.local".
+    const auto machineHostName = QSysInfo::machineHostName();
+    const auto shortHostName = machineHostName.section(u'.', 0, 0);
+    const auto isLocalhost = shortHostName.compare(u"localhost"_s, Qt::CaseInsensitive) == 0;
+    // A default name such as "ubuntu" is also the system or app name in ordinary log text, so the short name stays readable then.
+    const auto isCommonWord = isLocalhost || QSysInfo::prettyProductName().contains(shortHostName, Qt::CaseInsensitive)
+        || shortHostName.compare(theme->appName(), Qt::CaseInsensitive) == 0 || shortHostName.compare(theme->appNameGUI(), Qt::CaseInsensitive) == 0;
+    if (!isLocalhost && (!isCommonWord || machineHostName != shortHostName)) {
+        anonymizer.seedUser(machineHostName);
+    }
+    if (!isCommonWord) {
+        anonymizer.seedUser(shortHostName);
+    }
 
     const auto homePrefix = QDir::homePath() + QLatin1Char('/');
     const auto folders = OCC::FolderMan::instance()->map().values();
@@ -212,7 +237,7 @@ QString writeLookupFile(const OCC::Anonymizer &anonymizer, const QString &archiv
     if (QDir().mkpath(appDataDirectory) && OCC::DebugArchiveAnonymizer::writeLookupTable(anonymizer, inAppData)) {
         return inAppData;
     }
-    qWarning() << "Failed to write anonymization lookup table for" << archivePath;
+    qCWarning(lcAdvancedSettings) << "Failed to write anonymization lookup table for" << archivePath;
     return {};
 }
 

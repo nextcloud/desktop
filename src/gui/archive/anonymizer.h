@@ -102,8 +102,8 @@ private:
     [[nodiscard]] std::vector<IpMatch> findIpMatches(const QString &text, bool ipv6) const;
     [[nodiscard]] std::vector<IpMatch> findIpSpans(const QString &text) const;
     void addLiteral(const QString &real, const QString &token, EdgeRule edgeRule = EdgeRule::Anywhere);
-    /** Also seeds the spellings logs use for the value: percent encoded, escaped, QDebug byte array form and, with foldCase, other casings. */
-    void addLiteralWithEncodedForm(const QString &real, const QString &token, EdgeRule edgeRule, const QByteArray &keptCharacters = {}, bool foldCase = false);
+    /** Also seeds the spellings logs use for the value: percent encoded, escaped and the QDebug byte array form. */
+    void addLiteralWithEncodedForm(const QString &real, const QString &token, EdgeRule edgeRule, const QByteArray &keptCharacters = {});
     [[nodiscard]] int childIndex(int nodeIndex, QChar character) const;
     [[nodiscard]] qsizetype longestMatchAt(const QString &text, qsizetype start, QString &token) const;
     [[nodiscard]] static bool hasValidEdges(const QString &text, qsizetype start, qsizetype end, EdgeRule edgeRule);
@@ -111,7 +111,7 @@ private:
     QHash<QString, QString> _values; // real value -> pseudonym, one entry per distinct string
     // shortcut: one node per character, store shared name parts once if archives with 500k or more names run out of memory.
     std::vector<NameNode> _nodes = std::vector<NameNode>(1); // node 0 is the start of every name
-    std::bitset<65536> _firstCharacters; // first characters of all literals, lets the scan skip most positions
+    std::bitset<65536> _firstCharacters; // case folded first characters of all literals, lets the scan skip most positions
     QSet<QString> _protectedValues; // values the IP pass must leave untouched (e.g. versions)
     std::array<int, static_cast<std::size_t>(Category::Email) + 1> _counters{}; // last number handed out per category
 };

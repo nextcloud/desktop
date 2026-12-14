@@ -19,23 +19,6 @@
 
 namespace
 {
-// Logs and paths do not keep the casing a name was registered with, so every common spelling is seeded.
-QStringList caseVariants(const QString &value)
-{
-    const auto lower = value.toLower();
-    // Declared as QString, because auto would keep a QStringBuilder that points at temporaries.
-    const QString capitalized = lower.left(1).toUpper() + lower.mid(1);
-    QStringList variants{value};
-    for (const auto &variant : {lower, value.toUpper(), capitalized}) {
-        if (variants.contains(variant)) {
-            continue;
-        }
-
-        variants.append(variant);
-    }
-    return variants;
-}
-
 bool isIpv6Address(const QString &candidate)
 {
     QHostAddress address;
@@ -120,7 +103,7 @@ void Anonymizer::seedUser(const QString &user)
     if (user.isEmpty() || _protectedValues.contains(user)) {
         return;
     }
-    addLiteralWithEncodedForm(user, tokenFor(user, Category::User), edgeRuleForSeed(user), {}, true);
+    addLiteralWithEncodedForm(user, tokenFor(user, Category::User), edgeRuleForSeed(user));
 }
 
 void Anonymizer::seedServer(const QString &url)
@@ -130,7 +113,7 @@ void Anonymizer::seedServer(const QString &url)
     if (value.isEmpty() || _protectedValues.contains(value)) {
         return;
     }
-    addLiteralWithEncodedForm(value, tokenFor(value, Category::Server), EdgeRule::Anywhere, {}, true);
+    addLiteralWithEncodedForm(value, tokenFor(value, Category::Server), EdgeRule::Anywhere);
 }
 
 void Anonymizer::seedPath(const QString &path)
@@ -145,7 +128,7 @@ void Anonymizer::seedPath(const QString &path)
     if (token == trimmedPath) {
         return; // empty, "/" or only generic segments, nothing to hide
     }
-    addLiteralWithEncodedForm(trimmedPath, token, EdgeRule::NonWord, "/", true);
+    addLiteralWithEncodedForm(trimmedPath, token, EdgeRule::NonWord, "/");
 
     // Logs on Windows may print the same path with native separators, so keep them in the token too.
     auto backslashPath = trimmedPath;
@@ -158,10 +141,8 @@ void Anonymizer::seedPath(const QString &path)
         const auto doubleBackslashes = [](QString text) {
             return text.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
         };
-        for (const auto &variant : caseVariants(backslashPath)) {
-            addLiteral(variant, backslashToken, EdgeRule::NonWord);
-            addLiteral(doubleBackslashes(variant), doubleBackslashes(backslashToken), EdgeRule::NonWord);
-        }
+        addLiteral(backslashPath, backslashToken, EdgeRule::NonWord);
+        addLiteral(doubleBackslashes(backslashPath), doubleBackslashes(backslashToken), EdgeRule::NonWord);
     }
 }
 
@@ -182,7 +163,7 @@ void Anonymizer::seedApplicationName(const QString &name)
     if (name.isEmpty() || _protectedValues.contains(name)) {
         return;
     }
-    addLiteralWithEncodedForm(name, tokenFor(name, Category::Application), edgeRuleForSeed(name), {}, true);
+    addLiteralWithEncodedForm(name, tokenFor(name, Category::Application), edgeRuleForSeed(name));
 }
 
 void Anonymizer::protect(const QString &value)
@@ -212,7 +193,7 @@ QString Anonymizer::anonymizeText(const QString &text)
     std::optional<std::vector<IpMatch>> ipSpans;
     while (position < text.size()) {
         QString token;
-        const auto matchLength = _firstCharacters.test(text.at(position).unicode()) ? longestMatchAt(text, position, token) : 0;
+        const auto matchLength = _firstCharacters.test(text.at(position).toCaseFolded().unicode()) ? longestMatchAt(text, position, token) : 0;
         if (matchLength == 0) {
             ++position;
             continue;
@@ -288,7 +269,7 @@ QString Anonymizer::tokenFor(const QString &real, const Category category)
     }
 
     // Indexed by Category. A file keeps its extension, which is appended after the counter.
-    static const std::array<QString, std::tuple_size_v<decltype(_counters)>> patterns = {
+    static const auto patterns = std::to_array<QString>({
         QStringLiteral("user%1"),
         QStringLiteral("server%1.example"),
         QStringLiteral("app%1"),
@@ -296,7 +277,8 @@ QString Anonymizer::tokenFor(const QString &real, const Category category)
         QStringLiteral("dir_%1"),
         QStringLiteral("file_%1"),
         QStringLiteral("email%1@example.invalid"),
-    };
+    });
+    static_assert(std::tuple_size_v<decltype(patterns)> == std::tuple_size_v<decltype(_counters)>, "Every Category needs a pseudonym pattern.");
 
     const auto categoryIndex = static_cast<std::size_t>(category);
     const auto dot = real.lastIndexOf(QLatin1Char('.'));
@@ -312,11 +294,7 @@ QString Anonymizer::tokenFor(const QString &real, const Category category)
     return token;
 }
 
-void Anonymizer::addLiteralWithEncodedForm(const QString &real,
-                                           const QString &token,
-                                           const EdgeRule edgeRule,
-                                           const QByteArray &keptCharacters,
-                                           const bool foldCase)
+void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &token, const EdgeRule edgeRule, const QByteArray &keptCharacters)
 {
     // Each encoder returns the spelling a log uses for a value, or the value itself when nothing changes.
     static const auto encoders = std::to_array<QString (*)(const QString &, const QByteArray &)>({
@@ -334,26 +312,27 @@ void Anonymizer::addLiteralWithEncodedForm(const QString &real,
         },
     });
 
-    for (const auto &spelling : foldCase ? caseVariants(real) : QStringList{real}) {
-        addLiteral(spelling, token, edgeRule);
-        for (const auto encoder : encoders) {
-            if (const auto encoded = encoder(spelling, keptCharacters); encoded != spelling) {
-                addLiteral(encoded, token, edgeRule);
-            }
+    addLiteral(real, token, edgeRule);
+    for (const auto encoder : encoders) {
+        if (const auto encoded = encoder(real, keptCharacters); encoded != real) {
+            addLiteral(encoded, token, edgeRule);
         }
     }
 }
 
+// The trie holds case folded characters and the scan folds the text the same way, so matching ignores case.
+// Folding keeps one UTF-16 unit per character, so match positions still line up with the text.
 void Anonymizer::addLiteral(const QString &real, const QString &token, const EdgeRule edgeRule)
 {
     auto nodeIndex = 0;
     for (const auto character : real) {
-        auto nextIndex = childIndex(nodeIndex, character);
+        const auto folded = character.toCaseFolded();
+        auto nextIndex = childIndex(nodeIndex, folded);
         if (nextIndex == noChildIndex) {
             nextIndex = static_cast<int>(_nodes.size());
             _nodes.emplace_back();
             auto &children = _nodes[nodeIndex].children;
-            children.insert(lowerBoundChild(children, character.unicode()), std::pair<char16_t, int>{character.unicode(), nextIndex});
+            children.insert(lowerBoundChild(children, folded.unicode()), std::pair<char16_t, int>{folded.unicode(), nextIndex});
         }
         nodeIndex = nextIndex;
     }
@@ -362,7 +341,7 @@ void Anonymizer::addLiteral(const QString &real, const QString &token, const Edg
     // The same string may be seeded twice, keep the looser rule so a seeded user is never hidden by a stricter one.
     node.edgeRule = node.token.isEmpty() ? edgeRule : std::min(node.edgeRule, edgeRule);
     node.token = _protectedValues.contains(real) ? real : token; // a protected value always maps to itself
-    _firstCharacters.set(real.at(0).unicode());
+    _firstCharacters.set(real.at(0).toCaseFolded().unicode());
 }
 
 int Anonymizer::childIndex(const int nodeIndex, const QChar character) const
@@ -377,7 +356,7 @@ qsizetype Anonymizer::longestMatchAt(const QString &text, const qsizetype start,
     qsizetype longestLength = 0;
     auto nodeIndex = 0;
     for (auto end = start; end < text.size(); ++end) {
-        nodeIndex = childIndex(nodeIndex, text.at(end));
+        nodeIndex = childIndex(nodeIndex, text.at(end).toCaseFolded());
         if (nodeIndex == noChildIndex) {
             break;
         }
@@ -461,13 +440,10 @@ std::vector<Anonymizer::IpMatch> Anonymizer::findIpSpans(const QString &text) co
 
 QString Anonymizer::anonymizeEmailsAndHosts(const QString &text)
 {
-    // Hosts that every installation talks to identify nobody, so they stay readable for support.
-    static const QSet<QString> readableHosts = {
+    // Domains that every installation talks to identify nobody, so they and their subdomains stay readable for support.
+    static const std::array<QString, 3> readableDomains = {
         QStringLiteral("nextcloud.com"),
-        QStringLiteral("www.nextcloud.com"),
-        QStringLiteral("download.nextcloud.com"),
         QStringLiteral("nextcloud.org"),
-        QStringLiteral("updates.nextcloud.org"),
         QStringLiteral("github.com"),
     };
     // The local part may not be an image scale suffix such as "icon@2x.png".
@@ -512,7 +488,10 @@ QString Anonymizer::anonymizeEmailsAndHosts(const QString &text)
             const auto isIpAddress = std::ranges::all_of(host, [](const QChar character) {
                 return character.isDigit() || character == QLatin1Char('.');
             });
-            return isIpAddress || readableHosts.contains(host.toLower()) || isPseudonymOrProtected(host);
+            const auto isReadableDomain = std::ranges::any_of(readableDomains, [&host](const QString &domain) {
+                return host.compare(domain, Qt::CaseInsensitive) == 0 || host.endsWith(QString(QLatin1Char('.') + domain), Qt::CaseInsensitive);
+            });
+            return isIpAddress || isReadableDomain || isPseudonymOrProtected(host);
         });
     }
     return result;
