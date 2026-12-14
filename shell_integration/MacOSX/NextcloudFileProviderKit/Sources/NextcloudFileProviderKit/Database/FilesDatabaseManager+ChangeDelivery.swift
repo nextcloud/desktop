@@ -33,11 +33,11 @@ extension FilesDatabaseManager {
         let encoder = JSONEncoder()
         let allChanges: [(metadata: SendableItemMetadata, deleted: Bool)] =
             updated.map { (metadata: $0, deleted: false) } + deleted.map { (metadata: $0, deleted: true) }
-        let encodedChanges: [(data: Data, ocId: String, deleted: Bool)] = allChanges.compactMap { change in
+        let encodedChanges: [(data: Data, itemIdentifier: String, deleted: Bool)] = allChanges.compactMap { change in
             guard let metadataData = try? encoder.encode(change.metadata) else {
                 return nil
             }
-            return (data: metadataData, ocId: change.metadata.ocId, deleted: change.deleted)
+            return (data: metadataData, itemIdentifier: change.metadata.itemIdentifier, deleted: change.deleted)
         }
 
         guard encodedChanges.count == allChanges.count else {
@@ -62,7 +62,7 @@ extension FilesDatabaseManager {
                     sequence: index,
                     metadataData: change.data,
                     deleted: change.deleted,
-                    revision: change.deleted ? revision(ocId: change.ocId, in: db) : nil
+                    revision: change.deleted ? revision(itemIdentifier: change.itemIdentifier, in: db) : nil
                 ).upsert(db)
             }
 
@@ -185,23 +185,23 @@ extension FilesDatabaseManager {
                 fromSequence: session.nextSequence,
                 limit: endSequence - session.nextSequence,
                 in: db
-            ).compactMap { item -> (ocId: String, revision: Int64?)? in
+            ).compactMap { item -> (itemIdentifier: String, revision: Int64?)? in
                 guard item.deleted, let metadata = try? decoder.decode(SendableItemMetadata.self, from: item.metadataData) else {
                     return nil
                 }
-                return (ocId: metadata.ocId, revision: item.revision)
+                return (itemIdentifier: metadata.itemIdentifier, revision: item.revision)
             }
 
             if session.hardRemoveDeleted {
                 // Only the row state the batch captured is removed. A row written since, alive again or deleted anew, stays for the batch which carries that state, and so does the tombstone of a working-set deletion candidate, for the pass which decides it.
                 let standingTombstones = workingSetScanProgress.unrevived
                 for deletion in deletions {
-                    guard let revision = deletion.revision, !standingTombstones.contains(deletion.ocId) else {
+                    guard let revision = deletion.revision, !standingTombstones.contains(deletion.itemIdentifier) else {
                         continue
                     }
 
                     let stillDeleted = ItemMetadataRecord
-                        .filter(key: deletion.ocId)
+                        .filter(key: deletion.itemIdentifier)
                         .filter(ItemMetadataRecord.Columns.deleted == true && ItemMetadataRecord.revisionColumn == revision)
                     for directory in try stillDeleted.filter(ItemMetadataRecord.Columns.directory == true).fetchRecords(db, logger: logger) {
                         try removeRowsBelow(deletedDirectory: directory, in: db)
@@ -209,9 +209,9 @@ extension FilesDatabaseManager {
                     try stillDeleted.deleteAll(db)
                 }
             } else {
-                for chunk in deletions.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
+                for chunk in deletions.map(\.itemIdentifier).chunked(into: Self.inClauseChunkSize) {
                     try ItemMetadataRecord
-                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                        .filter(keys: chunk)
                         .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true))
                 }
             }
@@ -288,10 +288,10 @@ extension FilesDatabaseManager {
             .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
             .fetchRecords(db, logger: logger)
             .filter { !$0.isAtHoldingPath }
-            .map(\.ocId)
+            .map(\.itemIdentifier)
 
         for chunk in removable.chunked(into: Self.inClauseChunkSize) {
-            try ItemMetadataRecord.filter(chunk.contains(ItemMetadataRecord.Columns.ocId)).deleteAll(db)
+            try ItemMetadataRecord.filter(keys: chunk).deleteAll(db)
         }
     }
 

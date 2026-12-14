@@ -187,7 +187,7 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
             let start = clock.now
             for row in rows {
                 _ = try? manager.set(keepDownloaded: true, for: row)
-                manager.deleteItemMetadata(ocId: row.ocId)
+                manager.deleteItemMetadata(itemIdentifier: row.ocId)
             }
             durations.append(clock.now - start)
             stopMeasuring()

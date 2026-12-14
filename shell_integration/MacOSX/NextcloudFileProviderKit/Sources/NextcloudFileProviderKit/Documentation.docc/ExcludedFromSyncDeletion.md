@@ -35,7 +35,7 @@ returns `.excludedFromSync`.
 
 When a bundle or package modification is rejected, or an item that already has
 a remote counterpart is moved into an excluded destination, `Item.modify`
-stores an `ExcludedFromSyncItemRecord` keyed by the item's `ocId`. Only
+stores an `ExcludedFromSyncItemRecord` keyed by the item identifier. Only
 after that write succeeds does it return `.excludedFromSync`. If the record
 cannot be written, the modification fails with `.cannotSynchronize` instead of
 starting a deletion sequence that cannot be recognized safely.

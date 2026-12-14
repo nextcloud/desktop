@@ -19,7 +19,7 @@ extension NSFileProviderError {
             account: account.ncKitAccount,
             locatedAtRemoteUrl: problemRemotePath
         ), let collidingItem = await Item.storedItem(
-            identifier: .init(collidingItemMetadata.ocId),
+            identifier: .init(collidingItemMetadata.itemIdentifier),
             account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,

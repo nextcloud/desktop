@@ -27,7 +27,7 @@ extension Enumerator {
         }
 
         let orphanedIdentifiers = batch.deleted.compactMap {
-            $0.ocId.isEmpty ? nil : NSFileProviderItemIdentifier($0.ocId)
+            $0.itemIdentifier.isEmpty ? nil : NSFileProviderItemIdentifier($0.itemIdentifier)
         }
 
         if orphanedIdentifiers.isEmpty == false {

@@ -39,7 +39,7 @@ enum DatabaseTestSuites {
     ///
     /// A database manager on a fresh temporary directory, so one test cannot see another's rows.
     ///
-    static func makeManager(account: Account = account) -> FilesDatabaseManager {
+    static func makeManager(account: Account = account, identifierScheme: ItemIdentifierScheme = .ocId) -> FilesDatabaseManager {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DatabaseTestSuites-\(UUID().uuidString)", isDirectory: true)
         try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -49,7 +49,8 @@ enum DatabaseTestSuites {
             databaseDirectory: directory,
             fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("test-\(UUID().uuidString)"),
             log: FileProviderLogMock(),
-            defaults: defaults
+            defaults: defaults,
+            identifierSchemeForNewDomain: identifierScheme
         )
     }
 

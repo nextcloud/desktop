@@ -90,7 +90,7 @@ extension Item {
         }
         if changedFields.contains(.parentItemIdentifier) {
             guard let parentMetadata = dbManager.itemMetadata(
-                ocId: itemTarget.parentItemIdentifier.rawValue
+                itemTarget.parentItemIdentifier
             ) else {
                 logger.error(
                     """
@@ -101,7 +101,7 @@ extension Item {
                 return nil
             }
             modifiedMetadata.serverUrl = parentMetadata.serverUrl + "/" + parentMetadata.fileName
-            modifiedParentItemIdentifier = .init(parentMetadata.ocId)
+            modifiedParentItemIdentifier = .init(parentMetadata.itemIdentifier)
         }
         if changedFields.contains(.creationDate),
            let newCreationDate = itemTarget.creationDate,

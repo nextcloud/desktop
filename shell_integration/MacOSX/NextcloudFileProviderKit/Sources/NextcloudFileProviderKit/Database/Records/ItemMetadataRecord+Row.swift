@@ -106,9 +106,11 @@ extension ItemMetadataRecord {
         userId = try row.decode(forColumn: "userId")
         normalizedServerUrl = try row.decode(forColumn: "normalizedServerUrl")
         normalizedFileName = try row.decode(forColumn: "normalizedFileName")
+        itemIdentifier = try row.decode(forColumn: "itemIdentifier")
     }
 
     func encode(to container: inout PersistenceContainer) throws {
+        container["itemIdentifier"] = itemIdentifier
         container["ocId"] = ocId
         container["account"] = account
         container["checksums"] = checksums
@@ -183,6 +185,7 @@ extension ItemMetadataRecord {
     /// The column values in ``Columns`` order, for statements prepared once and bound per row.
     func databaseValues() throws -> [(any DatabaseValueConvertible)?] {
         try [
+            itemIdentifier,
             ocId,
             account,
             checksums,
@@ -255,7 +258,7 @@ extension ItemMetadataRecord {
         ]
     }
 
-    /// `INSERT ... ON CONFLICT(ocId) DO UPDATE` over every column, prepared once per connection.
+    /// `INSERT ... ON CONFLICT(itemIdentifier) DO UPDATE` over every column but the key, prepared once per connection.
     ///
     /// `syncTime` never goes backwards: a writer which stores a value it built before another write landed (a download finishing during a listing, a mirror of the materialised items) keeps the row's newer stamp, so "stamped before" keeps meaning "not written since". A write which has to backdate a row for a test uses `insertForTesting`.
     ///
@@ -266,7 +269,7 @@ extension ItemMetadataRecord {
                 ? "\(column) = MAX(excluded.\(column), \(databaseTableName).\(column))"
                 : "\(column) = excluded.\(column)"
         }
-        return "INSERT INTO \(databaseTableName) (\(columns.joined(separator: ", "))) VALUES (\(columns.map { _ in "?" }.joined(separator: ", "))) ON CONFLICT(ocId) DO UPDATE SET \(assignments.joined(separator: ", "))"
+        return "INSERT INTO \(databaseTableName) (\(columns.joined(separator: ", "))) VALUES (\(columns.map { _ in "?" }.joined(separator: ", "))) ON CONFLICT(itemIdentifier) DO UPDATE SET \(assignments.joined(separator: ", "))"
     }()
 
     /// Insert or replace the row through a cached statement.

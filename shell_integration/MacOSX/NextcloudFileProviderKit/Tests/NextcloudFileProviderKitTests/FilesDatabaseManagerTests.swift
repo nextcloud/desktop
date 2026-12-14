@@ -196,19 +196,19 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
 
         // Every directory on the deep file's path, root excluded.
         XCTAssertEqual(
-            Self.dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["deep-file"]),
+            Self.dbManager.ancestorContainerIdentifiers(ofFileItemIdentifiers: ["deep-file"]),
             [NSFileProviderItemIdentifier("subfolder-1"), NSFileProviderItemIdentifier("folder-1")]
         )
 
         // Directory ocIds are ignored — only a file's materialization feeds an
         // ancestor's displayEvict.
         XCTAssertTrue(
-            Self.dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["subfolder-1"]).isEmpty
+            Self.dbManager.ancestorContainerIdentifiers(ofFileItemIdentifiers: ["subfolder-1"]).isEmpty
         )
 
         // Unknown ocIds are skipped without error.
         XCTAssertTrue(
-            Self.dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["does-not-exist"]).isEmpty
+            Self.dbManager.ancestorContainerIdentifiers(ofFileItemIdentifiers: ["does-not-exist"]).isEmpty
         )
     }
 
@@ -226,7 +226,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(topFile)
 
         XCTAssertEqual(
-            Self.dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["top-file"]),
+            Self.dbManager.ancestorContainerIdentifiers(ofFileItemIdentifiers: ["top-file"]),
             [.rootContainer]
         )
     }
@@ -255,7 +255,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(pinnedFile)
 
         XCTAssertEqual(
-            Self.dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["pinned-file"]),
+            Self.dbManager.ancestorContainerIdentifiers(ofFileItemIdentifiers: ["pinned-file"]),
             [NSFileProviderItemIdentifier("pinned-folder"), .rootContainer]
         )
     }
@@ -294,7 +294,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             try Self.dbManager.insertForTesting(row)
         }
 
-        let folderMeta = try XCTUnwrap(Self.dbManager.directoryMetadata(ocId: "folder-1"))
+        let folderMeta = try XCTUnwrap(Self.dbManager.directoryMetadata(itemIdentifier: "folder-1"))
         let ids = Set(Self.dbManager.evictableDescendantFileIdentifiers(directoryMetadata: folderMeta).map(\.rawValue))
         XCTAssertEqual(ids, ["file-a", "deep-file"])
     }
@@ -732,7 +732,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
 
         try Self.dbManager.insertForTesting(metadata)
 
-        let result = Self.dbManager.deleteItemMetadata(ocId: ocId)
+        let result = Self.dbManager.deleteItemMetadata(itemIdentifier: ocId)
         XCTAssertTrue(result, "deleteItemMetadata should return true on successful deletion")
         XCTAssertEqual(
             Self.dbManager.itemMetadata(ocId: ocId)?.deleted,
@@ -752,7 +752,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(metadata)
 
         Self.dbManager.renameItemMetadata(
-            ocId: ocId, newServerUrl: newServerUrl, newFileName: newFileName
+            itemIdentifier: ocId, newServerUrl: newServerUrl, newFileName: newFileName
         )
 
         let updatedMetadata = Self.dbManager.itemMetadata(ocId: ocId)
@@ -1025,7 +1025,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(childMetadata)
 
         let deletedMetadatas = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(
-            ocId: "dir-1"
+            itemIdentifier: "dir-1"
         )
         XCTAssertNotNil(deletedMetadatas, "Should return a list of deleted metadatas")
         XCTAssertEqual(deletedMetadatas?.count, 2, "Should delete the directory and its child")
@@ -1047,7 +1047,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(childMetadata)
 
         let updatedChildren = Self.dbManager.renameDirectoryAndPropagateToChildren(
-            ocId: "dir-1",
+            itemIdentifier: "dir-1",
             newServerUrl: "https://cloud.example.com/office",
             newFileName: "files"
         )
@@ -1077,7 +1077,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(childMetadata)
 
         let updatedChildren = Self.dbManager.renameDirectoryAndPropagateToChildren(
-            ocId: directoryMetadata.ocId,
+            itemIdentifier: directoryMetadata.ocId,
             newServerUrl: Self.account.davFilesUrl,
             newFileName: "office"
         )
@@ -1149,7 +1149,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(childMetadata)
 
         let deletedMetadatas = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(
-            ocId: "dir-1"
+            itemIdentifier: "dir-1"
         )
         XCTAssertNotNil(deletedMetadatas, "Should return a list of deleted metadatas")
         XCTAssertEqual(
@@ -1183,7 +1183,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(childMetadata)
 
         let updatedChildren = Self.dbManager.renameDirectoryAndPropagateToChildren(
-            ocId: "dir-1",
+            itemIdentifier: "dir-1",
             newServerUrl: "https://cloud.example.com/storage",
             newFileName: "files"
         )
@@ -1206,7 +1206,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(directoryMetadata)
 
         let deletedMetadatas = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(
-            ocId: "dir-1"
+            itemIdentifier: "dir-1"
         )
         XCTAssertNotNil(
             deletedMetadatas,
@@ -1244,7 +1244,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(deepNestedDirectoryMetadata)
 
         let updatedChildren = Self.dbManager.renameDirectoryAndPropagateToChildren(
-            ocId: "dir-1",
+            itemIdentifier: "dir-1",
             newServerUrl: "https://cloud.example.com/storage",
             newFileName: "archives"
         )
@@ -2586,7 +2586,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(db.itemMetadata(ocId: pending.ocId)?.session, pending.session)
         XCTAssertEqual(db.itemMetadata(ocId: pending.ocId)?.deleted, false)
 
-        db.removeItemMetadata(ocId: pending.ocId)
+        db.removeItemMetadata(itemIdentifier: pending.ocId)
         let createdIds = try XCTUnwrap(readRoot(listing: replacement)?.created.map(\.ocId))
         XCTAssertTrue(createdIds.contains(replacement.ocId))
         XCTAssertEqual(db.itemMetadata(ocId: replacement.ocId)?.deleted, false)
@@ -2707,8 +2707,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         original.fileName = copy.fileName
 
         do {
-            XCTAssertTrue(db.beginItemModification(ocId: copy.ocId))
-            defer { db.endItemModification(ocId: copy.ocId) }
+            XCTAssertTrue(db.beginItemModification(itemIdentifier: copy.ocId))
+            defer { db.endItemModification(itemIdentifier: copy.ocId) }
             _ = try reconcileRoot(children: [replacement, original], readStartedAt: Date())
             XCTAssertEqual(db.itemMetadata(ocId: copy.ocId), copy)
         }
@@ -2770,7 +2770,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(db.itemMetadata(ocId: replacement.ocId))
         XCTAssertEqual(db.itemMetadata(ocId: pending.ocId)?.deleted, false)
 
-        db.removeItemMetadata(ocId: pending.ocId)
+        db.removeItemMetadata(itemIdentifier: pending.ocId)
         XCTAssertEqual(db.persistPaginatedMetadata(target: nil, children: [replacement])?.map(\.ocId), [replacement.ocId])
         XCTAssertEqual(db.itemMetadata(ocId: replacement.ocId)?.etag, replacement.etag)
     }

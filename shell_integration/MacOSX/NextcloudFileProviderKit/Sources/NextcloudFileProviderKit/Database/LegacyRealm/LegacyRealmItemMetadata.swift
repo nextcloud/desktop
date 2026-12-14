@@ -12,6 +12,8 @@ import RealmSwift
 @objc(RealmItemMetadata)
 final class LegacyRealmItemMetadata: Object, ItemMetadata {
     @Persisted(primaryKey: true) var ocId: String
+    /// Realm databases predate distinct item identifiers.
+    var itemIdentifier: String { ocId }
     @Persisted var account = ""
     @Persisted var checksums = ""
     @Persisted var chunkUploadId: String?

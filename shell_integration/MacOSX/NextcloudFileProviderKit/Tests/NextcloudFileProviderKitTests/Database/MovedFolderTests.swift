@@ -197,7 +197,7 @@ extension DatabaseTestSuites {
                 [metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x")]
             ]
             let storedAtListingStarts = listings.map { listing in (time: Date(), paths: manager.remotePathsStored(atOrDirectlyBelow: listing[0].remotePath()) ?? [:]) }
-            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "x", newServerUrl: filesUrl + "/b", newFileName: "x")
+            _ = manager.renameDirectoryAndPropagateToChildren(itemIdentifier: "x", newServerUrl: filesUrl + "/b", newFileName: "x")
 
             for (listing, storedAtListingStart) in zip(listings, storedAtListingStarts) {
                 let changes = manager.depth1ReadUpdateItemMetadatas(
@@ -219,7 +219,7 @@ extension DatabaseTestSuites {
             store(metadata("a", "a", at: filesUrl, directory: true), metadata("b", "b", at: filesUrl, directory: true))
             store(metadata("x", "x", at: filesUrl + "/a", directory: true), metadata("f", "f", at: filesUrl + "/a/x"))
             let storedAtListingStart = (time: Date(), paths: manager.remotePathsStored(atOrDirectlyBelow: filesUrl + "/b") ?? [:])
-            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "a", newServerUrl: filesUrl, newFileName: "c")
+            _ = manager.renameDirectoryAndPropagateToChildren(itemIdentifier: "a", newServerUrl: filesUrl, newFileName: "c")
 
             let changes = manager.depth1ReadUpdateItemMetadatas(
                 account: account.ncKitAccount,
@@ -248,7 +248,7 @@ extension DatabaseTestSuites {
             let didCheckCancellation = OSAllocatedUnfairLock(initialState: false)
             await #expect(throws: CancellationError.self) {
                 _ = try await manager.reconcileCompletedMove(
-                    ocId: "folder",
+                    itemIdentifier: "folder",
                     sourcePath: sourcePath,
                     newServerUrl: destinationParent,
                     newFileName: "oud",
@@ -273,7 +273,7 @@ extension DatabaseTestSuites {
         @Test(arguments: Read.allCases)
         func aListingOfTheMovedFolderHealsDescendantsLeftAtTheOldPath(read: Read) {
             seedFolderBelowSource()
-            manager.renameItemMetadata(ocId: "folder", newServerUrl: filesUrl + "/dst", newFileName: "oud")
+            manager.renameItemMetadata(itemIdentifier: "folder", newServerUrl: filesUrl + "/dst", newFileName: "oud")
 
             let changes = write([
                 metadata("folder", "oud", at: filesUrl + "/dst", directory: true),
@@ -529,8 +529,8 @@ extension DatabaseTestSuites {
                 metadata("draft", "Draft", at: filesUrl + "/P", directory: true),
                 metadata("report", "Report.docx", at: filesUrl + "/P/Draft")
             )
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "old-final")
-            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "draft", newServerUrl: filesUrl + "/P", newFileName: "Final")
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "old-final")
+            _ = manager.renameDirectoryAndPropagateToChildren(itemIdentifier: "draft", newServerUrl: filesUrl + "/P", newFileName: "Final")
             var locked = metadata("report", "Report.docx", at: filesUrl + "/P/Final")
             locked.lockToken = "token"
             var lockFile = metadata("lock-file", "~$Report.docx", at: filesUrl + "/P/Final")
@@ -669,7 +669,7 @@ extension DatabaseTestSuites {
             dst.visitedDirectory = true
             store(dst, metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), child)
             write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
-            manager.removeItemMetadata(ocId: "old-docs")
+            manager.removeItemMetadata(itemIdentifier: "old-docs")
             #expect(manager.itemMetadata(ocId: "child")?.isAtHoldingPath == true)
             let remoteInterface = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
             let observer = try MockEnumerationObserver(enumerator: Enumerator(enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: log))
@@ -687,7 +687,7 @@ extension DatabaseTestSuites {
             other.downloaded = true
             store(metadata("dst", "dst", at: filesUrl, directory: true), metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true), other)
             write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
-            manager.removeItemMetadata(ocId: "old-docs")
+            manager.removeItemMetadata(itemIdentifier: "old-docs")
             #expect(manager.itemMetadata(ocId: "other")?.isAtHoldingPath == true)
             let root = MockRemoteItem.rootItem(account: account)
             let destination = remoteItem("dst", "dst", at: filesUrl, directory: true)
@@ -805,7 +805,7 @@ extension DatabaseTestSuites {
                 metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true),
                 metadata("old-file", "old.txt", at: filesUrl + "/dst/Docs")
             )
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "old-docs")
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "old-docs")
             write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("archive", "Archive", at: filesUrl + "/dst", directory: true), metadata("new-docs", "Docs", at: filesUrl + "/dst", directory: true)], through: .depthOne)
 
             write([metadata("archive", "Archive", at: filesUrl + "/dst", directory: true), metadata("old-docs", "Docs-2023", at: filesUrl + "/dst/Archive", directory: true)], through: .depthOne)
@@ -863,7 +863,7 @@ extension DatabaseTestSuites {
         @Test(arguments: Read.allCases)
         func aFolderTombstonedBeforeTheMoveGetsItsChildrenBackWhereTheyAreListed(read: Read) {
             seedFolderBelowSource()
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "folder")
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "folder")
 
             let move = write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "oud", at: filesUrl + "/dst", directory: true)], through: read)
             #expect(move?.updated.contains { $0.deleted } != true, "A deleted descendant must not be reported as an existing item.")
@@ -888,7 +888,7 @@ extension DatabaseTestSuites {
         @Test(arguments: Read.allCases)
         func aTombstonedFolderListedElsewhereLeavesTheRowsOfANewFolderAtItsPath(read: Read) {
             seedFolderBelowSource()
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "folder")
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "folder")
             var report = metadata("new-report", "Report.docx", at: filesUrl + "/src/Ontwerp")
             report.lockToken = "token"
             var lockFile = metadata("lock-file", "~$Report.docx", at: filesUrl + "/src/Ontwerp")
@@ -928,7 +928,7 @@ extension DatabaseTestSuites {
             var older = metadata("older", "Ontwerp", at: filesUrl + "/src", directory: true)
             older.deleted = true
             store(lockFile, older)
-            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "folder")
+            _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "folder")
 
             write([metadata("dst", "dst", at: filesUrl, directory: true), metadata("folder", "Ontwerp", at: filesUrl + "/dst", directory: true)], through: read)
 
@@ -961,7 +961,7 @@ extension DatabaseTestSuites {
             let remoteInterface = MockRemoteInterface(account: account, rootItem: root)
             remoteInterface.enumerateCallHandler = { [manager] remotePath, _, _, _, _, _, _, _ in
                 if remotePath == filesUrl + "/src/later" {
-                    manager.removeItemMetadata(ocId: "folder")
+                    manager.removeItemMetadata(itemIdentifier: "folder")
                 }
             }
 

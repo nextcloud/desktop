@@ -65,6 +65,16 @@ import OSLog
     private let makeDAVValidationSession: (NextcloudKit, Account, String) -> String
     var thumbnailFetcher = NextcloudFileProviderKit.fetchThumbnails
 
+    /// Asks the system to drop the item identifiers it knows below an item and to offer the items on disk again.
+    lazy var requestReimport: (NSFileProviderItemIdentifier, @escaping @Sendable (Error?) -> Void) -> Void = { [manager] identifier, completion in
+        guard let manager else {
+            completion(NSFileProviderError(.providerNotFound))
+            return
+        }
+
+        manager.reimportItems(below: identifier, completionHandler: completion)
+    }
+
     var ncAccount: Account?
     var dbManager: FilesDatabaseManager?
     var ignoredFiles: IgnoredFilesMatcher?
@@ -363,7 +373,7 @@ import OSLog
         basedOn itemTemplate: NSFileProviderItem,
         fields: NSFileProviderItemFields,
         contents url: URL?,
-        options _: NSFileProviderCreateItemOptions = [],
+        options: NSFileProviderCreateItemOptions = [],
         request: NSFileProviderRequest,
         completionHandler: @Sendable @escaping (
             NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?
@@ -409,6 +419,7 @@ import OSLog
                 basedOn: itemTemplate,
                 fields: fields,
                 contents: url,
+                options: options,
                 request: request,
                 domain: self.domain,
                 account: ncAccount,
@@ -429,8 +440,9 @@ import OSLog
             logger.debug("Calling item creation completion handler.", [.item: item?.itemIdentifier, .name: item?.filename, .error: error])
 
             await MainActor.run {
+                // Neither an item nor an error makes the system remove the item it offered.
                 completionHandler(
-                    item ?? itemTemplate,
+                    item ?? (error == nil ? nil : itemTemplate),
                     NSFileProviderItemFields(),
                     false,
                     error
@@ -706,7 +718,7 @@ import OSLog
             // A fetch that preserves pending upload recovery waits for this confirmation.
             let changed = materialized.union(evicted)
             if let self, !changed.isEmpty {
-                refreshRemoveDownloadVisibility(forAncestorsOfFileOcIds: Set(changed.map(\.rawValue)), domain: domain.identifier, manager: manager, dbManager: dbManager, logger: logger)
+                refreshRemoveDownloadVisibility(forAncestorsOfFileItemIdentifiers: Set(changed.map(\.rawValue)), domain: domain.identifier, manager: manager, dbManager: dbManager, logger: logger)
             }
             completionHandler()
         }
@@ -757,6 +769,17 @@ import OSLog
         refreshFrameworkCacheIfExtensionVersionChanged()
     }
 
+    /// Identifiers of the live items whose cached state the system refreshes after an extension update. The root and trash containers are left out.
+    static func cacheRefreshIdentifiers(_ items: [SendableItemMetadata]) -> [NSFileProviderItemIdentifier] {
+        items
+            .filter { metadata in
+                !metadata.deleted
+                    && metadata.itemIdentifier != NSFileProviderItemIdentifier.rootContainer.rawValue
+                    && metadata.itemIdentifier != NSFileProviderItemIdentifier.trashContainer.rawValue
+            }
+            .map { NSFileProviderItemIdentifier($0.itemIdentifier) }
+    }
+
     ///
     /// On the first launch after the extension bundle's `CFBundleShortVersionString` changes, walk every non-deleted item in the database and call `NSFileProviderManager.requestModification(of: [.lastUsedDate], forItemWithIdentifier:)` for each.
     ///
@@ -798,15 +821,9 @@ import OSLog
             return
         }
 
-        let items = dbManager
-            .itemMetadatas(account: ncAccount.ncKitAccount)
-            .filter { metadata in
-                !metadata.deleted
-                    && metadata.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue
-                    && metadata.ocId != NSFileProviderItemIdentifier.trashContainer.rawValue
-            }
+        let identifiers = Self.cacheRefreshIdentifiers(dbManager.itemMetadatas(account: ncAccount.ncKitAccount))
 
-        logger.info("Extension version changed from \"\(lastSeenVersion ?? "<nil>")\" to \"\(currentVersion)\". Requesting metadata refresh for \(items.count) item(s).")
+        logger.info("Extension version changed from \"\(lastSeenVersion ?? "<nil>")\" to \"\(currentVersion)\". Requesting metadata refresh for \(identifiers.count) item(s).")
 
         // Fire-and-forget: each `requestModification` returns quickly after scheduling the
         // framework's modifyItem call. Sequential awaits keep the request-queue throughput
@@ -817,9 +834,7 @@ import OSLog
                 return
             }
 
-            for metadata in items {
-                let identifier = NSFileProviderItemIdentifier(metadata.ocId)
-
+            for identifier in identifiers {
                 do {
                     try await manager.requestModification(of: [.lastUsedDate], forItemWithIdentifier: identifier)
                 } catch {
@@ -1037,7 +1052,8 @@ import OSLog
                 account: account,
                 databaseDirectory: databaseDirectory,
                 fileProviderDomainIdentifier: domain.identifier,
-                log: log
+                log: log,
+                identifierSchemeForNewDomain: .uuid
             )
         } catch {
             // Without its database the domain stays unavailable; every request keeps failing until a later setup succeeds.
@@ -1048,6 +1064,8 @@ import OSLog
 
         await MainActor.run {
             if let error = publishAccount(account, generation: generation, userAgent: userAgent) {
+                // The open recorded this file as seen; a later setup must still learn that it replaced another.
+                databaseManager.reportReplacementAgainOnNextOpen()
                 completionHandler?(NSError(error))
                 return
             }
@@ -1066,6 +1084,7 @@ import OSLog
                     createUploadJournalCleanup.setDatabase(databaseManager)
                 }
             }
+            reimportIfIdentifiersWereLost(databaseManager)
 
             ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier)
             signalAccountReady()

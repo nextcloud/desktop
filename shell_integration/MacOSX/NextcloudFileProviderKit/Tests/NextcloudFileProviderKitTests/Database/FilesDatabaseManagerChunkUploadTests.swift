@@ -65,16 +65,16 @@ extension DatabaseTestSuites {
         }
 
         @Test func bindingAnUploadToAnUnknownItemFails() {
-            #expect(manager.setChunkUploadIdentifier("u", ocId: "missing") == false)
+            #expect(manager.setChunkUploadIdentifier("u", itemIdentifier: "missing") == false)
         }
 
         @Test func bindingAndUnbindingAnUploadUpdatesTheItem() {
             manager.addItemMetadata(file(ocId: "item", chunkUploadId: nil))
 
-            #expect(manager.setChunkUploadIdentifier("u", ocId: "item"))
+            #expect(manager.setChunkUploadIdentifier("u", itemIdentifier: "item"))
             #expect(manager.itemMetadata(ocId: "item")?.chunkUploadId == "u")
 
-            #expect(manager.setChunkUploadIdentifier(nil, ocId: "item"))
+            #expect(manager.setChunkUploadIdentifier(nil, itemIdentifier: "item"))
             #expect(manager.itemMetadata(ocId: "item")?.chunkUploadId == nil)
         }
 

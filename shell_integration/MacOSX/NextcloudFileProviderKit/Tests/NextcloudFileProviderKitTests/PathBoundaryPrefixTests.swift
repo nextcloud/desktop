@@ -108,7 +108,7 @@ final class PathBoundaryPrefixTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(childMetadata)
         try Self.dbManager.insertForTesting(siblingMetadata)
 
-        let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: "dir-C")
+        let deleted = Self.dbManager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: "dir-C")
         XCTAssertNotNil(deleted)
         XCTAssertEqual(deleted?.count, 2, "Should delete directory + direct child")
 
@@ -139,7 +139,7 @@ final class PathBoundaryPrefixTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(siblingMetadata)
 
         let updated = Self.dbManager.renameDirectoryAndPropagateToChildren(
-            ocId: "dir-D",
+            itemIdentifier: "dir-D",
             newServerUrl: "https://cloud.example.com/files",
             newFileName: "beta"
         )

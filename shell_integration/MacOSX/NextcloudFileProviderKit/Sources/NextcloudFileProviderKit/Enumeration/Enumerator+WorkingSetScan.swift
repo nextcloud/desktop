@@ -55,7 +55,7 @@ extension Enumerator {
                 // A tombstone which a pass that stopped early could not revive is not a deletion.
                 let unrevived = dbManager.workingSetScanProgress.unrevived
                 let pendingLocalChanges = localChanges.map { changes in
-                    (updated: changes.updated, deleted: changes.deleted.filter { !unrevived.contains($0.ocId) })
+                    (updated: changes.updated, deleted: changes.deleted.filter { !unrevived.contains($0.itemIdentifier) })
                 } ?? (updated: [], deleted: [])
                 // Only a failed local read keeps the incoming anchor: the pending local changes are derived from the anchor date, so advancing past a read which failed would lose them. A failed remote read does not hold the anchor back. Remote changes are found by comparing the server with the stored rows, not by date, and a directory whose listing failed is forgotten by the scan, so it is listed again on the next pass either way. Keeping the anchor made the next pass re-derive and re-deliver everything since the old date.
                 let hadFailure = serverChanges.storeUnreadable || localChanges == nil
@@ -200,10 +200,10 @@ extension Enumerator {
         let readLimiter = ScanReadLimiter(limit: scanLimits.concurrentListings)
         _ = await listDirectory(
             at: account.davFilesUrl,
-            ocId: NSFileProviderItemIdentifier.rootContainer.rawValue,
+            itemIdentifier: NSFileProviderItemIdentifier.rootContainer.rawValue,
             metadata: rootMetadata,
             remoteStateAsListed: nil,
-            ancestorOcIds: [],
+            ancestorItemIdentifiers: [],
             startsChainBelowParent: true,
             readLimiter: readLimiter,
             state: &state
@@ -215,33 +215,33 @@ extension Enumerator {
         if state.stoppedAtDeadline {
             // A tombstone missing since before the pass since which the whole tree is covered is decided: had it moved, a listing since would have returned it.
             let treeCoveredSince = state.coverage[NSFileProviderItemIdentifier.rootContainer.rawValue] ?? 0
-            let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
-            let decidedOcIds = state.alreadyDeletedOcIds.union(settledOcIds)
-            let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
+            let settledItemIdentifiers = Set(state.missing.map(\.itemIdentifier).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
+            let decidedItemIdentifiers = state.alreadyDeletedItemIdentifiers.union(settledItemIdentifiers)
+            let undecided = state.missing.filter { !decidedItemIdentifiers.contains($0.itemIdentifier) }
             // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state. A directory the listing parked to give its name to another is looked up by that name.
-            let replacedOcIds = Set(undecided.filter { missing in
-                !state.survivingOcIds.contains(missing.ocId)
-                    && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileNameBeforeParking, otherThan: missing.ocId) == true
-            }.map(\.ocId))
+            let replacedItemIdentifiers = Set(undecided.filter { missing in
+                !state.survivingItemIdentifiers.contains(missing.itemIdentifier)
+                    && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileNameBeforeParking, otherThan: missing.itemIdentifier) == true
+            }.map(\.itemIdentifier))
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedOcIds.count)"])
-                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds)
-                if dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
-                    unrevived.subtract(revivableOcIds)
+                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedItemIdentifiers.count)"])
+                let revivableItemIdentifiers = Set(undecided.map(\.itemIdentifier)).subtracting(replacedItemIdentifiers)
+                if dbManager.reviveTombstones(itemIdentifiers: Array(revivableItemIdentifiers)) {
+                    unrevived.subtract(revivableItemIdentifiers)
                 } else {
-                    unrevived.formUnion(revivableOcIds)
+                    unrevived.formUnion(revivableItemIdentifiers)
                 }
-                unrevived.formUnion(replacedOcIds)
+                unrevived.formUnion(replacedItemIdentifiers)
                 state.forgotten.formUnion(state.tombstoningChains)
             }
 
-            state.missing.removeAll { !decidedOcIds.contains($0.ocId) && !replacedOcIds.contains($0.ocId) }
+            state.missing.removeAll { !decidedItemIdentifiers.contains($0.itemIdentifier) && !replacedItemIdentifiers.contains($0.itemIdentifier) }
 
             // A candidate stays one from the pass which first found it missing until a pass decides it or meets it alive.
-            deletionCandidates = state.deletionCandidates.filter { !decidedOcIds.contains($0.key) && !state.survivingOcIds.contains($0.key) }
-            for missing in undecided where !state.survivingOcIds.contains(missing.ocId) {
-                deletionCandidates[missing.ocId] = state.deletionCandidates[missing.ocId] ?? state.pass
+            deletionCandidates = state.deletionCandidates.filter { !decidedItemIdentifiers.contains($0.key) && !state.survivingItemIdentifiers.contains($0.key) }
+            for missing in undecided where !state.survivingItemIdentifiers.contains(missing.itemIdentifier) {
+                deletionCandidates[missing.itemIdentifier] = state.deletionCandidates[missing.itemIdentifier] ?? state.pass
             }
             unrevived.formIntersection(deletionCandidates.keys)
         }
@@ -251,15 +251,15 @@ extension Enumerator {
             coverage: state.coverage, deletionCandidates: deletionCandidates, unrevived: unrevived, stoppedEarly: state.stoppedAtDeadline
         )
 
-        // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
-        var seenUpdatedOcIds = Set<String>()
+        // Deduplicate the discovered new/updated metadata by item identifier, preserving order; the root row is the system's, not ours to report.
+        var seenUpdatedItemIdentifiers = Set<String>()
         let firstCopies = state.createdAndUpdated.filter {
-            $0.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue && seenUpdatedOcIds.insert($0.ocId).inserted
+            $0.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue && seenUpdatedItemIdentifiers.insert($0.itemIdentifier).inserted
         }
 
         // A row which a later listing of the same pass moved again, or deleted, is reported as it is stored now.
         var storeUnreadable = false
-        let storedRows = dbManager.itemMetadatas(ocIds: firstCopies.map(\.ocId))
+        let storedRows = dbManager.itemMetadatas(itemIdentifiers: firstCopies.map(\.itemIdentifier))
         var discoveredUpdates = [SendableItemMetadata]()
 
         for copy in firstCopies {
@@ -269,7 +269,7 @@ extension Enumerator {
             }
 
             // A row gone since its listing was removed meanwhile or never written, so it is not reported and the pass counts as incomplete.
-            guard let stored = storedRows[copy.ocId] else {
+            guard let stored = storedRows[copy.itemIdentifier] else {
                 storeUnreadable = true
                 continue
             }
@@ -329,10 +329,10 @@ extension Enumerator {
     ///
     private func listDirectory(
         at remotePath: String,
-        ocId: String,
+        itemIdentifier: String,
         metadata: SendableItemMetadata?,
         remoteStateAsListed: String?,
-        ancestorOcIds: [String],
+        ancestorItemIdentifiers: [String],
         startsChainBelowParent: Bool,
         readLimiter: ScanReadLimiter,
         state: inout WorkingSetScanState
@@ -355,14 +355,14 @@ extension Enumerator {
         guard !spent else {
             logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: remotePath])
             state.stoppedAtDeadline = true
-            state.coverage[ocId] = state.coveredBefore[ocId] ?? 0
+            state.coverage[itemIdentifier] = state.coveredBefore[itemIdentifier] ?? 0
             return false
         }
 
         logger.debug("Listing a directory for working-set changes.", [.url: remotePath])
         state.listedCount += 1
 
-        let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
+        let isRoot = itemIdentifier == NSFileProviderItemIdentifier.rootContainer.rawValue
 
         // Another directory can take the path between the parent's listing and this one; its listing says nothing about this directory.
         func readListing() async -> RemoteReadResult {
@@ -372,7 +372,7 @@ extension Enumerator {
                 sourceMetadata: metadata,
                 remoteInterface: remoteInterface,
                 dbManager: dbManager,
-                expectedDirectoryOcId: isRoot ? nil : ocId,
+                expectedDirectoryOcId: isRoot ? nil : metadata?.ocId,
                 depth: .targetAndDirectChildren,
                 recordVisit: false,
                 storedParentChecks: 1,
@@ -401,7 +401,7 @@ extension Enumerator {
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
             logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(itemIdentifier, ancestors: ancestorItemIdentifiers)
             return false
         }
 
@@ -414,20 +414,20 @@ extension Enumerator {
                 [.error: readError, .url: remotePath]
             )
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(itemIdentifier, ancestors: ancestorItemIdentifiers)
             return false
         }
 
-        state.coverage[ocId] = state.pass
+        state.coverage[itemIdentifier] = state.pass
         let changes = readResult.changes ?? ChangeSet()
         state.predecessors.merge(changes.pendingMovePredecessors) { $0.union($1) }
         state.createdAndUpdated.append(contentsOf: changes.created + changes.updated)
         state.missing.append(contentsOf: changes.deleted)
         // A tombstone which a pass that stopped early could not revive is that pass's, not a deletion concluded earlier.
-        let alreadyDeletedOcIds = changes.alreadyDeletedOcIds.subtracting(state.unrevivedCandidates)
-        state.alreadyDeletedOcIds.formUnion(alreadyDeletedOcIds)
-        if changes.deleted.contains(where: { !alreadyDeletedOcIds.contains($0.ocId) }) {
-            state.tombstoningChains.formUnion(ancestorOcIds + [ocId])
+        let alreadyDeletedItemIdentifiers = changes.alreadyDeletedItemIdentifiers.subtracting(state.unrevivedCandidates)
+        state.alreadyDeletedItemIdentifiers.formUnion(alreadyDeletedItemIdentifiers)
+        if changes.deleted.contains(where: { !alreadyDeletedItemIdentifiers.contains($0.itemIdentifier) }) {
+            state.tombstoningChains.formUnion(ancestorItemIdentifiers + [itemIdentifier])
         }
 
         // The listing carries the server's state; the walk decides by the local state the store holds,
@@ -438,24 +438,24 @@ extension Enumerator {
         else {
             logger.error("Directory listing did not return the directory; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(itemIdentifier, ancestors: ancestorItemIdentifiers)
             return false
         }
 
         // An item any successful listing returned exists on the server, whatever a read of it at an
         // older path answers later in the pass. The descendants a moved directory took along are not
         // among them: the listing did not look below the directory.
-        state.survivingOcIds.formUnion(listedRows.map(\.ocId))
+        state.survivingItemIdentifiers.formUnion(listedRows.map(\.itemIdentifier))
 
         var subtreeReconciled = !firstReadWasStale && !changes.hasDeferredRemoteChanges
         if !subtreeReconciled {
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(itemIdentifier, ancestors: ancestorItemIdentifiers)
         }
 
         var toDescend: [SendableItemMetadata] = []
         // Least recently covered first, so listings which outlast the budget on every pass do not keep their siblings waiting; ties keep the listing order.
         let children = listedRows.dropFirst().enumerated().sorted {
-            (state.coveredBefore[$0.element.ocId] ?? 0, $0.offset) < (state.coveredBefore[$1.element.ocId] ?? 0, $1.offset)
+            (state.coveredBefore[$0.element.itemIdentifier] ?? 0, $0.offset) < (state.coveredBefore[$1.element.itemIdentifier] ?? 0, $1.offset)
         }.map(\.element)
 
         for child in children where child.directory && !isLockFileName(child.fileName) {
@@ -464,7 +464,7 @@ extension Enumerator {
             let remoteState = FilesDatabaseManager.scanRemoteState(of: child)
 
             // A directory is considered once per pass. Reached again at another path or in another state, it moved or changed meanwhile, so this directory is left unreconciled and the next pass lists it again.
-            if let reached = state.markReached(child.ocId, path: canonicalChildPath, remoteState: remoteState) {
+            if let reached = state.markReached(child.itemIdentifier, path: canonicalChildPath, remoteState: remoteState) {
                 subtreeReconciled = subtreeReconciled && reached == (canonicalChildPath, remoteState)
                 continue
             }
@@ -475,7 +475,7 @@ extension Enumerator {
                 child: child,
                 holdsMaterialisedItem: holdsPendingUpload || (dbManager.hasMaterialisedItem(below: childPath) ?? true),
                 holdsExternalStorage: dbManager.hasExternalStorage(below: childPath) ?? true,
-                reconciledState: holdsPendingUpload ? nil : state.scannedRemoteStates[child.ocId]
+                reconciledState: holdsPendingUpload ? nil : state.scannedRemoteStates[child.itemIdentifier]
             )
 
             switch decision {
@@ -493,8 +493,8 @@ extension Enumerator {
         if !toDescend.isEmpty {
             let descents = await descend(
                 into: toDescend,
-                below: ocId,
-                ancestorOcIds: ancestorOcIds,
+                below: itemIdentifier,
+                ancestorItemIdentifiers: ancestorItemIdentifiers,
                 continuingChain: startsChainBelowParent,
                 readLimiter: readLimiter,
                 state: &state
@@ -503,10 +503,10 @@ extension Enumerator {
         }
 
         // A descended child not covered in this pass leaves its parent covered no more recently than that child.
-        state.coverage[ocId] = toDescend.reduce(state.pass) { min($0, state.coverage[$1.ocId] ?? 0) }
+        state.coverage[itemIdentifier] = toDescend.reduce(state.pass) { min($0, state.coverage[$1.itemIdentifier] ?? 0) }
 
         if subtreeReconciled, let remoteStateAsListed {
-            state.reconciled[ocId] = remoteStateAsListed
+            state.reconciled[itemIdentifier] = remoteStateAsListed
         }
 
         return subtreeReconciled
@@ -531,14 +531,14 @@ extension Enumerator {
     ///
     private func descend(
         into children: [SendableItemMetadata],
-        below ocId: String,
-        ancestorOcIds: [String],
+        below itemIdentifier: String,
+        ancestorItemIdentifiers: [String],
         continuingChain: Bool,
         readLimiter: ScanReadLimiter,
         state: inout WorkingSetScanState
     ) async -> Bool {
         let seed = state.forSubtree()
-        let ancestors = ancestorOcIds + [ocId]
+        let ancestors = ancestorItemIdentifiers + [itemIdentifier]
         var started = 0
         var results: [Int: (succeeded: Bool, state: WorkingSetScanState)] = [:]
 
@@ -553,10 +553,10 @@ extension Enumerator {
                     var subtree = seed
                     let succeeded = await listDirectory(
                         at: child.remotePath(),
-                        ocId: child.ocId,
+                        itemIdentifier: child.itemIdentifier,
                         metadata: child,
                         remoteStateAsListed: FilesDatabaseManager.scanRemoteState(of: child),
-                        ancestorOcIds: ancestors,
+                        ancestorItemIdentifiers: ancestors,
                         startsChainBelowParent: continuingChain && offset == 0,
                         readLimiter: readLimiter,
                         state: &subtree
@@ -594,17 +594,17 @@ extension Enumerator {
     ///
     private func expandMissingDirectories(state: inout WorkingSetScanState) -> [SendableItemMetadata] {
         var deletions: [SendableItemMetadata] = []
-        var reportedOcIds = Set<String>()
+        var reportedItemIdentifiers = Set<String>()
         let now = Date()
 
-        for missing in state.missing where !state.survivingOcIds.contains(missing.ocId) {
-            guard reportedOcIds.insert(missing.ocId).inserted else {
+        for missing in state.missing where !state.survivingItemIdentifiers.contains(missing.itemIdentifier) {
+            guard reportedItemIdentifiers.insert(missing.itemIdentifier).inserted else {
                 continue
             }
 
             // The listing concluded about the path it read. A row which moved away from that path
             // since, or which the user has started uploading to, is not what the listing concluded about.
-            let current = dbManager.itemMetadata(ocId: missing.ocId)
+            let current = dbManager.itemMetadata(NSFileProviderItemIdentifier(missing.itemIdentifier))
             if missing.directory, state.pendingUploads.contains(where: { $0.isDescendant(of: missing.remotePath()) }) {
                 // Leave the directory available to the pending edit until its source is reconciled.
                 if let current, !current.isAtHoldingPath {
@@ -645,24 +645,24 @@ extension Enumerator {
                 continue
             }
 
-            let recreated = dbManager.liveDirectoryOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.ocId) ?? false
+            let recreated = dbManager.liveDirectoryOccupies(serverUrl: missing.serverUrl, fileName: missing.fileName, otherThan: missing.itemIdentifier) ?? false
             if recreated {
                 logger.debug("A deleted directory was recreated under its name; only the old directory is reported.", [.item: missing.ocId, .url: missing.remotePath()])
-                if dbManager.itemMetadata(ocId: missing.ocId)?.deleted != true {
-                    dbManager.deleteItemMetadata(ocId: missing.ocId)
+                if dbManager.itemMetadata(NSFileProviderItemIdentifier(missing.itemIdentifier))?.deleted != true {
+                    dbManager.deleteItemMetadata(itemIdentifier: missing.itemIdentifier)
                 }
                 deletions.append(tombstone)
                 continue
             }
 
-            guard let subtree = dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: missing.ocId, stampingSyncTime: now) else {
+            guard let subtree = dbManager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: missing.itemIdentifier, stampingSyncTime: now) else {
                 deletions.append(tombstone)
                 continue
             }
 
             for var row in subtree {
-                let isTheDirectory = row.ocId == missing.ocId
-                guard isTheDirectory || (!state.survivingOcIds.contains(row.ocId) && reportedOcIds.insert(row.ocId).inserted) else {
+                let isTheDirectory = row.itemIdentifier == missing.itemIdentifier
+                guard isTheDirectory || (!state.survivingItemIdentifiers.contains(row.itemIdentifier) && reportedItemIdentifiers.insert(row.itemIdentifier).inserted) else {
                     continue
                 }
                 row.deleted = true
@@ -707,28 +707,28 @@ extension Enumerator {
     ) -> [SendableItemMetadata] {
         // A complete read may have stored a conflict copy before the working set reports it.
         // On replay there is no move plan, but the unreported copy still has to vacate its old name.
-        let pendingCopies = updates.filter { $0.isPendingConflictCopy && predecessors[$0.ocId] == nil }
+        let pendingCopies = updates.filter { $0.isPendingConflictCopy && predecessors[$0.itemIdentifier] == nil }
         guard !predecessors.isEmpty || !pendingCopies.isEmpty else { return updates }
         let copiesByFolder = Dictionary(grouping: pendingCopies, by: \.serverUrl)
         let directoryIds = Dictionary(
-            updates.filter(\.directory).map { ($0.remotePath(), $0.ocId) },
+            updates.filter(\.directory).map { ($0.remotePath(), $0.itemIdentifier) },
             uniquingKeysWith: { first, _ in first }
         )
-        var remainingIds = Set(updates.map(\.ocId))
+        var remainingIds = Set(updates.map(\.itemIdentifier))
         var remaining = updates
         var ordered = [SendableItemMetadata]()
 
         while !remaining.isEmpty {
             let deferred = remaining.filter { item in
-                let waitsForMove = predecessors[item.ocId]?.isDisjoint(with: remainingIds) == false
+                let waitsForMove = predecessors[item.itemIdentifier]?.isDisjoint(with: remainingIds) == false
                 let waitsForParent = directoryIds[item.serverUrl].map {
-                    $0 != item.ocId && remainingIds.contains($0)
+                    $0 != item.itemIdentifier && remainingIds.contains($0)
                 } ?? false
                 let waitsForCopy = !item.isPendingConflictCopy
-                    && copiesByFolder[item.serverUrl]?.contains { remainingIds.contains($0.ocId) } == true
+                    && copiesByFolder[item.serverUrl]?.contains { remainingIds.contains($0.itemIdentifier) } == true
                 guard !waitsForMove, !waitsForParent, !waitsForCopy else { return true }
                 ordered.append(item)
-                remainingIds.remove(item.ocId)
+                remainingIds.remove(item.itemIdentifier)
                 return false
             }
             guard deferred.count < remaining.count else { return ordered + deferred }

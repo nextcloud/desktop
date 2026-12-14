@@ -17,6 +17,15 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     static let databaseTableName = "itemMetadata"
 
     var ocId: String
+
+    /// Raw value of the item's `NSFileProviderItemIdentifier` and the row's key; the `ocId` unless set to something else.
+    var itemIdentifier: String {
+        get { distinctItemIdentifier ?? ocId }
+        set { distinctItemIdentifier = newValue == ocId ? nil : newValue }
+    }
+
+    /// The item identifier while it differs from `ocId`.
+    private var distinctItemIdentifier: String?
     var account: String
     var checksums: String
     var chunkUploadId: String?
@@ -94,6 +103,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
     var unreadableColumns: [String] = []
 
     enum CodingKeys: String, CodingKey, ColumnExpression, CaseIterable {
+        case itemIdentifier
         case ocId
         case account
         case checksums
@@ -235,6 +245,7 @@ struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, P
         userId = value.userId
         normalizedServerUrl = value.serverUrl.precomposedStringWithCanonicalMapping
         normalizedFileName = value.fileName.precomposedStringWithCanonicalMapping
+        itemIdentifier = value.itemIdentifier
     }
 
     /// The row as the value type handed to the rest of the extension.

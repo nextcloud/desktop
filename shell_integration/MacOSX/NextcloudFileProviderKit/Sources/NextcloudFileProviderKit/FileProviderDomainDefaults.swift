@@ -24,6 +24,8 @@ public struct FileProviderDomainDefaults {
         case debugLoggingEnabled
         case blockSync
         case latestSeenDatabaseVersion
+        case itemIdentifierScheme
+        case lastSeenStoreIdentity
     }
 
     ///
@@ -91,6 +93,42 @@ public struct FileProviderDomainDefaults {
                 internalConfig[ConfigKey.latestSeenDatabaseVersion.rawValue] = newValue
             } else {
                 internalConfig.removeValue(forKey: ConfigKey.latestSeenDatabaseVersion.rawValue)
+            }
+        }
+    }
+
+    ///
+    /// How this domain identifies its items to the system, recorded when its metadata database is first opened and never changed afterwards.
+    ///
+    public var itemIdentifierScheme: ItemIdentifierScheme? {
+        get {
+            (internalConfig[ConfigKey.itemIdentifierScheme.rawValue] as? String).flatMap(ItemIdentifierScheme.init(rawValue:))
+        }
+
+        set {
+            if let newValue {
+                internalConfig[ConfigKey.itemIdentifierScheme.rawValue] = newValue.rawValue
+            } else {
+                internalConfig.removeValue(forKey: ConfigKey.itemIdentifierScheme.rawValue)
+            }
+        }
+    }
+
+    ///
+    /// The identity of the metadata database this domain was last served from.
+    ///
+    /// A database opened with another identity replaced the one before it, see ``FilesDatabaseManager/storeWasReplaced``.
+    ///
+    public var lastSeenStoreIdentity: String? {
+        get {
+            internalConfig[ConfigKey.lastSeenStoreIdentity.rawValue] as? String
+        }
+
+        set {
+            if let newValue {
+                internalConfig[ConfigKey.lastSeenStoreIdentity.rawValue] = newValue
+            } else {
+                internalConfig.removeValue(forKey: ConfigKey.lastSeenStoreIdentity.rawValue)
             }
         }
     }

@@ -22,6 +22,7 @@ public extension Item {
     ///   - remotePath: Server path of the file.
     ///   - localPath: Temporary destination for the downloaded contents.
     ///   - itemIdentifier: Expected File Provider item identifier, also used to register tasks.
+    ///   - ocId: Server identifier the file must still have for a guarded download.
     ///   - domain: Domain used to register tasks, if available.
     ///   - progress: Progress whose cancellation stops the transfer.
     ///   - matchingETag: Strong ETag required for a guarded download, or `nil` for a regular download.
@@ -31,6 +32,7 @@ public extension Item {
         remotePath: String,
         localPath: String,
         itemIdentifier: NSFileProviderItemIdentifier,
+        ocId: String,
         domain: NSFileProviderDomain?,
         progress: Progress,
         matchingETag: String? = nil,
@@ -55,7 +57,7 @@ public extension Item {
             }
             guard source.error == .success,
                   let file = source.file,
-                  file.ocId == itemIdentifier.rawValue,
+                  file.ocId == ocId,
                   !file.directory,
                   let sourceETag = etagForConditionalWrite(file.etag),
                   sourceETag.utf8.elementsEqual(matchingETag.utf8)
@@ -131,7 +133,7 @@ public extension Item {
 
         let directoryRemotePath = rootMetadata.remotePath()
         var remoteDirectories = [(metadata: rootMetadata, operation: operation, packageContents: requestedFolderIsPackage)]
-        var downloadedFileOcIds: [String] = []
+        var downloadedFileItemIdentifiers: [String] = []
         while !remoteDirectories.isEmpty {
             let directory = remoteDirectories.removeFirst()
             let remoteDirectoryPath = directory.metadata.remotePath()
@@ -146,7 +148,7 @@ public extension Item {
                     dbManager: dbManager,
                     domain: domain,
                     enumeratedItemIdentifier: itemIdentifier,
-                    expectedDirectoryOcId: directory.operation.ocId,
+                    expectedDirectoryOcId: directory.metadata.ocId,
                     fetchingDirectoryContents: true,
                     taskHandler: { operation.cancellation.register(task: $0) },
                     isCancelled: { progress.isCancelled || Task.isCancelled },
@@ -177,7 +179,7 @@ public extension Item {
 
             try dbManager.validateDownload(directory.operation)
             let directoryMetadata = metadatas.removeFirst()
-            downloadedMetadatas[directoryMetadata.ocId] = directoryMetadata
+            downloadedMetadatas[directoryMetadata.itemIdentifier] = directoryMetadata
             if directory.packageContents {
                 try dbManager.ensurePackageDownloadMembersExist(metadatas, for: directory.operation)
             } else {
@@ -191,7 +193,7 @@ public extension Item {
                 let relativePath =
                     remotePath.replacingOccurrences(of: directoryRemotePath, with: "")
                 let childLocalPath = directoryLocalPath + relativePath
-                let childOperation = operation.childOperation(for: metadata.ocId)
+                let childOperation = operation.childOperation(for: metadata.itemIdentifier)
 
                 guard let stagedMetadata = dbManager.beginDownload(
                     childOperation,
@@ -201,7 +203,7 @@ public extension Item {
                     throw NSFileProviderError(.cannotSynchronize)
                 }
                 childOperations.append(childOperation)
-                downloadedMetadatas[metadata.ocId] = metadata
+                downloadedMetadatas[metadata.itemIdentifier] = metadata
                 if metadata.directory {
                     // Ordinary subfolders inside a package still contain package members.
                     let childPackageContents = directory.packageContents || Self.isBundleOrPackage(
@@ -219,12 +221,13 @@ public extension Item {
                         attributes: nil
                     )
                 } else {
-                    let identifier = NSFileProviderItemIdentifier(metadata.ocId)
+                    let identifier = NSFileProviderItemIdentifier(metadata.itemIdentifier)
 
                     let error = await downloadFileContents(
                         remotePath: remotePath,
                         localPath: childLocalPath,
                         itemIdentifier: identifier,
+                        ocId: metadata.ocId,
                         domain: domain,
                         progress: progress,
                         matchingETag: stagedMetadata.retainsLocalUpload ? etagForConditionalWrite(stagedMetadata.etag) : nil,
@@ -248,16 +251,16 @@ public extension Item {
                        stagedMetadata.contentType == UTType.aliasFile.identifier,
                        Self.hasAliasSignature(at: URL(fileURLWithPath: childLocalPath))
                     {
-                        downloadedMetadatas[metadata.ocId]?.contentType = UTType.aliasFile.identifier
+                        downloadedMetadatas[metadata.itemIdentifier]?.contentType = UTType.aliasFile.identifier
                     }
-                    downloadedFileOcIds.append(metadata.ocId)
+                    downloadedFileItemIdentifiers.append(metadata.itemIdentifier)
                 }
 
                 progress.completedUnitCount += 1
             }
         }
 
-        return downloadedFileOcIds
+        return downloadedFileItemIdentifiers
     }
 
     /// Fetch contents for File Provider. A guarded fetch may return the server version while preserving a pending upload in the metadata database.
@@ -286,7 +289,7 @@ public extension Item {
         guard !progress.isCancelled, !Task.isCancelled else {
             return (nil, nil, CocoaError(.userCancelled))
         }
-        let ocId = itemIdentifier.rawValue
+        let rawItemIdentifier = itemIdentifier.rawValue
         guard metadata.classFile != "lock", !isLockFileName(filename) else {
             logger.info("System requested fetch of lock file, will just provide local contents URL if possible.", [.name: filename])
 
@@ -300,11 +303,11 @@ public extension Item {
 
         // Give each fetch its own destination so cleanup cannot remove another fetch's contents.
         let localPath = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let operation = DownloadOperation(ocId: ocId, cancellation: cancellation, log: logger.log)
+        let operation = DownloadOperation(itemIdentifier: rawItemIdentifier, cancellation: cancellation, log: logger.log)
         guard var updatedMetadata = dbManager.beginDownload(operation) else {
             logger.error("Could not acquire updated metadata, unable to update item status to downloading.", [.item: itemIdentifier])
 
-            if let current = dbManager.itemMetadata(ocId: ocId), !current.deleted {
+            if let current = dbManager.itemMetadata(itemIdentifier), !current.deleted {
                 return (nil, nil, NSFileProviderError(.cannotSynchronize))
             }
             return (
@@ -321,7 +324,7 @@ public extension Item {
 
         var childOperations: [DownloadOperation] = []
         var downloadedMetadatas: [String: SendableItemMetadata] = [:]
-        var downloadedFileOcIds: [String] = []
+        var downloadedFileItemIdentifiers: [String] = []
         var contentsReturned = false
         var fetchErrorDescription: String?
         var fetchWasCancelled = false
@@ -342,13 +345,13 @@ public extension Item {
                 } catch CocoaError.fileNoSuchFile {
                     // Failure may precede creation of the temporary contents.
                 } catch {
-                    logger.error("Could not remove unreturned download contents.", [.item: ocId, .url: localPath, .error: error])
+                    logger.error("Could not remove unreturned download contents.", [.item: rawItemIdentifier, .url: localPath, .error: error])
                 }
             }
         }
 
         if isDirectory {
-            logger.debug("is a directory, creating directory locally and fetching its contents.", [.item: ocId, .name: updatedMetadata.fileName])
+            logger.debug("is a directory, creating directory locally and fetching its contents.", [.item: rawItemIdentifier, .name: updatedMetadata.fileName])
 
             do {
                 try FileManager.default.createDirectory(
@@ -368,7 +371,7 @@ public extension Item {
                     contentType: currentContentType,
                     filename: Self.filename(for: updatedMetadata)
                 )
-                downloadedFileOcIds = try await fetchDirectoryContents(
+                downloadedFileItemIdentifiers = try await fetchDirectoryContents(
                     itemIdentifier: itemIdentifier,
                     directoryLocalPath: localPath.path,
                     rootMetadata: updatedMetadata,
@@ -380,7 +383,7 @@ public extension Item {
                     downloadedMetadatas: &downloadedMetadatas
                 )
             } catch {
-                logger.error("Could not fetch directory contents.", [.item: ocId, .error: error])
+                logger.error("Could not fetch directory contents.", [.item: rawItemIdentifier, .error: error])
 
                 fetchWasCancelled = error is CancellationError || (error as? CocoaError)?.code == .userCancelled
                 fetchErrorDescription = error.localizedDescription
@@ -393,6 +396,7 @@ public extension Item {
                 remotePath: serverUrlFileName,
                 localPath: localPath.path,
                 itemIdentifier: itemIdentifier,
+                ocId: updatedMetadata.ocId,
                 domain: domain,
                 progress: progress,
                 matchingETag: matchingETag,
@@ -400,7 +404,7 @@ public extension Item {
             )
 
             if error != .success {
-                logger.error("Could not acquire contents of item.", [.item: ocId, .name: updatedMetadata.fileName, .error: error])
+                logger.error("Could not acquire contents of item.", [.item: rawItemIdentifier, .name: updatedMetadata.fileName, .error: error])
 
                 fetchWasCancelled = error.errorCode == NSURLErrorCancelled
                 fetchErrorDescription = error.errorDescription
@@ -413,7 +417,7 @@ public extension Item {
         guard !progress.isCancelled, !Task.isCancelled else {
             return (nil, nil, operation.error(for: CocoaError(.userCancelled)))
         }
-        logger.debug("Acquired contents of item.", [.item: ocId, .name: updatedMetadata.fileName])
+        logger.debug("Acquired contents of item.", [.item: rawItemIdentifier, .name: updatedMetadata.fileName])
 
         var detectedContentType: String?
         if !isDirectory,
@@ -479,10 +483,10 @@ public extension Item {
 
         // Refresh ancestor actions after the successful download state has been saved (#10085).
         if let domain, let manager = NSFileProviderManager(for: domain) {
-            let fileOcIds = isDirectory ? Set(downloadedFileOcIds) : [ocId]
-            if !fileOcIds.isEmpty {
+            let fileItemIdentifiers = isDirectory ? Set(downloadedFileItemIdentifiers) : [rawItemIdentifier]
+            if !fileItemIdentifiers.isEmpty {
                 refreshRemoveDownloadVisibility(
-                    forAncestorsOfFileOcIds: fileOcIds,
+                    forAncestorsOfFileItemIdentifiers: fileItemIdentifiers,
                     domain: domain.identifier,
                     manager: manager,
                     dbManager: dbManager,

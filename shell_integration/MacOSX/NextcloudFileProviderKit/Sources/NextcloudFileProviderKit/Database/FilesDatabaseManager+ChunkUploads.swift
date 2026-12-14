@@ -95,10 +95,10 @@ extension FilesDatabaseManager {
 
     /// Bind an item to an upload, or unbind it with `nil`. Returns `false` when the item is unknown or the write failed.
     @discardableResult
-    func setChunkUploadIdentifier(_ uploadId: String?, ocId: String) -> Bool {
-        write("Could not associate chunk upload with item metadata.", [.item: ocId]) { db in
+    func setChunkUploadIdentifier(_ uploadId: String?, itemIdentifier: String) -> Bool {
+        write("Could not associate chunk upload with item metadata.", [.item: itemIdentifier]) { db in
             try ItemMetadataRecord
-                .filter(key: ocId)
+                .filter(key: itemIdentifier)
                 .updateAll(db, ItemMetadataRecord.Columns.chunkUploadId.set(to: uploadId)) > 0
         } ?? false
     }

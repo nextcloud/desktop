@@ -177,7 +177,7 @@ struct FinderListingSafetyTests {
         let (_, _, error) = await remote.move(remotePathSource: oldPath, remotePathDestination: newPath, account: account)
         #expect(error == .success)
         _ = try await manager.reconcileCompletedMove(
-            ocId: folder.identifier,
+            itemIdentifier: folder.identifier,
             sourcePath: oldPath,
             newServerUrl: account.davFilesUrl,
             newFileName: newName,
@@ -273,10 +273,10 @@ struct FinderListingSafetyTests {
         let enumerator = try makeEnumerator(for: .init(folder.identifier))
         if deletedDuringRead {
             remote.enumerateHandler = { [manager, identifier = folder.identifier] in
-                _ = manager.deleteDirectoryAndSubdirectoriesMetadata(ocId: identifier, stampingSyncTime: Date())
+                _ = manager.deleteDirectoryAndSubdirectoriesMetadata(itemIdentifier: identifier, stampingSyncTime: Date())
             }
         } else {
-            #expect(manager.deleteItemMetadata(ocId: folder.identifier))
+            #expect(manager.deleteItemMetadata(itemIdentifier: folder.identifier))
         }
 
         let observer = MockEnumerationObserver(enumerator: enumerator)
@@ -311,7 +311,7 @@ struct FinderListingSafetyTests {
         let (_, _, moveError) = await remote.move(remotePathSource: oldPath, remotePathDestination: newPath, account: account)
         #expect(moveError == .success)
         _ = try await manager.reconcileCompletedMove(
-            ocId: folder.identifier,
+            itemIdentifier: folder.identifier,
             sourcePath: oldPath,
             newServerUrl: account.davFilesUrl,
             newFileName: newName,
@@ -501,7 +501,7 @@ struct FinderListingSafetyTests {
         let (_, _, moveError) = await remote.move(remotePathSource: oldPath, remotePathDestination: newPath, account: account)
         #expect(moveError == .success)
         _ = try await manager.reconcileCompletedMove(
-            ocId: folder.identifier,
+            itemIdentifier: folder.identifier,
             sourcePath: oldPath,
             newServerUrl: account.davFilesUrl,
             newFileName: newName,

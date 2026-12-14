@@ -37,7 +37,7 @@ final class LockTokenInvalidationTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(metadata)
 
         Self.dbManager.renameItemMetadata(
-            ocId: "lock-1",
+            itemIdentifier: "lock-1",
             newServerUrl: "https://cloud.example.com/files/new",
             newFileName: "doc.txt"
         )
@@ -64,7 +64,7 @@ final class LockTokenInvalidationTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(child)
 
         _ = Self.dbManager.renameDirectoryAndPropagateToChildren(
-            ocId: "lock-dir",
+            itemIdentifier: "lock-dir",
             newServerUrl: "https://cloud.example.com/files",
             newFileName: "renamed-folder"
         )

@@ -36,9 +36,9 @@ struct AncestorRefreshCoalescerTests {
 
     private let log = FileProviderLogMock()
 
-    /// Every file ocId is named `<container>/<file>`, so this stands in for the database walk.
-    private static func containers(of ocIds: Set<String>) -> Set<NSFileProviderItemIdentifier> {
-        Set(ocIds.map { NSFileProviderItemIdentifier(String($0.split(separator: "/")[0])) })
+    /// Every file identifier is named `<container>/<file>`, so this stands in for the database walk.
+    private static func containers(of itemIdentifiers: Set<String>) -> Set<NSFileProviderItemIdentifier> {
+        Set(itemIdentifiers.map { NSFileProviderItemIdentifier(String($0.split(separator: "/")[0])) })
     }
 
     /// Poll until `condition` holds, failing the test if it has not held by `timeout`, which is only a backstop against a hang.
@@ -76,7 +76,7 @@ struct AncestorRefreshCoalescerTests {
         let ocIds = Set((0 ..< 50).map { "containerA/file\($0)" }).union((0 ..< 50).map { "containerB/file\($0)" })
 
         for ocId in ocIds {
-            coalescer.enqueue(ocIds: [ocId], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+            coalescer.enqueue(itemIdentifiers: [ocId], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         }
 
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
@@ -85,7 +85,7 @@ struct AncestorRefreshCoalescerTests {
         await window.release()
         try await waitUntil({ await recorder.count >= 2 }, "The drain never nudged both containers.")
 
-        coalescer.enqueue(ocIds: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         try await waitUntil({ await window.entries == 2 }, "The sentinel never reached a window.")
         await window.release()
         try await waitUntil({ await recorder.count >= 3 }, "The sentinel was never nudged.")
@@ -101,16 +101,16 @@ struct AncestorRefreshCoalescerTests {
         let window = Gate()
         let coalescer = AncestorRefreshCoalescer(waitForWindow: { await window.wait() })
 
-        coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
 
-        coalescer.enqueue(ocIds: ["containerA/file2"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file2"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         #expect(await recorder.count == 0, "A container was nudged before its window closed.")
 
         await window.release()
         try await waitUntil({ await recorder.count >= 1 }, "The batch was never nudged.")
 
-        coalescer.enqueue(ocIds: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         try await waitUntil({ await window.entries == 2 }, "The sentinel never reached a window.")
         await window.release()
         try await waitUntil({ await recorder.count >= 2 }, "The sentinel was never nudged.")
@@ -123,12 +123,12 @@ struct AncestorRefreshCoalescerTests {
         let window = Gate()
         let coalescer = AncestorRefreshCoalescer(waitForWindow: { await window.wait() })
 
-        coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
         await window.release()
         try await waitUntil({ await recorder.count >= 1 }, "The first batch was never nudged.")
 
-        coalescer.enqueue(ocIds: ["containerA/file2"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file2"], ancestors: Self.containers, nudge: recordingNudge(recorder), log: log)
         try await waitUntil({ await window.entries == 2 }, "A later enqueue never reached a window.")
         await window.release()
         try await waitUntil({ await recorder.count >= 2 }, "A later enqueue was dropped.")
@@ -146,12 +146,12 @@ struct AncestorRefreshCoalescerTests {
             await nudgeInFlight.wait()
         }
 
-        coalescer.enqueue(ocIds: ["containerA/file1", "containerC/file1"], ancestors: Self.containers, nudge: parkedNudge, log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1", "containerC/file1"], ancestors: Self.containers, nudge: parkedNudge, log: log)
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
         await window.release()
         try await waitUntil({ await nudgeInFlight.entries == 1 }, "The first nudge never started.")
 
-        coalescer.enqueue(ocIds: ["containerB/file1"], ancestors: Self.containers, nudge: parkedNudge, log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerB/file1"], ancestors: Self.containers, nudge: parkedNudge, log: log)
         await nudgeInFlight.release()
         try await waitUntil({ await nudgeInFlight.entries == 2 }, "The rest of the first batch was never nudged.")
         #expect(await window.entries == 1, "An enqueue during the nudges started a second drain.")
@@ -177,12 +177,12 @@ struct AncestorRefreshCoalescerTests {
             throw NudgeFailure()
         }
 
-        coalescer.enqueue(ocIds: ["containerA/file1", "containerB/file1"], ancestors: Self.containers, nudge: failingNudge, log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1", "containerB/file1"], ancestors: Self.containers, nudge: failingNudge, log: log)
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
         await window.release()
         try await waitUntil({ await recorder.count >= 2 }, "A failed nudge stopped the rest of the batch.")
 
-        coalescer.enqueue(ocIds: ["containerA/file2"], ancestors: Self.containers, nudge: failingNudge, log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file2"], ancestors: Self.containers, nudge: failingNudge, log: log)
         try await waitUntil({ await window.entries == 2 }, "A failed nudge left the coalescer unable to drain again.")
         await window.release()
         try await waitUntil({ await recorder.count >= 3 }, "The container whose nudge failed was not nudged by a later enqueue.")
@@ -198,12 +198,12 @@ struct AncestorRefreshCoalescerTests {
         let window = Gate()
         let coalescer = AncestorRefreshCoalescer(waitForWindow: { await window.wait() })
 
-        coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(cancelled), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(cancelled), log: log)
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
         coalescer.cancel()
         await window.release()
 
-        coalescer.enqueue(ocIds: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
         try await waitUntil({ await window.entries == 2 }, "An enqueue after cancel() never started a drain.")
         await window.release()
         try await waitUntil({ await current.count >= 2 }, "The next drain did not nudge the pending batch along with its own.")
@@ -224,7 +224,7 @@ struct AncestorRefreshCoalescerTests {
             await cancelled.end()
         }
 
-        coalescer.enqueue(ocIds: ["containerA/file1", "containerB/file1"], ancestors: Self.containers, nudge: parkedNudge, log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1", "containerB/file1"], ancestors: Self.containers, nudge: parkedNudge, log: log)
         try await waitUntil({ await window.entries == 1 }, "The drain never waited for its window.")
         await window.release()
         try await waitUntil({ await nudgeInFlight.entries == 1 }, "The first nudge never started.")
@@ -232,7 +232,7 @@ struct AncestorRefreshCoalescerTests {
         coalescer.cancel()
         await nudgeInFlight.release()
         try await waitUntil({ await cancelled.finished == 1 }, "The nudge in flight never finished.")
-        coalescer.enqueue(ocIds: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerC/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
 
         try await waitUntil({ await window.entries == 2 }, "An enqueue after cancel() never started a drain.")
         // The cancelled drain hands its batch back just after its last nudge, which can land after the new drain's claim or after it has ended, so every poll starts a drain if none runs and opens its window until all three arrive.
@@ -242,7 +242,7 @@ struct AncestorRefreshCoalescerTests {
             if await current.count >= 3 {
                 return true
             }
-            coalescer.enqueue(ocIds: [], ancestors: Self.containers, nudge: currentNudge, log: log)
+            coalescer.enqueue(itemIdentifiers: [], ancestors: Self.containers, nudge: currentNudge, log: log)
             await window.release()
             return false
         }, "The drain started after cancel() did not take over the cancelled drain's batch.")
@@ -259,9 +259,9 @@ struct AncestorRefreshCoalescerTests {
         let coalescer = AncestorRefreshCoalescer.shared(for: domain.identifier)
         let ext = FileProviderExtension(domain: domain)
 
-        coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(cancelled), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(cancelled), log: log)
         ext.invalidate()
-        coalescer.enqueue(ocIds: ["containerB/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
+        coalescer.enqueue(itemIdentifiers: ["containerB/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
         try await waitUntil({ await current.count >= 2 }, "The drain started after invalidate() did not nudge the pending batch.")
 
         #expect(await cancelled.nudged.isEmpty, "The invalidated instance's drain kept nudging.")

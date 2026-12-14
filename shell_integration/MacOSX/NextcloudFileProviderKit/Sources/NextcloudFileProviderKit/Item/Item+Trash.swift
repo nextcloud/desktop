@@ -22,10 +22,8 @@ extension Item {
             return (modifiedItem, deleteError)
         }
 
-        let ocId = modifiedItem.itemIdentifier.rawValue
-
-        guard let dirtyMetadata = dbManager.itemMetadata(ocId: ocId) else {
-            logger.error("Could not correctly process trashing results, dirty metadata not found.", [.item: ocId, .name: modifiedItem.filename])
+        guard let dirtyMetadata = dbManager.itemMetadata(modifiedItem.itemIdentifier) else {
+            logger.error("Could not correctly process trashing results, dirty metadata not found.", [.item: modifiedItem.itemIdentifier, .name: modifiedItem.filename])
             return (modifiedItem, NSFileProviderError(.cannotSynchronize))
         }
 
@@ -79,7 +77,8 @@ extension Item {
         }
 
         var postDeleteMetadata = targetItemNKTrash.toItemMetadata(account: account)
-        postDeleteMetadata.ocId = modifiedItem.itemIdentifier.rawValue
+        postDeleteMetadata.ocId = modifiedItem.metadata.ocId
+        postDeleteMetadata.itemIdentifier = modifiedItem.metadata.itemIdentifier
         dbManager.addItemMetadata(postDeleteMetadata)
 
         let postDeleteItem = await Item(
@@ -133,6 +132,7 @@ extension Item {
             }
 
             metadata.ocId = original.ocId // Give original id back
+            metadata.itemIdentifier = original.itemIdentifier
             dbManager.addItemMetadata(metadata)
             logger.info("The previous addition was a post-trash child item metadata.")
         }
@@ -152,7 +152,8 @@ extension Item {
         let logger = FileProviderLogger(category: "Item", log: log)
 
         func finaliseRestore(target: NKFile) async -> (Item, Error?) {
-            let restoredItemMetadata = target.toItemMetadata()
+            var restoredItemMetadata = target.toItemMetadata()
+            restoredItemMetadata.itemIdentifier = modifiedItem.itemIdentifier.rawValue
 
             guard let parentItemIdentifier = await dbManager.parentItemIdentifierWithRemoteFallback(
                 fromMetadata: restoredItemMetadata,
@@ -165,7 +166,7 @@ extension Item {
 
             if restoredItemMetadata.directory {
                 _ = dbManager.renameDirectoryAndPropagateToChildren(
-                    ocId: restoredItemMetadata.ocId,
+                    itemIdentifier: restoredItemMetadata.itemIdentifier,
                     newServerUrl: restoredItemMetadata.serverUrl,
                     newFileName: restoredItemMetadata.fileName
                 )
@@ -228,7 +229,7 @@ extension Item {
             return (modifiedItem, NSFileProviderError(.unsyncedEdits))
         }
 
-        guard target.ocId == modifiedItem.itemIdentifier.rawValue else {
+        guard target.ocId == modifiedItem.metadata.ocId else {
             logger.info("Restored item at location does not match name (it is likely that when restoring from the trash, there was another identical item).", [.name: modifiedItem.filename, .url: originalLocation])
 
             guard let finalSlashIndex = originalLocation.lastIndex(of: "/") else {
@@ -262,7 +263,7 @@ extension Item {
             }
 
             guard let actualTarget = files.first(
-                where: { $0.ocId == modifiedItem.itemIdentifier.rawValue }
+                where: { $0.ocId == modifiedItem.metadata.ocId }
             ) else {
                 logger.error(
                     """

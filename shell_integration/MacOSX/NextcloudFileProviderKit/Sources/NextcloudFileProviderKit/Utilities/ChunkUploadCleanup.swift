@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import FileProvider
 import Foundation
 
 /// Associates an in-progress chunk upload with existing item metadata.
@@ -10,7 +11,7 @@ func setChunkUploadIdentifier(
     dbManager: FilesDatabaseManager,
     logger _: FileProviderLogger
 ) {
-    dbManager.setChunkUploadIdentifier(uploadIdentifier, ocId: itemIdentifier)
+    dbManager.setChunkUploadIdentifier(uploadIdentifier, itemIdentifier: itemIdentifier)
 }
 
 /// Removes tracked chunk uploads owned by the supplied items, optionally retaining one upload.
@@ -30,7 +31,7 @@ func discardChunkUploads(
     }
 
     for itemIdentifier in itemIdentifiers {
-        if let uploadIdentifier = dbManager.itemMetadata(ocId: itemIdentifier)?.chunkUploadId {
+        if let uploadIdentifier = dbManager.itemMetadata(NSFileProviderItemIdentifier(itemIdentifier))?.chunkUploadId {
             uploadIdentifiers.insert(uploadIdentifier)
         }
 

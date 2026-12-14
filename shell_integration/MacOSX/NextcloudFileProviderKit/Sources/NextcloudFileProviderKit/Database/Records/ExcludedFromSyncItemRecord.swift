@@ -7,5 +7,5 @@ import GRDB
 struct ExcludedFromSyncItemRecord: Codable, Sendable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "excludedFromSyncItem"
 
-    var ocId: String
+    var itemIdentifier: String
 }
