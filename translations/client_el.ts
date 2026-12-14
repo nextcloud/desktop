@@ -4877,6 +4877,21 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>Το όνομα αρχείου είναι στη μαύρη λίστα στον διακομιστή.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="500"/>
+        <source>The filename is not allowed on the server.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="2167"/>
+        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
+        <translation>Αγνοήθηκε λόγω της μαύρης λίστας &quot;επιλέξτε τι να συγχρονίσετε&quot;.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="2173"/>
+        <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="496"/>
         <source>Reason: the entire filename is forbidden.</source>
         <translation>Αιτία: ολόκληρο το όνομα αρχείου απαγορεύεται.</translation>
@@ -4953,11 +4968,6 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/discovery.cpp" line="2101"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
         <translation>Δεν είναι δυνατή η τροποποίηση του κρυπτογραφημένου στοιχείου επειδή το επιλεγμένο πιστοποιητικό δεν είναι έγκυρο.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2167"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Αγνοήθηκε λόγω της μαύρης λίστας &quot;επιλέξτε τι να συγχρονίσετε&quot;.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2201"/>
@@ -6114,6 +6124,11 @@ Server replied with error: %2</source>
         <location filename="../src/libsync/syncengine.cpp" line="594"/>
         <source>Unable to open or create the local sync database. Make sure you have write access in the sync folder.</source>
         <translation>Αδυναμία ανοίγματος ή δημιουργίας της τοπικής βάσης δεδομένων συγχρονισμού. Βεβαιωθείτε ότι έχετε δικαιώματα εγγραφής στον φάκελο συγχρονισμού.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/syncengine.cpp" line="619"/>
+        <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1493"/>

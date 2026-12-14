@@ -4883,6 +4883,21 @@ Un fichier journal ou un répertoire spécifié sur la ligne de commande prend l
         <translation>Le nom du fichier est sur la liste noire du serveur.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="500"/>
+        <source>The filename is not allowed on the server.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="2167"/>
+        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
+        <translation>Exclus en raison de la liste noire &quot;Sélectionner le contenu à synchroniser&quot;.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="2173"/>
+        <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="496"/>
         <source>Reason: the entire filename is forbidden.</source>
         <translation>Motif : le nom de fichier entier est interdit.</translation>
@@ -4959,11 +4974,6 @@ Un fichier journal ou un répertoire spécifié sur la ligne de commande prend l
         <location filename="../src/libsync/discovery.cpp" line="2101"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
         <translation>Impossible de modifier l&apos;élément chiffré car le certificat sélectionné n&apos;est pas valide.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2167"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Exclus en raison de la liste noire &quot;Sélectionner le contenu à synchroniser&quot;.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2201"/>
@@ -6120,6 +6130,11 @@ Le serveur a répondu avec l&apos;erreur : %2</translation>
         <location filename="../src/libsync/syncengine.cpp" line="594"/>
         <source>Unable to open or create the local sync database. Make sure you have write access in the sync folder.</source>
         <translation>Impossible d’ouvrir ou de créer la base de données locale de synchronisation. Assurez-vous de disposer des droits d’écriture dans le dossier de synchronisation.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/syncengine.cpp" line="619"/>
+        <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1493"/>
