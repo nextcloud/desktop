@@ -113,8 +113,8 @@ extension Item {
             }
         )
 
-        guard error == .success else {
-            logger.error("Received error or files from post-trashing child items remote scan.", [.error: error])
+        guard childError == .success else {
+            logger.error("Received error or files from post-trashing child items remote scan.", [.error: childError])
             return (postDeleteItem, childError.fileProviderError)
         }
 
