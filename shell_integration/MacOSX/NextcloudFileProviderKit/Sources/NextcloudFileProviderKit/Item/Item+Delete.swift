@@ -194,7 +194,7 @@ public extension Item {
                 case .alreadyGone:
                     return finishMissingDeletion()
                 case let .unresolved(error):
-                    if error.isNotFoundError || error == .invalidData {
+                    if error.isNotFoundError || error == .invalidData || error == .xmlError {
                         return CocoaError(.fileReadUnknown, userInfo: [NSUnderlyingErrorKey: error])
                     }
                     return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
@@ -383,11 +383,11 @@ public extension Item {
     private func resolveTrashbinItemRemotePath(
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> TrashbinItemRemotePathResolution {
-        let (_, items, _, error) = await remoteInterface.listingTrashAsync(
+        let (listedAccount, items, _, error) = await remoteInterface.listingTrashAsync(
             filename: nil,
             showHiddenFiles: true,
             account: account.ncKitAccount,
-            options: .init(),
+            options: .init(customHeader: ["Cache-Control": "no-cache"]),
             taskHandler: taskHandler
         )
 
@@ -395,7 +395,15 @@ public extension Item {
             return .unresolved(error)
         }
 
-        guard let items else { return .unresolved(.invalidData) }
+        let trashRoots = account.davResponseForms(of: account.trashUrl + "/")
+        guard listedAccount.utf8.elementsEqual(account.ncKitAccount.utf8),
+              let items,
+              items.allSatisfy({ item in
+                  let hasID = !item.ocId.isEmpty || !item.fileId.isEmpty
+                  return hasID && trashRoots.contains { $0.utf8.elementsEqual(item.filePath.utf8) }
+              })
+        else { return .unresolved(.invalidData) }
+
         let matchesByOcId = items.filter { $0.ocId == metadata.ocId }
         let matches = if matchesByOcId.isEmpty, !metadata.fileId.isEmpty {
             items.filter { $0.fileId == metadata.fileId }
@@ -406,6 +414,7 @@ public extension Item {
         guard let match = matches.first else { return .alreadyGone }
         guard matches.count == 1,
               match.directory == metadata.directory,
+              items.filter({ $0.fileName == match.fileName }).count == 1,
               !match.fileName.isEmpty,
               !match.fileName.contains("/"),
               match.fileName != ".",
