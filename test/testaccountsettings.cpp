@@ -22,6 +22,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
 
@@ -465,6 +466,19 @@ private Q_SLOTS:
         QVERIFY(buttons && buttons->standardButtons().testFlag(QDialogButtonBox::RestoreDefaults));
         QVERIFY(descriptionLabel);
         QCOMPARE(descriptionLabel->text(), QStringLiteral("Global exclusion list for all accounts and synchronized folders"));
+    }
+
+    void test_globalIgnoreList_explainsReadOnlyPatterns()
+    {
+        IgnoreListEditor editor;
+        const auto table = editor.findChild<QTableWidget *>();
+        QVERIFY(table && table->columnCount() == 2);
+        const auto tooltip = u"This pattern is required by %1 and cannot be changed."_s.arg(Theme::instance()->appNameGUI());
+        for (auto column = 0; column < table->columnCount(); ++column) {
+            const auto item = table->item(0, column);
+            QVERIFY(item && !item->flags().testFlag(Qt::ItemIsEnabled));
+            QCOMPARE(item->toolTip(), tooltip);
+        }
     }
 
     void test_specificIgnoreList_hasScopeDescription()
