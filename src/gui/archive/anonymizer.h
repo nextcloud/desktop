@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QString>
 
+#include <array>
 #include <bitset>
 #include <utility>
 #include <vector>
@@ -73,6 +74,7 @@ private:
         Ip,
         Directory,
         File,
+        Email,
     };
 
     // Ordered from the loosest to the strictest rule, so std::min keeps the looser one.
@@ -96,10 +98,12 @@ private:
     [[nodiscard]] static EdgeRule edgeRuleForSeed(const QString &value);
     [[nodiscard]] QString tokenFor(const QString &real, Category category);
     [[nodiscard]] QString anonymizeIps(const QString &text);
+    [[nodiscard]] QString anonymizeEmailsAndHosts(const QString &text);
     [[nodiscard]] std::vector<IpMatch> findIpMatches(const QString &text, bool ipv6) const;
     [[nodiscard]] std::vector<IpMatch> findIpSpans(const QString &text) const;
     void addLiteral(const QString &real, const QString &token, EdgeRule edgeRule = EdgeRule::Anywhere);
-    void addLiteralWithEncodedForm(const QString &real, const QString &token, EdgeRule edgeRule, const QByteArray &keptCharacters = {});
+    /** Also seeds the spellings logs use for the value: percent encoded, escaped, QDebug byte array form and, with foldCase, other casings. */
+    void addLiteralWithEncodedForm(const QString &real, const QString &token, EdgeRule edgeRule, const QByteArray &keptCharacters = {}, bool foldCase = false);
     [[nodiscard]] int childIndex(int nodeIndex, QChar character) const;
     [[nodiscard]] qsizetype longestMatchAt(const QString &text, qsizetype start, QString &token) const;
     [[nodiscard]] static bool hasValidEdges(const QString &text, qsizetype start, qsizetype end, EdgeRule edgeRule);
@@ -109,12 +113,7 @@ private:
     std::vector<NameNode> _nodes = std::vector<NameNode>(1); // node 0 is the start of every name
     std::bitset<65536> _firstCharacters; // first characters of all literals, lets the scan skip most positions
     QSet<QString> _protectedValues; // values the IP pass must leave untouched (e.g. versions)
-    int _userCounter = 0;
-    int _serverCounter = 0;
-    int _appCounter = 0;
-    int _ipCounter = 0;
-    int _dirCounter = 0;
-    int _fileCounter = 0;
+    std::array<int, static_cast<std::size_t>(Category::Email) + 1> _counters{}; // last number handed out per category
 };
 
 } // namespace OCC
