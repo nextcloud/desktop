@@ -94,11 +94,12 @@ struct AwaitAccountTests {
     }
 
     ///
-    /// An account already in place is returned without waiting at all.
+    /// An account already in place with its database is returned without waiting at all.
     ///
     @Test func returnsImmediatelyWhenAccountIsAlreadySetUp() async throws {
         let ext = makeExtension()
         ext.ncAccount = Self.account
+        ext.dbManager = await Self.makeDatabase()
 
         let account = try await ext.awaitAccount(timeoutNanoseconds: 0)
 
@@ -139,6 +140,7 @@ struct AwaitAccountTests {
 
         try await Task.sleep(for: .milliseconds(200))
         ext.ncAccount = Self.account
+        ext.dbManager = await Self.makeDatabase()
         ext.signalAccountReady()
 
         let account = try await awaited
@@ -174,6 +176,7 @@ struct AwaitAccountTests {
 
         try await Task.sleep(for: .milliseconds(200))
         ext.ncAccount = Self.account
+        ext.dbManager = await Self.makeDatabase()
         ext.signalAccountReady()
 
         let results = try await [first, second, third]

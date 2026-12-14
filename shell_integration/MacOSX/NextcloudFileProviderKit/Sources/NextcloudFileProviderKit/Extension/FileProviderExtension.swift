@@ -84,7 +84,7 @@ import OSLog
     ///
     private(set) var setupGeneration = 0
 
-    // Waiters parked in `awaitAccount(…)` until `ncAccount` is published.
+    // Waiters parked in `awaitAccount(…)` until `ncAccount` and `dbManager` are published.
     let accountReadyLock = NSLock()
     private(set) var accountReadyWaiters = [UUID: CheckedContinuation<Void, Never>]()
 
@@ -1076,7 +1076,7 @@ import OSLog
     }
 
     ///
-    /// The domain account, waiting up to `timeoutNanoseconds` for setup to publish it.
+    /// The domain account, waiting up to `timeoutNanoseconds` for setup to publish it and its database.
     ///
     /// - Throws: `NSFileProviderError(.notAuthenticated)` when no account arrives within
     ///   `timeoutNanoseconds`, or `CancellationError` when the waiting task is cancelled.
@@ -1086,7 +1086,7 @@ import OSLog
         onWaiting: @Sendable () -> Void = {}
     ) async throws -> Account {
         try Task.checkCancellation()
-        if let ncAccount {
+        if let ncAccount, dbManager != nil {
             return ncAccount
         }
 
@@ -1100,8 +1100,8 @@ import OSLog
                 accountReadyWaiters[token] = continuation
                 accountReadyLock.unlock()
 
-                // The account may have been published between the check above and the enqueue.
-                if ncAccount != nil || Task.isCancelled {
+                // Setup may have finished between the check above and the enqueue.
+                if (ncAccount != nil && dbManager != nil) || Task.isCancelled {
                     resumeAccountWaiter(token)
                     return
                 }
@@ -1142,7 +1142,7 @@ import OSLog
 
     ///
     /// Release everything parked in ``awaitAccount(timeoutNanoseconds:)`` once setup has published
-    /// ``ncAccount``.
+    /// ``ncAccount`` and ``dbManager``.
     ///
     func signalAccountReady() {
         accountReadyLock.lock()
