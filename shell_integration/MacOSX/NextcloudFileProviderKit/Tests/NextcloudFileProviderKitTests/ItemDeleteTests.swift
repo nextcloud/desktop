@@ -1312,6 +1312,57 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
 }
 
 struct ItemDeleteDAVRequestTests {
+    enum DeleteRefusal: CaseIterable {
+        case staleUser
+        case staleBase
+        case staleTrashUser
+        case directoryPrecondition
+    }
+
+    @Test(arguments: DeleteRefusal.allCases)
+    func retriesUnverifiedDeletion(_ reason: DeleteRefusal) async {
+        let account = DatabaseTestSuites.isolatedAccount()
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let trash = MockRemoteItem.rootTrashItem(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
+        let parent = reason == .staleTrashUser ? trash : root
+        let report = MockRemoteItem(
+            identifier: "report-id",
+            name: "Report",
+            remotePath: parent.remotePath + "/Report",
+            directory: reason == .directoryPrecondition,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        parent.addChild(report)
+        var cached = report.toItemMetadata(account: account)
+        switch reason {
+            case .staleUser, .staleTrashUser:
+                cached.userId = "previous-user"
+            case .staleBase:
+                cached.urlBase = "https://previous.invalid"
+            case .directoryPrecondition:
+                remote.deleteError = NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        }
+        manager.addItemMetadata(cached)
+        let item = Item(
+            metadata: cached,
+            parentItemIdentifier: reason == .staleTrashUser ? .trashContainer : .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        let error = await item.delete(dbManager: manager)
+
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastDeleteRemotePath == (reason == .directoryPrecondition ? cached.remotePath() : nil))
+        #expect(manager.itemMetadata(ocId: cached.ocId)?.deleted == false)
+    }
+
     @Test(arguments: [
         (false, "\"fresh-version\"", nil, true),
         (false, nil, nil, false),
