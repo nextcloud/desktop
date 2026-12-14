@@ -80,6 +80,15 @@ extension Item {
 
         var postDeleteMetadata = targetItemNKTrash.toItemMetadata(account: account)
         postDeleteMetadata.ocId = modifiedItem.itemIdentifier.rawValue
+
+        if postDeleteMetadata.directory {
+            _ = dbManager.renameDirectoryAndPropagateToChildren(
+                ocId: postDeleteMetadata.ocId,
+                newServerUrl: postDeleteMetadata.serverUrl,
+                newFileName: postDeleteMetadata.fileName
+            )
+        }
+
         dbManager.addItemMetadata(postDeleteMetadata)
 
         let postDeleteItem = await Item(
