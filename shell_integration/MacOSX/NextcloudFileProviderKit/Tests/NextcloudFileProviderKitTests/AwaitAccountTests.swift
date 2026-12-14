@@ -16,6 +16,17 @@ struct AwaitAccountTests {
         user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd"
     )
 
+    ///
+    /// Opening a database blocks, so it runs on a dispatch queue rather than the cooperative pool these tests wait on.
+    ///
+    private static func makeDatabase() async -> FilesDatabaseManager {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: DatabaseTestSuites.makeManager(account: account))
+            }
+        }
+    }
+
     private func makeExtension() -> FileProviderExtension {
         let domain = NSFileProviderDomain(
             identifier: NSFileProviderDomainIdentifier("test-domain-await-account"),
@@ -92,6 +103,29 @@ struct AwaitAccountTests {
         let account = try await ext.awaitAccount(timeoutNanoseconds: 0)
 
         #expect(account == Self.account)
+    }
+
+    ///
+    /// Setup publishes the account before its database, so a request arriving in between waits for the database too.
+    ///
+    @Test func waitsForTheDatabaseOfAPublishedAccount() async throws {
+        let ext = makeExtension()
+        defer { ext.invalidate() }
+        ext.ncAccount = Self.account
+        let (waiting, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let task = Task {
+            try? await ext.awaitAccount(timeoutNanoseconds: UInt64.max) {
+                continuation.yield(())
+            }
+        }
+        defer { task.cancel() }
+
+        try #require(try await nextTestValue(from: waiting) != nil)
+        ext.dbManager = await Self.makeDatabase()
+        ext.signalAccountReady()
+
+        #expect(try await testTaskValue(of: task) == Self.account)
     }
 
     ///
