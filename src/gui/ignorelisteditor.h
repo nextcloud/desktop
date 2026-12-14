@@ -38,7 +38,6 @@ private Q_SLOTS:
 
 private:
     void setupTableReadOnlyItems();
-    QString readOnlyTooltip;
     Ui::IgnoreListEditor *ui;
 };
 

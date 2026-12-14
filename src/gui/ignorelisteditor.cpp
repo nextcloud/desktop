@@ -11,12 +11,8 @@
 #include "ignorelisteditor.h"
 #include "ui_ignorelisteditor.h"
 
-#include <QFile>
 #include <QDir>
-#include <QListWidget>
-#include <QListWidgetItem>
-#include <QMessageBox>
-#include <QInputDialog>
+#include <QPushButton>
 
 #ifdef Q_OS_WIN
     // "light" looks too bright on dark mode on Windows only
@@ -70,13 +66,14 @@ IgnoreListEditor::IgnoreListEditor(QWidget *parent, const QString &folderPath)
     if (!folderPath.isEmpty()) {
         const auto folder = QDir(QDir::cleanPath(folderPath));
         const auto folderName = folder.isRoot() ? QDir::toNativeSeparators(folder.absolutePath()) : folder.dirName();
-        ui->globalIgnoreSettingsPanelTitle->setText(tr("Folder Ignore Settings"));
+        setWindowTitle(tr("Folder sync exclusions"));
+        ui->globalIgnoreSettingsPanelTitle->setText(folderName);
         ui->globalIgnoreSettingsPanelContents->hide();
-        ui->buttonBox->setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        ui->buttonBox->setStandardButtons(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
         const auto globalLink = u"global-ignore-list"_s;
-        //: %1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.
         ui->ignorePatternsDescription->setText(
-            tr("These patterns apply to “%1”. <a href=\"%2\">Global exclusion settings</a> also apply.").arg(folderName.toHtmlEscaped(), globalLink));
+            //: %1 is the internal link to the global sync exclusions editor.
+            tr("These patterns apply to this folder and its subfolders.<br><a href=\"%1\">Global sync exclusions</a> also apply.").arg(globalLink));
         ui->ignorePatternsDescription->setTextFormat(Qt::RichText);
         ui->ignorePatternsDescription->setTextInteractionFlags(Qt::TextBrowserInteraction);
         connect(ui->ignorePatternsDescription, &QLabel::linkActivated, this, [this, globalLink](const QString &link) {
@@ -93,12 +90,9 @@ IgnoreListEditor::IgnoreListEditor(QWidget *parent, const QString &folderPath)
         return;
     }
 
-    ConfigFile cfgFile;
-    //FIXME This is not true. The entries are hardcoded below in setupTableReadOnlyItems
-    readOnlyTooltip = tr("This entry is provided by the system at \"%1\" "
-                         "and cannot be modified in this view.")
-                          .arg(QDir::toNativeSeparators(cfgFile.excludeFile(ConfigFile::SystemScope)));
+    ui->buttonBox->button(QDialogButtonBox::RestoreDefaults)->setText(tr("Restore default patterns"));
 
+    ConfigFile cfgFile;
     setupTableReadOnlyItems();
     const auto userConfig = cfgFile.excludeFile(ConfigFile::Scope::UserScope);
     ui->ignoreTableWidget->readIgnoreFile(userConfig);

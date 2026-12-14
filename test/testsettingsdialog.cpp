@@ -242,7 +242,7 @@ private Q_SLOTS:
         const auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu);
         const auto actions = menu->actions();
-        const auto edit = std::ranges::find(actions, OCC::AccountSettings::tr("Edit Ignored Files"), &QAction::text);
+        const auto edit = std::ranges::find(actions, OCC::AccountSettings::tr("Edit sync exclusions"), &QAction::text);
         QVERIFY(edit != actions.end());
         menu->setActiveAction(*edit);
         QTest::keyClick(menu, Qt::Key_Return);

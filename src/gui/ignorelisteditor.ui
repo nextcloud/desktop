@@ -11,7 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>Ignored Files Editor</string>
+   <string>Global sync exclusions</string>
   </property>
   <layout class="QVBoxLayout" name="dialogLayout">
    <item>
@@ -37,7 +37,13 @@
          </font>
         </property>
         <property name="text">
-         <string>Global Ignore Settings</string>
+         <string>All accounts</string>
+        </property>
+        <property name="textFormat">
+         <enum>Qt::PlainText</enum>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
         </property>
        </widget>
       </item>
@@ -45,7 +51,7 @@
        <widget class="QLabel" name="ignorePatternsDescription">
         <property name="wordWrap"><bool>true</bool></property>
         <property name="text">
-         <string>Global exclusion list for all accounts and synchronized folders</string>
+         <string>These settings apply to all synced folders on this device.</string>
         </property>
        </widget>
       </item>
@@ -117,7 +123,7 @@
          </font>
         </property>
         <property name="text">
-         <string>Files Ignored by Patterns</string>
+         <string>Exclusion patterns</string>
         </property>
        </widget>
       </item>
@@ -154,7 +160,7 @@
    <item>
     <widget class="QDialogButtonBox" name="buttonBox">
      <property name="standardButtons">
-      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok|QDialogButtonBox::RestoreDefaults</set>
+      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Save|QDialogButtonBox::RestoreDefaults</set>
      </property>
     </widget>
    </item>

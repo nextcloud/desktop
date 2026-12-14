@@ -7,10 +7,10 @@
 #include "ui_ignorelisttablewidget.h"
 
 #include "folderman.h"
+#include "theme.h"
 
 #include <QFile>
 #include <QInputDialog>
-#include <QLineEdit>
 #include <QMessageBox>
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -31,12 +31,15 @@ IgnoreListTableWidget::IgnoreListTableWidget(QWidget *parent)
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     ui->setupUi(this);
 
-    ui->descriptionLabel->setText(tr("Files or folders matching a pattern will not be synchronized.\n\n"
-                                     "End a pattern with / to match folders only. For example, Cache/ ignores "
-                                     "every folder named Cache at any depth, including its contents.\n\n"
-                                     "Items where deletion is allowed will be deleted if they prevent a "
-                                     "directory from being removed. "
-                                     "This is useful for meta data."));
+    ui->descriptionLabel->setText(
+        //: %1 is the application name. Keep the example patterns inside the code tags unchanged.
+        tr("<p>Files and folders that match a pattern are excluded from sync.</p>"
+           "<p>Use <code>*</code> to match any number of characters. For example, <code>*.tmp</code> excludes files ending in <code>.tmp</code>.</p>"
+           "<p>End a pattern with <code>/</code> to match folders only. For example, <code>Cache/</code> excludes every folder named "
+           "<code>Cache</code> and its contents, at any level.</p>"
+           "<p><b>Allow deletion</b> lets %1 delete matching items when removing their parent folder. "
+           "This is useful for cache files such as <code>Thumbs.db</code>.</p>")
+            .arg(Theme::instance()->appNameGUI().toHtmlEscaped()));
 
     ui->removePushButton->setEnabled(false);
     connect(ui->tableWidget, &QTableWidget::itemSelectionChanged,
@@ -106,9 +109,9 @@ void IgnoreListTableWidget::slotWriteIgnoreFile(const QString &file)
             }
         }
     } else {
-        QMessageBox::warning(this,
-                             tr("Could not open file"),
-                             tr("Cannot write changes to \"%1\".").arg(file));
+        //: %1 is the path to the file containing the exclusion patterns.
+        const auto message = tr("Could not save changes to “%1”.").arg(file);
+        QMessageBox::warning(this, tr("Could not save exclusions"), message);
     }
     ignores.close(); //close the file before reloading stuff.
 
@@ -129,20 +132,18 @@ void IgnoreListTableWidget::slotWriteIgnoreFile(const QString &file)
 
 void IgnoreListTableWidget::slotAddPattern()
 {
-    auto okClicked = false;
-    const auto pattern = QInputDialog::getText(this,
-                                               tr("Add Ignore Pattern"),
-                                               tr("Add a new ignore pattern:"),
-                                               QLineEdit::Normal,
-                                               {},
-                                               &okClicked);
-
-    if (!okClicked || pattern.isEmpty()) {
-        return;
-    }
-
-    addPattern(pattern, false, false);
-    ui->tableWidget->scrollToBottom();
+    const auto dialog = new QInputDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Add exclusion pattern"));
+    dialog->setLabelText(tr("Enter a pattern, e.g. <code>*.tmp</code> or <code>Cache/</code>"));
+    dialog->setOkButtonText(tr("Add"));
+    connect(dialog, &QInputDialog::textValueSelected, this, [this](const QString &pattern) {
+        if (!pattern.isEmpty()) {
+            addPattern(pattern, false, false);
+            ui->tableWidget->scrollToBottom();
+        }
+    });
+    dialog->open();
 }
 
 void IgnoreListTableWidget::readIgnoreFile(const QString &file, const bool readOnly)
@@ -185,7 +186,10 @@ int IgnoreListTableWidget::addPattern(const QString &pattern, const bool deletab
 
     if (readOnly) {
         patternItem->setFlags(patternItem->flags() ^ Qt::ItemIsEnabled);
-        patternItem->setToolTip(readOnlyTooltip);
+        //: %1 is the application name.
+        const auto tooltip = tr("This pattern is required by %1 and cannot be changed.").arg(Theme::instance()->appNameGUI());
+        patternItem->setToolTip(tooltip);
+        deletableItem->setToolTip(tooltip);
         deletableItem->setFlags(deletableItem->flags() ^ Qt::ItemIsEnabled);
     }
 
