@@ -356,10 +356,11 @@ bool Anonymizer::hasValidEdges(const QString &text, const qsizetype start, const
         return bothNonWord;
     }
 
-    const auto isDelimiterOrEdge = [](const QChar character) {
-        return character.isNull() || isPathDelimiter(character);
-    };
-    if (isDelimiterOrEdge(before) && isDelimiterOrEdge(after)) {
+    // Directory listings are joined with ", ", so a name may also precede a comma or follow a comma and a space.
+    const auto followsListSeparator = before == QLatin1Char(' ') && start >= 2 && text.at(start - 2) == QLatin1Char(',');
+    const auto startsAtDelimiter = before.isNull() || isPathDelimiter(before) || followsListSeparator;
+    const auto endsAtDelimiter = after.isNull() || isPathDelimiter(after) || after == QLatin1Char(',');
+    if (startsAtDelimiter && endsAtDelimiter) {
         return true;
     }
     // Names in a list like "Project/a, Project/b" have a space on one side but touch a separator on the other.

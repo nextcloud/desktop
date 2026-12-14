@@ -403,6 +403,20 @@ private Q_SLOTS:
         QCOMPARE(anonymizer.anonymizeText(QStringLiteral("My \"Doc\".txt a\\b.txt")), QStringLiteral("file_1.txt file_2.txt"));
     }
 
+    void testSeededNameInCommaSeparatedListIsReplaced()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(QStringLiteral("Travel plans"), false);
+        anonymizer.seedName(QStringLiteral("Plans"), true);
+        anonymizer.seedName(QStringLiteral("Orders"), true);
+        anonymizer.seedName(QStringLiteral("notes.txt"), false);
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"Travel plans, notes.txt\"")), QStringLiteral("\"file_1, file_2.txt\""));
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("\"Plans, Orders\"")), QStringLiteral("\"dir_1, dir_2\""));
+        // Prose and longer names around a plain word are not touched.
+        QCOMPARE(anonymizer.anonymizeText(QStringLiteral("Plans are late, a Plans b, Plans.doc, Plans copy")),
+                 QStringLiteral("Plans are late, a Plans b, Plans.doc, Plans copy"));
+    }
+
     void testSeededServerAddressIsReplacedAsWhole()
     {
         Anonymizer anonymizer;
