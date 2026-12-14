@@ -1312,6 +1312,102 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
 }
 
 struct ItemDeleteDAVRequestTests {
+    private let account = DatabaseTestSuites.isolatedAccount()
+
+    private func makeReport(parent: MockRemoteItem, directory: Bool = false) -> MockRemoteItem {
+        let report = MockRemoteItem(
+            identifier: "report-id",
+            versionIdentifier: "same-version",
+            name: "report.txt",
+            remotePath: parent.remotePath + "/report.txt",
+            directory: directory,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        parent.addChild(report)
+        return report
+    }
+
+    enum ExcludedRename: CaseIterable {
+        case replacement
+        case changed
+        case staleUser
+        case wrongKind
+        case success
+        case missing
+        case precondition
+    }
+
+    @Test(arguments: ExcludedRename.allCases)
+    func renameToExcludedName(_ scenario: ExcludedRename) async {
+        let root = MockRemoteItem.rootItem(account: account)
+        let trash = MockRemoteItem.rootTrashItem(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let report = makeReport(parent: root)
+        var cached = report.toItemMetadata(account: account)
+        switch scenario {
+            case .replacement:
+                report.identifier = "replacement"
+            case .changed:
+                remote.deleteCallHandler = { report.versionIdentifier = "new-version" }
+            case .staleUser:
+                cached.userId = "previous-user"
+            case .wrongKind:
+                root.children = []
+                _ = makeReport(parent: root, directory: true)
+            case .success:
+                cached.etag = "old-version"
+            case .missing:
+                root.children = []
+            case .precondition:
+                remote.deleteError = NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        }
+        manager.addItemMetadata(cached)
+        let chunk = RemoteFileChunk(
+            fileName: "1",
+            size: 1,
+            remoteChunkStoreFolderName: chunkUploadIdentifier(
+                forItemWithIdentifier: cached.ocId,
+                fileSize: 1,
+                modificationDate: Date()
+            )
+        )
+        manager.addRemoteFileChunks([chunk])
+        func item(_ metadata: SendableItemMetadata) -> Item {
+            Item(
+                metadata: metadata,
+                parentItemIdentifier: .rootContainer,
+                account: account,
+                remoteInterface: remote,
+                dbManager: manager
+            )
+        }
+        var target = cached
+        target.apply(fileName: "~report.tmp")
+        let (_, error) = await item(cached).modify(
+            itemTarget: item(target),
+            changedFields: [.filename],
+            contents: nil,
+            ignoredFiles: IgnoredFilesMatcher(ignoreList: ["~*.tmp"], log: FileProviderLogMock()),
+            dbManager: manager
+        )
+        let completed = scenario == .success || scenario == .missing
+        let shouldSendDelete = scenario == .success || scenario == .changed || scenario == .precondition
+        #expect(remote.lastDeleteRemotePath == (shouldSendDelete ? cached.remotePath() : nil))
+        #expect(remote.lastDeleteIfMatchHeader == (shouldSendDelete ? "\"same-version\"" : nil))
+        #expect(manager.isItemExcludedFromSync(ocId: cached.ocId) == completed)
+        #expect(root.children.isEmpty == completed)
+        #expect(manager.remoteFileChunks(uploadId: chunk.remoteChunkStoreFolderName)?.count == (completed ? 0 : 1))
+        if completed {
+            #expect((error as? NSFileProviderError)?.code == .excludedFromSync)
+        } else {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+    }
+
     enum DeleteRefusal: CaseIterable {
         case staleUser
         case staleBase
@@ -1321,23 +1417,12 @@ struct ItemDeleteDAVRequestTests {
 
     @Test(arguments: DeleteRefusal.allCases)
     func retriesUnverifiedDeletion(_ reason: DeleteRefusal) async {
-        let account = DatabaseTestSuites.isolatedAccount()
         let manager = DatabaseTestSuites.makeManager(account: account)
         let root = MockRemoteItem.rootItem(account: account)
         let trash = MockRemoteItem.rootTrashItem(account: account)
         let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
         let parent = reason == .staleTrashUser ? trash : root
-        let report = MockRemoteItem(
-            identifier: "report-id",
-            name: "Report",
-            remotePath: parent.remotePath + "/Report",
-            directory: reason == .directoryPrecondition,
-            account: account.ncKitAccount,
-            username: account.username,
-            userId: account.id,
-            serverUrl: account.serverUrl
-        )
-        parent.addChild(report)
+        let report = makeReport(parent: parent, directory: reason == .directoryPrecondition)
         var cached = report.toItemMetadata(account: account)
         switch reason {
             case .staleUser, .staleTrashUser:
