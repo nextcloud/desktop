@@ -181,6 +181,10 @@ public extension Item {
         // Trash entries may have a server-assigned name after a filename collision. Resolve the
         // current name before permanently deleting the item.
         let isTrashbinPurge = !trashing && serverFileNameUrl.utf8.starts(with: (account.trashUrl + "/").utf8)
+        guard hasValidDeletionSource(relativePath: relativePath, isTrashbinPurge: isTrashbinPurge) else {
+            signalUploadReconciliation(for: domain)
+            return CocoaError(.fileWriteUnknown)
+        }
         if isTrashbinPurge {
             let resolution = await resolveTrashbinItemRemotePath(taskHandler: registerTask)
             guard !Task.isCancelled else { return CocoaError(.userCancelled) }
@@ -195,14 +199,6 @@ public extension Item {
                     }
                     return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
             }
-        } else {
-            guard metadata.account.utf8.elementsEqual(account.ncKitAccount.utf8),
-                  metadata.urlBase.utf8.elementsEqual(account.serverUrl.utf8),
-                  metadata.userId.utf8.elementsEqual(account.id.utf8),
-                  let relativePath,
-                  !relativePath.isEmpty,
-                  !relativePath.split(separator: "/").contains("..")
-            else { return NSFileProviderError(.serverUnreachable) }
         }
 
         var headers: [String: String]?
@@ -249,8 +245,7 @@ public extension Item {
 
         guard error == .success else {
             let lostPendingEditSource = verifiesPendingEdit && error.isNotFoundError
-            let sourceChanged = headers != nil && error.isPreconditionFailedError
-            if lostPendingEditSource || sourceChanged {
+            if lostPendingEditSource || error.isPreconditionFailedError {
                 signalUploadReconciliation(for: domain)
                 return CocoaError(.fileWriteUnknown)
             }
@@ -270,6 +265,16 @@ public extension Item {
         }
 
         return handleMetadataTrashModification()
+    }
+
+    internal func hasValidDeletionSource(relativePath: String?, isTrashbinPurge: Bool) -> Bool {
+        guard metadata.account.utf8.elementsEqual(account.ncKitAccount.utf8),
+              metadata.urlBase.utf8.elementsEqual(account.serverUrl.utf8),
+              metadata.userId.utf8.elementsEqual(account.id.utf8)
+        else { return false }
+        if isTrashbinPurge { return true }
+        guard let relativePath, !relativePath.isEmpty else { return false }
+        return !relativePath.split(separator: "/").contains("..")
     }
 
     internal func chunkUploadItemIdentifiersToDiscard(dbManager: FilesDatabaseManager) -> [String] {
