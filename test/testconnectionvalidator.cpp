@@ -7,6 +7,7 @@
 #include "configfile.h"
 #include "gui/connectionvalidator.h"
 #include "gui/localnetworkpermission.h"
+#include "gui/userinfo.h"
 #include "syncenginetestutils.h"
 #include "testhelper.h"
 
@@ -106,6 +107,39 @@ private Q_SLOTS:
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
+    void quotaRefreshWaitsAfterUnconfirmedUserChange()
+    {
+        ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example"_s));
+        account->setDavUser(u"alice"_s);
+        account->setFileProviderDomainIdentifier(u"registered-domain"_s);
+        const auto network = new FakeQNAM({});
+        account->setCredentials(new FileProviderTestCredentials(network));
+        FakeAccountState state(account);
+        UserInfo quota(&state, false, false);
+        QList<QUrl> requests;
+        network->setOverride([&](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            requests.append(request.url());
+            const auto body = R"({"ocs":{"meta":{"statuscode":100},"data":{"id":"migrated-id"}}})";
+            return new FakeJsonReply(operation, request, network, 200, QJsonDocument::fromJson(body));
+        });
+        QSignalSpy finished(network, &QNetworkAccessManager::finished);
+        quota.setActive(true);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().path(), u"/ocs/v1.php/cloud/user"_s);
+        QCOMPARE(account->davUser(), u"alice"_s);
+
+        // The connection check completed without confirming the new DAV root.
+        state.setStateForTesting(AccountState::Disconnected);
+        state.setStateForTesting(AccountState::Connected);
+        QCOMPARE(requests.size(), 1);
+    }
+
     void validatesFileProviderDavUser_data()
     {
         QTest::addColumn<QString>("reportedUser");
