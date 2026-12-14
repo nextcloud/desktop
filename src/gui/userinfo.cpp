@@ -118,6 +118,9 @@ void UserInfo::slotUpdateLastInfo(const QJsonDocument &json)
         }
         // A quota refresh can discover a migration. Only the connectivity check may adopt it.
         if (!_allowDisconnectedAccountState && account->davUser() != newUserId) {
+            // Reconnecting wakes the quota watcher even if the new ID was not confirmed.
+            _lastInfoReceived = QDateTime::currentDateTime();
+            _jobRestartTimer.start(defaultIntervalT);
             _accountState->freshConnectionAttempt();
             return;
         }
