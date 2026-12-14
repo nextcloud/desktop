@@ -190,8 +190,8 @@ private Q_SLOTS:
         const auto account = AccountManager::createAccount();
         account->setUrl(QUrl(QStringLiteral("http://cloud.example")));
         auto *const networkAccessManager = new FakeQNAM({});
-        configureSuccessfulLoginFlow(networkAccessManager);
-        auto *const credentials = new TestWebFlowCredentials(networkAccessManager);
+        const auto credentials = new TestWebFlowCredentials(networkAccessManager);
+        configureSuccessfulLoginFlow(networkAccessManager, credentials->user());
         account->setCredentials(credentials);
 
         const auto registeredAccountCount = AccountManager::instance()->accounts().size();
@@ -210,10 +210,10 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(controller, "pollNow"));
 
         QTRY_COMPARE_WITH_TIMEOUT(askedSpy.count(), 1, 5000);
-        QCOMPARE(credentials->user(), QStringLiteral("alice"));
+        QCOMPARE(credentials->user(), u"old-user"_s);
         QCOMPARE(credentials->password(), QStringLiteral("app-password"));
         QCOMPARE(credentials->persistCount(), 1);
-        QCOMPARE(credentials->persistedUser(), QStringLiteral("alice"));
+        QCOMPARE(credentials->persistedUser(), u"old-user"_s);
         QCOMPARE(credentials->persistedPassword(), QStringLiteral("app-password"));
         QCOMPARE(AccountManager::instance()->accounts().size(), registeredAccountCount);
         QTRY_VERIFY_WITH_TIMEOUT(windowGuard.isNull(), 5000);
