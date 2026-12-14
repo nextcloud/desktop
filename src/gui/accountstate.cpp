@@ -580,12 +580,6 @@ void AccountState::slotCredentialsAsked(AbstractCredentials *credentials)
         _connectionValidator = nullptr;
     }
 
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    if (canDiscoverFileProviderDavUser()) {
-        freshConnectionAttempt();
-        return;
-    }
-#endif
     checkConnectivity();
 }
 
@@ -643,13 +637,6 @@ void AccountState::checkConnection(const bool skipRetryBackoff)
     }
 
     const auto currentState = state();
-#ifdef BUILD_FILE_PROVIDER_MODULE
-    // A live push connection can still belong to the previous server URL.
-    if (isConnected() && _account->fileProviderDomainNeedsReset() && !_connectionValidator && canDiscoverFileProviderDavUser()) {
-        freshConnectionAttempt();
-        return;
-    }
-#endif
 
     // Don't check if we're manually signed out or
     // when the error is permanent.
@@ -690,6 +677,13 @@ void AccountState::slotCheckServerAvailibility()
 
 void AccountState::slotPushNotificationsReady()
 {
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    // Push can authenticate with the previous credentials. Let the full connection
+    // check confirm the new login or DAV root before marking the account connected.
+    if ((state() == AskingCredentials || _account->fileProviderDomainNeedsReset()) && canDiscoverFileProviderDavUser()) {
+        return;
+    }
+#endif
     if (state() != AccountState::State::Connected) {
         setState(AccountState::State::Connected);
     }
