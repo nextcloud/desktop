@@ -9,17 +9,21 @@
 #include "logger.h"
 #include "theme.h"
 
+#include <KCompressionDevice>
 #include <KZip>
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QBuffer>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -325,7 +329,9 @@ private Q_SLOTS:
         QVERIFY(zip.directory()->entry(u"logs/client.log.gz"_s));
         QVERIFY(!zip.directory()->entry(u"logs/client.log"_s));
         QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
-        QVERIFY(QFile::exists(destination + u"-lookup.txt"_s));
+        const auto lookupFile = destination + u"-lookup.txt"_s;
+        QVERIFY(QFile::exists(lookupFile));
+        QVERIFY(_lastDialogText.contains(QDir::toNativeSeparators(lookupFile)));
         QVERIFY(_lastDialogText.contains(u"Redact information deemed sensitive before sharing!"_s));
         QVERIFY(_lastDialogText.contains(u"databases are not included"_s));
         // A stock name identifies nobody, so it is not replaced by a pseudonym.
@@ -334,6 +340,49 @@ private Q_SLOTS:
             QVERIFY(buildInfo);
             QVERIFY(!buildInfo->data().contains("app1"));
         }
+    }
+
+    void anonymizedArchiveHidesMachineNameEmailsAndUrlHosts()
+    {
+        const auto machineHostName = QSysInfo::machineHostName();
+        if (machineHostName.isEmpty() || machineHostName.compare(u"localhost"_s, Qt::CaseInsensitive) == 0) {
+            QSKIP("This machine has no host name to hide.");
+        }
+        QTemporaryDir logDir;
+        QVERIFY(logDir.isValid());
+        QFile logFile(logDir.filePath(u"client.log"_s));
+        QVERIFY(logFile.open(QIODevice::WriteOnly));
+        logFile.write((machineHostName + u" admin@corp.example.org https://cloud.corp.example.org/status.php https://github.com/nextcloud\n"_s).toUtf8());
+        logFile.close();
+        QTemporaryDir destinationDir;
+        QVERIFY(destinationDir.isValid());
+        const auto destination = destinationDir.filePath(u"debug.zip"_s);
+        const auto previousLogDir = Logger::instance()->logDir();
+        Logger::instance()->setLogDir(logDir.path());
+        const auto restoreLogDir = qScopeGuard([&previousLogDir] {
+            Logger::instance()->setLogDir(previousLogDir);
+        });
+
+        AdvancedSettings settings;
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+        acceptDialogsAsTheyAppear();
+        clickCreateDebugArchive(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(_dialogsAccepted > 0, archiveTimeoutMilliseconds);
+
+        KZip zip(destination);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        const auto compressedLog = zip.directory()->file(u"logs/client.log.gz"_s);
+        QVERIFY(compressedLog);
+        QBuffer compressed;
+        compressed.setData(compressedLog->data());
+        KCompressionDevice logDevice(&compressed, false, KCompressionDevice::GZip);
+        QVERIFY(logDevice.open(QIODevice::ReadOnly));
+        const auto logLine = QString::fromUtf8(logDevice.readAll()).trimmed();
+        const auto expectedLine =
+            QRegularExpression(uR"(^user\d+ email\d+@example\.invalid https://server\d+\.example/status\.php https://github\.com/nextcloud$)"_s);
+        QVERIFY2(expectedLine.match(logLine).hasMatch(), qPrintable(logLine));
     }
 
     void anonymizedArchiveStagesInCacheFolderAndShowsProgressUntilLocationIsChosen()

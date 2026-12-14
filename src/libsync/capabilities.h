@@ -64,14 +64,8 @@ public:
     [[nodiscard]] bool ncAssistantEnabled() const;
     [[nodiscard]] QColor serverColor() const;
     [[nodiscard]] QColor serverTextColor() const;
-
-    /// Names, slogan and links set in the server theming app, empty when not themed.
-    [[nodiscard]] QString serverThemingName() const;
-    [[nodiscard]] QString serverThemingProductName() const;
-    [[nodiscard]] QString serverThemingSlogan() const;
-    [[nodiscard]] QString serverThemingUrl() const;
-    [[nodiscard]] QString serverThemingImprintUrl() const;
-    [[nodiscard]] QString serverThemingPrivacyUrl() const;
+    /// The server theming app settings (name, slogan, links, colors), empty when not themed.
+    [[nodiscard]] QMap<QString, QVariant> serverThemingMap() const;
 
     /// Returns which kind of push notifications are available
     [[nodiscard]] PushNotificationTypes availablePushNotifications() const;
@@ -193,8 +187,6 @@ public:
     [[nodiscard]] bool governanceAvailable() const;
 
 private:
-    [[nodiscard]] QMap<QString, QVariant> serverThemingMap() const;
-
     QVariantMap _capabilities;
     QList<DirectEditor*> _directEditors;
 };
