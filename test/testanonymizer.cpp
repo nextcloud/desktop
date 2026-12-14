@@ -45,6 +45,44 @@ private Q_SLOTS:
                  QStringLiteral("GET https://server1.example/remote.php/dav"));
     }
 
+    void testPathPerSegmentKeepsExtension()
+    {
+        Anonymizer anonymizer;
+        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("Photos/Taxes/Q3 Report.docx")), QStringLiteral("dir_1/dir_2/file_1.docx"));
+    }
+
+    void testPathSegmentsAreReused()
+    {
+        Anonymizer anonymizer;
+        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("Photos/a.txt")), QStringLiteral("dir_1/file_1.txt"));
+        QCOMPARE(anonymizer.anonymizePath(QStringLiteral("Photos/b.txt")), QStringLiteral("dir_1/file_2.txt"));
+    }
+
+    void testAnonymizeTextIsIdempotent()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("username"));
+        anonymizer.seedServer(QStringLiteral("https://cloud.example.com"));
+        const auto line = QStringLiteral("username on https://cloud.example.com");
+        const auto once = anonymizer.anonymizeText(line);
+        const auto twice = anonymizer.anonymizeText(once);
+        QCOMPARE(twice, once);
+    }
+
+    void testNoSeededValueLeaks()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedUser(QStringLiteral("username"));
+        anonymizer.seedServer(QStringLiteral("https://cloud.example.com"));
+        anonymizer.seedPath(QStringLiteral("/home/username/Nextcloud"));
+        const auto line = QStringLiteral(
+            "PROPFIND /home/username/Nextcloud/Photos/IMG.jpg on "
+            "https://cloud.example.com by username");
+        const auto scrubbed = anonymizer.anonymizeText(line);
+        QVERIFY(!scrubbed.contains(QLatin1String("username")));
+        QVERIFY(!scrubbed.contains(QLatin1String("cloud.example.com")));
+    }
+
     void testMappingIsPopulated()
     {
         Anonymizer anonymizer;

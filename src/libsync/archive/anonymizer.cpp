@@ -5,6 +5,7 @@
 
 #include "archive/anonymizer.h"
 
+#include <QStringList>
 #include <QUrl>
 
 #include <algorithm>
@@ -28,6 +29,14 @@ void Anonymizer::seedServer(const QString &url)
     addLiteral(value, tokenFor(value, Category::Server));
 }
 
+void Anonymizer::seedPath(const QString &path)
+{
+    if (path.isEmpty()) {
+        return;
+    }
+    addLiteral(path, anonymizePath(path));
+}
+
 QString Anonymizer::anonymizeText(const QString &text)
 {
     QString result = text;
@@ -35,6 +44,34 @@ QString Anonymizer::anonymizeText(const QString &text)
         result.replace(entry.first, entry.second);
     }
     return result;
+}
+
+QString Anonymizer::anonymizePath(const QString &path)
+{
+    if (path.isEmpty()) {
+        return path;
+    }
+
+    const auto segments = path.split(QLatin1Char('/'));
+    auto lastIndex = -1;
+    for (auto i = segments.size() - 1; i >= 0; --i) {
+        if (!segments.at(i).isEmpty()) {
+            lastIndex = i;
+            break;
+        }
+    }
+
+    QStringList out;
+    out.reserve(segments.size());
+    for (auto i = 0; i < segments.size(); ++i) {
+        const auto &segment = segments.at(i);
+        if (segment.isEmpty()) {
+            out.append(segment);
+        } else {
+            out.append(tokenFor(segment, i == lastIndex ? Category::File : Category::Directory));
+        }
+    }
+    return out.join(QLatin1Char('/'));
 }
 
 QMap<QString, QString> Anonymizer::mapping() const
@@ -60,6 +97,15 @@ QString Anonymizer::tokenFor(const QString &real, Category category)
     case Category::Server:
         token = QStringLiteral("server%1.example").arg(++_serverCounter);
         break;
+    case Category::Directory:
+        token = QStringLiteral("dir_%1").arg(++_dirCounter);
+        break;
+    case Category::File: {
+        const auto dot = real.lastIndexOf(QLatin1Char('.'));
+        const auto extension = dot > 0 ? real.mid(dot) : QString();
+        token = QStringLiteral("file_%1%2").arg(++_fileCounter).arg(extension);
+        break;
+    }
     }
 
     _values.insert(real, token);

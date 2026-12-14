@@ -36,11 +36,17 @@ public:
     /** Register a known server URL or host. */
     void seedServer(const QString &url);
 
+    /** Register a known local or remote path (e.g. a sync root). */
+    void seedPath(const QString &path);
+
     /**
      * Replace every seeded literal in a chunk of text.
      * Intended to be called per log line so large logs stream in bounded memory.
      */
     [[nodiscard]] QString anonymizeText(const QString &text);
+
+    /** Map a filesystem path per segment, keeping the final extension. */
+    [[nodiscard]] QString anonymizePath(const QString &path);
 
     /** Full real to pseudonym table for the sidecar, sorted by real value. */
     [[nodiscard]] QMap<QString, QString> mapping() const;
@@ -49,6 +55,8 @@ private:
     enum class Category {
         User,
         Server,
+        Directory,
+        File,
     };
 
     [[nodiscard]] QString tokenFor(const QString &real, Category category);
@@ -58,6 +66,8 @@ private:
     QList<QPair<QString, QString>> _literals; // seeded real -> token, longest real first
     int _userCounter = 0;
     int _serverCounter = 0;
+    int _dirCounter = 0;
+    int _fileCounter = 0;
 };
 
 } // namespace OCC
