@@ -6,6 +6,7 @@
 #include "settingspanelstyle.h"
 
 #include "settingsswitch.h"
+#include "theme.h"
 
 #include <QApplication>
 #include <QFrame>
@@ -20,6 +21,7 @@
 #include <QWidget>
 
 namespace {
+constexpr auto dialogSpacing = 12;
 constexpr auto rowLeftMargin = 12;
 constexpr auto rowTopMargin = 12;
 constexpr auto rowRightMargin = 12;
@@ -43,20 +45,10 @@ void applyPanelLayout(QLayout *layout)
     layout->setSpacing(0);
 }
 
-void applyRowLayout(QLayout *layout)
-{
-    if (!layout) {
-        return;
-    }
-
-    layout->setContentsMargins(rowLeftMargin, rowTopMargin, rowRightMargin, rowBottomMargin);
-    layout->setSpacing(rowSpacing);
-}
-
 void applyLayout(QLayout *layout)
 {
     if (dynamic_cast<QHBoxLayout *>(layout)) {
-        applyRowLayout(layout);
+        OCC::SettingsPanelStyle::applyRowLayout(layout);
     } else if (dynamic_cast<QVBoxLayout *>(layout)) {
         applyPanelLayout(layout);
     }
@@ -78,6 +70,28 @@ void applyCompactSpinBox(QSpinBox *spinBox)
 } // namespace
 
 namespace OCC::SettingsPanelStyle {
+
+QString panelColorCss()
+{
+#ifdef Q_OS_WIN
+    using namespace Qt::StringLiterals;
+    return u"palette(alternate-base)"_s;
+#else
+    return Theme::settingsPanelColor(QGuiApplication::palette()).name();
+#endif
+}
+
+void applyDialogLayout(QLayout *layout)
+{
+    layout->setContentsMargins(dialogSpacing, dialogSpacing, dialogSpacing, dialogSpacing);
+    layout->setSpacing(dialogSpacing);
+}
+
+void applyRowLayout(QLayout *layout)
+{
+    layout->setContentsMargins(rowLeftMargin, rowTopMargin, rowRightMargin, rowBottomMargin);
+    layout->setSpacing(rowSpacing);
+}
 
 void apply(QWidget *root)
 {

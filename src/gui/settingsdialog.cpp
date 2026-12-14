@@ -6,17 +6,18 @@
 
 #include "settingsdialog.h"
 
+#include "accountmanager.h"
+#include "accountsettings.h"
 #include "advancedsettings.h"
+#include "configfile.h"
 #include "folderman.h"
-#include "theme.h"
 #include "generalsettings.h"
 #include "infosettings.h"
 #include "networksettings.h"
-#include "accountsettings.h"
-#include "configfile.h"
-#include "progressdispatcher.h"
 #include "owncloudgui.h"
-#include "accountmanager.h"
+#include "progressdispatcher.h"
+#include "settingspanelstyle.h"
+#include "theme.h"
 
 #include <QLabel>
 #include <QStandardItemModel>
@@ -547,11 +548,8 @@ void SettingsDialog::customizeStyle()
 
 #ifdef Q_OS_WIN
     const auto windowColor = QStringLiteral("palette(window)");
-    const auto panelColor = QStringLiteral("palette(alternate-base)");
 #else
-    const auto applicationPalette = QGuiApplication::palette();
-    const auto windowColor = applicationPalette.color(QPalette::Window).name();
-    const auto panelColor = Theme::settingsPanelColor(applicationPalette).name();
+    const auto windowColor = QGuiApplication::palette().color(QPalette::Window).name();
 #endif
 
     auto separatorColor = palette().color(QPalette::Mid);
@@ -609,7 +607,7 @@ void SettingsDialog::customizeStyle()
                                  " min-height: 1px;"
                                  " max-height: 1px;"
                                  " }")
-                      .arg(separatorCss, panelColor, windowColor));
+                      .arg(separatorCss, SettingsPanelStyle::panelColorCss(), windowColor));
 
     auto colorAwareActions = _actionGroup->actions();
     if (_addAccountAction) {
@@ -708,8 +706,7 @@ void SettingsDialog::setupUi()
     setMinimumSize(settingsDialogDefaultWidth, settingsDialogDefaultHeight);
 
     auto *mainLayout = new QHBoxLayout(this);
-    mainLayout->setContentsMargins(12, 12, 12, 12);
-    mainLayout->setSpacing(12);
+    SettingsPanelStyle::applyDialogLayout(mainLayout);
     setLayout(mainLayout);
 
     _toolBar = new QToolBar;
