@@ -1082,20 +1082,26 @@ private Q_SLOTS:
             removeDomainError = [[NSError alloc] initWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
         }
         deferDomainRemoval = replyMode == 3;
+        QStringList preservedPaths;
         @autoreleasepool {
             const auto owner = std::make_unique<OCC::Mac::FileProviderDomainManager>();
             QElapsedTimer elapsed;
             elapsed.start();
-            const auto result = owner->removeDomain(discoveredDomains.firstObject);
+            const auto result = owner->removeDomainByIdentifier(u"registered-domain"_s, [&](QString path) {
+                preservedPaths.append(path);
+            });
             QVERIFY(elapsed.elapsed() < setupTimeoutUpperBoundMs);
-            QCOMPARE(result.has_value(), replyMode < 2);
-            if (result) {
-                QCOMPARE(*result, replyMode == 1 ? u"/tmp/preserved-file-provider-data"_s : QString());
-            }
+            QCOMPARE(result, replyMode < 2);
         }
         QCOMPARE(domainRemovalCount, 1);
         if (replyMode == 3) {
+            QVERIFY(preservedPaths.isEmpty());
             pendingDomainRemoval([NSURL fileURLWithPath:@"/tmp/late-preserved-file-provider-data"], nil);
+            QCOMPARE(preservedPaths, QStringList{u"/tmp/late-preserved-file-provider-data"_s});
+        } else if (replyMode == 1) {
+            QCOMPARE(preservedPaths, QStringList{u"/tmp/preserved-file-provider-data"_s});
+        } else {
+            QVERIFY(preservedPaths.isEmpty());
         }
     }
 
@@ -1257,7 +1263,7 @@ private Q_SLOTS:
         removeDomainError = [[NSError alloc] initWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
         const QSignalSpy changed(controller, &OCC::Mac::FileProviderSettingsController::vfsEnabledForAccountChanged);
 
-        controller->resetVfsForAccount(accountState->account()->userIdAtHostWithPort());
+        controller->resetVfsForAccount(accountState->account()->fileProviderDomainIdentifier());
         QTRY_VERIFY_WITH_TIMEOUT(!controller->isOperationInProgress(), setupTimeoutUpperBoundMs);
         QCOMPARE(accountState->account()->fileProviderDomainIdentifier(), u"registered-domain"_s);
         QCOMPARE(addedDomainIdentifiers.count, 0);

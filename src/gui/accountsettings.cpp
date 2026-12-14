@@ -2027,9 +2027,8 @@ void AccountSettings::updateSyncFoldersPanelVisibility()
     // actually has a domain, i.e. File Provider mode is on and it is not stuck in the
     // classic-folder conflict state above. Disable the button while any File Provider
     // operation is running.
-    const auto userIdAtHost = _accountState->account()->userIdAtHostWithPort();
     const auto fpController = Mac::FileProviderSettingsController::instance();
-    const auto domainReady = fpModeOn && fpController->vfsEnabledForAccount(userIdAtHost);
+    const auto domainReady = fpModeOn && !_accountState->account()->fileProviderDomainIdentifier().isEmpty();
     _ui->fileProviderMaintenancePanel->setVisible(domainReady);
     _ui->fileProviderResetButton->setEnabled(domainReady && !fpController->isOperationInProgress());
 
@@ -2074,8 +2073,7 @@ void AccountSettings::slotResetFileProviderDomain()
     messageBox->setDefaultButton(cancelButton);
     connect(messageBox, &QMessageBox::finished, this, [this, messageBox, resetButton] {
         if (messageBox->clickedButton() == resetButton) {
-            Mac::FileProviderSettingsController::instance()->resetVfsForAccount(
-                _accountState->account()->userIdAtHostWithPort());
+            Mac::FileProviderSettingsController::instance()->resetVfsForAccount(_accountState->account()->fileProviderDomainIdentifier());
         }
     });
     messageBox->open();
