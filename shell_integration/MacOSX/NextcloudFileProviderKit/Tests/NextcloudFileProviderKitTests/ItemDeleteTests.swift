@@ -1607,6 +1607,9 @@ struct ItemDeleteDAVRequestTests {
         case wrongRoot
         case failedRoot
         case wrongParent
+        case numericIDs
+        case conflictingIDs
+        case multipleMatches
         case missingID
         case samePathTwice
         case rootLast
@@ -1625,7 +1628,13 @@ struct ItemDeleteDAVRequestTests {
         let root = "/remote.php/dav/trashbin/user/trash/"
         let fileName = "report.txt.d1234567890"
         let listingPath = scenario == .wrongParent ? root + "other/" : root
-        let listedID = scenario == .missingID ? "" : "<oc:id>original</oc:id>"
+        let numericIDProperties = "<oc:id>\(metadata.fileId)</oc:id><oc:fileid>\(metadata.fileId)</oc:fileid>"
+        let listedID = switch scenario {
+            case .missingID: ""
+            case .numericIDs: numericIDProperties
+            case .conflictingIDs: "<oc:id>456</oc:id><oc:fileid>\(metadata.fileId)</oc:fileid>"
+            default: "<oc:id>original</oc:id>"
+        }
         let entry = """
         <d:response>
           <d:href>\(listingPath)\(fileName)</d:href>
@@ -1636,6 +1645,8 @@ struct ItemDeleteDAVRequestTests {
         </d:response>
         """
         let anotherEntry = entry.replacingOccurrences(of: "original", with: "another")
+        let numericEntry = entry.replacingOccurrences(of: listedID, with: numericIDProperties)
+            .replacingOccurrences(of: fileName, with: "other.txt.d1234567890")
         let listedRoot = scenario == .wrongRoot ? "/other/" : root
         let rootStatus = scenario == .failedRoot ? "403 Forbidden" : "200 OK"
         let collection = """
@@ -1651,6 +1662,7 @@ struct ItemDeleteDAVRequestTests {
             case .empty, .failedRoot: collection
             case .rootLast: entry + collection
             case .samePathTwice: collection + entry + anotherEntry
+            case .multipleMatches: collection + entry + numericEntry
             default: collection + entry
         }
         let listing = """
@@ -1666,7 +1678,7 @@ struct ItemDeleteDAVRequestTests {
             metadata: metadata,
             manager: manager
         )
-        let shouldPurge = [.valid, .rootLast].contains(scenario)
+        let shouldPurge = [.valid, .rootLast, .numericIDs].contains(scenario)
         let completed = shouldPurge || scenario == .empty
         #expect(sent.first?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
         #expect(sent.map(\.httpMethod) == (shouldPurge ? ["PROPFIND", "DELETE"] : ["PROPFIND"]))

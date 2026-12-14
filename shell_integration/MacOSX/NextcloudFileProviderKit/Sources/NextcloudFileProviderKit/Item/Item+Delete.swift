@@ -393,9 +393,8 @@ public extension Item {
     /// Look up the item's current entry in the remote trash and return the correct DELETE URL.
     ///
     /// The database may hold a "rough" plain trashbin filename (see ``handleMetadataTrashModification()``),
-    /// but the server names collided trash entries `"<name>.d<deletion-timestamp>"`. Matching the fresh
-    /// listing by `ocId`/`fileId` (the server sometimes returns the `fileId` as the trash `ocId`, mirroring
-    /// ``Item/trash(_:account:dbManager:domain:log:)``) yields the real on-server name.
+    /// but the server can append a deletion timestamp. Match each identifier against its
+    /// corresponding field in the fresh listing before using the server-assigned name.
     private func resolveTrashbinItemRemotePath(
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> TrashbinItemRemotePathResolution {
@@ -420,15 +419,19 @@ public extension Item {
               })
         else { return .unresolved(.invalidData) }
 
-        let matchesByOcId = items.filter { $0.ocId == metadata.ocId }
-        let matches = if matchesByOcId.isEmpty, !metadata.fileId.isEmpty {
-            items.filter { $0.fileId == metadata.fileId }
-        } else {
-            matchesByOcId
+        let matches = items.filter { item in
+            if !item.ocId.isEmpty, item.ocId == metadata.ocId { return true }
+            guard !metadata.fileId.isEmpty else { return false }
+            return item.fileId == metadata.fileId
         }
 
         guard let match = matches.first else { return .alreadyGone }
+        let hasNumericID = !match.ocId.isEmpty && match.ocId.allSatisfy(\.isNumber)
+        let conflictingIDs = hasNumericID && !match.fileId.isEmpty && match.ocId != match.fileId
+        let differentFileID = !metadata.fileId.isEmpty && !match.fileId.isEmpty && match.fileId != metadata.fileId
         guard matches.count == 1,
+              !conflictingIDs,
+              !differentFileID,
               match.directory == metadata.directory,
               items.filter({ $0.fileName == match.fileName }).count == 1,
               !match.fileName.isEmpty,
