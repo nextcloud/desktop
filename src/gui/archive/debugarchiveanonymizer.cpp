@@ -11,6 +11,7 @@
 
 #include <QFile>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringList>
 #include <QTextStream>
@@ -19,6 +20,8 @@
 
 namespace
 {
+using namespace Qt::StringLiterals;
+
 bool isCredentialKey(const QString &key)
 {
     // "pass" also covers password, passwd, apppassword and the proxy key "Proxy/pass".
@@ -43,6 +46,26 @@ bool isBinaryBlobValue(const QString &value)
     const auto trimmed = value.trimmed();
     return trimmed.contains(QLatin1String("@ByteArray(")) || trimmed.contains(QLatin1String("@Variant("));
 }
+
+// The qt.text categories, such as qt.text.emojisegmenter, print displayed text one letter per line, which no replacement can hide.
+class QtCategoryEntryFilter
+{
+public:
+    // Continuation lines of an entry, which carry no timestamp, follow the entry that started them.
+    [[nodiscard]] bool shouldDrop(const QString &line)
+    {
+        static const QRegularExpression entryStart(uR"(^\d{4}-\d{2}-\d{2} )"_s);
+        static const QRegularExpression qtEntry(uR"(^\S+ \S+ \[ \w+ qt\.text\.)"_s);
+        if (entryStart.match(line).hasMatch()) {
+            _insideQtEntry = qtEntry.match(line).hasMatch();
+        }
+        return _insideQtEntry;
+    }
+
+private:
+    bool _insideQtEntry = false;
+};
+
 // zlib reads a narrow path in the ANSI code page on Windows, which breaks for a non ASCII user name.
 gzFile openGzip(const QString &path, const char *mode)
 {
@@ -135,6 +158,13 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
         return false;
     }
 
+    QtCategoryEntryFilter qtCategoryFilter;
+    const auto writeLine = [&](const QString &line) {
+        if (!qtCategoryFilter.shouldDrop(line)) {
+            output.write(anonymizer.anonymizeText(line));
+        }
+    };
+
     if (sourcePath.endsWith(QStringLiteral(".gz"))) {
         const auto gzipFile = openGzip(sourcePath, "rb");
         if (!gzipFile) {
@@ -146,12 +176,12 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
         while (gzgets(gzipFile, buffer.data(), static_cast<int>(buffer.size()))) {
             pendingLine += buffer.data();
             if (pendingLine.endsWith('\n')) {
-                output.write(anonymizer.anonymizeText(QString::fromUtf8(pendingLine)));
+                writeLine(QString::fromUtf8(pendingLine));
                 pendingLine.clear();
             }
         }
         if (!pendingLine.isEmpty()) {
-            output.write(anonymizer.anonymizeText(QString::fromUtf8(pendingLine)));
+            writeLine(QString::fromUtf8(pendingLine));
         }
 
         // gzgets returns null at the end of the file and on an error, so ask which one it was.
@@ -168,8 +198,7 @@ bool anonymizeLogFile(Anonymizer &anonymizer, const QString &sourcePath, const Q
         }
         QTextStream sourceStream(&sourceFile);
         while (!sourceStream.atEnd()) {
-            const auto line = sourceStream.readLine();
-            output.write(anonymizer.anonymizeText(line) + QLatin1Char('\n'));
+            writeLine(sourceStream.readLine() + QLatin1Char('\n'));
         }
         // atEnd() also becomes true after a read error, which must not pass as a complete log.
         if (sourceFile.error() != QFileDevice::NoError) {
