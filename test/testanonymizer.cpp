@@ -45,6 +45,20 @@ private Q_SLOTS:
                  QStringLiteral("GET https://server1.example/remote.php/dav"));
     }
 
+    void testIpv4SequentialLoopback()
+    {
+        Anonymizer anonymizer;
+        const auto scrubbed = anonymizer.anonymizeText(QStringLiteral("from 192.168.1.5 and 192.168.1.5 and 10.9.8.7"));
+        QCOMPARE(scrubbed, QStringLiteral("from 127.0.0.1 and 127.0.0.1 and 127.0.0.2"));
+    }
+
+    void testIpv6IsRemoved()
+    {
+        Anonymizer anonymizer;
+        const auto scrubbed = anonymizer.anonymizeText(QStringLiteral("peer fe80::1ff:fe23:4567:890a done"));
+        QVERIFY(!scrubbed.contains(QLatin1String("fe80::1ff:fe23:4567:890a")));
+    }
+
     void testPathPerSegmentKeepsExtension()
     {
         Anonymizer anonymizer;
@@ -63,7 +77,7 @@ private Q_SLOTS:
         Anonymizer anonymizer;
         anonymizer.seedUser(QStringLiteral("username"));
         anonymizer.seedServer(QStringLiteral("https://cloud.example.com"));
-        const auto line = QStringLiteral("username on https://cloud.example.com");
+        const auto line = QStringLiteral("username on https://cloud.example.com from 192.168.1.5");
         const auto once = anonymizer.anonymizeText(line);
         const auto twice = anonymizer.anonymizeText(once);
         QCOMPARE(twice, once);
@@ -77,10 +91,11 @@ private Q_SLOTS:
         anonymizer.seedPath(QStringLiteral("/home/username/Nextcloud"));
         const auto line = QStringLiteral(
             "PROPFIND /home/username/Nextcloud/Photos/IMG.jpg on "
-            "https://cloud.example.com by username");
+            "https://cloud.example.com by username from 192.168.1.5");
         const auto scrubbed = anonymizer.anonymizeText(line);
         QVERIFY(!scrubbed.contains(QLatin1String("username")));
         QVERIFY(!scrubbed.contains(QLatin1String("cloud.example.com")));
+        QVERIFY(!scrubbed.contains(QLatin1String("192.168.1.5")));
     }
 
     void testMappingIsPopulated()

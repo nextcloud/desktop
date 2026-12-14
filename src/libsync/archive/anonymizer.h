@@ -40,7 +40,7 @@ public:
     void seedPath(const QString &path);
 
     /**
-     * Replace every seeded literal in a chunk of text.
+     * Replace every seeded literal, plus any IP address, in a chunk of text.
      * Intended to be called per log line so large logs stream in bounded memory.
      */
     [[nodiscard]] QString anonymizeText(const QString &text);
@@ -55,17 +55,20 @@ private:
     enum class Category {
         User,
         Server,
+        Ip,
         Directory,
         File,
     };
 
     [[nodiscard]] QString tokenFor(const QString &real, Category category);
+    [[nodiscard]] QString anonymizeIps(const QString &text);
     void addLiteral(const QString &real, const QString &token);
 
     QHash<QString, QString> _values; // real value -> pseudonym, one entry per distinct string
     QList<QPair<QString, QString>> _literals; // seeded real -> token, longest real first
     int _userCounter = 0;
     int _serverCounter = 0;
+    int _ipCounter = 0;
     int _dirCounter = 0;
     int _fileCounter = 0;
 };
