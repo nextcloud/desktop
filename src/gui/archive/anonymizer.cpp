@@ -13,6 +13,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <cctype>
 #include <optional>
 
 namespace
@@ -71,6 +72,28 @@ bool isPathSeparator(const QChar character)
 bool isPathDelimiter(const QChar character)
 {
     return isPathSeparator(character) || character == QLatin1Char('"') || character == QLatin1Char('\'');
+}
+
+// QDebug prints the non ASCII bytes of a QByteArray, such as a journal path, as \xNN
+// and closes the string with "" before a hex digit that follows an escape.
+QString byteArrayDebugForm(const QString &value)
+{
+    QString escaped;
+    auto followsEscape = false;
+    for (const auto byte : value.toUtf8()) {
+        const auto unsignedByte = static_cast<uchar>(byte);
+        if (unsignedByte >= 0x80) {
+            escaped.append(QLatin1String("\\x")).append(QString::number(unsignedByte, 16).toUpper());
+            followsEscape = true;
+            continue;
+        }
+        if (followsEscape && std::isxdigit(unsignedByte)) {
+            escaped.append(QLatin1String("\"\""));
+        }
+        escaped.append(QLatin1Char(byte));
+        followsEscape = false;
+    }
+    return escaped;
 }
 }
 
@@ -292,6 +315,13 @@ void Anonymizer::addLiteralWithEncodedForm(const QString &real, const QString &t
         auto escaped = real;
         escaped.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('"'), QLatin1String("\\\""));
         addLiteral(escaped, token, edgeRule);
+    }
+
+    const auto hasNonAscii = std::ranges::any_of(real, [](const QChar character) {
+        return character.unicode() > 0x7f;
+    });
+    if (hasNonAscii) {
+        addLiteral(byteArrayDebugForm(real), token, edgeRule);
     }
 }
 

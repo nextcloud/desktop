@@ -12,6 +12,7 @@
 #include "archive/anonymizer.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestAnonymizer : public QObject
 {
@@ -415,6 +416,21 @@ private Q_SLOTS:
         // Prose and longer names around a plain word are not touched.
         QCOMPARE(anonymizer.anonymizeText(QStringLiteral("Plans are late, a Plans b, Plans.doc, Plans copy")),
                  QStringLiteral("Plans are late, a Plans b, Plans.doc, Plans copy"));
+    }
+
+    void testSeededNonAsciiNameInQDebugByteArrayIsReplaced()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(u"Jörg.txt"_s, false);
+        anonymizer.seedName(u"Übung"_s, true);
+
+        QString logLine;
+        QDebug(&logLine) << QByteArray("J\xC3\xB6rg.txt")
+                         << QByteArray(
+                                "\xC3\x9C"
+                                "bung");
+        QVERIFY(logLine.contains(u"\\x"_s));
+        QCOMPARE(anonymizer.anonymizeText(logLine).trimmed(), u"\"file_1.txt\" \"dir_1\""_s);
     }
 
     void testSeededServerAddressIsReplacedAsWhole()
