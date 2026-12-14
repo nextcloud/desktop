@@ -1330,6 +1330,35 @@ struct ItemDeleteDAVRequestTests {
         return report
     }
 
+    @Test
+    func cancellingTrashLookupPreventsDeletion() async {
+        let root = MockRemoteItem.rootItem(account: account)
+        let trash = MockRemoteItem.rootTrashItem(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let report = makeReport(parent: root)
+        let cached = report.toItemMetadata(account: account)
+        manager.addItemMetadata(cached)
+        let progress = Progress(totalUnitCount: 1)
+        remote.enumerateCallHandler = { path, _, _, _, _, _, _, _ in
+            if path == cached.remotePath() { progress.cancel() }
+        }
+        func item(_ parent: NSFileProviderItemIdentifier) -> Item {
+            Item(metadata: cached, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        }
+        let (_, error) = await item(.rootContainer).modify(
+            itemTarget: item(.trashContainer),
+            changedFields: [.parentItemIdentifier],
+            contents: nil,
+            progress: progress,
+            dbManager: manager
+        )
+        #expect(progress.isCancelled)
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(root.children.count == 1)
+        #expect((error as? CocoaError)?.code == .userCancelled)
+    }
+
     enum ExcludedRename: CaseIterable {
         case replacement
         case changed

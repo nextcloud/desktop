@@ -11,11 +11,12 @@ extension Item {
         account: Account,
         dbManager: FilesDatabaseManager,
         domain: NSFileProviderDomain?,
+        progress: Progress = Progress(),
         log: any FileProviderLogging
     ) async -> (Item, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
 
-        let deleteError = await modifiedItem.deleteWhileModifying(trashing: true, domain: domain, dbManager: dbManager)
+        let deleteError = await modifiedItem.deleteWhileModifying(trashing: true, domain: domain, progress: progress, dbManager: dbManager)
 
         guard deleteError == nil else {
             logger.error("Error attempting to move item into trash.", [.name: modifiedItem.filename, .error: deleteError])

@@ -1448,7 +1448,14 @@ public extension Item {
                 modifiedItem = renameModifiedItem
             }
 
-            let (trashedItem, trashingError) = await Self.trash(modifiedItem, account: account, dbManager: dbManager, domain: domain, log: logger.log)
+            let (trashedItem, trashingError) = await Self.trash(
+                modifiedItem,
+                account: account,
+                dbManager: dbManager,
+                domain: domain,
+                progress: progress,
+                log: logger.log
+            )
 
             guard trashingError == nil else {
                 return (modifiedItem, trashingError)

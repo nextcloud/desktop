@@ -6,6 +6,10 @@ import Foundation
 import NextcloudKit
 
 public extension Item {
+    private func deletionCancelled(progress: Progress, error: NKError? = nil) -> Bool {
+        Task.isCancelled || progress.isCancelled || error?.isCancelledError == true
+    }
+
     /// > Note: The trashing parameter does not affect whether the server will trash this or not.
     /// That's out of our hands. Instead, this is used internally to properly handle the metadata
     /// update automatically when we conduct a move of an item to the trash.
@@ -13,6 +17,7 @@ public extension Item {
         trashing: Bool = false,
         options: NSFileProviderDeleteItemOptions = [.recursive],
         domain: NSFileProviderDomain? = nil,
+        progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager
     ) async -> Error? {
@@ -25,6 +30,7 @@ public extension Item {
             trashing: trashing,
             options: options,
             domain: domain,
+            progress: progress,
             ignoredFiles: ignoredFiles,
             dbManager: dbManager
         )
@@ -37,6 +43,7 @@ public extension Item {
         trashing: Bool,
         options: NSFileProviderDeleteItemOptions = [.recursive],
         domain: NSFileProviderDomain?,
+        progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager
     ) async -> Error? {
@@ -96,10 +103,10 @@ public extension Item {
                       current.hasSameLocation(as: metadata)
                 else { return CocoaError(.fileWriteUnknown) }
 
-                let source = await NetworkOperationCancellation(log: logger.log).run(progress: Progress()) { [self] cancellation in
+                let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
                     await readSourceFile(at: current.remotePath(), cancellation: cancellation, taskHandler: registerTask)
                 }
-                guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
+                guard !deletionCancelled(progress: progress, error: source.error) else { return CocoaError(.userCancelled) }
                 guard source.error.isNotFoundError else { return CocoaError(.fileWriteUnknown) }
             }
 
@@ -187,7 +194,7 @@ public extension Item {
         }
         if isTrashbinPurge {
             let resolution = await resolveTrashbinItemRemotePath(taskHandler: registerTask)
-            guard !Task.isCancelled else { return CocoaError(.userCancelled) }
+            guard !deletionCancelled(progress: progress) else { return CocoaError(.userCancelled) }
             switch resolution {
                 case let .resolved(resolvedUrl):
                     serverFileNameUrl = resolvedUrl
@@ -208,7 +215,7 @@ public extension Item {
                 isTrashbinPurge: isTrashbinPurge,
                 pendingEdit: current.requiresSourceVerificationForMutation,
                 domain: domain,
-                progress: Progress(),
+                progress: progress,
                 taskHandler: registerTask
             )
         } catch {
@@ -264,7 +271,7 @@ public extension Item {
                 progress: progress,
                 taskHandler: taskHandler
             )
-            guard !Task.isCancelled, !progress.isCancelled, !source.error.isCancelledError else {
+            guard !deletionCancelled(progress: progress, error: source.error) else {
                 throw CocoaError(.userCancelled)
             }
             if source.error.isNotFoundError { return source.error }
@@ -281,7 +288,7 @@ public extension Item {
             }
             headers = source.etag.map { ["If-Match": "\"\($0)\""] }
         }
-        guard !Task.isCancelled, !progress.isCancelled else { throw CocoaError(.userCancelled) }
+        guard !deletionCancelled(progress: progress) else { throw CocoaError(.userCancelled) }
         let (_, _, error) = await remoteInterface.delete(
             remotePath: path,
             account: account,
