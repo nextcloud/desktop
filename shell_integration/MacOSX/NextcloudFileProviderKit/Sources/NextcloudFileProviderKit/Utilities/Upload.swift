@@ -409,7 +409,7 @@ private func performUpload(
 
     func recordCreateAttempt() throws -> PendingCreateUploadRecord? {
         guard let createChecksum else { return nil }
-        guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
+        guard !cancellation.isCancelled, !Task.isCancelled else { throw NKError.cancelled }
         let attempt = PendingCreateUploadRecord(
             account: account.ncKitAccount,
             itemIdentifier: itemIdentifier,
@@ -432,47 +432,28 @@ private func performUpload(
         }
     }
 
+    let writeETag = creatingNewFile ? replacement?.etag : destinationEtag
     var createAttempt: PendingCreateUploadRecord?
+
+    // Only the direct PUT or final assembly MOVE can change the destination.
+    func startDestinationWrite() throws -> String? {
+        createAttempt = try recordCreateAttempt()
+        guard !cancellation.isCancelled, !Task.isCancelled else { throw NKError.cancelled }
+        try destinationWriteStartHandler()
+        return createChecksum ?? editChecksum
+    }
+
     guard fileSize > chunkSize else {
-        let uploadOptions: NKRequestOptions
-        if creatingNewFile {
-            var headers = options.customHeader ?? [:]
-            if let replacement {
-                headers["If-Match"] = "\"\(replacement.etag)\""
-            } else {
-                headers["If-None-Match"] = "*"
-            }
-            do {
-                createAttempt = try recordCreateAttempt()
-            } catch let error as NKError {
-                return (nil, nil, nil, nil, .other(error), nil)
-            } catch {
-                return (nil, nil, nil, nil, .other(.cancelled), nil)
-            }
-            if let createAttempt {
-                headers["OC-Checksum"] = createAttempt.checksum
-            }
-            uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
-        } else if destinationEtag != nil || editChecksum != nil {
-            var headers = options.customHeader ?? [:]
-            if let destinationEtag {
-                headers["If-Match"] = "\"\(destinationEtag)\""
-            }
-            if let editChecksum {
-                headers["OC-Checksum"] = editChecksum
-            }
-            uploadOptions = options.withUploadHeaders(headers)
-        } else {
-            uploadOptions = options
-        }
-        guard !cancellation.isCancelled, !Task.isCancelled else {
-            if let createAttempt {
-                restorePriorAttempt(replacing: createAttempt)
-            }
-            return (nil, nil, nil, nil, .other(.cancelled), nil)
+        var headers = options.customHeader ?? [:]
+        if let writeETag {
+            headers["If-Match"] = "\"\(writeETag)\""
+        } else if creatingNewFile {
+            headers["If-None-Match"] = "*"
         }
         do {
-            try destinationWriteStartHandler()
+            if let checksum = try startDestinationWrite() {
+                headers["OC-Checksum"] = checksum
+            }
         } catch {
             if let createAttempt {
                 restorePriorAttempt(replacing: createAttempt)
@@ -486,7 +467,7 @@ private func performUpload(
             creationDate: creationDate,
             modificationDate: modificationDate,
             account: account,
-            options: uploadOptions,
+            options: options.withUploadHeaders(headers),
             requestHandler: requestHandler,
             taskHandler: taskHandler,
             progressHandler: progressHandler
@@ -607,7 +588,7 @@ private func performUpload(
         creationDate: creationDate,
         modificationDate: modificationDate,
         overwrite: !requiresEmptyDestination && (!creatingNewFile || replacement != nil),
-        destinationEtag: creatingNewFile ? replacement?.etag : destinationEtag,
+        destinationEtag: writeETag,
         account: account,
         options: chunkOptions,
         currentNumChunksUpdateHandler: { _ in },
@@ -632,13 +613,7 @@ private func performUpload(
         requestHandler: requestHandler,
         taskHandler: taskHandler,
         progressHandler: progressHandler,
-        assemblyChecksum: {
-            try cancellation.checkCancellation()
-            try Task.checkCancellation()
-            createAttempt = try recordCreateAttempt()
-            try destinationWriteStartHandler()
-            return createAttempt?.checksum ?? editChecksum
-        },
+        assemblyChecksum: startDestinationWrite,
         chunkUploadCompleteHandler: { chunk in
             uploadLogger.info(
                 "\(localFilePath) chunk \(chunk.fileName) done"
