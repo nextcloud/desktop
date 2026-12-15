@@ -6,7 +6,7 @@ import Foundation
 /// Saved in the item's database `session` field so upload retries can resume safely after an error or restart.
 enum UploadRecovery: Sendable {
     /// An ordinary edit may have reached the server. Its database row identifies the original file.
-    /// The base ETag is the exact write precondition, which may differ from the cached version.
+    /// While delivery is uncertain, the base ETag identifies the write's original version, including a lock's ETag.
     case editVerification(digest: String, destination: String, baseETag: String?)
 
     /// A new conflict copy is being prepared. An interrupted upload can start again while this state is saved,

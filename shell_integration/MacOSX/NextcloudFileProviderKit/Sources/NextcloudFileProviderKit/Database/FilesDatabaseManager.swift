@@ -1551,7 +1551,7 @@ public final class FilesDatabaseManager: Sendable {
                   incoming.serverUrl.precomposedStringWithCanonicalMapping == parentPath.precomposedStringWithCanonicalMapping,
                   !received.ocId.isEmpty,
                   !storedAtPath.directory,
-                  !storedAtPath.isUpload,
+                  !storedAtPath.isUpload || storedAtPath.uploadRecovery?.editReceipt != nil,
                   !hasActiveItemModification(ocId: storedAtPath.ocId),
                   !isStaleConflictListing(for: storedAtPath, readStartedAt: readStartedAt),
                   storedAtPath.syncTime <= readStartedAt,
@@ -1856,6 +1856,7 @@ public final class FilesDatabaseManager: Sendable {
             try item.updateChanges(db) {
                 $0.session = newSession
                 $0.status = Status.uploading.rawValue
+                $0.syncTime = Date()
             }
             return newSession
         }

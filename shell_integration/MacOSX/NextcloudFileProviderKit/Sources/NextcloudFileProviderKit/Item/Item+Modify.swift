@@ -842,7 +842,8 @@ public extension Item {
             guard !isConflictCopy, let local else { return nil }
             return .editVerification(digest: local.digest, destination: Self.uploadDestination(self), baseETag: retryETag)
         }
-        let pendingEdit = editReceipt()
+        // A token-only write has no If-Match. The lock response can still identify the unchanged version.
+        let pendingEdit = editReceipt(retryETag: ifMatch ?? etagForConditionalWrite(metadata.etag))
         let destinationWrite = OSAllocatedUnfairLock(initialState: (started: false, persistedSession: String?.none))
         let response = verifiedVersion != nil ? nil : await upload(
             fileLocatedAt: newContents.path,
@@ -932,7 +933,7 @@ public extension Item {
                 .conflict(needsRefresh: true)
             } else if let pendingEdit, destinationWriteUnconfirmed {
                 // A failed readback follows a successful MOVE. Only an uncertain write may need resending.
-                error == .errorChunkMoveFile ? pendingEdit : editReceipt(retryETag: ifMatch)
+                error == .errorChunkMoveFile ? editReceipt() : pendingEdit
             } else if needsExplicitCopyRecovery {
                 .conflictCopyVerification(digest: nil, ocId: nil)
             } else if let receipt = pendingRecovery?.conflictCopyReceipt,
@@ -1052,7 +1053,7 @@ public extension Item {
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: nil,
                 awaitingReconciliation: !isConflictCopy,
-                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : pendingEdit
+                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : editReceipt()
             )
             signalUploadReconciliation(for: domain)
             if isConflictCopy, !progress.isCancelled, !Task.isCancelled {
