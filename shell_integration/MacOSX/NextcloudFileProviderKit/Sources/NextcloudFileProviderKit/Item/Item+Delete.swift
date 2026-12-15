@@ -263,7 +263,8 @@ public extension Item {
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async throws -> NKError {
         var headers: [String: String]?
-        if !isTrashbinPurge || pendingEdit {
+        // The fresh trash listing already verified the entry using its trash identifiers.
+        if !isTrashbinPurge {
             let source = await verifySourceETag(
                 at: path,
                 isDirectory: metadata.directory,
