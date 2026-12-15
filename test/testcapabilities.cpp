@@ -455,18 +455,25 @@ private Q_SLOTS:
     {
         const auto &capabilities = OCC::Capabilities(QJsonDocument::fromJson(client_integration).object().toVariantMap());
         QMimeDatabase mimeDb;
-        auto contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("audio.mp4",
-                                                                                     QMimeDatabase::MatchExtension));
-        QCOMPARE(contextMenu.size(), 4);
-        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("spreadsheet.csv",
-                                                                                QMimeDatabase::MatchExtension));
-        QCOMPARE(contextMenu.size(), 5);
-        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("contact.vcf",
-                                                                                QMimeDatabase::MatchExtension));
-        QCOMPARE(contextMenu.size(), 5);
-        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("document.odt",
-                                                                                QMimeDatabase::MatchExtension));
-        QCOMPARE(contextMenu.size(), 6);
+        const auto audio = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("audio/mpeg"));
+        QCOMPARE(audio.size(), 2);
+        QCOMPARE(audio.last().value("name").toString(), QStringLiteral("Transcribe audio using AI"));
+
+        const auto csv = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("text/csv"));
+        QCOMPARE(csv.size(), 4);
+        const auto contact = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("text/vcard"));
+        QCOMPARE(contact.size(), 4);
+        const auto document = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("application/vnd.oasis.opendocument.text"));
+        QCOMPARE(document.size(), 3);
+    }
+
+    void testFileActionMatchingMultipleFiltersIsReturnedOnce()
+    {
+        const QVariantMap action{{"mimetype_filters", "text/, text/csv"}};
+        const QVariantMap app{{"context-menu", QVariantList{action}}};
+        const OCC::Capabilities capabilities(QVariantMap{{"client_integration", QVariantMap{{"app", app}}}});
+        const auto actions = capabilities.fileActionsByMimeType(QMimeDatabase().mimeTypeForName("text/csv"));
+        QCOMPARE(actions, QList<QVariantMap>{action});
     }
 };
 
