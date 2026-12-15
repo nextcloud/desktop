@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include "configfile.h"
-#include "logbrowser.h"
 #include "logger.h"
 
 #include <QDir>
@@ -45,11 +43,6 @@ private Q_SLOTS:
     void initTestCase()
     {
         QVERIFY(_tempDir.isValid());
-        // QDir::tempPath() reads TMPDIR on Unix and TMP on Windows; this keeps the temporary
-        // folder log dir away from the one a running client uses.
-        qputenv("TMPDIR", QFile::encodeName(_tempDir.path()));
-        qputenv("TMP", QFile::encodeName(_tempDir.path()));
-        QCOMPARE(QDir::temp().canonicalPath(), QDir(_tempDir.path()).canonicalPath());
     }
 
     void init()
@@ -61,7 +54,7 @@ private Q_SLOTS:
     void cleanup()
     {
         auto logger = Logger::instance();
-        logger->configureLogOutput({}, {}, LogRetentionHours, false);
+        logger->configureLogOutput({}, {}, LogRetentionHours);
         logger->setLogDebug(false);
         logger->setLogFlush(false);
         logger->setLogRules({});
@@ -101,13 +94,6 @@ private Q_SLOTS:
         logger->setLogDebug(false);
         QVERIFY(!category.isDebugEnabled());
         QVERIFY(category.isInfoEnabled());
-
-        logger->configureLogOutput({}, {}, LogRetentionHours, true);
-        QVERIFY(category.isDebugEnabled());
-
-        logger->configureLogOutput({}, {}, LogRetentionHours, false);
-        QVERIFY(!category.isDebugEnabled());
-        QVERIFY(category.isInfoEnabled());
     }
 
     void testDisablingDebugKeepsOtherRules()
@@ -135,26 +121,14 @@ private Q_SLOTS:
         QVERIFY(isDebugEnabled("sync.httplogger"));
     }
 
-    void testDisablingTemporaryFolderLogDirTurnsOffDebug()
-    {
-        auto logger = Logger::instance();
-
-        logger->configureLogOutput({}, {}, LogRetentionHours, true);
-        QVERIFY(nextcloudDebugEnabled());
-
-        logger->configureLogOutput({}, {}, LogRetentionHours, false);
-        QVERIFY(!nextcloudDebugEnabled());
-        QVERIFY(!isDebugEnabled("sync.vfs.openvfs"));
-    }
-
-    void testReenablingTemporaryFolderLogging_data()
+    void testRegularLoggingPreservesDebugAndRetention_data()
     {
         QTest::addColumn<bool>("requestedDebug");
         QTest::newRow("debug off") << false;
         QTest::newRow("debug requested") << true;
     }
 
-    void testReenablingTemporaryFolderLogging()
+    void testRegularLoggingPreservesDebugAndRetention()
     {
         QFETCH(bool, requestedDebug);
         auto logger = Logger::instance();
@@ -162,7 +136,7 @@ private Q_SLOTS:
         logger->setLogDebug(requestedDebug);
         logger->setLogFlush(true);
 
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, false);
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours);
         QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), regularLogDir);
 
         QFile retainedLog(QDir(regularLogDir).filePath(u"older_nextcloud.log.0"_s));
@@ -170,28 +144,18 @@ private Q_SLOTS:
         QVERIFY(retainedLog.setFileTime(QDateTime::currentDateTime().addDays(-1), QFileDevice::FileModificationTime));
         retainedLog.close();
 
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
-        QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), logger->temporaryFolderLogDirPath());
-        QVERIFY(nextcloudDebugEnabled());
-
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, false);
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours);
         QVERIFY(logger->isLoggingToFile());
         QCOMPARE(logger->logDir(), regularLogDir);
         QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), regularLogDir);
         QCOMPARE(nextcloudDebugEnabled(), requestedDebug);
         QVERIFY(retainedLog.exists());
 
-        const auto message = u"Message after restoring regular logging"_s;
+        const auto message = u"Message after log rotation"_s;
         logger->doLog(QtInfoMsg, QMessageLogContext(), message);
-        QFile restoredLog(logger->logFile());
-        QVERIFY(restoredLog.open(QIODevice::ReadOnly));
-        QVERIFY(restoredLog.readAll().contains(message.toUtf8()));
-        restoredLog.close();
-
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
-        QVERIFY(logger->isLoggingToFile());
-        QCOMPARE(QFileInfo(logger->logFile()).absolutePath(), logger->temporaryFolderLogDirPath());
-        QVERIFY(nextcloudDebugEnabled());
+        QFile rotatedLog(logger->logFile());
+        QVERIFY(rotatedLog.open(QIODevice::ReadOnly));
+        QVERIFY(rotatedLog.readAll().contains(message.toUtf8()));
     }
 
     void testFailedDestinationSwitchKeepsCurrentLog()
@@ -202,12 +166,13 @@ private Q_SLOTS:
         QVERIFY(blocker.open(QIODevice::WriteOnly));
         blocker.close();
 
-        logger->configureLogOutput({}, {}, LogRetentionHours, true);
+        logger->setLogDebug(true);
+        logger->configureLogOutput({}, _tempDir.filePath(u"active"_s), LogRetentionHours);
         const auto activeLogFile = logger->logFile();
         const auto activeLogDir = logger->logDir();
         QVERIFY(logger->isLoggingToFile());
 
-        logger->configureLogOutput({}, blockedPath, LogRetentionHours, false);
+        logger->configureLogOutput({}, blockedPath, LogRetentionHours);
 
         QVERIFY(logger->isLoggingToFile());
         QCOMPARE(logger->logFile(), activeLogFile);
@@ -215,30 +180,32 @@ private Q_SLOTS:
         QVERIFY(nextcloudDebugEnabled());
     }
 
-    void testRejectedExplicitFileFallsBackToTemporaryLogging()
+    void testRejectedExplicitFileFallsBackToConfiguredDirectory()
     {
         auto logger = Logger::instance();
         const auto invalidLogFile = _tempDir.filePath(u"missing-parent/explicit.log"_s);
-        QVERIFY(logger->configureLogOutput(invalidLogFile, {}, LogRetentionHours, true).isEmpty());
+        const auto regularLogDir = _tempDir.filePath(u"file-fallback"_s);
+        QVERIFY(logger->configureLogOutput(invalidLogFile, regularLogDir, LogRetentionHours).isEmpty());
 
         QVERIFY(logger->isLoggingToFile());
-        QCOMPARE(logger->logDir(), logger->temporaryFolderLogDirPath());
-        QVERIFY(nextcloudDebugEnabled());
+        QCOMPARE(logger->logDir(), regularLogDir);
+        QVERIFY(!nextcloudDebugEnabled());
     }
 
-    void testRejectedExplicitDirectoryFallsBackToTemporaryLogging()
+    void testRejectedExplicitDirectoryFallsBackToConfiguredDirectory()
     {
         auto logger = Logger::instance();
         QFile blockedDirectory(_tempDir.filePath(u"blocked-override"_s));
         QVERIFY(blockedDirectory.open(QIODevice::WriteOnly));
         blockedDirectory.close();
 
-        logger->configureLogOutput({}, {}, LogRetentionHours, true, blockedDirectory.fileName());
+        const auto regularLogDir = _tempDir.filePath(u"directory-fallback"_s);
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, blockedDirectory.fileName());
 
         QVERIFY(logger->isLoggingToFile());
-        QCOMPARE(logger->logDir(), logger->temporaryFolderLogDirPath());
+        QCOMPARE(logger->logDir(), regularLogDir);
         QVERIFY(logger->explicitLogDir().isEmpty());
-        QVERIFY(nextcloudDebugEnabled());
+        QVERIFY(!nextcloudDebugEnabled());
     }
 
     void testRejectedExplicitDirectoryKeepsCurrentOutput_data()
@@ -254,16 +221,15 @@ private Q_SLOTS:
         auto logger = Logger::instance();
         const auto regularLogDir = _tempDir.filePath(u"regular-after-override"_s);
         const auto explicitLogDir = hasExplicitDirectory ? _tempDir.filePath(u"accepted-override"_s) : QString{};
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, hasExplicitDirectory, explicitLogDir);
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, explicitLogDir);
         const auto activeLogFile = logger->logFile();
         QCOMPARE(logger->explicitLogDir(), explicitLogDir);
         QCOMPARE(logger->logDir(), hasExplicitDirectory ? explicitLogDir : regularLogDir);
-        QVERIFY(!logger->isLoggingToTemporaryFolder());
 
         QFile blockedDirectory(_tempDir.filePath(u"rejected-override"_s));
         QVERIFY(blockedDirectory.open(QIODevice::WriteOnly));
         blockedDirectory.close();
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true, blockedDirectory.fileName());
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, blockedDirectory.fileName());
 
         QCOMPARE(logger->logFile(), activeLogFile);
         QCOMPARE(logger->explicitLogDir(), explicitLogDir);
@@ -275,16 +241,16 @@ private Q_SLOTS:
         QVERIFY(activeLog.readAll().contains(message.toUtf8()));
     }
 
-    void testExplicitFileTakesPrecedenceOverTemporaryLogging()
+    void testExplicitFileTakesPrecedenceOverConfiguredDirectory()
     {
         auto logger = Logger::instance();
         const auto logFile = _tempDir.filePath(u"explicit.log"_s);
         const auto regularLogDir = _tempDir.filePath(u"regular-logs"_s);
 
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
-        QVERIFY(nextcloudDebugEnabled());
+        logger->configureLogOutput({}, regularLogDir, LogRetentionHours);
+        QCOMPARE(logger->logDir(), regularLogDir);
 
-        QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours, true), logFile);
+        QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours), logFile);
         QVERIFY(logger->isLoggingToFile());
         QCOMPARE(logger->logFile(), logFile);
         QVERIFY(logger->logDir().isEmpty());
@@ -293,53 +259,10 @@ private Q_SLOTS:
         logger->setLogFlush(true);
         const auto message = u"Written before reapplying the explicit destination"_s;
         logger->doLog(QtInfoMsg, QMessageLogContext(), message);
-        QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours, true), logFile);
+        QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours), logFile);
         QFile explicitLog(logFile);
         QVERIFY(explicitLog.open(QIODevice::ReadOnly));
         QVERIFY(explicitLog.readAll().contains(message.toUtf8()));
-    }
-
-    void testLogBrowserShowsEffectiveTemporaryLogging()
-    {
-        QVERIFY(ConfigFile::setConfDir(_tempDir.filePath(u"profile"_s)));
-        ConfigFile().setAutomaticLogDir(true);
-        auto logger = Logger::instance();
-        const auto regularLogDir = _tempDir.filePath(u"regular-dialog-logs"_s);
-
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, false);
-        LogBrowser regularBrowser;
-        const auto regularCheckbox = regularBrowser.findChild<QCheckBox *>();
-        QVERIFY(regularCheckbox);
-        QVERIFY(!regularCheckbox->isChecked());
-        QVERIFY(ConfigFile().automaticLogDir());
-
-        logger->configureLogOutput({}, regularLogDir, LogRetentionHours, true);
-        LogBrowser temporaryBrowser;
-        const auto temporaryCheckbox = temporaryBrowser.findChild<QCheckBox *>();
-        QVERIFY(temporaryCheckbox);
-        QVERIFY(temporaryCheckbox->isChecked());
-    }
-
-    void testDisablingTemporaryFolderLogDirKeepsRequestedDebug()
-    {
-        auto logger = Logger::instance();
-        logger->setLogDebug(true);
-
-        logger->configureLogOutput({}, {}, LogRetentionHours, true);
-        logger->configureLogOutput({}, {}, LogRetentionHours, false);
-
-        QVERIFY(logger->logDebug());
-        QVERIFY(nextcloudDebugEnabled());
-    }
-
-    void testTemporaryFolderLogDirKeepsDebugWhenDebugIsSetOff()
-    {
-        auto logger = Logger::instance();
-        logger->configureLogOutput({}, {}, LogRetentionHours, true);
-
-        logger->setLogDebug(false);
-
-        QVERIFY(nextcloudDebugEnabled());
     }
 };
 

@@ -109,9 +109,6 @@ public:
     [[nodiscard]] int deleteFilesThreshold() const;
     void setDeleteFilesThreshold(int thresholdValue);
 
-    [[nodiscard]] bool automaticLogDir() const;
-    void setAutomaticLogDir(bool enabled);
-
     [[nodiscard]] QString logDir() const;
     void setLogDir(const QString &dir);
 
