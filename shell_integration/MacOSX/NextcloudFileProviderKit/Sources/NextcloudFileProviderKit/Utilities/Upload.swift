@@ -269,14 +269,7 @@ private func performUpload(
         let contentsUnchanged = priorAttempt.checksum == createChecksum
         if listed.checksums.isEmpty {
             // Like classic sync, compare size and mtime when the server omits a checksum.
-            guard contentsUnchanged,
-                  listed.size == fileSize,
-                  let modificationDate,
-                  modificationDate.timeIntervalSince1970 > 0,
-                  listed.modificationDate?.timeIntervalSince1970 == modificationDate.timeIntervalSince1970.rounded(.towardZero)
-            else {
-                return nil
-            }
+            guard contentsUnchanged, listed.matchesMetadata(size: fileSize, modifiedAt: modificationDate) else { return nil }
         } else if !listed.checksums.contains(priorAttempt.checksum.lowercased()) {
             return nil
         }

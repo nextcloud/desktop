@@ -2642,12 +2642,7 @@ struct EnumeratorPersistenceTests {
             let active = try #require(started)
             #expect(active.isUpload)
             #expect(active.uploadRecovery?.isConflictCopyStaging == true)
-            let session = try #require(active.session)
-            _ = try manager.markConflictCopyDestinationStarted(
-                ocId: active.ocId,
-                stagingSession: session,
-                destinationURL: active.remotePath()
-            )
+            _ = try manager.markUploadDestinationStarted(active, at: active.remotePath())
             let (_, _, error) = await remote.move(
                 remotePathSource: copy.remotePath(),
                 remotePathDestination: folder.remotePath + "/moved-copy.txt",

@@ -546,6 +546,19 @@ public final class FilesDatabaseManager: Sendable {
 
     // MARK: - Writing
 
+    /// A delayed result may only change the upload session that issued the request.
+    private func currentUpload(_ attempted: SendableItemMetadata, in db: Database) throws -> ItemMetadataRecord? {
+        guard let session = attempted.session,
+              !session.isEmpty,
+              let current = try itemMetadata(ocId: attempted.ocId, in: db),
+              !current.deleted,
+              current.account == attempted.account,
+              current.session == session,
+              current.isUpload || current.awaitsUploadVerification
+        else { return nil }
+        return current
+    }
+
     /// Commit the accepted content version and transfer state for the attempt that sent the edit.
     ///
     /// - Parameter verifiedRemotePath: If supplied, the current row must still match the path verified on the server.
@@ -559,14 +572,7 @@ public final class FilesDatabaseManager: Sendable {
         size: Int64
     ) throws -> SendableItemMetadata {
         try write(durability: .full) { db in
-            guard let attemptID = attempted.session,
-                  !attemptID.isEmpty,
-                  var current = try itemMetadata(ocId: attempted.ocId, in: db),
-                  !current.deleted,
-                  current.canRecordUploadResult,
-                  current.session == attemptID,
-                  current.account == attempted.account
-            else { throw NSFileProviderError(.cannotSynchronize) }
+            guard var current = try currentUpload(attempted, in: db) else { throw NSFileProviderError(.cannotSynchronize) }
             if current.isPendingConflictCopy {
                 guard let uploadedOcId,
                       !uploadedOcId.isEmpty,
@@ -1837,46 +1843,38 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Save the edit digest and destination before the PUT or assembly MOVE can reach the server.
-    func markEditDestinationStarted(
-        ocId: String,
-        session: String,
-        destinationURL: String,
-        receipt: UploadRecovery
+    /// Save the edit receipt or clear the conflict copy's staging marker before the destination write.
+    /// A newer edit to an existing copy already has a verification session.
+    func markUploadDestinationStarted(
+        _ attempted: SendableItemMetadata,
+        at destinationURL: String,
+        editReceipt: UploadRecovery? = nil
     ) throws -> String {
-        try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: ocId, in: db),
-                  !item.deleted,
-                  !item.isPendingConflictCopy,
-                  item.session == session,
-                  item.canRecordUploadResult,
+        if attempted.isPendingConflictCopy, attempted.uploadRecovery?.conflictCopyReceipt != nil, let session = attempted.session {
+            return session
+        }
+        return try write(durability: .full) { db in
+            guard var item = try currentUpload(attempted, in: db),
                   matchesUploadPath(destinationURL, item: item)
             else { throw NKError.metadataDatabaseWriteFailed }
-            let newSession = receipt.makeSessionIdentifier()
-            try item.updateChanges(db) {
-                $0.session = newSession
-                $0.status = Status.uploading.rawValue
-                $0.syncTime = Date()
+
+            let newSession: String
+            if let editReceipt {
+                guard !item.isPendingConflictCopy else { throw NKError.metadataDatabaseWriteFailed }
+                newSession = editReceipt.makeSessionIdentifier()
+                try item.updateChanges(db) {
+                    $0.session = newSession
+                    $0.status = Status.uploading.rawValue
+                    $0.syncTime = Date()
+                }
+            } else {
+                guard item.isPendingConflictCopy,
+                      item.uploadRecovery?.isConflictCopyStaging == true
+                else { throw NKError.metadataDatabaseWriteFailed }
+                newSession = UUID().uuidString
+                try item.updateChanges(db) { $0.session = newSession }
             }
             return newSession
-        }
-    }
-
-    /// Mark the first destination write before allowing the request to leave the client.
-    ///
-    /// - Returns: The new upload session ID to use when recording the result.
-    func markConflictCopyDestinationStarted(ocId: String, stagingSession: String, destinationURL: String) throws -> String {
-        try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: ocId, in: db),
-                  !item.deleted,
-                  item.isPendingConflictCopy,
-                  item.session == stagingSession,
-                  item.uploadRecovery?.isConflictCopyStaging == true,
-                  matchesUploadPath(destinationURL, item: item)
-            else { throw NKError.metadataDatabaseWriteFailed }
-            let session = UUID().uuidString
-            try item.updateChanges(db) { $0.session = session }
-            return session
         }
     }
 
@@ -1958,13 +1956,7 @@ public final class FilesDatabaseManager: Sendable {
         recovery: UploadRecovery? = nil
     ) -> SendableItemMetadata? {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
-            guard let attemptID = attempted.session,
-                  !attemptID.isEmpty,
-                  var record = try itemMetadata(ocId: attempted.ocId, in: db),
-                  !record.deleted,
-                  record.canRecordUploadResult,
-                  record.session == attemptID
-            else { return nil }
+            guard var record = try currentUpload(attempted, in: db) else { return nil }
             if let verifiedRemotePath, !matchesUploadPath(verifiedRemotePath, item: record) {
                 return nil
             }

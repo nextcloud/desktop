@@ -5,7 +5,28 @@ import CryptoKit
 import Foundation
 import NextcloudKit
 
-enum CreateUploadChecksum {
+struct CreateUploadChecksum {
+    let checksums: [String]
+    let size: Int64?
+    let modificationDate: Date?
+
+    func contains(digest: String) -> Bool {
+        guard let header = Self.header(forBase64Digest: digest) else { return false }
+        return checksums.contains(header.lowercased())
+    }
+
+    /// Nextcloud reports the DAV modification time to whole seconds.
+    func matchesMetadata(size: Int64, modifiedAt date: Date?, savedDate: Date? = nil) -> Bool {
+        guard self.size == size,
+              let date,
+              date.timeIntervalSince1970 > 0,
+              let seconds = modificationDate?.timeIntervalSince1970,
+              seconds == date.timeIntervalSince1970.rounded(.towardZero)
+        else { return false }
+        guard let savedDate else { return true }
+        return seconds > 0 && seconds == savedDate.timeIntervalSince1970.rounded(.towardZero)
+    }
+
     private static let readBufferSize = 1024 * 1024
 
     static func header(forFileAt path: String, cancellation: NetworkOperationCancellation) throws -> String {
@@ -55,11 +76,11 @@ enum CreateUploadChecksum {
     static func listed(
         metadata: SendableItemMetadata,
         responseBody: Data?
-    ) -> (checksums: [String], size: Int64?, modificationDate: Date?)? {
+    ) -> Self? {
         guard let responseBody else {
             let checksums = metadata.checksums.split(whereSeparator: \.isWhitespace)
                 .map { $0.lowercased() }
-            return (checksums, nil, nil)
+            return Self(checksums: checksums, size: nil, modificationDate: nil)
         }
 
         // NextcloudKit currently reads the checksum container's text and misses its child elements.
@@ -96,6 +117,6 @@ enum CreateUploadChecksum {
             $0.elements(forLocalName: "getlastmodified", uri: dav).first?.stringValue?
                 .parsedDate(using: "EEE, dd MMM y HH:mm:ss zzz")
         }.first
-        return (checksums, size, modificationDate)
+        return Self(checksums: checksums, size: size, modificationDate: modificationDate)
     }
 }

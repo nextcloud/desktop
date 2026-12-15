@@ -446,51 +446,23 @@ public extension Item {
         return (digest.base64EncodedString(), size)
     }
 
-    /// Classic sync trusts the uploaded checksum. Without one, the local and remote times must also match the saved time.
-    private static func verifyEditMetadata(
-        attemptedDigest: String,
-        savedDate: Date,
-        file: NKFile,
-        responseBody: Data?,
-        etag: String,
-        local: UploadContents,
-        modificationDate: Date?
-    ) -> UploadVerification? {
-        guard let listed = CreateUploadChecksum.listed(metadata: file.toItemMetadata(), responseBody: responseBody) else { return nil }
-        if listed.checksums.isEmpty {
-            guard attemptedDigest == local.digest,
-                  listed.size == local.size,
-                  let modificationDate
-            else { return nil }
-            let seconds = modificationDate.timeIntervalSince1970.rounded(.towardZero)
-            guard seconds > 0,
-                  listed.modificationDate?.timeIntervalSince1970 == seconds,
-                  savedDate.timeIntervalSince1970.rounded(.towardZero) == seconds
-            else { return nil }
-        } else {
-            func matches(_ digest: String) -> Bool {
-                guard let header = CreateUploadChecksum.header(forBase64Digest: digest) else { return false }
-                return listed.checksums.contains(header.lowercased())
-            }
-
-            if attemptedDigest != local.digest, matches(attemptedDigest) {
-                return .retryWrite(etag: etag)
-            }
-            guard file.size == local.size, matches(local.digest) else { return nil }
-        }
-        return .version(etag: etag, contents: local)
+    private static func uploadDestination(_ item: NSFileProviderItem) -> String {
+        "\(item.parentItemIdentifier.rawValue)\0\(item.filename)"
     }
 
-    /// Check the destination identity and strong ETag before using its properties or reading its contents.
-    private func verifyUploadedContents(
+    /// Verify the base before a new MOVE or PUT. Only an ordinary edit can become a version conflict.
+    private func verifiedUploadVersion(
+        for pending: SendableItemMetadata,
         at remotePath: String,
-        pending: SendableItemMetadata,
         local: UploadContents,
         modificationDate: Date?,
+        options: NSFileProviderModifyItemOptions,
         progress: Progress,
+        domain: NSFileProviderDomain?,
+        dbManager: FilesDatabaseManager,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
-    ) async -> UploadVerification {
-        await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+    ) async throws -> (etag: String, contents: UploadContents?) {
+        let result = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation -> UploadVerification in
             guard !cancellation.isCancelled else { return .unavailable }
             let source = await readSourceFile(at: remotePath, cancellation: cancellation, taskHandler: taskHandler)
             if source.error.isNotFoundError {
@@ -501,21 +473,22 @@ public extension Item {
             let expectedOcId = recovery?.conflictCopyReceipt?.ocId ?? pending.ocId
             guard !file.directory, file.ocId == expectedOcId else { return .relocated }
             guard let etag = etagForConditionalWrite(file.etag) else { return .unavailable }
-            // The original version can already have the same size and timestamp as an unsent edit.
             let edit = recovery?.editReceipt
             let unchangedBase = edit?.baseETag?.utf8.elementsEqual(etag.utf8) == true
-            if let edit,
-               let verified = Self.verifyEditMetadata(
-                   attemptedDigest: edit.digest,
-                   savedDate: pending.date,
-                   file: file,
-                   responseBody: source.responseBody,
-                   etag: etag,
-                   local: local,
-                   modificationDate: unchangedBase ? nil : modificationDate
-               )
-            {
-                return verified
+            if let edit, let listed = CreateUploadChecksum.listed(metadata: file.toItemMetadata(), responseBody: source.responseBody) {
+                if listed.checksums.isEmpty {
+                    // An unchanged base may already have the unsent edit's size and timestamp.
+                    if !unchangedBase,
+                       edit.digest == local.digest,
+                       listed.matchesMetadata(size: local.size, modifiedAt: modificationDate, savedDate: pending.date)
+                    {
+                        return .version(etag: etag, contents: local)
+                    }
+                } else if edit.digest != local.digest, listed.contains(digest: edit.digest) {
+                    return .retryWrite(etag: etag)
+                } else if file.size == local.size, listed.contains(digest: local.digest) {
+                    return .version(etag: etag, contents: local)
+                }
             }
             // A missing completion record can hide a successful write of identical bytes.
             if unchangedBase, !pending.isUpload || file.size != local.size {
@@ -560,32 +533,6 @@ public extension Item {
             }
             return .unavailable
         }
-    }
-
-    private static func uploadDestination(_ item: NSFileProviderItem) -> String {
-        "\(item.parentItemIdentifier.rawValue)\0\(item.filename)"
-    }
-
-    /// Verify the base before a new MOVE or PUT. Only an ordinary edit can become a version conflict.
-    private func verifiedUploadVersion(
-        for pending: SendableItemMetadata,
-        at remotePath: String,
-        local: UploadContents,
-        modificationDate: Date?,
-        options: NSFileProviderModifyItemOptions,
-        progress: Progress,
-        domain: NSFileProviderDomain?,
-        dbManager: FilesDatabaseManager,
-        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
-    ) async throws -> (etag: String, contents: UploadContents?) {
-        let result = await verifyUploadedContents(
-            at: remotePath,
-            pending: pending,
-            local: local,
-            modificationDate: modificationDate,
-            progress: progress,
-            taskHandler: taskHandler
-        )
         guard !progress.isCancelled, !Task.isCancelled else {
             throw Self.uploadVerificationRetryError(progress: progress)
         }
@@ -760,22 +707,20 @@ public extension Item {
         let verificationError = NSFileProviderError(.cannotSynchronize)
         var verifiedVersion: (etag: String, size: Int64)?
         let local: UploadContents?
-        if !isConflictCopy || existingCopyReceipt != nil {
-            do {
-                local = try Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled })
-            } catch {
-                if !metadata.awaitsUploadVerification {
-                    dbManager.recordUploadFailure(
-                        metadata,
-                        errorDescription: error.localizedDescription,
-                        staleLockToken: nil,
-                        recovery: metadata.uploadRecovery
-                    )
-                }
-                return (nil, Self.uploadVerificationRetryError(progress: progress))
+        do {
+            local = isConflictCopy && existingCopyReceipt == nil
+                ? nil
+                : try Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled })
+        } catch {
+            if !metadata.awaitsUploadVerification {
+                dbManager.recordUploadFailure(
+                    metadata,
+                    errorDescription: error.localizedDescription,
+                    staleLockToken: nil,
+                    recovery: metadata.uploadRecovery
+                )
             }
-        } else {
-            local = nil
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
         }
 
         if metadata.awaitsUploadVerification, let local {
@@ -845,14 +790,13 @@ public extension Item {
         }
         let uploadOptions = NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
         let priorRecovery = metadata.uploadRecovery
-        let uploadSession = metadata.session
         func editReceipt(retryETag: String? = nil) -> UploadRecovery? {
             guard !isConflictCopy, let local else { return nil }
             return .editVerification(digest: local.digest, destination: Self.uploadDestination(self), baseETag: retryETag)
         }
         // A token-only write has no If-Match. The lock response can still identify the unchanged version.
         let pendingEdit = editReceipt(retryETag: ifMatch ?? etagForConditionalWrite(metadata.etag))
-        let destinationWrite = OSAllocatedUnfairLock(initialState: (started: false, persistedSession: String?.none))
+        let destinationSession = OSAllocatedUnfairLock(initialState: String?.none)
         let response = verifiedVersion != nil ? nil : await upload(
             fileLocatedAt: newContents.path,
             toRemotePath: remotePath,
@@ -871,30 +815,14 @@ public extension Item {
             log: logger.log,
             taskHandler: registerTask,
             progressHandler: { $0.copyCurrentStateToProgress(progress) },
-            destinationWriteStartHandler: {
-                guard let uploadSession else { throw NKError.metadataDatabaseWriteFailed }
-                let session: String? = if let pendingEdit {
-                    try dbManager.markEditDestinationStarted(
-                        ocId: ocId,
-                        session: uploadSession,
-                        destinationURL: remotePath,
-                        receipt: pendingEdit
-                    )
-                } else if priorRecovery?.isConflictCopyStaging == true {
-                    try dbManager.markConflictCopyDestinationStarted(
-                        ocId: ocId,
-                        stagingSession: uploadSession,
-                        destinationURL: remotePath
-                    )
-                } else {
-                    nil
-                }
-                destinationWrite.withLock { $0 = (true, session) }
+            destinationWriteStartHandler: { [metadata] in
+                let session = try dbManager.markUploadDestinationStarted(metadata, at: remotePath, editReceipt: pendingEdit)
+                destinationSession.withLock { $0 = session }
             }
         )
-        let attempt = destinationWrite.withLock { $0 }
-        if let session = attempt.persistedSession {
-            metadata.session = session
+        let startedSession = destinationSession.withLock { $0 }
+        if let startedSession {
+            metadata.session = startedSession
         }
 
         if let error = response?.failure?.underlyingError {
@@ -914,29 +842,20 @@ public extension Item {
                 && (error.isPreconditionFailedError || error == .errorChunkCreateFolder)
             var serverVersionConflict = false
             var verifiedRemotePath: String?
-            if needsVersionCheck, let ifMatch {
-                let expectedOcId = metadata.ocId
-                // A stale lock or a relocated file can also fail the write condition.
-                let versionChanged = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation -> Bool? in
-                    let source = await readSourceFile(at: remotePath, cancellation: cancellation, taskHandler: registerTask)
-                    guard let file = source.file,
-                          file.ocId == expectedOcId,
-                          !file.directory,
-                          let etag = etagForConditionalWrite(file.etag)
-                    else { return nil }
-                    return !etag.utf8.elementsEqual(ifMatch.utf8)
-                }
-                serverVersionConflict = versionChanged == true
-                if versionChanged != nil {
-                    verifiedRemotePath = remotePath
-                }
+            // A stale lock or a relocated file can also fail the write condition.
+            if needsVersionCheck,
+               let ifMatch,
+               let current = await verifySourceETag(at: remotePath, progress: progress, taskHandler: registerTask).etag
+            {
+                serverVersionConflict = !current.utf8.elementsEqual(ifMatch.utf8)
+                verifiedRemotePath = remotePath
             }
             // A server or gateway can fail after the destination write commits.
-            let destinationWriteUnconfirmed = attempt.started && error.isAmbiguousCreateResponse
+            let destinationWriteUnconfirmed = startedSession != nil && error.isAmbiguousCreateResponse
             let uploadReceiptUnavailable = error == .errorChunkMoveFile || destinationWriteUnconfirmed
             let needsExplicitCopyRecovery = isConflictCopy && pendingRecovery == nil && uploadReceiptUnavailable
             let supersedingWriteRejected = error.isPreconditionFailedError
-                || (!attempt.started && !uploadReceiptUnavailable)
+                || (startedSession == nil && !uploadReceiptUnavailable)
             let recovery: UploadRecovery? = if serverVersionConflict {
                 .conflict(needsRefresh: true)
             } else if let pendingEdit, destinationWriteUnconfirmed {

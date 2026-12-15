@@ -171,10 +171,6 @@ public extension ItemMetadata {
         isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt != nil : uploadRecovery?.editReceipt != nil
     }
 
-    internal var canRecordUploadResult: Bool {
-        isUpload || awaitsUploadVerification
-    }
-
     /// A receipt allows a targeted readback while a rejected edit needs a fresh listing.
     internal var requiresUploadListing: Bool {
         status == Status.uploadAwaitingReconciliation.rawValue && !awaitsUploadVerification
