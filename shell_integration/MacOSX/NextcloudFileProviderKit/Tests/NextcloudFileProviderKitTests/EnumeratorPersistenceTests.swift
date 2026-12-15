@@ -1620,7 +1620,7 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?], [false, true])
-    func editWithoutUsableUploadETagStaysPending(responseETag: String?, usesChunks: Bool) async throws {
+    func editWithoutUsableUploadETagRecoversAfterReopening(responseETag: String?, usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Uploaded without a usable response ETag".utf8)
         remote.omitUploadETag = responseETag == nil
@@ -1632,7 +1632,7 @@ struct EnumeratorPersistenceTests {
             metadata: original,
             contents: contents,
             modifiedAt: modifiedAt,
-            forcedChunkSize: usesChunks ? contents.count / 2 : nil
+            usesChunks: usesChunks
         )
 
         #expect(reported == nil)
@@ -1644,48 +1644,62 @@ struct EnumeratorPersistenceTests {
         #expect(stored.etag == original.etag)
         #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
         #expect(stored.hasPendingUpload)
-    }
 
-    @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?], [false, true])
-    func uploadWithoutUsableETagVerifiesTheCommittedVersion(responseETag: String?, usesChunks: Bool) async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let contents = Data("Uploaded without a usable response ETag".utf8)
-        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
-        remote.omitUploadETag = responseETag == nil
-        remote.uploadResponseETag = responseETag
-        remote.uploadCommittedETag = "file-v2"
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        let (_, firstError) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
+        let recovered = try await retryEditAfterReopening(
+            contents,
+            from: original,
             modifiedAt: modifiedAt,
-            forcedChunkSize: chunkSize
+            usesChunks: usesChunks
         )
-        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
-        #expect(remote.downloadOperationCount == 0)
-
-        let reopened = try reopenDatabase()
-        let (reported, error) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
-            modifiedAt: modifiedAt,
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
         #expect(remote.uploadOperationCount == 1)
         #expect(remote.chunkUploadOperationCount == (usesChunks ? 1 : 0))
         #expect(remote.downloadOperationCount == 1)
         #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
-        let stored = try #require(reopened.itemMetadata(ocId: original.ocId))
-        #expect(reported?.metadata == stored)
-        #expect(stored.etag == "file-v2")
-        #expect(stored.fileProviderContentVersion == stored.etag)
-        #expect(stored.size == Int64(contents.count))
-        #expect(stored.date == modifiedAt)
-        #expect(stored.status == Status.normal.rawValue)
+        #expect(recovered.etag == "file-v2")
+        #expect(recovered.fileProviderContentVersion == recovered.etag)
+        #expect(recovered.size == Int64(contents.count))
+        #expect(recovered.date == modifiedAt)
+        #expect(recovered.status == Status.normal.rawValue)
+    }
+
+    private func retryEditAfterReopening(
+        _ contents: Data,
+        from base: SendableItemMetadata? = nil,
+        modifiedAt: Date = Date(),
+        usesChunks: Bool = false
+    ) async throws -> SendableItemMetadata {
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: file.identifier))
+        try #require(pending.hasPendingUpload)
+        let (item, error) = try await uploadEdit(
+            metadata: base ?? pending,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            database: reopened,
+            usesChunks: usesChunks
+        )
+        #expect(error == nil)
+        let stored = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        #expect(item?.metadata == stored)
         #expect(!stored.hasPendingUpload)
+        return stored
+    }
+
+    @discardableResult
+    private func submitEditLosingReply(
+        _ contents: Data,
+        error: NKError,
+        modifiedAt: Date = Date(),
+        usesChunks: Bool
+    ) async throws -> Error {
+        remote.uploadCommittedETag = "file-v2"
+        remote.uploadReplyError = error
+        defer { remote.uploadReplyError = nil }
+        let (item, failure) = try await uploadEdit(contents: contents, modifiedAt: modifiedAt, usesChunks: usesChunks)
+        #expect(item == nil)
+        try #require(file.data == contents)
+        #expect(remote.downloadOperationCount == 0)
+        return try #require(failure)
     }
 
     private static func checksum(of contents: Data) -> String {
@@ -1694,18 +1708,8 @@ struct EnumeratorPersistenceTests {
 
     @Test(arguments: [false, true], [false, true])
     func lostEditReplyUsesUploadedChecksumWithoutDownloading(usesChunks: Bool, editedAgain: Bool) async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Committed edit".utf8)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        remote.uploadCommittedETag = "file-v2"
-        remote.uploadReplyError = NKError(error: URLError(.timedOut))
-        let (_, failure) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
-            modifiedAt: Date(),
-            forcedChunkSize: chunkSize
-        )
-        try #require(failure != nil)
+        try await submitEditLosingReply(contents, error: NKError(error: URLError(.timedOut)), usesChunks: usesChunks)
         let checksum = Self.checksum(of: contents)
         if usesChunks {
             #expect(remote.lastChunkUploadChecksumHeader == nil)
@@ -1714,23 +1718,11 @@ struct EnumeratorPersistenceTests {
             #expect(remote.lastUploadChecksumHeader == checksum)
         }
 
-        remote.uploadReplyError = nil
         remote.targetChecksumsByPath[file.remotePath] = checksum.uppercased()
         remote.uploadCommittedETag = "file-v3"
-        let reopened = try reopenDatabase()
-        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
         let current = editedAgain ? Data("A newer local edit".utf8) : contents
-        let (retried, error) = try await uploadEdit(
-            metadata: pending,
-            contents: current,
-            modifiedAt: Date(),
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
-        #expect(retried?.metadata.etag == (editedAgain ? "file-v3" : "file-v2"))
-        #expect(reopened.itemMetadata(ocId: original.ocId)?.hasPendingUpload == false)
+        let retried = try await retryEditAfterReopening(current, usesChunks: usesChunks)
+        #expect(retried.etag == (editedAgain ? "file-v3" : "file-v2"))
         #expect(remote.downloadOperationCount == 0)
         #expect(remote.uploadOperationCount == (editedAgain ? 2 : 1))
         #expect(file.data == current)
@@ -1741,19 +1733,16 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test func chunkedEditRestartsForDifferentBytesInTheSameSecond() async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let first = Data("First edit".utf8)
         let second = Data("Later edit".utf8)
-        let chunkSize = first.count / 2
         remote.chunkTransferError = NKError(error: URLError(.timedOut))
         let (_, failure) = try await uploadEdit(
-            metadata: original,
             contents: first,
             modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.1),
-            forcedChunkSize: chunkSize
+            usesChunks: true
         )
         try #require(failure != nil)
-        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        let pending = try #require(manager.itemMetadata(ocId: file.identifier))
         let staged = try #require(pending.chunkUploadId)
         try #require(manager.hasRemoteFileChunks(uploadId: staged))
 
@@ -1763,7 +1752,7 @@ struct EnumeratorPersistenceTests {
             metadata: pending,
             contents: second,
             modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.3),
-            forcedChunkSize: chunkSize
+            usesChunks: true
         )
 
         #expect(error == nil)
@@ -1778,30 +1767,15 @@ struct EnumeratorPersistenceTests {
     func lostEditReplyWithoutChecksumUsesMatchingSizeAndModificationTimes(usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Edit with preserved timestamp".utf8)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        remote.uploadCommittedETag = "file-v2"
-        remote.uploadReplyError = NKError(error: URLError(.networkConnectionLost))
-        let (_, failure) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
+        try await submitEditLosingReply(
+            contents,
+            error: NKError(error: URLError(.networkConnectionLost)),
             modifiedAt: original.date,
-            forcedChunkSize: chunkSize
+            usesChunks: usesChunks
         )
-        try #require(failure != nil)
-        remote.uploadReplyError = nil
-        let reopened = try reopenDatabase()
-        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
-        let (retried, error) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: original.date,
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
-        #expect(retried?.metadata.etag == "file-v2")
-        #expect(retried?.metadata.date == original.date)
+        let retried = try await retryEditAfterReopening(contents, modifiedAt: original.date, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v2")
+        #expect(retried.date == original.date)
         #expect(remote.downloadOperationCount == 0)
         #expect(remote.uploadOperationCount == 1)
     }
@@ -1809,18 +1783,13 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [false, true])
     func uploadRetryRecognisesCurrentLocalChecksumAfterAnotherEdit(usesChunks: Bool) async throws {
         let accepted = Data("First edit".utf8)
-        let pending = try await submitEditWithoutETag(accepted, forcedChunkSize: usesChunks ? accepted.count / 2 : nil)
+        let pending = try await submitEditWithoutETag(accepted, usesChunks: usesChunks)
         let current = Data("Converged edit".utf8)
         file.data = current
         file.versionIdentifier = "file-v3"
         remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: current)
 
-        let (retried, error) = try await uploadEdit(
-            metadata: pending,
-            contents: current,
-            modifiedAt: Date(),
-            forcedChunkSize: usesChunks ? current.count / 2 : nil
-        )
+        let (retried, error) = try await uploadEdit(metadata: pending, contents: current, usesChunks: usesChunks)
         #expect(error == nil)
         #expect(retried?.metadata.etag == "file-v3")
         #expect(remote.downloadOperationCount == 0)
@@ -1830,7 +1799,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [false, true])
     func uploadRetryWithoutChecksumComparesDownloadedBytesWithCurrentEdit(usesChunks: Bool) async throws {
         let accepted = Data("First edit".utf8)
-        let pending = try await submitEditWithoutETag(accepted, forcedChunkSize: usesChunks ? accepted.count / 2 : nil)
+        let pending = try await submitEditWithoutETag(accepted, usesChunks: usesChunks)
         let newer = Data("Newer edit".utf8)
         remote.omitUploadETag = false
         remote.targetPathsWithoutModificationDate.insert(file.remotePath)
@@ -1838,7 +1807,7 @@ struct EnumeratorPersistenceTests {
             metadata: pending,
             contents: newer,
             modifiedAt: pending.date,
-            forcedChunkSize: usesChunks ? newer.count / 2 : nil
+            usesChunks: usesChunks
         )
 
         #expect(retried == nil)
@@ -1850,45 +1819,25 @@ struct EnumeratorPersistenceTests {
 
     @Test(arguments: [URLError.timedOut, URLError.networkConnectionLost], [false, true])
     func lostEditReplyVerifiesCommittedBytesAfterReopen(code: URLError.Code, usesChunks: Bool) async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Committed before the connection dropped".utf8)
         let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        remote.uploadCommittedETag = "file-v2"
-        remote.uploadReplyError = NKError(error: URLError(code))
-        let (item, failure) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
+        let failure = try await submitEditLosingReply(
+            contents,
+            error: NKError(error: URLError(code)),
             modifiedAt: modifiedAt,
-            forcedChunkSize: chunkSize
+            usesChunks: usesChunks
         )
-        #expect(item == nil)
         #expect((failure as? NSFileProviderError)?.code == .serverUnreachable)
-        try #require(file.data == contents)
-        #expect(remote.downloadOperationCount == 0)
-
-        remote.uploadReplyError = nil
-        let reopened = try reopenDatabase()
-        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
-        let (retried, error) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: modifiedAt,
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
-        #expect(retried?.metadata.etag == "file-v2")
-        #expect(reopened.itemMetadata(ocId: original.ocId)?.hasPendingUpload == false)
+        let retried = try await retryEditAfterReopening(contents, modifiedAt: modifiedAt, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v2")
         #expect(remote.uploadOperationCount == 1)
         #expect(remote.chunkUploadOperationCount == (usesChunks ? 1 : 0))
         #expect(remote.downloadOperationCount == 1)
         #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
     }
 
-    private func failMetadataWritesDuringUpload(ocId: String) {
-        remote.uploadHandler = { [manager] in
+    private func failMetadataWrites(ocId: String) -> @Sendable () async -> Void {
+        { [manager] in
             do {
                 try manager.setItemMetadataWriteFailureForTesting(true, ocId: ocId)
             } catch {
@@ -1907,18 +1856,12 @@ struct EnumeratorPersistenceTests {
             original.lockToken = "files_lock/test-token"
             original.fileProviderContentVersion = "before-lock"
         } else {
-            failMetadataWritesDuringUpload(ocId: original.ocId)
+            remote.uploadHandler = failMetadataWrites(ocId: original.ocId)
         }
         manager.addItemMetadata(original)
         let contents = Data("Uncommitted edit".utf8)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
         remote.uploadError = NKError(error: URLError(.timedOut))
-        let (_, failure) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
-            modifiedAt: anchorDate,
-            forcedChunkSize: chunkSize
-        )
+        let (_, failure) = try await uploadEdit(contents: contents, modifiedAt: anchorDate, usesChunks: usesChunks)
         try #require(failure != nil)
         try #require(file.versionIdentifier == original.etag)
         #expect(remote.lastUploadIfMatchHeader == (usesLock ? nil : "\"file-v1\""))
@@ -1930,18 +1873,8 @@ struct EnumeratorPersistenceTests {
             try manager.setItemMetadataWriteFailureForTesting(false)
         }
         remote.uploadCommittedETag = "file-v2"
-        let reopened = try reopenDatabase()
-        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
-        let (retried, error) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: anchorDate,
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
-        #expect(retried?.metadata.etag == "file-v2")
+        let retried = try await retryEditAfterReopening(contents, modifiedAt: anchorDate, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v2")
         #expect(remote.uploadOperationCount == 2)
         #expect(remote.lastUploadIfMatchHeader == "\"file-v1\"")
         #expect((remote.lastUploadIfHeader != nil) == usesLock)
@@ -1952,32 +1885,25 @@ struct EnumeratorPersistenceTests {
     func interruptedEditAllowsListingToPublishAReplacement(usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Committed edit".utf8)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        failMetadataWritesDuringUpload(ocId: original.ocId)
-        remote.uploadReplyError = NKError(error: URLError(.networkConnectionLost))
-        let (_, failure) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
+        remote.uploadHandler = failMetadataWrites(ocId: original.ocId)
+        try await submitEditLosingReply(
+            contents,
+            error: NKError(error: URLError(.networkConnectionLost)),
             modifiedAt: anchorDate,
-            forcedChunkSize: chunkSize
+            usesChunks: usesChunks
         )
-        try #require(failure != nil)
-        try #require(file.data == contents)
         try manager.setItemMetadataWriteFailureForTesting(false)
         remote.uploadHandler = nil
-        remote.uploadReplyError = nil
         let reopened = try reopenDatabase()
         let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
         folder.removeChild(file)
         folder.addChild(replacement)
 
-        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
         let (_, retryError) = try await uploadEdit(
-            metadata: pending,
             contents: contents,
             modifiedAt: anchorDate,
             database: reopened,
-            forcedChunkSize: chunkSize
+            usesChunks: usesChunks
         )
         #expect(retryError != nil)
         let listing = await readFolder(database: reopened)
@@ -1994,33 +1920,17 @@ struct EnumeratorPersistenceTests {
         let pending = try await submitEditWithoutETag(accepted)
         remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: accepted)
         let newer = Data("Uncommitted newer edit".utf8)
-        let chunkSize = usesChunks ? newer.count / 2 : nil
         remote.omitUploadETag = false
         remote.uploadError = NKError(error: URLError(.timedOut))
-        let (_, failure) = try await uploadEdit(
-            metadata: pending,
-            contents: newer,
-            modifiedAt: Date(),
-            forcedChunkSize: chunkSize
-        )
+        let (_, failure) = try await uploadEdit(metadata: pending, contents: newer, usesChunks: usesChunks)
         #expect((failure as? NSFileProviderError)?.code == .serverUnreachable)
         try #require(remote.lastUploadIfMatchHeader == "\"file-v2\"")
         try #require(remote.downloadOperationCount == 0)
 
         remote.uploadError = nil
         remote.uploadCommittedETag = "file-v3"
-        let reopened = try reopenDatabase()
-        let current = try #require(reopened.itemMetadata(ocId: pending.ocId))
-        let (retried, error) = try await uploadEdit(
-            metadata: current,
-            contents: newer,
-            modifiedAt: Date(),
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
-        #expect(retried?.metadata.etag == "file-v3")
+        let retried = try await retryEditAfterReopening(newer, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v3")
         #expect(file.data == newer)
         #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
         #expect(remote.downloadOperationCount == 0)
@@ -2030,30 +1940,18 @@ struct EnumeratorPersistenceTests {
     func lostEditReplyCannotAuthorizeWritingOverAnotherVersion(usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Local edit".utf8)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        remote.uploadCommittedETag = "file-v2"
-        remote.uploadReplyError = NKError(statusCode: 504, fallbackDescription: "Gateway timeout")
-        let (_, failure) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
+        try await submitEditLosingReply(
+            contents,
+            error: NKError(statusCode: 504, fallbackDescription: "Gateway timeout"),
             modifiedAt: original.date,
-            forcedChunkSize: chunkSize
+            usesChunks: usesChunks
         )
-        try #require(failure != nil)
-        try #require(file.data == contents)
-        remote.uploadReplyError = nil
         let other = Data("Other edit".utf8)
         file.data = other
         file.versionIdentifier = "file-v3"
         remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: other)
 
-        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
-        let (reported, error) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: original.date,
-            forcedChunkSize: chunkSize
-        )
+        let (reported, error) = try await uploadEdit(contents: contents, modifiedAt: original.date, usesChunks: usesChunks)
 
         #expect(reported == nil)
         #expect(error != nil)
@@ -2069,41 +1967,27 @@ struct EnumeratorPersistenceTests {
         file.data = contents
         remote.uploadCommittedETag = original.etag
         remote.omitUploadETag = true
-        let chunkSize = usesChunks ? contents.count / 2 : nil
-        let (_, firstError) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
-            modifiedAt: Date(),
-            forcedChunkSize: chunkSize
-        )
+        let (_, firstError) = try await uploadEdit(contents: contents, usesChunks: usesChunks)
         try #require(firstError != nil)
-        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
-        let (retried, retryError) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: Date(),
-            forcedChunkSize: chunkSize
-        )
+        let (retried, retryError) = try await uploadEdit(contents: contents, usesChunks: usesChunks)
 
         #expect(retryError == nil)
         #expect(retried?.metadata.etag == original.etag)
         #expect(remote.uploadOperationCount == 1)
     }
 
-    private func submitEditWithoutETag(_ contents: Data, forcedChunkSize: Int? = nil) async throws -> SendableItemMetadata {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+    private func submitEditWithoutETag(_ contents: Data, usesChunks: Bool = false) async throws -> SendableItemMetadata {
         remote.omitUploadETag = true
         remote.uploadCommittedETag = "file-v2"
         let (reported, error) = try await uploadEdit(
-            metadata: original,
             contents: contents,
             modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.125),
-            forcedChunkSize: forcedChunkSize
+            usesChunks: usesChunks
         )
         #expect(reported == nil)
         #expect((error as? CocoaError)?.code == .fileWriteUnknown)
         #expect(file.data == contents)
-        return try #require(manager.itemMetadata(ocId: original.ocId))
+        return try #require(manager.itemMetadata(ocId: file.identifier))
     }
 
     enum InterruptedReadback: CaseIterable {
@@ -2163,46 +2047,28 @@ struct EnumeratorPersistenceTests {
         file.identifier = pending.ocId
         file.versionIdentifier = "file-v2"
 
-        let reopened = try reopenDatabase()
-        let (retried, retryError) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: Date(),
-            database: reopened
-        )
-        #expect(retryError == nil)
-        #expect(retried?.metadata.etag == "file-v2")
+        let retried = try await retryEditAfterReopening(contents, from: pending)
+        #expect(retried.etag == "file-v2")
         #expect(remote.uploadOperationCount == 1)
     }
 
     @Test(arguments: [false, true])
     func uploadRetryVerifiesAcceptedVersionBeforeSendingNewerLocalEdit(usesChunks: Bool) async throws {
         let accepted = Data("First edit".utf8)
-        let pending = try await submitEditWithoutETag(accepted)
+        _ = try await submitEditWithoutETag(accepted)
         remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: accepted)
         let listing = await readFolder()
         #expect(listing.error == nil)
-        let reopened = try reopenDatabase()
-        let current = try #require(reopened.itemMetadata(ocId: pending.ocId))
-        #expect(current.hasPendingUpload)
         let newer = Data("Later edit".utf8)
         remote.omitUploadETag = false
         remote.uploadCommittedETag = "file-v3"
 
-        let (reported, error) = try await uploadEdit(
-            metadata: current,
-            contents: newer,
-            modifiedAt: Date(),
-            database: reopened,
-            forcedChunkSize: usesChunks ? newer.count / 2 : nil
-        )
-
-        #expect(error == nil)
+        let reported = try await retryEditAfterReopening(newer, usesChunks: usesChunks)
         #expect(remote.downloadOperationCount == 0)
         #expect(remote.uploadOperationCount == 2)
         #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
         #expect(file.data == newer)
-        #expect(reported?.metadata.etag == "file-v3")
+        #expect(reported.etag == "file-v3")
     }
 
     @Test(arguments: [false, true])
@@ -2221,7 +2087,6 @@ struct EnumeratorPersistenceTests {
         let (reported, error) = try await uploadEdit(
             metadata: pending,
             contents: Data("Newer local edit".utf8),
-            modifiedAt: Date(),
             targetMetadata: target,
             changedFields: rename ? [.contents, .filename] : [.contents]
         )
@@ -2240,7 +2105,6 @@ struct EnumeratorPersistenceTests {
         let (_, staleError) = try await uploadEdit(
             metadata: refreshed,
             contents: accepted,
-            modifiedAt: Date(),
             baseVersion: staleBase
         )
         #expect(staleError != nil)
@@ -2265,7 +2129,6 @@ struct EnumeratorPersistenceTests {
         let (_, firstError) = try await uploadEdit(
             metadata: original,
             contents: contents,
-            modifiedAt: Date(),
             targetMetadata: target,
             changedFields: [.contents, .filename]
         )
@@ -2281,7 +2144,6 @@ struct EnumeratorPersistenceTests {
         let (reported, error) = try await uploadEdit(
             metadata: current,
             contents: contents,
-            modifiedAt: Date(),
             targetMetadata: target,
             changedFields: [.contents, .filename],
             database: reopened,
@@ -2306,22 +2168,15 @@ struct EnumeratorPersistenceTests {
         remote.uploadCommittedETag = "file-v2"
         try await manager.rejectMetadataWriteForTesting(.update, size: Int64(contents.count))
 
-        let (reported, error) = try await uploadEdit(metadata: current, contents: contents, modifiedAt: Date())
+        let (reported, error) = try await uploadEdit(metadata: current, contents: contents)
 
         #expect(reported == nil)
         #expect(error != nil)
         let stored = try #require(manager.itemMetadata(ocId: original.ocId))
         #expect(stored.etag == original.etag)
         #expect(stored.hasPendingUpload)
-        let reopened = try reopenDatabase()
-        let (retried, retryError) = try await uploadEdit(
-            metadata: stored,
-            contents: contents,
-            modifiedAt: Date(),
-            database: reopened
-        )
-        #expect(retryError == nil)
-        #expect(retried?.metadata.etag == "file-v2")
+        let retried = try await retryEditAfterReopening(contents, from: stored)
+        #expect(retried.etag == "file-v2")
         #expect(remote.uploadOperationCount == 1)
     }
 
@@ -2332,33 +2187,17 @@ struct EnumeratorPersistenceTests {
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
         original.size = file.size
         manager.addItemMetadata(original)
-        let chunkSize = usesChunks ? contents.count / 2 : nil
         remote.uploadCommittedETag = original.etag
-        failMetadataWritesDuringUpload(ocId: original.ocId)
-        let (_, firstError) = try await uploadEdit(
-            metadata: original,
-            contents: contents,
-            modifiedAt: original.date,
-            forcedChunkSize: chunkSize
-        )
+        remote.uploadHandler = failMetadataWrites(ocId: original.ocId)
+        let (_, firstError) = try await uploadEdit(contents: contents, modifiedAt: original.date, usesChunks: usesChunks)
         try #require(firstError != nil)
         try manager.setItemMetadataWriteFailureForTesting(false)
         remote.uploadHandler = nil
         if listsChecksum {
             remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: contents)
         }
-        let reopened = try reopenDatabase()
-        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
-        let (reported, error) = try await uploadEdit(
-            metadata: pending,
-            contents: contents,
-            modifiedAt: original.date,
-            database: reopened,
-            forcedChunkSize: chunkSize
-        )
-
-        #expect(error == nil)
-        #expect(reported?.metadata.etag == original.etag)
+        let reported = try await retryEditAfterReopening(contents, modifiedAt: original.date, usesChunks: usesChunks)
+        #expect(reported.etag == original.etag)
         #expect(remote.uploadOperationCount == 1)
         #expect(remote.downloadOperationCount == (listsChecksum ? 0 : 1))
     }
@@ -2368,30 +2207,13 @@ struct EnumeratorPersistenceTests {
         let contents = Data("Accepted before the database failed".utf8)
         remote.omitUploadETag = true
         remote.uploadCommittedETag = "file-v2"
-        remote.uploadCompletionHandler = { [manager] in
-            do {
-                try manager.setItemMetadataWriteFailureForTesting(true, ocId: original.ocId)
-            } catch {
-                Issue.record(error)
-            }
-        }
-        let (_, firstError) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        remote.uploadCompletionHandler = failMetadataWrites(ocId: original.ocId)
+        let (_, firstError) = try await uploadEdit(contents: contents)
         #expect(firstError != nil)
         try manager.setItemMetadataWriteFailureForTesting(false)
         remote.uploadCompletionHandler = nil
-        let reopened = try reopenDatabase()
-        let stored = try #require(reopened.itemMetadata(ocId: original.ocId))
-        #expect(stored.hasPendingUpload)
-
-        let (reported, error) = try await uploadEdit(
-            metadata: stored,
-            contents: contents,
-            modifiedAt: Date(),
-            database: reopened
-        )
-
-        #expect(error == nil)
-        #expect(reported?.metadata.etag == "file-v2")
+        let reported = try await retryEditAfterReopening(contents)
+        #expect(reported.etag == "file-v2")
         #expect(remote.uploadOperationCount == 1)
     }
 
@@ -2407,8 +2229,7 @@ struct EnumeratorPersistenceTests {
         }
         let (reported, error) = try await uploadEdit(
             metadata: pending,
-            contents: Data("Newer local edit".utf8),
-            modifiedAt: Date()
+            contents: Data("Newer local edit".utf8)
         )
 
         #expect(reported == nil)
@@ -2424,7 +2245,7 @@ struct EnumeratorPersistenceTests {
         remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: first)
         remote.uploadCommittedETag = "file-v3"
         let second = Data("Second edit".utf8)
-        let (_, secondError) = try await uploadEdit(metadata: pending, contents: second, modifiedAt: Date())
+        let (_, secondError) = try await uploadEdit(metadata: pending, contents: second)
         #expect(secondError != nil)
         try #require(file.data == second)
 
@@ -2435,7 +2256,6 @@ struct EnumeratorPersistenceTests {
         let (reported, error) = try await uploadEdit(
             metadata: current,
             contents: Data("Third edit".utf8),
-            modifiedAt: Date(),
             database: reopened
         )
 
@@ -2617,18 +2437,19 @@ struct EnumeratorPersistenceTests {
     }
 
     private func uploadEdit(
-        metadata: SendableItemMetadata,
+        metadata: SendableItemMetadata? = nil,
         contents: Data,
-        modifiedAt: Date,
+        modifiedAt: Date = Date(),
         targetMetadata: SendableItemMetadata? = nil,
         changedFields: NSFileProviderItemFields = [.contents, .contentModificationDate],
         options: NSFileProviderModifyItemOptions = [],
         database: FilesDatabaseManager? = nil,
         baseVersion: NSFileProviderItemVersion? = nil,
-        forcedChunkSize: Int? = nil,
+        usesChunks: Bool = false,
         progress: Progress = .init()
     ) async throws -> (Item?, Error?) {
         let manager = database ?? manager
+        let metadata = try metadata ?? #require(manager.itemMetadata(ocId: file.identifier))
         let parent = manager.parentItemIdentifierFromMetadata(metadata) ?? .init(folder.identifier)
         let item = Item(
             metadata: metadata,
@@ -2655,7 +2476,7 @@ struct EnumeratorPersistenceTests {
             changedFields: changedFields,
             contents: url,
             options: options,
-            forcedChunkSize: forcedChunkSize,
+            forcedChunkSize: usesChunks ? contents.count / 2 : nil,
             progress: progress,
             dbManager: manager
         )
@@ -2858,7 +2679,7 @@ struct EnumeratorPersistenceTests {
             contents: contents,
             modifiedAt: Date(),
             database: reopened,
-            forcedChunkSize: usesChunks ? contents.count / 2 : nil
+            usesChunks: usesChunks
         )
         #expect(reported == nil)
         #expect(firstError != nil)
@@ -2895,7 +2716,7 @@ struct EnumeratorPersistenceTests {
             contents: contents,
             modifiedAt: Date(),
             database: reopened,
-            forcedChunkSize: usesChunks ? contents.count / 2 : nil
+            usesChunks: usesChunks
         )
 
         if outcome == .liveNameCollision {
@@ -3114,7 +2935,7 @@ struct EnumeratorPersistenceTests {
             metadata: copy,
             contents: contents,
             modifiedAt: Date(),
-            forcedChunkSize: usesChunks ? contents.count / 2 : nil
+            usesChunks: usesChunks
         )
 
         #expect(reported == nil)
