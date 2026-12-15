@@ -52,6 +52,128 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+#ifdef Q_OS_WIN
+    void testExcelSave_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::newRow("binary") << u"xlsb"_s;
+        QTest::newRow("standard") << u"XLSX"_s;
+        QTest::newRow("macros") << u"xlsm"_s;
+        QTest::newRow("legacy") << u"xls"_s;
+    }
+
+    void testExcelSave()
+    {
+        QFETCH(QString, extension);
+        FakeFolder folder{FileInfo { }};
+        folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
+        auto &local = folder.localModifier();
+        const auto workbook = u"Report."_s + extension;
+        const auto temporary = u"134BB500"_s;
+        local.insert(workbook, 10);
+        QVERIFY(folder.syncOnce());
+
+        local.insert(u"~$"_s + workbook);
+        local.insert(temporary, 100);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(temporary));
+
+        local.remove(workbook);
+        local.rename(temporary, workbook);
+        QVERIFY(folder.syncOnce());
+        auto remote = folder.currentRemoteState();
+        QVERIFY(!remote.find(temporary));
+        QVERIFY(remote.find(workbook));
+        QCOMPARE(remote.find(workbook)->size, 100);
+    }
+
+    void testCommandLineSyncDoesNotDeferExcelUpload()
+    {
+        FakeFolder folder{FileInfo { }};
+        auto &engine = folder.syncEngine();
+        auto options = engine.syncOptions();
+        options.setIsCmd(true);
+        engine.setSyncOptions(options);
+        engine.excludedFiles().addManualExclude(u"~$*"_s);
+        folder.localModifier().insert(u"~$Report.xlsb"_s);
+        folder.localModifier().insert(u"134BB500"_s);
+
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(u"134BB500"_s));
+    }
+
+    void testExcelLockScope()
+    {
+        FakeFolder folder{FileInfo { }};
+        folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
+        auto &local = folder.localModifier();
+        local.mkdir(u"sub"_s);
+        local.insert(u"12345678"_s, 12);
+        local.insert(u"original.txt"_s);
+        QVERIFY(folder.syncOnce());
+
+        folder.remoteModifier().insert(u"00000000"_s);
+        local.insert(u"~$Report.xlsb"_s);
+        local.insert(u"sub/~$Report.docx"_s);
+        local.insert(u"sub/134BB500"_s);
+        local.insert(u"134bb500"_s);
+        local.insert(u"134BB500.txt"_s);
+        local.insert(u"134BB50G"_s);
+        local.mkdir(u"ABCD1234"_s);
+        local.appendByte(u"12345678"_s);
+        local.rename(u"original.txt"_s, u"ABCDEF01"_s);
+        QVERIFY(folder.syncOnce());
+        auto remote = folder.currentRemoteState();
+        QVERIFY(!remote.find(u"134bb500"_s));
+        QVERIFY(folder.currentLocalState().find(u"00000000"_s));
+        QVERIFY(remote.find(u"sub/134BB500"_s));
+        QVERIFY(remote.find(u"134BB500.txt"_s));
+        QVERIFY(remote.find(u"134BB50G"_s));
+        QVERIFY(remote.find(u"ABCD1234"_s));
+        QVERIFY(remote.find(u"12345678"_s));
+        QCOMPARE(remote.find(u"12345678"_s)->size, 13);
+        QVERIFY(remote.find(u"ABCDEF01"_s));
+        QVERIFY(!remote.find(u"original.txt"_s));
+    }
+
+    void testExcelDeferredUpload_data()
+    {
+        QTest::addColumn<bool>("staleLock");
+        QTest::newRow("last lock removed") << false;
+        QTest::newRow("file unchanged for over 30 minutes") << true;
+    }
+
+    void testExcelDeferredUpload()
+    {
+        QFETCH(bool, staleLock);
+        FakeFolder folder{FileInfo { }};
+        folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
+        auto &local = folder.localModifier();
+        const auto file = u"134BB500"_s;
+        QSignalSpy deferred(&folder.syncEngine(), &SyncEngine::excelUploadDeferred);
+        local.insert(u"~$A.xlsx"_s);
+        local.insert(u"~$B.xlsb"_s);
+        local.insert(file);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(file));
+        QCOMPARE(deferred.size(), 1);
+        QCOMPARE(deferred.first().first().toString(), file);
+        const auto retrySeconds = deferred.first().last().toInt();
+        QVERIFY(retrySeconds > 0 && retrySeconds <= 30 * 60);
+        local.remove(u"~$A.xlsx"_s);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(file));
+
+        if (staleLock) {
+            local.setModTime(file, QDateTime::currentDateTimeUtc().addSecs(-31 * 60));
+        } else {
+            local.remove(u"~$B.xlsb"_s);
+        }
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(file));
+    }
+#endif
+
     void testFileOpenedAsDirectoryCompletesDiscoveryJob()
     {
         QTemporaryDir temporaryDirectory;

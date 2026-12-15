@@ -52,6 +52,7 @@ namespace FileSystem {
         Type type = Type::Unset;
     };
 
+    [[nodiscard]] bool OWNCLOUDSYNC_EXPORT isExcelLockFile(const QString &name);
     // match file path with lock pattern
     QString OWNCLOUDSYNC_EXPORT filePathLockFilePatternMatch(const QString &path);
     // check if it is an office file (by extension), ONLY call it for files
