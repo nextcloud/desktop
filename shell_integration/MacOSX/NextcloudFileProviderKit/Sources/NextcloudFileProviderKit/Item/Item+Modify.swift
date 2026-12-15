@@ -9,6 +9,7 @@ import os
 
 public extension Item {
     private enum UploadVerification {
+        case unchanged(etag: String)
         case version(etag: String, digest: String, size: Int64)
         case relocated
         case unavailable
@@ -445,10 +446,13 @@ public extension Item {
 
     /// Bind the uploaded bytes to an ETag without assigning a concurrent server edit to this upload.
     ///
-    /// - Parameter expectedOcId: Server file ID to verify. For a conflict copy, use the ID assigned by the server.
+    /// - Parameters:
+    ///   - expectedOcId: Server file ID to verify. For a conflict copy, use the ID assigned by the server.
+    ///   - baseETag: The original write condition, if the request may have failed before committing.
     private func verifyUploadedContents(
         at remotePath: String,
         expectedOcId: String,
+        baseETag: String?,
         progress: Progress,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> UploadVerification {
@@ -461,6 +465,9 @@ public extension Item {
             guard let file = source.file else { return .unavailable }
             guard !file.directory, file.ocId == expectedOcId else { return .relocated }
             guard let etag = etagForConditionalWrite(file.etag) else { return .unavailable }
+            if let baseETag, etag.utf8.elementsEqual(baseETag.utf8) {
+                return .unchanged(etag: etag)
+            }
 
             // DAV can list a client-supplied checksum. Hash the bytes read under the ETag precondition.
             let temporaryFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -514,15 +521,22 @@ public extension Item {
         domain: NSFileProviderDomain?,
         dbManager: FilesDatabaseManager,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
-    ) async throws -> (etag: String, digest: String, size: Int64) {
+    ) async throws -> (etag: String, contents: (digest: String, size: Int64)?) {
         let recovery = pending.uploadRecovery
         let result = await verifyUploadedContents(
             at: remotePath,
             expectedOcId: recovery?.conflictCopyReceipt?.ocId ?? pending.ocId,
+            baseETag: recovery?.editReceipt?.baseETag,
             progress: progress,
             taskHandler: taskHandler
         )
-        guard case let .version(etag, digest, size) = result, !progress.isCancelled, !Task.isCancelled else {
+        guard !progress.isCancelled, !Task.isCancelled else {
+            throw Self.uploadVerificationRetryError(progress: progress)
+        }
+        if case let .unchanged(etag) = result {
+            return (etag, nil)
+        }
+        guard case let .version(etag, digest, size) = result else {
             if case .relocated = result {
                 signalUploadReconciliation(for: domain)
             }
@@ -532,7 +546,7 @@ public extension Item {
             || digest == recovery?.conflictCopyReceipt?.attemptedDigest
             || digest == localDigest
         {
-            return (etag, digest, size)
+            return (etag, (digest, size))
         }
         guard !pending.isPendingConflictCopy,
               dbManager.recordUploadFailure(
@@ -719,18 +733,18 @@ public extension Item {
                     dbManager: dbManager,
                     taskHandler: registerTask
                 )
-                if localDigest == version.digest {
-                    verifiedVersion = (version.etag, version.size)
+                if let contents = version.contents, localDigest == contents.digest {
+                    verifiedVersion = (version.etag, contents.size)
                 } else {
-                    // Guard the superseding edit with the version whose bytes we just verified.
                     if isConflictCopy {
-                        guard let session = metadata.session,
+                        guard let contents = version.contents,
+                              let session = metadata.session,
                               let started = try dbManager.beginContentUpload(
                                   ocId: ocId,
                                   destinationURL: remotePath,
                                   baseVersion: baseVersion.contentVersion,
                                   replacingVerificationSession: session,
-                                  conflictCopyAttempt: (version.digest, localDigest)
+                                  conflictCopyAttempt: (contents.digest, localDigest)
                               )
                         else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
                         metadata = started
@@ -774,9 +788,11 @@ public extension Item {
         let uploadOptions = NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
         let priorRecovery = metadata.uploadRecovery
         let uploadSession = metadata.session
-        let editReceipt = isConflictCopy ? nil : localDigest.map {
-            UploadRecovery.editVerification(digest: $0, destination: Self.uploadDestination(self))
+        func editReceipt(retryETag: String? = nil) -> UploadRecovery? {
+            guard !isConflictCopy, let localDigest else { return nil }
+            return .editVerification(digest: localDigest, destination: Self.uploadDestination(self), baseETag: retryETag)
         }
+        let pendingEdit = editReceipt()
         let destinationWrite = OSAllocatedUnfairLock(initialState: (started: false, persistedSession: String?.none))
         let response = verifiedVersion != nil ? nil : await upload(
             fileLocatedAt: newContents.path,
@@ -797,12 +813,12 @@ public extension Item {
             progressHandler: { $0.copyCurrentStateToProgress(progress) },
             destinationWriteStartHandler: {
                 guard let uploadSession else { throw NKError.metadataDatabaseWriteFailed }
-                let session: String? = if let editReceipt {
+                let session: String? = if let pendingEdit {
                     try dbManager.markEditDestinationStarted(
                         ocId: ocId,
                         session: uploadSession,
                         destinationURL: remotePath,
-                        receipt: editReceipt
+                        receipt: pendingEdit
                     )
                 } else if priorRecovery?.isConflictCopyStaging == true {
                     try dbManager.markConflictCopyDestinationStarted(
@@ -856,15 +872,16 @@ public extension Item {
                 }
             }
             // A server or gateway can fail after the destination write commits.
-            let uploadReceiptUnavailable = error == .errorChunkMoveFile
-                || (attempt.started && error.isAmbiguousCreateResponse)
+            let destinationWriteUnconfirmed = attempt.started && error.isAmbiguousCreateResponse
+            let uploadReceiptUnavailable = error == .errorChunkMoveFile || destinationWriteUnconfirmed
             let needsExplicitCopyRecovery = isConflictCopy && pendingRecovery == nil && uploadReceiptUnavailable
             let supersedingWriteRejected = error.isPreconditionFailedError
                 || (!attempt.started && !uploadReceiptUnavailable)
             let recovery: UploadRecovery? = if serverVersionConflict {
                 .conflict(needsRefresh: true)
-            } else if let editReceipt, error == .errorChunkMoveFile, attempt.started {
-                editReceipt
+            } else if let pendingEdit, destinationWriteUnconfirmed {
+                // A failed readback follows a successful MOVE. Only an uncertain write may need resending.
+                error == .errorChunkMoveFile ? pendingEdit : editReceipt(retryETag: ifMatch)
             } else if needsExplicitCopyRecovery {
                 .conflictCopyVerification(digest: nil, ocId: nil)
             } else if let receipt = pendingRecovery?.conflictCopyReceipt,
@@ -984,7 +1001,7 @@ public extension Item {
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: nil,
                 awaitingReconciliation: !isConflictCopy,
-                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : editReceipt
+                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : pendingEdit
             )
             signalUploadReconciliation(for: domain)
             if isConflictCopy, !progress.isCancelled, !Task.isCancelled {
