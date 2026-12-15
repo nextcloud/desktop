@@ -1740,6 +1740,40 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    @Test func chunkedEditRestartsForDifferentBytesInTheSameSecond() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let first = Data("First edit".utf8)
+        let second = Data("Later edit".utf8)
+        let chunkSize = first.count / 2
+        remote.chunkTransferError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(
+            metadata: original,
+            contents: first,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.1),
+            forcedChunkSize: chunkSize
+        )
+        try #require(failure != nil)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        let staged = try #require(pending.chunkUploadId)
+        try #require(manager.hasRemoteFileChunks(uploadId: staged))
+
+        remote.chunkTransferError = nil
+        remote.uploadCommittedETag = "file-v2"
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: second,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.3),
+            forcedChunkSize: chunkSize
+        )
+
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == "file-v2")
+        #expect(remote.completedChunkTransferSize[staged] == nil)
+        #expect(remote.completedChunkTransferSize.values.first == 0)
+        #expect(remote.lastChunkAssemblyChecksum == Self.checksum(of: second))
+        #expect(!manager.hasRemoteFileChunks(uploadId: staged))
+    }
+
     @Test(arguments: [false, true])
     func lostEditReplyWithoutChecksumUsesMatchingSizeAndModificationTimes(usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
