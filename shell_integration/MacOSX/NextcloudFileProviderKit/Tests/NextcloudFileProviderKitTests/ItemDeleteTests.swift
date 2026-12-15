@@ -1524,12 +1524,12 @@ struct ItemDeleteDAVRequestTests {
     @Test(arguments: [
         (false, "\"fresh-version\"", nil, true, true),
         (false, nil, nil, true, false),
-        (false, "\"fresh-version\"", nil, false, false),
+        (false, "\"fresh-version\"", nil, false, true),
         (false, "W/\"fresh-version\"", nil, true, false),
         (true, nil, nil, true, true),
         (true, "\"fresh-version\"", nil, true, true),
         (false, "\"fresh-version\"", "other-report", true, false),
-        (false, "\"fresh-version\"", "cafe\u{0301}", true, false)
+        (false, "\"fresh-version\"", "cafe\u{0301}", true, true)
     ] as [(Bool, String?, String?, Bool, Bool)])
     func verifiesDAVIdentityBeforeDeleting(
         isDirectory: Bool,

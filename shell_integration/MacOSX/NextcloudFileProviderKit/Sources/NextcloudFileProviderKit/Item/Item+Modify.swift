@@ -284,24 +284,17 @@ public extension Item {
     /// - Parameters:
     ///   - path: Server path to verify.
     ///   - isDirectory: Whether the item is a directory. SabreDAV only honors If-Match on files.
-    ///   - requiresExactPath: Whether to distinguish DAV path spellings that are Unicode-equivalent.
     ///   - progress: Progress whose cancellation stops the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
     /// - Returns: Success with a strong ETag for a file or no ETag for a directory. A lookup error or stale read prevents the write.
     internal func verifySourceETag(
         at path: String,
         isDirectory: Bool = false,
-        requiresExactPath: Bool = false,
         progress: Progress = Progress(),
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (etag: String?, error: NKError) {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
-            let source = await readSourceFile(
-                at: path,
-                requiresExactPath: requiresExactPath,
-                cancellation: cancellation,
-                taskHandler: taskHandler
-            )
+            let source = await readSourceFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
             guard source.error == .success else { return (nil, source.error) }
             guard let file = source.file,
                   file.ocId.utf8.elementsEqual(itemIdentifier.rawValue.utf8),
@@ -313,38 +306,15 @@ public extension Item {
         }
     }
 
-    /// NextcloudKit also reports directory == false when the resource type was unavailable.
-    private func hasVerifiedDeletionType(_ data: Data, directory: Bool) -> Bool {
-        let dav = "DAV:"
-        guard let document = try? XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever]),
-              let root = document.rootElement(),
-              root.localName == "multistatus",
-              root.uri == dav
-        else { return false }
-        let responses = root.elements(forLocalName: "response", uri: dav)
-        guard responses.count == 1, let response = responses.first else { return false }
-        let types = response.elements(forLocalName: "propstat", uri: dav).flatMap { propstat -> [XMLElement] in
-            let status = propstat.elements(forLocalName: "status", uri: dav).first?.stringValue
-            guard status?.split(separator: " ").dropFirst().first == "200",
-                  let properties = propstat.elements(forLocalName: "prop", uri: dav).first
-            else { return [] }
-            return properties.elements(forLocalName: "resourcetype", uri: dav)
-        }
-        guard types.count == 1, let type = types.first else { return false }
-        return !type.elements(forLocalName: "collection", uri: dav).isEmpty == directory
-    }
-
     /// Request fresh DAV metadata for one path. Accept a server-normalized path only when it matches the account and requested path.
     ///
     /// - Parameters:
     ///   - path: Server path of the entry to read.
-    ///   - requiresExactPath: Whether to distinguish DAV path spellings that are Unicode-equivalent.
     ///   - cancellation: Cancellation scope that owns the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
     /// - Returns: The matching DAV entry, the raw properties for upload recovery, and the request result.
     internal func readSourceFile(
         at path: String,
-        requiresExactPath: Bool = false,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (file: NKFile?, responseBody: Data?, error: NKError) {
@@ -367,19 +337,11 @@ public extension Item {
               let file = files.first,
               !file.ocId.isEmpty
         else { return (nil, nil, error) }
-        if requiresExactPath, let response {
-            guard let data = response.data, hasVerifiedDeletionType(data, directory: file.directory) else {
-                return (nil, nil, .staleRemoteRead)
-            }
+        if !file.fullUrlMatches(path) {
+            let metadata = file.toItemMetadata()
+            let forms = account.davResponseForms(of: path, sourceMetadata: metadata)
+            guard forms.contains(metadata.remotePath()) else { return (nil, nil, error) }
         }
-        if !requiresExactPath, file.fullUrlMatches(path) {
-            return (file, response?.data, .success)
-        }
-        let metadata = file.toItemMetadata()
-        let responsePath = metadata.remotePath()
-        let exactMatch = requiresExactPath && responsePath.utf8.elementsEqual(path.utf8)
-        guard exactMatch || account.matchesDAVResponsePath(responsePath, to: path, sourceMetadata: metadata)
-        else { return (nil, nil, error) }
         return (file, response?.data, .success)
     }
 

@@ -268,7 +268,6 @@ public extension Item {
             let source = await verifySourceETag(
                 at: path,
                 isDirectory: metadata.directory,
-                requiresExactPath: true,
                 progress: progress,
                 taskHandler: taskHandler
             )
