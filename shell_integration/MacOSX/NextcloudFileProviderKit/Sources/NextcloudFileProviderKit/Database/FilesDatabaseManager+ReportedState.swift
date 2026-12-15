@@ -97,6 +97,28 @@ extension FilesDatabaseManager {
         try db.cachedStatement(sql: Self.carryReportedMarkSQL).execute(arguments: [ocId, unchangedSince])
     }
 
+    func atStoredLocations(_ snapshots: [SendableItemMetadata]) -> [SendableItemMetadata] {
+        guard let stored = itemMetadatas(ocIds: snapshots.map(\.ocId)) else {
+            return snapshots
+        }
+
+        var moved = false
+        let current = snapshots.compactMap { snapshot -> SendableItemMetadata? in
+            guard let row = stored[snapshot.ocId], !row.deleted else {
+                return nil
+            }
+
+            guard row.hasSameLocation(as: snapshot) else {
+                moved = true
+                return row
+            }
+
+            return snapshot
+        }
+
+        return moved ? current.sorted { $0.remotePath().count < $1.remotePath().count } : current
+    }
+
     ///
     /// The subset of `elements` which does not hand over an older state than the stored one of a row the system holds a state of.
     ///
