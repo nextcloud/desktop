@@ -235,8 +235,9 @@ void PropagateRemoteMkdir::slotMkcolJobFinished()
 
     _item->_fileId = _job->reply()->rawHeader("OC-FileId");
 
-    qCInfo(lcPropagateRemoteMkdir()) << "mkcol job error string:" << _item->_errorString << _job->errorString();
-    _item->_errorString = _job->errorString();
+    if (err != QNetworkReply::NoError && _item->_httpErrorCode != 405) {
+        _item->_errorString = _job->errorString();
+    }
 
     const auto jobHttpReasonPhraseString = _job->reply()->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
 
