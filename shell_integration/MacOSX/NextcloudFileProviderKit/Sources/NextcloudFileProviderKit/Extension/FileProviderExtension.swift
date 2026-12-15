@@ -84,7 +84,7 @@ import OSLog
     ///
     private(set) var setupGeneration = 0
 
-    // Waiters parked in `awaitAccount(…)` until `ncAccount` is published.
+    // Waiters parked in `awaitAccount(…)` until `ncAccount` and `dbManager` are published.
     let accountReadyLock = NSLock()
     private(set) var accountReadyWaiters = [UUID: CheckedContinuation<Void, Never>]()
 
@@ -326,7 +326,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not fetching contents for item because database is unavailable.", [.item: itemIdentifier])
             insertErrorAction(actionId)
-            return (nil, nil, NSFileProviderError(.cannotSynchronize))
+            return (nil, nil, NSFileProviderError(.notAuthenticated))
         }
 
         let item: Item
@@ -397,7 +397,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not creating item because database is unavailable.", [.item: itemTemplate.itemIdentifier])
             insertErrorAction(actionId)
-            completionHandler(itemTemplate, [], false, NSFileProviderError(.cannotSynchronize))
+            completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -482,7 +482,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not modifying item because the database is unavailable.")
             insertErrorAction(actionId)
-            completionHandler(item, [], false, NSFileProviderError(.cannotSynchronize))
+            completionHandler(item, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -610,7 +610,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not deleting item because database unavailable.", [.item: identifier])
             insertErrorAction(actionId)
-            completionHandler(NSFileProviderError(.cannotSynchronize))
+            completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -668,7 +668,7 @@ import OSLog
 
         guard let dbManager else {
             logger.debug("Not providing enumerator for item because database is unavailable.", [.item: containerItemIdentifier])
-            throw NSFileProviderError(.cannotSynchronize)
+            throw NSFileProviderError(.notAuthenticated)
         }
 
         return try Enumerator(
@@ -1076,7 +1076,7 @@ import OSLog
     }
 
     ///
-    /// The domain account, waiting up to `timeoutNanoseconds` for setup to publish it.
+    /// The domain account, waiting up to `timeoutNanoseconds` for setup to publish it and its database.
     ///
     /// - Throws: `NSFileProviderError(.notAuthenticated)` when no account arrives within
     ///   `timeoutNanoseconds`, or `CancellationError` when the waiting task is cancelled.
@@ -1086,7 +1086,7 @@ import OSLog
         onWaiting: @Sendable () -> Void = {}
     ) async throws -> Account {
         try Task.checkCancellation()
-        if let ncAccount {
+        if let ncAccount, dbManager != nil {
             return ncAccount
         }
 
@@ -1100,8 +1100,8 @@ import OSLog
                 accountReadyWaiters[token] = continuation
                 accountReadyLock.unlock()
 
-                // The account may have been published between the check above and the enqueue.
-                if ncAccount != nil || Task.isCancelled {
+                // Setup may have finished between the check above and the enqueue.
+                if (ncAccount != nil && dbManager != nil) || Task.isCancelled {
                     resumeAccountWaiter(token)
                     return
                 }
@@ -1142,7 +1142,7 @@ import OSLog
 
     ///
     /// Release everything parked in ``awaitAccount(timeoutNanoseconds:)`` once setup has published
-    /// ``ncAccount``.
+    /// ``ncAccount`` and ``dbManager``.
     ///
     func signalAccountReady() {
         accountReadyLock.lock()
