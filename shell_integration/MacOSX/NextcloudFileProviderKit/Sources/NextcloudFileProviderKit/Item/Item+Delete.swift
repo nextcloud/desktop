@@ -204,7 +204,7 @@ public extension Item {
                     if error.isNotFoundError || error == .invalidData || error == .xmlError {
                         return CocoaError(.fileReadUnknown, userInfo: [NSUnderlyingErrorKey: error])
                     }
-                    return deletionLookupError(error)
+                    return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
             }
         }
 
@@ -252,15 +252,6 @@ public extension Item {
         return handleMetadataTrashModification()
     }
 
-    private func deletionLookupError(_ error: NKError) -> Error? {
-        switch error.errorCode {
-            case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, 502, 504:
-                NSFileProviderError(.serverUnreachable)
-            default:
-                error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
-        }
-    }
-
     /// Throw on a failed source check or conflict so an excluded rename can roll back its marker.
     /// A missing source at lookup is left to the caller's pending-edit policy.
     internal func deleteDAVItem(
@@ -289,7 +280,7 @@ public extension Item {
                 if !pendingEdit,
                    source.error != .staleRemoteRead,
                    !source.error.isPreconditionFailedError,
-                   let error = deletionLookupError(source.error)
+                   let error = source.error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
                 {
                     throw error
                 }
