@@ -1341,7 +1341,9 @@ struct ItemDeleteDAVRequestTests {
         manager.addItemMetadata(cached)
         let progress = Progress(totalUnitCount: 1)
         remote.enumerateCallHandler = { path, _, _, _, _, _, _, _ in
-            if path == cached.remotePath() { progress.cancel() }
+            if path == cached.remotePath() {
+                progress.cancel()
+            }
         }
         func item(_ parent: NSFileProviderItemIdentifier) -> Item {
             Item(metadata: cached, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)

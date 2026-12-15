@@ -300,7 +300,9 @@ public extension Item {
                   file.ocId.utf8.elementsEqual(itemIdentifier.rawValue.utf8),
                   file.directory == isDirectory
             else { return (nil, .staleRemoteRead) }
-            if isDirectory { return (nil, .success) }
+            if isDirectory {
+                return (nil, .success)
+            }
             guard let etag = etagForConditionalWrite(file.etag) else { return (nil, .staleRemoteRead) }
             return (etag, .success)
         }

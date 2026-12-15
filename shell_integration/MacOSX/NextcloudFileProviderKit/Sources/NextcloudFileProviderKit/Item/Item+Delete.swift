@@ -274,7 +274,9 @@ public extension Item {
             guard !deletionCancelled(progress: progress, error: source.error) else {
                 throw CocoaError(.userCancelled)
             }
-            if source.error.isNotFoundError { return source.error }
+            if source.error.isNotFoundError {
+                return source.error
+            }
             guard source.error == .success else {
                 signalUploadReconciliation(for: domain)
                 if !pendingEdit,
@@ -295,7 +297,9 @@ public extension Item {
             options: .init(customHeader: headers),
             taskHandler: taskHandler
         )
-        if error.isCancelledError { throw CocoaError(.userCancelled) }
+        if error.isCancelledError {
+            throw CocoaError(.userCancelled)
+        }
         let lostPendingEditSource = pendingEdit && error.isNotFoundError
         if lostPendingEditSource || error.isPreconditionFailedError {
             signalUploadReconciliation(for: domain)
@@ -309,7 +313,9 @@ public extension Item {
               metadata.urlBase.utf8.elementsEqual(account.serverUrl.utf8),
               metadata.userId.utf8.elementsEqual(account.id.utf8)
         else { return false }
-        if isTrashbinPurge { return true }
+        if isTrashbinPurge {
+            return true
+        }
         guard let relativePath, !relativePath.isEmpty else { return false }
         return !relativePath.split(separator: "/").contains("..")
     }
@@ -411,7 +417,9 @@ public extension Item {
         else { return .unresolved(.invalidData) }
 
         let matches = items.filter { item in
-            if !item.ocId.isEmpty, item.ocId == metadata.ocId { return true }
+            if !item.ocId.isEmpty, item.ocId == metadata.ocId {
+                return true
+            }
             guard !metadata.fileId.isEmpty else { return false }
             return item.fileId == metadata.fileId
         }
