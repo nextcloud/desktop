@@ -8,14 +8,15 @@
  * any purpose.
  */
 
+#include <QElapsedTimer>
 #include <QtTest>
 
 #include "common/filesystembase.h"
-#include "updater/updater.h"
-#include "updater/ocupdater.h"
 #include "configfile.h"
-#include "logger.h"
 #include "filesystem.h"
+#include "logger.h"
+#include "updater/ocupdater.h"
+#include "updater/updater.h"
 
 using namespace Qt::StringLiterals;
 
@@ -229,6 +230,103 @@ private Q_SLOTS:
         const auto updateContents = updateFile.readAll();
         updateFile.close();
         QCOMPARE(updateContents, "This would be the installer"_ba);
+    }
+
+    void testUpdaterVersionInfoRedirect()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        QVERIFY(ConfigFile::setConfDir(tempDir.path()));
+
+        // Use two separate local servers on distinct ports to exercise cross-origin redirects.
+        auto cdnRedirectHit = false;
+        auto cdnFinalHit = false;
+        QHttpServer cdnServer;
+        cdnServer.route("/releases/v1/updateinfo.xml", [&cdnRedirectHit](QHttpServerResponder &responder) -> void {
+            cdnRedirectHit = true;
+            QHttpHeaders headers;
+            headers.append(QHttpHeaders::WellKnownHeader::Location, "/cdn/updateinfo.xml"_ba);
+            responder.write(""_ba, headers, QHttpServerResponder::StatusCode::Found);
+        });
+        cdnServer.route("/cdn/updateinfo.xml", [&cdnFinalHit](QHttpServerResponder &responder) -> void {
+            cdnFinalHit = true;
+            QHttpHeaders headers;
+            headers.append(QHttpHeaders::WellKnownHeader::ContentType, "application/xml"_ba);
+            const auto xmlResponse =
+                "<?xml version=\"1.0\"?>\n"
+                "<owncloudclient>"
+                "<version>600.0.0</version>"
+                "<versionstring>Nextcloud CrossOrigin 600.0.0</versionstring>"
+                "<web>https://nextcloud.com/cross-origin-update</web>"
+                "</owncloudclient>"_ba;
+            responder.write(xmlResponse, headers);
+        });
+
+        QTcpServer cdnTcpServer;
+        QVERIFY(cdnTcpServer.listen(QHostAddress::LocalHost));
+        QVERIFY(cdnServer.bind(&cdnTcpServer));
+        const auto cdnUrl =
+            "http://%1:%2/releases/v1/updateinfo.xml"_L1.arg(cdnTcpServer.serverAddress().toString(), QString::number(cdnTcpServer.serverPort()));
+
+        auto originHit = false;
+        QHttpServer originServer;
+        originServer.route("/latest/updateinfo.xml", [&originHit, cdnUrl](QHttpServerResponder &responder) -> void {
+            originHit = true;
+            QHttpHeaders headers;
+            headers.append(QHttpHeaders::WellKnownHeader::Location, cdnUrl.toUtf8());
+            responder.write(""_ba, headers, QHttpServerResponder::StatusCode::Found);
+        });
+
+        QTcpServer originTcpServer;
+        QVERIFY(originTcpServer.listen(QHostAddress::LocalHost));
+        QVERIFY(originServer.bind(&originTcpServer));
+        QVERIFY(originTcpServer.serverPort() != cdnTcpServer.serverPort());
+        const auto originUrl =
+            "http://%1:%2/latest/updateinfo.xml"_L1.arg(originTcpServer.serverAddress().toString(), QString::number(originTcpServer.serverPort()));
+
+        auto updater = PassiveUpdateNotifier{QUrl{originUrl}};
+        QSignalSpy updateAvailableSpy(&updater, &OCUpdater::newUpdateAvailable);
+        updater.checkForUpdate();
+        QTRY_COMPARE(updateAvailableSpy.size(), 1);
+        QCOMPARE(updater.downloadState(), static_cast<int>(OCUpdater::UpdateOnlyAvailableThroughSystem));
+        QVERIFY(originHit);
+        QVERIFY(cdnRedirectHit);
+        QVERIFY(cdnFinalHit);
+        QVERIFY(updateAvailableSpy.at(0).at(1).toString().contains("Nextcloud CrossOrigin 600.0.0"_L1));
+        QCOMPARE(updateAvailableSpy.at(0).at(2).toUrl(), QUrl("https://nextcloud.com/cross-origin-update"_L1));
+    }
+
+    void testUpdaterVersionInfoRedirectLoopFails()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        QVERIFY(ConfigFile::setConfDir(tempDir.path()));
+
+        auto loopHits = 0;
+        QHttpServer httpServer;
+        httpServer.route("/loop/updateinfo.xml", [&loopHits](QHttpServerResponder &responder) -> void {
+            ++loopHits;
+            QHttpHeaders headers;
+            headers.append(QHttpHeaders::WellKnownHeader::Location, "/loop/updateinfo.xml"_ba);
+            responder.write(""_ba, headers, QHttpServerResponder::StatusCode::Found);
+        });
+
+        QTcpServer tcpServer;
+        QVERIFY(tcpServer.listen(QHostAddress::LocalHost));
+        QVERIFY(httpServer.bind(&tcpServer));
+        const auto loopUrl = "http://%1:%2/loop/updateinfo.xml"_L1.arg(tcpServer.serverAddress().toString(), QString::number(tcpServer.serverPort()));
+
+        auto elapsed = QElapsedTimer{};
+        elapsed.start();
+        auto updater = NSISUpdater{QUrl{loopUrl}};
+        updater.checkForUpdate();
+        QTRY_COMPARE_WITH_TIMEOUT(updater.downloadState(), static_cast<int>(OCUpdater::DownloadTimedOut), 15000);
+        QVERIFY(elapsed.elapsed() < 15000);
+        QVERIFY(loopHits > 1);
+
+        ConfigFile cfg;
+        QSettings settings(cfg.configFile(), QSettings::IniFormat);
+        QVERIFY(settings.value("Updater/updateAvailable"_L1).toString().isEmpty());
     }
 #endif
 };
