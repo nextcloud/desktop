@@ -2325,6 +2325,44 @@ struct EnumeratorPersistenceTests {
         #expect(remote.uploadOperationCount == 1)
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func identicalEditSurvivesFailedCompletionWithUnchangedETag(usesChunks: Bool, listsChecksum: Bool) async throws {
+        let contents = Data("Identical contents".utf8)
+        file.data = contents
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        original.size = file.size
+        manager.addItemMetadata(original)
+        let chunkSize = usesChunks ? contents.count / 2 : nil
+        remote.uploadCommittedETag = original.etag
+        failMetadataWritesDuringUpload(ocId: original.ocId)
+        let (_, firstError) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: original.date,
+            forcedChunkSize: chunkSize
+        )
+        try #require(firstError != nil)
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remote.uploadHandler = nil
+        if listsChecksum {
+            remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: contents)
+        }
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: original.date,
+            database: reopened,
+            forcedChunkSize: chunkSize
+        )
+
+        #expect(error == nil)
+        #expect(reported?.metadata.etag == original.etag)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == (listsChecksum ? 0 : 1))
+    }
+
     @Test func acceptedEditSurvivesFailedReceiptUpdate() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Accepted before the database failed".utf8)
