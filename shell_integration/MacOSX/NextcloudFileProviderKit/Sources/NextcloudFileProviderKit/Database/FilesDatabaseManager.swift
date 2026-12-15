@@ -570,62 +570,66 @@ public final class FilesDatabaseManager: Sendable {
         etag: String,
         modificationDate: Date,
         size: Int64
-    ) throws -> SendableItemMetadata {
-        try write(durability: .full) { db in
-            guard var current = try currentUpload(attempted, in: db) else { throw NSFileProviderError(.cannotSynchronize) }
-            if current.isPendingConflictCopy {
-                guard let uploadedOcId,
-                      !uploadedOcId.isEmpty,
-                      uploadedOcId != current.ocId
-                else {
-                    throw CocoaError(.fileWriteUnknown)
+    ) -> SendableItemMetadata? {
+        write(
+            "Could not store accepted upload metadata.",
+            [.item: attempted.ocId],
+            { db in
+                guard var current = try currentUpload(attempted, in: db) else { throw NSFileProviderError(.cannotSynchronize) }
+                if current.isPendingConflictCopy {
+                    guard let uploadedOcId,
+                          !uploadedOcId.isEmpty,
+                          uploadedOcId != current.ocId
+                    else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    if let receipt = current.uploadRecovery?.conflictCopyReceipt, receipt.ocId != uploadedOcId {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                } else if let uploadedOcId, !uploadedOcId.isEmpty, uploadedOcId != current.ocId {
+                    throw UploadReconciliationError.awaitingListing
                 }
-                if let receipt = current.uploadRecovery?.conflictCopyReceipt, receipt.ocId != uploadedOcId {
-                    throw CocoaError(.fileWriteUnknown)
+                if let verifiedRemotePath {
+                    guard matchesUploadPath(verifiedRemotePath, item: current) else { throw NSFileProviderError(.cannotSynchronize) }
+                } else if !matchesUploadPath(remotePath ?? attempted.remotePath(), item: current), uploadedOcId != current.ocId {
+                    throw NSFileProviderError(.cannotSynchronize)
                 }
-            } else if let uploadedOcId, !uploadedOcId.isEmpty, uploadedOcId != current.ocId {
-                throw UploadReconciliationError.awaitingListing
-            }
-            if let verifiedRemotePath {
-                guard matchesUploadPath(verifiedRemotePath, item: current) else { throw NSFileProviderError(.cannotSynchronize) }
-            } else if !matchesUploadPath(remotePath ?? attempted.remotePath(), item: current), uploadedOcId != current.ocId {
-                throw NSFileProviderError(.cannotSynchronize)
-            }
 
-            let finishUpload: (inout ItemMetadataRecord) -> Void = {
-                $0.status = Status.normal.rawValue
-                $0.date = modificationDate
-                $0.etag = etag
-                $0.fileProviderContentVersion = etag
-                $0.size = size
-                $0.session = ""
-                $0.sessionError = ""
-                $0.sessionTaskIdentifier = 0
-                $0.downloaded = true
-                $0.uploaded = true
-                $0.syncTime = Date()
-            }
-            if current.isPendingConflictCopy, let uploadedOcId {
-                if let existing = try itemMetadata(ocId: uploadedOcId, in: db), !existing.deleted {
-                    guard existing.hasSameLocation(as: current),
-                          !existing.hasPendingUpload,
-                          !hasActiveItemModification(ocId: uploadedOcId)
-                    else { throw CocoaError(.fileWriteUnknown) }
+                let finishUpload: (inout ItemMetadataRecord) -> Void = {
+                    $0.status = Status.normal.rawValue
+                    $0.date = modificationDate
+                    $0.etag = etag
+                    $0.fileProviderContentVersion = etag
+                    $0.size = size
+                    $0.session = ""
+                    $0.sessionError = ""
+                    $0.sessionTaskIdentifier = 0
+                    $0.downloaded = true
+                    $0.uploaded = true
+                    $0.syncTime = Date()
                 }
-                var recovered = current
-                recovered.ocId = uploadedOcId
-                recovered.fileId = ""
-                recovered.chunkUploadId = nil
-                finishUpload(&recovered)
-                try current.updateChanges(db) {
-                    Self.retirePendingUpload(&$0, at: recovered.syncTime)
+                if current.isPendingConflictCopy, let uploadedOcId {
+                    if let existing = try itemMetadata(ocId: uploadedOcId, in: db), !existing.deleted {
+                        guard existing.hasSameLocation(as: current),
+                              !existing.hasPendingUpload,
+                              !hasActiveItemModification(ocId: uploadedOcId)
+                        else { throw CocoaError(.fileWriteUnknown) }
+                    }
+                    var recovered = current
+                    recovered.ocId = uploadedOcId
+                    recovered.fileId = ""
+                    recovered.chunkUploadId = nil
+                    finishUpload(&recovered)
+                    try current.updateChanges(db) {
+                        Self.retirePendingUpload(&$0, at: recovered.syncTime)
+                    }
+                    try insertItemMetadata(recovered.metadata, in: db)
+                    return recovered.metadata
                 }
-                try insertItemMetadata(recovered.metadata, in: db)
-                return recovered.metadata
+                try current.updateChanges(db) { finishUpload(&$0) }
+                return current.metadata
             }
-            try current.updateChanges(db) { finishUpload(&$0) }
-            return current.metadata
-        }
+        )
     }
 
     /// Persist `metadata`, evicting any other live row at its logical address first.
@@ -1858,23 +1862,20 @@ public final class FilesDatabaseManager: Sendable {
                   matchesUploadPath(destinationURL, item: item)
             else { throw NKError.metadataDatabaseWriteFailed }
 
-            let newSession: String
-            if let editReceipt {
-                guard !item.isPendingConflictCopy else { throw NKError.metadataDatabaseWriteFailed }
-                newSession = editReceipt.makeSessionIdentifier()
-                try item.updateChanges(db) {
-                    $0.session = newSession
+            if item.isPendingConflictCopy {
+                guard editReceipt == nil, item.uploadRecovery?.isConflictCopyStaging == true else { throw NKError.metadataDatabaseWriteFailed }
+            } else if editReceipt == nil {
+                throw NKError.metadataDatabaseWriteFailed
+            }
+            let session = editReceipt?.makeSessionIdentifier() ?? UUID().uuidString
+            try item.updateChanges(db) {
+                $0.session = session
+                if editReceipt != nil {
                     $0.status = Status.uploading.rawValue
                     $0.syncTime = Date()
                 }
-            } else {
-                guard item.isPendingConflictCopy,
-                      item.uploadRecovery?.isConflictCopyStaging == true
-                else { throw NKError.metadataDatabaseWriteFailed }
-                newSession = UUID().uuidString
-                try item.updateChanges(db) { $0.session = newSession }
             }
-            return newSession
+            return session
         }
     }
 

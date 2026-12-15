@@ -1121,13 +1121,14 @@ struct EnumeratorPersistenceTests {
         let manager = manager
         remote.enumerateHandler = {
             // The in-flight read still returns file-v1 after the upload completes locally.
-            _ = try? manager.recordSuccessfulUpload(
+            let completed = manager.recordSuccessfulUpload(
                 pending,
                 uploadedOcId: pending.ocId,
                 etag: "uploaded-etag",
                 modificationDate: pending.date,
                 size: pending.size
             )
+            #expect(completed?.etag == "uploaded-etag")
         }
 
         if kind == .folderMissingChild {

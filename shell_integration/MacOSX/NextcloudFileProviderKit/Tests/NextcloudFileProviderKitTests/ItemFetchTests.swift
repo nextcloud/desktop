@@ -1769,18 +1769,15 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         remoteInterface.enumerateHandler = { [weak remoteInterface] in
             guard let remoteInterface else { return }
             if remoteInterface.readOperationCount == 1 {
-                do {
-                    _ = try dbManager.recordSuccessfulUpload(
-                        attempt,
-                        remotePath: original.remotePath(),
-                        uploadedOcId: original.ocId,
-                        etag: newETag,
-                        modificationDate: Date(),
-                        size: Int64(newBytes.count)
-                    )
-                } catch {
-                    XCTFail("Could not finish the upload while the listing was in flight: \(error)")
-                }
+                let completed = dbManager.recordSuccessfulUpload(
+                    attempt,
+                    remotePath: original.remotePath(),
+                    uploadedOcId: original.ocId,
+                    etag: newETag,
+                    modificationDate: Date(),
+                    size: Int64(newBytes.count)
+                )
+                XCTAssertEqual(completed?.etag, newETag)
             } else if directoryMoves {
                 let (_, _, moveError) = await remoteInterface.move(
                     remotePathSource: originalDirectoryPath,
