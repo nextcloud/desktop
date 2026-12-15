@@ -137,6 +137,7 @@ private enum CreateDestinationCheck {
 ///   - options: Request options, including any DAV lock or create-only condition.
 ///   - creatingNewFile: Whether to use create-attempt tracking to recover an interrupted create.
 ///   - destinationEtag: Strong destination ETag required by a conditional edit, if supplied.
+///   - editChecksum: Whole-file checksum for the edit's direct PUT or final assembly MOVE.
 ///   - log: File Provider log for the transfer.
 ///   - requestHandler: Callback when the transport exposes an upload request.
 ///   - taskHandler: Callback for network tasks exposed by the transport.
@@ -159,6 +160,7 @@ func upload(
     options: NKRequestOptions = .init(queue: .global(qos: .utility)),
     creatingNewFile: Bool = false,
     destinationEtag: String? = nil,
+    editChecksum: String? = nil,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void = { _ in },
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
@@ -182,6 +184,7 @@ func upload(
             options: options,
             creatingNewFile: creatingNewFile,
             destinationEtag: destinationEtag,
+            editChecksum: editChecksum,
             log: log,
             requestHandler: { request in
                 cancellation.register(request: request)
@@ -200,6 +203,7 @@ func upload(
 
 /// - Parameters:
 ///   - destinationEtag: The destination version required for an edit's PUT or final chunk assembly.
+///   - editChecksum: The checksum of the complete edit, never of an individual chunk.
 ///   - destinationWriteStartHandler: A check that can stop the destination write by throwing before it is sent.
 private func performUpload(
     fileLocatedAt localFilePath: String,
@@ -216,6 +220,7 @@ private func performUpload(
     options: NKRequestOptions,
     creatingNewFile: Bool,
     destinationEtag: String?,
+    editChecksum: String?,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void,
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
@@ -466,9 +471,14 @@ private func performUpload(
                 headers["OC-Checksum"] = createAttempt.checksum
             }
             uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
-        } else if let destinationEtag {
+        } else if destinationEtag != nil || editChecksum != nil {
             var headers = options.customHeader ?? [:]
-            headers["If-Match"] = "\"\(destinationEtag)\""
+            if let destinationEtag {
+                headers["If-Match"] = "\"\(destinationEtag)\""
+            }
+            if let editChecksum {
+                headers["OC-Checksum"] = editChecksum
+            }
             uploadOptions = options.withUploadHeaders(headers)
         } else {
             uploadOptions = options
@@ -646,7 +656,7 @@ private func performUpload(
             try Task.checkCancellation()
             createAttempt = try recordCreateAttempt()
             try destinationWriteStartHandler()
-            return createAttempt?.checksum
+            return createAttempt?.checksum ?? editChecksum
         },
         chunkUploadCompleteHandler: { chunk in
             uploadLogger.info(

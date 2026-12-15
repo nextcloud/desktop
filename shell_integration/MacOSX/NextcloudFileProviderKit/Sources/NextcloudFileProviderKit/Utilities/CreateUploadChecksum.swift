@@ -13,6 +13,15 @@ enum CreateUploadChecksum {
             try cancellation.checkCancellation()
             try Task.checkCancellation()
         }
+        return header(for: digest)
+    }
+
+    static func header(forBase64Digest digest: String) -> String? {
+        guard let bytes = Data(base64Encoded: digest), bytes.count == SHA256.Digest.byteCount else { return nil }
+        return header(for: bytes)
+    }
+
+    private static func header(for digest: Data) -> String {
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return "SHA256:\(hex)"
     }
