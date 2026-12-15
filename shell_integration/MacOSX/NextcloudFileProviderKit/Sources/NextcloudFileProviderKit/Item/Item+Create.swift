@@ -46,7 +46,10 @@ public extension Item {
             }
         )
 
-        guard createError == .success else {
+        // A folder already on the server is adopted: returning its identifier makes the system merge both folders.
+        if createError.matchesCollisionError {
+            logger.info("Folder exists on the server already.", [.url: remotePath])
+        } else if createError != .success {
             logger.error(
                 """
                 Could not create new folder at: \(remotePath),
@@ -99,6 +102,9 @@ public extension Item {
         }
 
         guard var (directory, _, _) = await files.toSendableDirectoryMetadata(account: account, directoryToRead: remotePath) else {
+            if createError.matchesCollisionError {
+                return await (nil, createError.fileProviderError(handlingCollisionAgainstItemInRemotePath: remotePath, dbManager: dbManager, remoteInterface: remoteInterface, log: log))
+            }
             logger.error("Failed to resolve directory metadata on item conversion!")
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
