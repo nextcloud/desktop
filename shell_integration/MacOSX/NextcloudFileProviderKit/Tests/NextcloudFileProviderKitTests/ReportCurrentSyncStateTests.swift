@@ -19,10 +19,35 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
     private let itemA = NSFileProviderItemIdentifier("item-a")
     private let itemB = NSFileProviderItemIdentifier("item-b")
     private let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-10053"), displayName: "Test")
+    private var databaseDirectory: URL!
 
-    /// An extension whose `lookUpItem` stands in for File Provider's lookup.
-    private func makeExtension(lookUpItem: @escaping @Sendable (NSFileProviderItemIdentifier) async throws -> Void = { _ in }) -> FileProviderExtension {
-        FileProviderExtension(domain: domain, ncKit: .shared, lookUpItem: lookUpItem)
+    override func setUp() {
+        super.setUp()
+        databaseDirectory = makeDatabaseDirectory()
+    }
+
+    /// The domain's database as a new process opens it, so failures stored by an earlier one are in it.
+    private func openDatabase() throws -> FilesDatabaseManager {
+        try FilesDatabaseManager(
+            account: Account(user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd"),
+            databaseDirectory: databaseDirectory,
+            fileProviderDomainIdentifier: domain.identifier,
+            log: FileProviderLogMock()
+        )
+    }
+
+    /// An extension after account setup, for the same domain each time, as after a restart. `lookUpItem` stands in for File Provider's lookup.
+    private func makeExtension(
+        restored: Bool = true,
+        lookUpItem: @escaping @Sendable (NSFileProviderItemIdentifier) async throws -> Void = { _ in }
+    ) -> FileProviderExtension {
+        let ext = FileProviderExtension(domain: domain, ncKit: .shared, lookUpItem: lookUpItem)
+        if restored {
+            let database = try! openDatabase()
+            ext.dbManager = database
+            ext.restoreStoredFailures(from: database)
+        }
+        return ext
     }
 
     /// An extension whose lookup reports `vanished` as gone.
@@ -86,6 +111,18 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         ])
     }
 
+    /// A setup that succeeds after a failed one ends the failure it reported.
+    func testSuccessfulSetupClearsFailedSetup() throws {
+        let ext = makeExtension(restored: false)
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+        ext.setupFailed = true
+
+        try ext.restoreStoredFailures(from: openDatabase())
+
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_FINISHED"])
+    }
+
     /// The red and green flip from https://github.com/nextcloud/desktop/issues/11102: other work finishing must not hide an item that still fails.
     func testOtherItemSucceedingKeepsFailure() {
         let ext = makeExtension()
@@ -106,6 +143,42 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(ext.failedItems.isEmpty)
     }
 
+    /// macOS restarts the extension process at will; the new process must not report the account as synchronized while an item still fails.
+    func testRestartedExtensionKeepsFailures() throws {
+        complete(makeExtension(), item: itemA, error: NSFileProviderError(.serverUnreachable))
+        complete(makeExtension(), item: itemB, error: NSFileProviderError(.serverUnreachable))
+        let restarted = makeExtension(restored: false)
+        let proxy = SyncStatusCapturingAppProxy()
+        restarted.app = proxy
+
+        // The app asks for the state before it sends the account, so the database is not open yet.
+        restarted.reportCurrentSyncState()
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED"])
+
+        let database = try openDatabase()
+        restarted.dbManager = database
+        restarted.restoreStoredFailures(from: database)
+
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FAILED"])
+        XCTAssertEqual(Set(proxy.reportedFailures.map(\.itemIdentifier)), [itemA.rawValue, itemB.rawValue])
+
+        complete(restarted, item: itemA, error: nil)
+        XCTAssertEqual(Array(makeExtension().failedItems.keys), [itemB])
+    }
+
+    /// Work refused while the account is not set up yet must not report the account as synchronized either.
+    func testDrainedWorkBeforeRestoringReportsNoFinish() {
+        let ext = makeExtension(restored: false)
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+
+        let actionId = UUID()
+        ext.insertSyncAction(actionId)
+        ext.removeSyncAction(actionId)
+
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_STARTED"])
+    }
+
     /// An item that never reached the server is deleted without a `deleteItem` call, so only a lookup notices.
     func testVanishedFailureIsForgotten() async {
         let ext = makeExtension(vanished: [itemA])
@@ -118,14 +191,15 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertEqual(proxy.resolvedItemIdentifiers, [itemA.rawValue])
         XCTAssertEqual(Array(ext.failedItems.keys), [itemB])
+        XCTAssertEqual(Array(makeExtension().failedItems.keys), [itemB])
         XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FAILED")
 
         let last = makeExtension(vanished: [itemB])
         last.app = proxy
-        complete(last, item: itemB, error: NSFileProviderError(.serverUnreachable))
         await last.forgetVanishedFailures()
 
         XCTAssertEqual(proxy.reportedSyncStatuses.last, "SYNC_FINISHED")
+        XCTAssertTrue(makeExtension().failedItems.isEmpty)
     }
 
     /// Every failure signals the working set, so during an outage the requests overlap; each must not look up every failed item again.
@@ -152,10 +226,8 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
     func testKnownItemIsNotLookedUp() async throws {
         // Both would count as vanished if looked up; only `itemB`, which has no metadata, is.
         let ext = makeExtension(vanished: [itemA, itemB])
-        let account = Account(user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd")
-        let database = try FilesDatabaseManager(account: account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: domain.identifier, log: FileProviderLogMock())
-        database.addItemMetadata(SendableItemMetadata(ocId: itemA.rawValue, fileName: "item-a", account: account))
-        ext.dbManager = database
+        let database = try XCTUnwrap(ext.dbManager)
+        database.addItemMetadata(SendableItemMetadata(ocId: itemA.rawValue, fileName: "item-a", account: database.account))
         complete(ext, item: itemA, error: NSFileProviderError(.serverUnreachable))
         complete(ext, item: itemB, error: NSFileProviderError(.serverUnreachable))
 

@@ -103,6 +103,27 @@ struct StoreVersionGuardTests {
         #expect(StoreVersionGuard.recordedVersion(at: databaseURL) == Int.max)
     }
 
+    @Test func aVersionOneStoreIsMigratedAndKeepsItsRows() throws {
+        let earlier = openManager()
+        earlier.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "kept", fileName: "kept.txt"))
+        // What a build of store version 1 left behind: no failed-item table and no record of its migration.
+        try earlier.writer.write { db in
+            try db.drop(table: FailedItemRecord.databaseTableName)
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v2_failedItem'")
+            try db.execute(sql: "PRAGMA user_version = 1")
+        }
+        var marker = domainDefaults
+        marker.latestSeenDatabaseVersion = 1
+
+        let manager = openManager()
+
+        #expect(manager.itemMetadata(ocId: "kept") != nil)
+        #expect(manager.storeIdentity == earlier.storeIdentity)
+        #expect(manager.storeFailedItem(.init(relativePath: "/a.txt", fileName: "a.txt", reason: "Failed."), of: NSFileProviderItemIdentifier("a")))
+        #expect(manager.failedItems().keys.map(\.rawValue) == ["a"])
+        #expect(StoreVersionGuard.recordedVersion(at: databaseURL) == StoreVersion.current)
+    }
+
     @Test func theCurrentVersionKeepsTheRows() {
         let earlier = openManager()
         earlier.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "kept", fileName: "kept.txt"))

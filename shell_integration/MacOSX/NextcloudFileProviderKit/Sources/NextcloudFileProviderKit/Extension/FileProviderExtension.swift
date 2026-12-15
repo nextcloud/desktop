@@ -73,8 +73,12 @@ import OSLog
     var syncActions = Set<UUID>()
     /// Items whose last create, modify or delete failed. An entry stays until the same item succeeds, is excluded or is deleted, so other work finishing in the meantime does not hide it.
     ///
-    /// ``forgetVanishedFailures()`` drops items deleted without a ``deleteItem(identifier:baseVersion:options:request:completionHandler:)`` call.
+    /// Stored in the database, so a restarted process keeps reporting them once ``restoreStoredFailures(from:)`` ran. ``forgetVanishedFailures()`` drops items deleted without a ``deleteItem(identifier:baseVersion:options:request:completionHandler:)`` call.
     var failedItems = [NSFileProviderItemIdentifier: ItemFailureReporter.Failure]()
+    /// Whether ``failedItems`` contains the stored failures. The database opens only during account setup, and until then the process cannot tell whether an item still fails.
+    var failuresRestored = false
+    /// Whether the last account setup failed. A successful setup clears it in ``restoreStoredFailures(from:)``.
+    var setupFailed = false
     /// Throws when File Provider cannot find the item. File Provider deletes an item that never reached the server without telling the extension.
     private let lookUpItem: @Sendable (NSFileProviderItemIdentifier) async throws -> Void
     /// Set while ``forgetVanishedFailures()`` runs, so working-set requests arriving meanwhile do not look up every failed item again.
@@ -226,6 +230,14 @@ import OSLog
                 failedItems.removeValue(forKey: item)
             }
 
+            if failure != previous {
+                if let failure {
+                    dbManager?.storeFailedItem(failure, of: item)
+                } else {
+                    dbManager?.removeFailedItems([item])
+                }
+            }
+
             // Report the item before the state, so the app lists it by the time it shows the failure.
             if previous != nil, failure == nil {
                 ItemFailureReporter.reportResolved(of: item, domainIdentifier: domain.identifier, appProxy: app)
@@ -280,15 +292,49 @@ import OSLog
         actionsLock.withLock {
             // An item that failed again during the lookup is kept: that attempt found it.
             let forgotten = vanished.filter { failedItems[$0] == checked[$0] }
+            guard !forgotten.isEmpty else {
+                return
+            }
+            dbManager?.removeFailedItems(forgotten)
             for item in forgotten {
                 failedItems.removeValue(forKey: item)
                 ItemFailureReporter.reportResolved(of: item, domainIdentifier: domain.identifier, appProxy: app)
             }
             // While actions run, the state is synchronizing and the last one to finish reports the rest.
-            if !forgotten.isEmpty, syncActions.isEmpty {
-                app?.reportSyncStatus(failedItems.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED", forDomainIdentifier: domain.identifier.rawValue)
+            if syncActions.isEmpty {
+                app?.reportSyncStatus(restingSyncState, forDomainIdentifier: domain.identifier.rawValue)
             }
         }
+    }
+
+    ///
+    /// Adds the failures stored by an earlier process and reports the state they give, once account setup opened the database.
+    ///
+    func restoreStoredFailures(from dbManager: FilesDatabaseManager) {
+        // Read under the lock: an action completing in between would otherwise bring back an item it just resolved.
+        actionsLock.withLock {
+            failedItems.merge(dbManager.failedItems()) { current, _ in current }
+            failuresRestored = true
+            setupFailed = false
+        }
+        reportCurrentSyncState()
+    }
+
+    /// The state while no action runs. Before ``restoreStoredFailures(from:)`` an item may still fail without being known, so the process reports synchronizing rather than finished. Call with ``actionsLock`` held.
+    private var restingSyncState: String {
+        if !failedItems.isEmpty || setupFailed {
+            "SYNC_FAILED"
+        } else if failuresRestored {
+            "SYNC_FINISHED"
+        } else {
+            "SYNC_STARTED"
+        }
+    }
+
+    /// Reports the failed account setup, which the app does not show, so the state does not stay on synchronizing until a later setup succeeds.
+    private func reportSetupFailure() {
+        actionsLock.withLock { setupFailed = true }
+        reportCurrentSyncState()
     }
 
     /// The location of an item named `fileName` in `parent`, for the activity view. Falls back to the name alone when the parent is unknown.
@@ -1135,12 +1181,14 @@ import OSLog
         switch authAttemptState {
             case .authenticationError:
                 logger.error("Authentication failed due to bad credentials.")
+                reportSetupFailure()
                 completionHandler?(NSError(.invalidCredentials))
                 return
             case .connectionError:
                 // Despite multiple connection attempts we are still getting connection issues.
                 // Connection error should be provided
                 logger.error("Authentication failed due to a connection error.")
+                reportSetupFailure()
                 completionHandler?(NSError(.connection))
                 return
             case .success:
@@ -1160,12 +1208,17 @@ import OSLog
         } catch {
             // Without its database the domain stays unavailable; every request keeps failing until a later setup succeeds.
             logger.fault("Could not open the metadata database. The domain is not set up.", [.error: error])
+            reportSetupFailure()
             completionHandler?(NSError(.databaseUnavailable))
             return
         }
 
         await MainActor.run {
             if let error = publishAccount(account, generation: generation, userAgent: userAgent) {
+                // `missingAccountInformation` means the account was removed while setup ran.
+                if error != .missingAccountInformation {
+                    reportSetupFailure()
+                }
                 completionHandler?(NSError(error))
                 return
             }
@@ -1179,6 +1232,7 @@ import OSLog
                 logger: logger
             )
             dbManager = databaseManager
+            restoreStoredFailures(from: databaseManager)
             setupLock.withLock {
                 if generation == setupGeneration {
                     createUploadJournalCleanup.setDatabase(databaseManager)
@@ -1289,7 +1343,7 @@ import OSLog
         if oldActions.isEmpty, !syncActions.isEmpty {
             argument = "SYNC_STARTED"
         } else if !oldActions.isEmpty, syncActions.isEmpty {
-            argument = failedItems.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
+            argument = restingSyncState
         }
 
         guard let argument else {
@@ -1318,14 +1372,7 @@ import OSLog
             ItemFailureReporter.report(failure, of: item, domainIdentifier: domain.identifier, appProxy: app)
         }
 
-        let argument = if !syncActions.isEmpty {
-            "SYNC_STARTED"
-        } else if !failedItems.isEmpty {
-            "SYNC_FAILED"
-        } else {
-            "SYNC_FINISHED"
-        }
-
+        let argument = syncActions.isEmpty ? restingSyncState : "SYNC_STARTED"
         logger.debug("Reporting current synchronization state on request.", [.name: argument])
 
         app?.reportSyncStatus(argument, forDomainIdentifier: domain.identifier.rawValue)
