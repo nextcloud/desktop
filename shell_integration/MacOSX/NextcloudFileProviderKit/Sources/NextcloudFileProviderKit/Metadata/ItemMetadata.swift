@@ -186,7 +186,7 @@ public extension ItemMetadata {
     }
 
     var acceptedUploadDigest: String? {
-        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt?.digest : uploadRecovery?.editReceipt?.digest
+        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt?.digest : nil
     }
 
     internal var uploadRecovery: UploadRecovery? {

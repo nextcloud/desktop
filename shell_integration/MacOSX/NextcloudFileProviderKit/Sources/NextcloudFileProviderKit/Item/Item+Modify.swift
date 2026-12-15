@@ -448,17 +448,15 @@ public extension Item {
 
     /// Classic sync trusts the uploaded checksum. Without one, the local and remote times must also match the saved time.
     private static func verifyEditMetadata(
-        for pending: SendableItemMetadata,
+        attemptedDigest: String,
+        savedDate: Date,
         file: NKFile,
         responseBody: Data?,
         etag: String,
         local: UploadContents,
         modificationDate: Date?
     ) -> UploadVerification? {
-        guard !pending.isPendingConflictCopy,
-              let attemptedDigest = pending.acceptedUploadDigest,
-              let listed = CreateUploadChecksum.listed(metadata: file.toItemMetadata(), responseBody: responseBody)
-        else { return nil }
+        guard let listed = CreateUploadChecksum.listed(metadata: file.toItemMetadata(), responseBody: responseBody) else { return nil }
         if listed.checksums.isEmpty {
             guard attemptedDigest == local.digest,
                   listed.size == local.size,
@@ -467,7 +465,7 @@ public extension Item {
             let seconds = modificationDate.timeIntervalSince1970.rounded(.towardZero)
             guard seconds > 0,
                   listed.modificationDate?.timeIntervalSince1970 == seconds,
-                  pending.date.timeIntervalSince1970.rounded(.towardZero) == seconds
+                  savedDate.timeIntervalSince1970.rounded(.towardZero) == seconds
             else { return nil }
         } else {
             func matches(_ digest: String) -> Bool {
@@ -503,18 +501,25 @@ public extension Item {
             let expectedOcId = recovery?.conflictCopyReceipt?.ocId ?? pending.ocId
             guard !file.directory, file.ocId == expectedOcId else { return .relocated }
             guard let etag = etagForConditionalWrite(file.etag) else { return .unavailable }
-            if let baseETag = recovery?.editReceipt?.baseETag, etag.utf8.elementsEqual(baseETag.utf8) {
-                return .retryWrite(etag: etag)
-            }
-            if let verified = Self.verifyEditMetadata(
-                for: pending,
-                file: file,
-                responseBody: source.responseBody,
-                etag: etag,
-                local: local,
-                modificationDate: modificationDate
-            ) {
+            // The original version can already have the same size and timestamp as an unsent edit.
+            let edit = recovery?.editReceipt
+            let unchangedBase = edit?.baseETag?.utf8.elementsEqual(etag.utf8) == true
+            if let edit,
+               let verified = Self.verifyEditMetadata(
+                   attemptedDigest: edit.digest,
+                   savedDate: pending.date,
+                   file: file,
+                   responseBody: source.responseBody,
+                   etag: etag,
+                   local: local,
+                   modificationDate: unchangedBase ? nil : modificationDate
+               )
+            {
                 return verified
+            }
+            // A missing completion record can hide a successful write of identical bytes.
+            if unchangedBase, !pending.isUpload || file.size != local.size {
+                return .retryWrite(etag: etag)
             }
 
             let temporaryFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -546,6 +551,9 @@ public extension Item {
             do {
                 let contents = try Self.uploadDigest(at: temporaryFile, isCancelled: { cancellation.isCancelled })
                 guard contents.size == file.size else { return .unavailable }
+                if unchangedBase, contents.digest != local.digest {
+                    return .retryWrite(etag: etag)
+                }
                 return .version(etag: etag, contents: contents)
             } catch {
                 logger.error("Could not compare uploaded contents.", [.error: error, .item: expectedOcId])
