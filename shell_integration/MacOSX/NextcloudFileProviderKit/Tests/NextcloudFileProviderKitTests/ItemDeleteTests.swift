@@ -1359,8 +1359,14 @@ struct ItemDeleteDAVRequestTests {
         #expect((error as? CocoaError)?.code == .userCancelled)
     }
 
-    @Test(arguments: [502, 504, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed])
-    func excludedRenameRetriesTransientLookupFailure(_ code: Int) async {
+    enum DeletionFailure: CaseIterable {
+        case delete
+        case excludedRenameLookup
+        case excludedRenameDelete
+    }
+
+    @Test(arguments: [502, 504, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed], DeletionFailure.allCases)
+    func retriesTransientDeletionFailure(_ code: Int, operation: DeletionFailure) async {
         let root = MockRemoteItem.rootItem(account: account)
         let trash = MockRemoteItem.rootTrashItem(account: account)
         let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
@@ -1368,20 +1374,31 @@ struct ItemDeleteDAVRequestTests {
         let report = makeReport(parent: root)
         let cached = report.toItemMetadata(account: account)
         manager.addItemMetadata(cached)
-        remote.enumerateErrorBySuffix = ["/report.txt": NKError(errorCode: code, errorDescription: "Failed PROPFIND")]
+        let failure = NKError(errorCode: code, errorDescription: "Connection failed")
+        if operation == .excludedRenameLookup {
+            remote.enumerateErrorBySuffix = ["/report.txt": failure]
+        } else {
+            remote.deleteError = failure
+        }
         func item(_ metadata: SendableItemMetadata) -> Item {
             Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: account, remoteInterface: remote, dbManager: manager)
         }
-        var target = cached
-        target.apply(fileName: "~report.tmp")
-        let (_, error) = await item(cached).modify(
-            itemTarget: item(target),
-            changedFields: [.filename],
-            contents: nil,
-            ignoredFiles: IgnoredFilesMatcher(ignoreList: ["~*.tmp"], log: FileProviderLogMock()),
-            dbManager: manager
-        )
-        #expect(remote.lastDeleteRemotePath == nil)
+        let error: Error?
+        if operation == .delete {
+            error = await item(cached).delete(dbManager: manager)
+        } else {
+            var target = cached
+            target.apply(fileName: "~report.tmp")
+            (_, error) = await item(cached).modify(
+                itemTarget: item(target),
+                changedFields: [.filename],
+                contents: nil,
+                ignoredFiles: IgnoredFilesMatcher(ignoreList: ["~*.tmp"], log: FileProviderLogMock()),
+                dbManager: manager
+            )
+        }
+        #expect(remote.lastDeleteRemotePath == (operation == .excludedRenameLookup ? nil : cached.remotePath()))
+        #expect(manager.itemMetadata(ocId: cached.ocId)?.deleted == false)
         #expect(!manager.isItemExcludedFromSync(ocId: cached.ocId))
         #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
     }
