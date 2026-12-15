@@ -168,13 +168,11 @@ Assisted-by: ClaudeCode:claude-sonnet-5-5
 
 ### Developer Certificate of Origin (DCO)
 
-The project uses the DCO as an additional safeguard. Only the human contributor may add the `Signed-off-by` trailer - agents must not add it:
+The project uses the DCO.
 
 ```
 Signed-off-by: Random J Developer <random@developer.example.org>
 ```
-
-Contributors can sign automatically with `git commit -s` after configuring `user.name` and `user.email`.
 
 ## Performance Optimisations
 
