@@ -1991,6 +1991,36 @@ struct EnumeratorPersistenceTests {
         return try #require(manager.itemMetadata(ocId: file.identifier))
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func deleteAfterEditWithoutETagVerifiesTheServerFile(usesChunks: Bool, removedBeforeRetry: Bool) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let accepted = try await submitEditWithoutETag(Data("Accepted edit".utf8), usesChunks: usesChunks)
+        let listing = await readFolder()
+        try #require(listing.error == nil)
+        let pending = try #require(manager.itemMetadata(ocId: accepted.ocId))
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        if removedBeforeRetry {
+            remote.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
+            #expect(await item.delete(dbManager: manager) != nil)
+            #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+            remote.deleteError = nil
+            folder.removeChild(file)
+        }
+
+        #expect(await item.delete(dbManager: manager) == nil)
+        #expect(remote.lastDeleteRemotePath == pending.remotePath())
+        #expect(remote.lastDeleteIfMatchHeader == "\"file-v2\"")
+        #expect(!folder.children.contains(file))
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.deleted == true)
+    }
+
     enum InterruptedReadback: CaseIterable {
         case partialResponse
         case truncatedFile
