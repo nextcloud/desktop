@@ -18,9 +18,10 @@ ApplicationWindow {
     id: root
     height: Style.filesActionsHeight
     width: Style.filesActionsWidth
-    flags: Systray.useNormalWindow ? Qt.Window : Qt.Dialog | Qt.FramelessWindowHint
+    readonly property bool useWindowFrame: Qt.platform.os === "osx" || Systray.useNormalWindow
+    flags: useWindowFrame ? Qt.Window : Qt.Dialog | Qt.FramelessWindowHint
     visible: true
-    color: "transparent"
+    color: Qt.platform.os === "osx" ? palette.window : "transparent"
 
     property var accountState: ({})
     property string localPath: ""
@@ -28,7 +29,7 @@ ApplicationWindow {
     property string fileId: ""
     property string remoteItemPath: ""
 
-    readonly property int windowRadius: Systray.useNormalWindow ? 0.0 : Style.trayWindowRadius
+    readonly property int windowRadius: useWindowFrame ? 0.0 : Style.trayWindowRadius
 
     title: qsTr("File actions for %1").arg(root.shortLocalPath)
 
@@ -99,6 +100,7 @@ ApplicationWindow {
 
                 Button {
                     id: closeButton
+                    visible: Qt.platform.os !== "osx"
                     flat: true
                     padding: Style.extraSmallSpacing
                     spacing: 0

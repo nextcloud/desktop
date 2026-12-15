@@ -18,40 +18,34 @@
 #include "owncloudgui.h"
 #include "accountmanager.h"
 
-#include <QLabel>
-#include <QStandardItemModel>
-#include <QStackedWidget>
-#include <QPushButton>
-#include <QSettings>
-#include <QToolBar>
-#include <QToolButton>
-#include <QLayout>
-#include <QVBoxLayout>
-#include <QPixmap>
+#include <QActionGroup>
+#include <QGuiApplication>
 #include <QImage>
-#include <QWidgetAction>
+#include <QLabel>
+#include <QLayout>
+#include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPaintEvent>
-#include <QShowEvent>
 #include <QPalette>
+#include <QPixmap>
+#include <QPushButton>
 #include <QQuickView>
-#include <QActionGroup>
 #include <QScopedValueRollback>
+#include <QScreen>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSizePolicy>
+#include <QStackedWidget>
+#include <QStandardItemModel>
 #include <QStyle>
 #include <QStyleOptionToolButton>
 #include <QTimer>
-#include <QMouseEvent>
-#include <QWindow>
+#include <QToolBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QWidgetAction>
 #include <QtGlobal>
-#include <QScreen>
-#include <QGuiApplication>
-
-#ifdef Q_OS_MACOS
-#include "nativetitlebar_mac.h"
-#endif
 
 using namespace Qt::StringLiterals;
 
@@ -236,20 +230,6 @@ void SettingsDialog::accept()
     QDialog::accept();
 }
 
-void SettingsDialog::showEvent(QShowEvent *event)
-{
-    QDialog::showEvent(event);
-
-#ifdef Q_OS_MACOS
-    // Style the title bar once the native window actually exists. Doing it earlier (e.g. from the
-    // constructor via winId()) doesn't stick, because Qt recreates the NSWindow when the dialog is
-    // shown, resetting the title-bar separator to its default.
-    if (auto *const handle = windowHandle()) {
-        styleNativeTitleBar(handle, /*hideTitleText=*/false, palette().color(QPalette::Window));
-    }
-#endif
-}
-
 bool SettingsDialog::event(QEvent *event)
 {
     const auto handled = QDialog::event(event);
@@ -270,12 +250,6 @@ void SettingsDialog::changeEvent(QEvent *e)
 
         // Notify the other widgets (Dark-/Light-Mode switching)
         Q_EMIT styleChanged();
-#ifdef Q_OS_MACOS
-        // macOS resets title-bar styling across appearance changes; re-apply it.
-        if (auto *const handle = windowHandle()) {
-            styleNativeTitleBar(handle, /*hideTitleText=*/false, palette().color(QPalette::Window));
-        }
-#endif
         break;
     case QEvent::ActivationChange:
         if (isActiveWindow()) {

@@ -64,6 +64,7 @@ set_property(SOURCE
     APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
 
 set(native_tests
+    NativeTitleBar
     MacUtility
     MacAppIcon
     MacSandboxSecurityScopedAccess

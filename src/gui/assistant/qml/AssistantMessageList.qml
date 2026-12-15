@@ -16,37 +16,60 @@ ScrollView {
 
     required property NC.AssistantController assistantController
 
-    property alias count: messageList.count
+    readonly property alias count: messages.count
 
     function itemAtIndex(index) {
-        return messageList.itemAtIndex(index)
+        return messages.itemAt(index)
     }
 
     function forceLayout() {
-        messageList.forceLayout()
+        rows.forceLayout()
     }
 
+    implicitWidth: 0
+    implicitHeight: 0
     contentWidth: availableWidth
     clip: true
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+    ScrollBar.vertical.objectName: "assistantConversationScrollBar"
     ScrollBar.vertical.policy: ScrollBar.AsNeeded
+    ScrollBar.vertical.active: ScrollBar.vertical.size < 1
 
-    ListView {
-        id: messageList
-
-        spacing: Style.wizardSectionSpacing
+    Flickable {
+        id: viewport
+        objectName: "assistantMessageViewport"
+        clip: true
+        flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
-        model: root.assistantController.messages
+        contentHeight: Math.max(height, rows.implicitHeight)
 
-        delegate: AssistantMessageDelegate {
+        function scrollToLatest() {
+            rows.forceLayout()
+            contentY = Math.max(0, contentHeight - height)
         }
 
-        onCountChanged: positionViewAtEnd()
+        // Measure every loaded row so scrolling cannot change the estimated history length.
+        Column {
+            id: rows
+            width: viewport.width
+            spacing: Style.wizardSectionSpacing
+
+            Repeater {
+                id: messages
+                model: root.assistantController.messages
+                onItemAdded: Qt.callLater(viewport.scrollToLatest)
+
+                delegate: AssistantMessageDelegate {
+                    width: rows.width
+                    assistantController: root.assistantController
+                }
+            }
+        }
 
         EnforcedPlainTextLabel {
-            anchors.centerIn: parent
+            anchors.centerIn: viewport.contentItem
             width: Math.min(parent.width, Style.assistantEmptyStateMaximumWidth)
-            visible: messageList.count === 0 && !root.assistantController.thinking
+            visible: messages.count === 0 && !root.assistantController.thinking
             text: qsTr("Start a conversation with Nextcloud Assistant.")
             color: Style.wizardSecondaryText
             font.pixelSize: Style.wizardBodyFontPixelSize
