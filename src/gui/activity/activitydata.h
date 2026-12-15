@@ -209,6 +209,8 @@ public:
     SyncResult::Status _syncResultStatus = SyncResult::Status::Undefined;
 
     QVector<ActivityLink> _links;
+
+    QString _fileProviderItemIdentifier; //!< The item of a File Provider failure entry, selected in Finder when the entry is clicked.
     /**
      * @brief Sort operator to sort the list youngest first.
      * @param val

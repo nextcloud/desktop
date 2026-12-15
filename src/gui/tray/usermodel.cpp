@@ -499,6 +499,7 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
             this, &User::slotFileProviderRetryUploads);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::itemSyncFailed, this, &User::slotFileProviderItemSyncFailed);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::itemSyncFailureResolved, this, &User::slotFileProviderItemSyncFailureResolved);
+    connect(_activityModel, &ActivityListModel::fileProviderRevealItemRequested, this, &User::slotFileProviderRevealItem);
 #endif
 }
 
@@ -886,6 +887,7 @@ void User::slotFileProviderItemSyncFailed(const QString &domainIdentifier,
     activity._subject = tr("“%1” was not synchronized").arg(relativePath.startsWith(u'/') ? relativePath.sliced(1) : relativePath);
     activity._message = reason;
     activity._file = fileName;
+    activity._fileProviderItemIdentifier = itemIdentifier;
     activity._dateTime = QDateTime::currentDateTime();
     // No expiry: the entry must stay while the item fails, and the extension reports when it stops failing.
     activity._accName = _account->account()->displayName();
@@ -913,6 +915,15 @@ void User::slotFileProviderItemSyncFailureResolved(const QString &domainIdentifi
     }
 
     removeFileProviderFailedItemActivities({fileProviderFailedItemActivityId(domainIdentifier, itemIdentifier)});
+}
+
+void User::slotFileProviderRevealItem(const QString &itemIdentifier) const
+{
+    const auto domainManager = Mac::FileProvider::instance()->domainManager();
+    if (!domainManager) {
+        return;
+    }
+    domainManager->revealItem(_account->account()->fileProviderDomainIdentifier(), itemIdentifier);
 }
 
 void User::removeFileProviderFailedItemActivities(const QSet<qint64> &activityIds)

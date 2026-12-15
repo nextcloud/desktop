@@ -181,6 +181,11 @@ Q_SIGNALS:
      * See https://github.com/nextcloud/desktop/issues/9598.
      */
     void fileProviderRetryUploadsRequested(const QString &domainIdentifier);
+
+    /**
+     * @brief Emitted when the user clicks a File Provider failure entry, to select its item in Finder.
+     */
+    void fileProviderRevealItemRequested(const QString &itemIdentifier);
 #endif
 
 protected:

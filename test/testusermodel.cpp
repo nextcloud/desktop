@@ -18,6 +18,7 @@
 #endif
 
 #include <QApplication>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -141,6 +142,18 @@ private Q_SLOTS:
         const auto rows = failedItemRows(model);
         QCOMPARE(rows.size(), 1);
         QCOMPARE(model->data(rows.first(), ActivityListModel::ActionTextRole).toString(), u"“b.txt” was not synchronized"_s);
+    }
+
+    void fileProviderFailedItemClickRevealsItem()
+    {
+        const auto model = failedItemModel();
+        Q_EMIT Mac::FileProvider::instance()->service()->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/Folder/a.txt"_s, u"a.txt"_s, reason());
+        QSignalSpy revealRequests(model, &ActivityListModel::fileProviderRevealItemRequested);
+
+        model->slotTriggerDefaultAction(failedItemRows(model).first().row());
+
+        QCOMPARE(revealRequests.size(), 1);
+        QCOMPARE(revealRequests.first().first().toString(), u"item-a"_s);
     }
 
     void fileProviderFinishedRemovesFailedItems()

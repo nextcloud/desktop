@@ -1004,6 +1004,12 @@ void ActivityListModel::slotTriggerDefaultAction(const int activityIndex)
     } else if (activity._type == Activity::OpenSettingsNotificationType) {
         Q_EMIT showSettingsDialog();
     }
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    if (!activity._fileProviderItemIdentifier.isEmpty()) {
+        Q_EMIT fileProviderRevealItemRequested(activity._fileProviderItemIdentifier);
+        return;
+    }
+#endif
 
     if (!path.isEmpty()) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));

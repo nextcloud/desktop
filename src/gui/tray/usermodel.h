@@ -205,6 +205,10 @@ public Q_SLOTS:
     /// Remove the entry `slotFileProviderItemSyncFailed` added for the item.
     /// Connected from `Mac::FileProviderService::itemSyncFailureResolved`.
     void slotFileProviderItemSyncFailureResolved(const QString &domainIdentifier, const QString &itemIdentifier);
+
+    /// Select an item of the account's File Provider domain in Finder.
+    /// Connected from `ActivityListModel::fileProviderRevealItemRequested`.
+    void slotFileProviderRevealItem(const QString &itemIdentifier) const;
 #endif
 
 private Q_SLOTS:

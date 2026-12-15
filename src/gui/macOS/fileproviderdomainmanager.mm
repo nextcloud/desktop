@@ -571,6 +571,53 @@ void FileProviderDomainManager::openFileViewerForDomainIdentifier(const QString 
     [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:url.toNSString()]]];
 }
 
+static void selectInFinder(NSFileProviderManager *const manager, NSFileProviderItemIdentifier const itemIdentifier, void (^const notFound)(void))
+{
+    [manager getUserVisibleURLForItemIdentifier:itemIdentifier
+                              completionHandler:^(NSURL *const url, NSError *const) {
+                                  if (url) {
+                                      dispatch_async(dispatch_get_main_queue(), ^{ [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]]; });
+                                  } else if (notFound) {
+                                      notFound();
+                                  }
+                              }];
+}
+
+void FileProviderDomainManager::revealItem(const QString &domainIdentifier, const QString &itemIdentifier) const
+{
+    if (domainIdentifier.isEmpty() || itemIdentifier.isEmpty()) {
+        return;
+    }
+
+    // Blocks capture a reference as a reference, and they run after this returns.
+    const auto domainId = domainIdentifier.toNSString();
+    const auto itemId = itemIdentifier.toNSString();
+    [NSFileProviderManager getDomainsWithCompletionHandler:^(NSArray<NSFileProviderDomain *> *const domains, NSError *const error) {
+        NSFileProviderDomain *domain = nil;
+        for (NSFileProviderDomain *const candidate in domains) {
+            if ([candidate.identifier isEqualToString:domainId]) {
+                domain = candidate;
+                break;
+            }
+        }
+        if (!domain) {
+            qCWarning(lcMacFileProviderDomainManager) << "No file provider domain found with identifier" << QString::fromNSString(domainId) << error;
+            return;
+        }
+
+        const auto manager = [NSFileProviderManager managerForDomain:domain];
+        if (!manager) {
+            qCWarning(lcMacFileProviderDomainManager) << "Could not get the manager of file provider domain" << QString::fromNSString(domainId);
+            return;
+        }
+        selectInFinder(manager, itemId, ^{
+            qCInfo(lcMacFileProviderDomainManager) << "Item" << QString::fromNSString(itemId) << "is not available locally, selecting the root of domain"
+                                                   << QString::fromNSString(domainId);
+            selectInFinder(manager, NSFileProviderRootContainerItemIdentifier, nil);
+        });
+    }];
+}
+
 void FileProviderDomainManager::retryFailedItems(const QString &domainIdentifier) const
 {
     if (!d || domainIdentifier.isEmpty()) {

@@ -104,6 +104,16 @@ public:
     void openFileViewerForDomainIdentifier(const QString &domainIdentifier) const;
 
     /**
+     * @brief Select an item of a file provider domain in Finder, or the domain's root folder when the system no longer has the item locally, as after a
+     * failed delete.
+     *
+     * The root folder is selected rather than opened: the sandbox does not let the app open it.
+     *
+     * Returns before Finder opens: the lookups are asynchronous because the system may answer slowly while items fail.
+     */
+    void revealItem(const QString &domainIdentifier, const QString &itemIdentifier) const;
+
+    /**
      * @brief Tell the system that the errors it holds failed items back for no longer apply, then signal an enumeration of the working set so it retries them.
      *
      * Resolves `notAuthenticated`, `insufficientQuota` and `serverUnreachable`, the errors
