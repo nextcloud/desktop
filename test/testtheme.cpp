@@ -39,6 +39,23 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testVendorNotice_data()
+    {
+        QTest::addColumn<QString>("vendor");
+        QTest::addColumn<QString>("expected");
+
+        QTest::newRow("without period") << u"Example GmbH"_s << u"<p>This release was supplied by Example GmbH.</p>"_s;
+        QTest::newRow("with period") << u"Example Inc."_s << u"<p>This release was supplied by Example Inc.</p>"_s;
+    }
+
+    void testVendorNotice()
+    {
+        QFETCH(QString, vendor);
+        QFETCH(QString, expected);
+
+        QCOMPARE(OCC::Theme::vendorNoticeForBranding(vendor), expected);
+    }
+
     void testWizardHideSelfHostButtonMatchesBranding()
     {
         const auto theme = OCC::Theme::instance();
