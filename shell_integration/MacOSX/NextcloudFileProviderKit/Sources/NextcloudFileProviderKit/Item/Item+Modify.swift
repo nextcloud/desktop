@@ -10,7 +10,6 @@ import os
 public extension Item {
     private enum UploadVerification {
         case version(etag: String, digest: String, size: Int64)
-        case different
         case relocated
         case unavailable
     }
@@ -137,8 +136,11 @@ public extension Item {
               !current.deleted,
               current.hasSameLocation(as: metadata),
               !current.isPendingConflictCopy,
-              current.status != Status.uploadAwaitingReconciliation.rawValue
+              !current.requiresUploadListing
         else { return (nil, CocoaError(.fileWriteUnknown)) }
+        if contentOptions != nil, current.awaitsUploadVerification, verifiedSourceETag == nil {
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
+        }
         let oldRemotePath = metadata.serverUrl + "/" + filename
         let newRemotePath = newParentItemRemotePath + "/" + newFileName
         let registerTask: @Sendable (URLSessionTask) -> Void = { task in
@@ -489,12 +491,60 @@ public extension Item {
 
             do {
                 let contents = try Self.uploadDigest(at: temporaryFile, isCancelled: { cancellation.isCancelled })
+                guard contents.size == file.size else { return .unavailable }
                 return .version(etag: etag, digest: contents.digest, size: contents.size)
             } catch {
                 logger.error("Could not compare uploaded contents.", [.error: error, .item: expectedOcId])
             }
             return .unavailable
         }
+    }
+
+    private static func uploadDestination(_ item: NSFileProviderItem) -> String {
+        "\(item.parentItemIdentifier.rawValue)\0\(item.filename)"
+    }
+
+    /// Verify the base before a new MOVE or PUT. Only an ordinary edit can become a version conflict.
+    private func verifiedUploadVersion(
+        for pending: SendableItemMetadata,
+        at remotePath: String,
+        localDigest: String,
+        options: NSFileProviderModifyItemOptions,
+        progress: Progress,
+        domain: NSFileProviderDomain?,
+        dbManager: FilesDatabaseManager,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async throws -> (etag: String, digest: String, size: Int64) {
+        let recovery = pending.uploadRecovery
+        let result = await verifyUploadedContents(
+            at: remotePath,
+            expectedOcId: recovery?.conflictCopyReceipt?.ocId ?? pending.ocId,
+            progress: progress,
+            taskHandler: taskHandler
+        )
+        guard case let .version(etag, digest, size) = result, !progress.isCancelled, !Task.isCancelled else {
+            if case .relocated = result {
+                signalUploadReconciliation(for: domain)
+            }
+            throw Self.uploadVerificationRetryError(progress: progress)
+        }
+        if digest == pending.acceptedUploadDigest
+            || digest == recovery?.conflictCopyReceipt?.attemptedDigest
+            || digest == localDigest
+        {
+            return (etag, digest, size)
+        }
+        guard !pending.isPendingConflictCopy,
+              dbManager.recordUploadFailure(
+                  pending,
+                  errorDescription: NSFileProviderError(.cannotSynchronize).localizedDescription,
+                  staleLockToken: pending.lockToken,
+                  serverVersionConflict: true,
+                  verifiedRemotePath: remotePath,
+                  recovery: .conflict(needsRefresh: true)
+              ) != nil
+        else { throw Self.uploadVerificationRetryError(progress: progress) }
+        throw uploadConflictError(domain: domain, nativeFailOnConflict: Self.usesNativeConflictHandling(options))
     }
 
     private func uploadConflictError(domain: NSFileProviderDomain?, nativeFailOnConflict: Bool) -> Error {
@@ -638,64 +688,65 @@ public extension Item {
 
         let verificationError = NSFileProviderError(.cannotSynchronize)
         var verifiedVersion: (etag: String, size: Int64)?
-        var localDigest: String?
-        func verify(_ acceptedDigest: String) async -> UploadVerification {
-            let result = await verifyUploadedContents(
-                at: remotePath,
-                expectedOcId: acceptedCopyOcId ?? metadata.ocId,
-                progress: progress,
-                taskHandler: registerTask
-            )
-            if case let .version(_, digest, _) = result,
-               digest != acceptedDigest,
-               digest != metadata.uploadRecovery?.conflictCopyReceipt?.attemptedDigest,
-               digest != localDigest
-            {
-                return .different
+        let localDigest: String?
+        if !isConflictCopy || existingCopyReceipt != nil {
+            do {
+                localDigest = try Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled }).digest
+            } catch {
+                if !metadata.awaitsUploadVerification {
+                    dbManager.recordUploadFailure(
+                        metadata,
+                        errorDescription: error.localizedDescription,
+                        staleLockToken: nil,
+                        recovery: metadata.uploadRecovery
+                    )
+                }
+                return (nil, Self.uploadVerificationRetryError(progress: progress))
             }
-            return result
+        } else {
+            localDigest = nil
         }
-        if let acceptedDigest = metadata.acceptedUploadDigest {
-            localDigest = try? Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled }).digest
-            guard let localDigest else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
-            switch await verify(acceptedDigest) {
-                case let .version(etag, digest, size):
-                    if localDigest == digest {
-                        verifiedVersion = (etag, size)
-                    } else {
-                        // The server still has the accepted edit. Guard the newer edit with its verified version.
-                        guard let session = metadata.session else {
-                            return (nil, Self.uploadVerificationRetryError(progress: progress))
-                        }
-                        do {
-                            guard let started = try dbManager.beginContentUpload(
-                                ocId: ocId,
-                                destinationURL: remotePath,
-                                baseVersion: baseVersion.contentVersion,
-                                replacingVerificationSession: session,
-                                conflictCopyAttempt: isConflictCopy ? (digest, localDigest) : nil
-                            ) else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
-                            metadata = started
-                        } catch let error as FilesDatabaseManager.UploadReconciliationError {
-                            return (nil, uploadReconciliationError(error, options: options, domain: domain, progress: progress))
-                        } catch {
-                            return (nil, Self.uploadVerificationRetryError(progress: progress))
-                        }
-                        ifMatch = etag
+
+        if metadata.awaitsUploadVerification, let localDigest {
+            do {
+                let version = try await verifiedUploadVersion(
+                    for: metadata,
+                    at: remotePath,
+                    localDigest: localDigest,
+                    options: options,
+                    progress: progress,
+                    domain: domain,
+                    dbManager: dbManager,
+                    taskHandler: registerTask
+                )
+                if localDigest == version.digest {
+                    verifiedVersion = (version.etag, version.size)
+                } else {
+                    // Guard the superseding edit with the version whose bytes we just verified.
+                    if isConflictCopy {
+                        guard let session = metadata.session,
+                              let started = try dbManager.beginContentUpload(
+                                  ocId: ocId,
+                                  destinationURL: remotePath,
+                                  baseVersion: baseVersion.contentVersion,
+                                  replacingVerificationSession: session,
+                                  conflictCopyAttempt: (version.digest, localDigest)
+                              )
+                        else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
+                        metadata = started
                         headers.removeValue(forKey: "If-None-Match")
                     }
-                case .different:
-                    return (nil, Self.uploadVerificationRetryError(progress: progress))
-                case .relocated:
-                    signalUploadReconciliation(for: domain)
-                    return (nil, Self.uploadVerificationRetryError(progress: progress))
-                case .unavailable:
-                    return (nil, Self.uploadVerificationRetryError(progress: progress))
+                    ifMatch = version.etag
+                }
+            } catch let error as FilesDatabaseManager.UploadReconciliationError {
+                return (nil, uploadReconciliationError(error, options: options, domain: domain, progress: progress))
+            } catch {
+                return (nil, error)
             }
         }
 
         let needsFirstSyncVersion = hasUnknownBase && metadata.uploadRecovery == nil
-        if !isConflictCopy, needsFirstSyncVersion || requiresSourceVerification {
+        if !isConflictCopy, !metadata.awaitsUploadVerification, needsFirstSyncVersion || requiresSourceVerification {
             guard let sourceVersion = await verifySourceETag(at: remotePath, progress: progress, taskHandler: registerTask).etag else {
                 dbManager.recordUploadFailure(
                     metadata,
@@ -721,7 +772,11 @@ public extension Item {
             return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain, progress: progress))
         }
         let uploadOptions = NKRequestOptions(customHeader: headers, queue: .global(qos: .utility))
-        let stagingSession = metadata.uploadRecovery?.isConflictCopyStaging == true ? metadata.session : nil
+        let priorRecovery = metadata.uploadRecovery
+        let uploadSession = metadata.session
+        let editReceipt = isConflictCopy ? nil : localDigest.map {
+            UploadRecovery.editVerification(digest: $0, destination: Self.uploadDestination(self))
+        }
         let destinationWrite = OSAllocatedUnfairLock(initialState: (started: false, persistedSession: String?.none))
         let response = verifiedVersion != nil ? nil : await upload(
             fileLocatedAt: newContents.path,
@@ -741,8 +796,22 @@ public extension Item {
             taskHandler: registerTask,
             progressHandler: { $0.copyCurrentStateToProgress(progress) },
             destinationWriteStartHandler: {
-                let session = try stagingSession.map {
-                    try dbManager.markConflictCopyDestinationStarted(ocId: ocId, stagingSession: $0, destinationURL: remotePath)
+                guard let uploadSession else { throw NKError.metadataDatabaseWriteFailed }
+                let session: String? = if let editReceipt {
+                    try dbManager.markEditDestinationStarted(
+                        ocId: ocId,
+                        session: uploadSession,
+                        destinationURL: remotePath,
+                        receipt: editReceipt
+                    )
+                } else if priorRecovery?.isConflictCopyStaging == true {
+                    try dbManager.markConflictCopyDestinationStarted(
+                        ocId: ocId,
+                        stagingSession: uploadSession,
+                        destinationURL: remotePath
+                    )
+                } else {
+                    nil
                 }
                 destinationWrite.withLock { $0 = (true, session) }
             }
@@ -762,7 +831,7 @@ public extension Item {
                 """
             )
 
-            let pendingRecovery = metadata.uploadRecovery?.isConflictCopyStaging == true ? nil : metadata.uploadRecovery
+            let pendingRecovery = priorRecovery?.isConflictCopyStaging == true ? nil : priorRecovery
             let shouldClearLockToken = error.isPreconditionFailedError || error.isLockedError || error.isNotFoundError
             let needsVersionCheck = !isConflictCopy && error.isPreconditionFailedError && pendingRecovery != nil
             let awaitsListing = pendingRecovery == nil
@@ -794,6 +863,8 @@ public extension Item {
                 || (!attempt.started && !uploadReceiptUnavailable)
             let recovery: UploadRecovery? = if serverVersionConflict {
                 .conflict(needsRefresh: true)
+            } else if let editReceipt, error == .errorChunkMoveFile, attempt.started {
+                editReceipt
             } else if needsExplicitCopyRecovery {
                 .conflictCopyVerification(digest: nil, ocId: nil)
             } else if let receipt = pendingRecovery?.conflictCopyReceipt,
@@ -901,7 +972,7 @@ public extension Item {
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: metadata.lockToken,
                 awaitingReconciliation: true,
-                recovery: metadata.uploadRecovery
+                recovery: priorRecovery
             )
             return (nil, uploadReconciliationError(.awaitingListing, options: options, domain: domain, progress: progress))
         }
@@ -913,7 +984,7 @@ public extension Item {
                 errorDescription: verificationError.localizedDescription,
                 staleLockToken: nil,
                 awaitingReconciliation: !isConflictCopy,
-                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : metadata.uploadRecovery
+                recovery: isConflictCopy ? .conflictCopyVerification(digest: nil, ocId: acceptedCopyOcId) : editReceipt
             )
             signalUploadReconciliation(for: domain)
             if isConflictCopy, !progress.isCancelled, !Task.isCancelled {
@@ -930,9 +1001,11 @@ public extension Item {
         // Re-arm the per-domain dedup so a future quota event can surface a fresh summary.
         await InsufficientQuotaReporter.clearSummaryDedup(domainIdentifier: domain?.identifier)
 
+        if verifiedVersion != nil, progress.isCancelled || Task.isCancelled {
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
+        }
         // Preserve the mtime File Provider supplied at local precision.
         let newMetadata: SendableItemMetadata
-        let needsMetadataRefresh: Bool
         do {
             let uploadedOcId = response == nil && isConflictCopy ? acceptedCopyOcId : response?.ocId
             newMetadata = try dbManager.recordSuccessfulUpload(
@@ -944,10 +1017,6 @@ public extension Item {
                 modificationDate: newContentModificationDate ?? response?.date ?? metadata.date,
                 size: completedSize
             )
-            needsMetadataRefresh = false
-        } catch let FilesDatabaseManager.UploadCompletionError.metadataNotStored(accepted) {
-            newMetadata = accepted
-            needsMetadataRefresh = true
         } catch let error as FilesDatabaseManager.UploadReconciliationError {
             dbManager.recordUploadFailure(
                 metadata,
@@ -969,9 +1038,6 @@ public extension Item {
             return (nil, verificationError)
         }
 
-        if needsMetadataRefresh {
-            signalUploadReconciliation(for: domain)
-        }
         logger.info("Recorded the completed upload.", [.item: ocId, .name: filename])
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: newMetadata.contentType)
@@ -1040,6 +1106,16 @@ public extension Item {
         // For your own good: don't use "self" below here, it'll save you pain debugging when you do
         // refactors later on. Just use modifiedItem
         var modifiedItem = self
+
+        // A retry can still request the original destination after another client has moved the file.
+        var changedFields = changedFields
+        if changedFields.contains(.contents),
+           let receipt = modifiedItem.metadata.uploadRecovery?.editReceipt,
+           receipt.destination == Self.uploadDestination(itemTarget),
+           baseVersion.metadataVersion != modifiedItem.itemVersion.metadataVersion
+        {
+            changedFields.subtract([.filename, .parentItemIdentifier])
+        }
 
         if changedFields.contains(.contents), !Self.hasRefreshedUploadBase(baseVersion, metadata: modifiedItem.metadata) {
             return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: Self.usesNativeConflictHandling(options)))
@@ -1405,7 +1481,24 @@ public extension Item {
             let movesItem = changedFields.contains(.parentItemIdentifier) && modifiedItem.parentItemIdentifier != newParentItemIdentifier
             if renamesItem || movesItem {
                 var verifiedSourceETag: String?
-                if firstSyncUpload, !isFolder {
+                if changedFields.contains(.contents), modifiedItem.metadata.awaitsUploadVerification {
+                    guard let newContents else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
+                    do {
+                        let local = try Self.uploadDigest(at: newContents, isCancelled: { Task.isCancelled || progress.isCancelled })
+                        verifiedSourceETag = try await modifiedItem.verifiedUploadVersion(
+                            for: modifiedItem.metadata,
+                            at: modifiedItem.metadata.remotePath(),
+                            localDigest: local.digest,
+                            options: options,
+                            progress: progress,
+                            domain: domain,
+                            dbManager: dbManager,
+                            taskHandler: { _ in }
+                        ).etag
+                    } catch {
+                        return (nil, error)
+                    }
+                } else if firstSyncUpload, !isFolder {
                     let sourcePath = modifiedItem.metadata.remotePath()
                     guard let etag = await modifiedItem.verifySourceETag(at: sourcePath, progress: progress, taskHandler: { _ in }).etag else {
                         modifiedItem.signalUploadReconciliation(for: domain)

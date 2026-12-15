@@ -168,7 +168,16 @@ public extension ItemMetadata {
     }
 
     var awaitsUploadVerification: Bool {
-        isPendingConflictCopy && uploadRecovery?.conflictCopyReceipt != nil
+        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt != nil : uploadRecovery?.editReceipt != nil
+    }
+
+    internal var canRecordUploadResult: Bool {
+        isUpload || awaitsUploadVerification
+    }
+
+    /// A receipt allows a targeted readback while a rejected edit needs a fresh listing.
+    internal var requiresUploadListing: Bool {
+        status == Status.uploadAwaitingReconciliation.rawValue && !awaitsUploadVerification
     }
 
     var requiresExplicitConflictCopyRecovery: Bool {
@@ -177,7 +186,7 @@ public extension ItemMetadata {
     }
 
     var acceptedUploadDigest: String? {
-        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt?.digest : nil
+        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt?.digest : uploadRecovery?.editReceipt?.digest
     }
 
     internal var uploadRecovery: UploadRecovery? {
