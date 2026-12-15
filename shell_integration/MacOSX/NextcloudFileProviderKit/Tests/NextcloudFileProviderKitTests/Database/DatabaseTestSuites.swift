@@ -19,10 +19,19 @@ enum DatabaseTestSuites {
     )
 
     ///
-    /// The defaults suite the managers made here record their store version in, kept out of the standard defaults of the test host.
+    /// Reopened databases need their version markers until the test process exits.
     ///
+    private static let defaultsSuiteName: String = {
+        let name = "com.nextcloud.NextcloudFileProviderKitTests.DatabaseTestSuites.\(UUID().uuidString)"
+        let result = atexit_b {
+            UserDefaults.standard.removePersistentDomain(forName: name)
+        }
+        precondition(result == 0, "Could not register database test preferences cleanup.")
+        return name
+    }()
+
     static var defaults: UserDefaults {
-        UserDefaults(suiteName: "com.nextcloud.NextcloudFileProviderKitTests.DatabaseTestSuites")!
+        UserDefaults(suiteName: defaultsSuiteName)!
     }
 
     ///
