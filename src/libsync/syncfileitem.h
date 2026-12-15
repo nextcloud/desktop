@@ -1,4 +1,4 @@
-/*
+ /*
  * SPDX-FileCopyrightText: 2018 Nextcloud GmbH and Nextcloud contributors
  * SPDX-FileCopyrightText: 2014 ownCloud GmbH
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -257,6 +257,10 @@ public:
     /// If the file is encrypted, the _encryptedFilename is
     /// the encrypted name on the server.
     QString _encryptedFileName;
+
+    QByteArray _e2eFileEncryptionKey;
+    QByteArray _initializationVector;
+    QByteArray _authenticationTag;
 
     ItemType _type BITFIELD(4);
     Direction _direction BITFIELD(3);
