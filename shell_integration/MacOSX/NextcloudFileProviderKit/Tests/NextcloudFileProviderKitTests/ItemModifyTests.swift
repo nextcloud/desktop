@@ -3296,14 +3296,8 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(error)
         XCTAssertNotNil(modifiedItem)
-        XCTAssertEqual(
-            Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.chunkUploadId,
-            chunkUploadIdentifier(
-                forItemWithIdentifier: itemMetadata.ocId,
-                fileSize: Int64(newContents.count),
-                modificationDate: modificationDate
-            )
-        )
+        let uploadId = try XCTUnwrap(remoteInterface.currentChunks.keys.first)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.chunkUploadId, uploadId)
     }
 
     func testFailedChunkedModifyPreservesChunkUploadIdentifier() async throws {
@@ -3326,11 +3320,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.addItemMetadata(itemMetadata)
 
         let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
-        let uploadIdentifier = chunkUploadIdentifier(
-            forItemWithIdentifier: itemMetadata.ocId,
-            fileSize: Int64(newContents.count),
-            modificationDate: modificationDate
-        )
         var targetItemMetadata = SendableItemMetadata(value: itemMetadata)
         targetItemMetadata.date = modificationDate
         targetItemMetadata.size = Int64(newContents.count)
@@ -3362,6 +3351,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotNil(error)
         let storedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId))
         XCTAssertEqual(storedMetadata.status, Status.uploadError.rawValue)
+        let uploadIdentifier = try XCTUnwrap(remoteInterface.currentChunks.keys.first)
         XCTAssertEqual(storedMetadata.chunkUploadId, uploadIdentifier)
     }
 
@@ -3376,13 +3366,14 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         Self.dbManager.addItemMetadata(itemMetadata)
 
-        // The chunk id is derived from (item, size, modificationDate); seed the prior interrupted
-        // attempt under exactly that derived id so the resume path recognises identical content.
         let modificationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let cancellation = NetworkOperationCancellation(log: FileProviderLogMock())
+        let checksum = try CreateUploadChecksum.header(forFileAt: newContentsUrl.path, cancellation: cancellation)
         let chunkUploadId = chunkUploadIdentifier(
             forItemWithIdentifier: itemMetadata.ocId,
             fileSize: Int64(newContents.count),
-            modificationDate: modificationDate
+            modificationDate: modificationDate,
+            version: (itemMetadata.remotePath(), checksum)
         )
 
         let previousUploadedChunkNum = 1

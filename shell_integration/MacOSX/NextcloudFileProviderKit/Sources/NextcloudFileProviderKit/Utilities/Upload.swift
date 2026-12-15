@@ -69,20 +69,13 @@ func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -
 
 /// Derives the identifier for a chunked upload's server folder and local `RemoteFileChunk` records.
 ///
-/// The item, size and modification date identify the version whose chunks can be resumed.
-/// Creates and conflict copies also bind the identifier to the destination and content checksum.
-/// The encoded item prefix lets cleanup find older uploads for the same item.
-///
-/// When no modification date is available the content can't be bound to an id, so a per-attempt unique
-/// id is used: this forgoes resume for that upload but never risks a bad splice. In the File Provider
-/// model a real content change always bumps `contentModificationDate` (that is how the change was
-/// detected), so equal `(size, modificationDate)` reliably means identical content.
+/// The checksum distinguishes equal-size edits within the same second. The server also remembers
+/// the destination of an upload folder. Without a modification date each attempt gets a fresh ID.
 func chunkUploadIdentifier(
     forItemWithIdentifier itemIdentifier: String,
     fileSize: Int64,
     modificationDate: Date?,
-    createDestination: String? = nil,
-    createChecksum: String? = nil
+    version: (destination: String, checksum: String)? = nil
 ) -> String {
     let prefix = chunkUploadIdentifierPrefix(forItemWithIdentifier: itemIdentifier)
 
@@ -92,17 +85,13 @@ func chunkUploadIdentifier(
 
     let mtimeSeconds = Int64(modificationDate.timeIntervalSince1970.rounded())
     let contentIdentifier = "\(prefix)\(fileSize)_\(mtimeSeconds)"
-    guard let createDestination else { return contentIdentifier }
+    guard let version else { return contentIdentifier }
 
-    var createIdentity = Data(createDestination.utf8)
-    if let createChecksum {
-        createIdentity.append(0)
-        createIdentity.append(contentsOf: createChecksum.utf8)
-    }
-    let createHash = SHA256.hash(data: createIdentity)
+    let identity = Data("\(version.destination)\0\(version.checksum)".utf8)
+    let versionHash = SHA256.hash(data: identity)
         .map { String(format: "%02x", $0) }
         .joined()
-    return "\(contentIdentifier)_\(createHash)"
+    return "\(contentIdentifier)_\(versionHash)"
 }
 
 typealias UploadResult = (
@@ -530,12 +519,12 @@ private func performUpload(
         return (nil, nil, nil, nil, .other(.cancelled), nil)
     }
     let requiresEmptyDestination = !creatingNewFile && options.customHeader?["If-None-Match"] == "*"
-    let bindsChunkContent = !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
+    let needsCopyChecksum = !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
     let chunkChecksum: String?
     do {
-        chunkChecksum = bindsChunkContent
+        chunkChecksum = needsCopyChecksum
             ? try CreateUploadChecksum.header(forFileAt: localFilePath, cancellation: cancellation)
-            : createChecksum
+            : createChecksum ?? editChecksum
     } catch where cancellation.isCancelled || Task.isCancelled {
         return (nil, nil, nil, nil, .other(.cancelled), nil)
     } catch {
@@ -545,8 +534,7 @@ private func performUpload(
         forItemWithIdentifier: itemIdentifier,
         fileSize: fileSize,
         modificationDate: modificationDate,
-        createDestination: creatingNewFile || bindsChunkContent ? remotePath : nil,
-        createChecksum: chunkChecksum
+        version: chunkChecksum.map { (remotePath, $0) }
     )
 
     uploadLogger.info(
@@ -572,7 +560,7 @@ private func performUpload(
         }
     }
 
-    // Discard local chunks for older contents or create destinations. The lookup by the current
+    // Discard local chunks for older contents or destinations. The lookup by the current
     // identifier below keeps stale rows out of this upload even if their cleanup fails.
     discardChunkUploads(
         forItemIdentifiers: [itemIdentifier],

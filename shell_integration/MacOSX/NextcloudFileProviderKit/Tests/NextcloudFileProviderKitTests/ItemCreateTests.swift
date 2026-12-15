@@ -1754,8 +1754,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             forItemWithIdentifier: illegalChunkUploadId,
             fileSize: Int64(tempData.count),
             modificationDate: modificationDate,
-            createDestination: remotePath,
-            createChecksum: checksum
+            version: (remotePath, checksum)
         )
         XCTAssertTrue(
             chunkUploadId.hasPrefix(
