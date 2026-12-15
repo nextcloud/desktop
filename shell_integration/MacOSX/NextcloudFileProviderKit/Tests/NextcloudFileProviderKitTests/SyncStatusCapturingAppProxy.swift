@@ -58,12 +58,5 @@ final class SyncStatusCapturingAppProxy: NSObject, AppProtocol {
     func openItemInBrowser(_: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
     func copyInternalLink(forItem _: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
     func reportItemExcluded(fromSync _: String, fileName _: String, reason _: String, forDomainIdentifier _: String) {}
-    func reportInsufficientQuota(
-        forItem _: String,
-        fileName _: String,
-        fileBytes _: NSNumber?,
-        availableBytes _: NSNumber?,
-        forDomainIdentifier _: String
-    ) {}
     func reportInsufficientQuotaSummary(forDomainIdentifier _: String) {}
 }

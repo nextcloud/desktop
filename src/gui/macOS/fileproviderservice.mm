@@ -152,30 +152,6 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, qReason));
 }
 
-- (void)reportInsufficientQuotaForItem:(NSString *)relativePath
-                              fileName:(NSString *)fileName
-                             fileBytes:(NSNumber *)fileBytes
-                        availableBytes:(NSNumber *)availableBytes
-                   forDomainIdentifier:(NSString *)domainIdentifier
-{
-    const auto qDomainIdentifier = QString::fromNSString(domainIdentifier);
-    const auto qRelativePath = QString::fromNSString(relativePath);
-    const auto qFileName = QString::fromNSString(fileName);
-    const qint64 qFileBytes = fileBytes ? fileBytes.longLongValue : -1;
-    const qint64 qAvailableBytes = availableBytes ? availableBytes.longLongValue : -1;
-
-    qCInfo(OCC::lcMacFileProviderService) << "File provider extension reported insufficient-quota item:"
-                                          << qFileName
-                                          << "for domain:" << qDomainIdentifier;
-
-    QMetaObject::invokeMethod(_service, "insufficientQuotaForItem", Qt::QueuedConnection,
-                              Q_ARG(QString, qDomainIdentifier),
-                              Q_ARG(QString, qRelativePath),
-                              Q_ARG(QString, qFileName),
-                              Q_ARG(qint64, qFileBytes),
-                              Q_ARG(qint64, qAvailableBytes));
-}
-
 - (void)reportInsufficientQuotaSummaryForDomainIdentifier:(NSString *)domainIdentifier
 {
     const auto qDomainIdentifier = QString::fromNSString(domainIdentifier);

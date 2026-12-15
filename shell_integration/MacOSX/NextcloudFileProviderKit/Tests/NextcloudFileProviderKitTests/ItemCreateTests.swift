@@ -12,17 +12,9 @@ import TestInterface
 import UniformTypeIdentifiers
 import XCTest
 
-/// Captures the quota XPC calls so tests can verify the extension informs the main app on
-/// quota refusals (per-item + per-folder summary). See nextcloud/desktop#9598.
+/// Captures the quota summary XPC calls so tests can verify the extension informs the main app on
+/// quota refusals. See nextcloud/desktop#9598.
 final class QuotaCapturingAppProxy: NSObject, AppProtocol {
-    struct ItemCapture: Equatable {
-        let fileName: String
-        let fileBytes: Int64?
-        let availableBytes: Int64?
-        let domainIdentifier: String
-    }
-
-    var capturedItems: [ItemCapture] = []
     var capturedSummaryDomains: [String] = []
 
     func presentFileActions(_: String, path _: String, remoteItemPath _: String, withDomainIdentifier _: String) {}
@@ -31,23 +23,6 @@ final class QuotaCapturingAppProxy: NSObject, AppProtocol {
     func copyInternalLink(forItem _: String, remoteItemPath _: String, forDomainIdentifier _: String) {}
     func reportSyncStatus(_: String, forDomainIdentifier _: String) {}
     func reportItemExcluded(fromSync _: String, fileName _: String, reason _: String, forDomainIdentifier _: String) {}
-
-    func reportInsufficientQuota(
-        forItem _: String,
-        fileName: String,
-        fileBytes: NSNumber?,
-        availableBytes: NSNumber?,
-        forDomainIdentifier domainIdentifier: String
-    ) {
-        capturedItems.append(
-            ItemCapture(
-                fileName: fileName,
-                fileBytes: fileBytes?.int64Value,
-                availableBytes: availableBytes?.int64Value,
-                domainIdentifier: domainIdentifier
-            )
-        )
-    }
 
     func reportInsufficientQuotaSummary(forDomainIdentifier domainIdentifier: String) {
         capturedSummaryDomains.append(domainIdentifier)
@@ -1386,8 +1361,8 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     /// When an upload is refused by the pre-flight quota gate, the extension must inform the
-    /// main app via XPC so it can surface a per-item activity entry plus a per-folder summary
-    /// entry with a "Retry all uploads" button. See nextcloud/desktop#9598.
+    /// main app via XPC so it can surface a per-folder summary entry with a "Retry all uploads"
+    /// button. See nextcloud/desktop#9598.
     func testCreateFileRefusedByQuotaReportsToMainApp() async throws {
         rootItem.quotaAvailableBytes = 4
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
@@ -1429,12 +1404,6 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(createdItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .insufficientQuota)
-
-        XCTAssertEqual(proxy.capturedItems.count, 1)
-        let itemCapture = try XCTUnwrap(proxy.capturedItems.first)
-        XCTAssertEqual(itemCapture.fileName, "file-quota-report")
-        XCTAssertEqual(itemCapture.domainIdentifier, domainIdentifier.rawValue)
-        XCTAssertEqual(itemCapture.fileBytes, 11)
 
         XCTAssertEqual(proxy.capturedSummaryDomains, [domainIdentifier.rawValue])
     }

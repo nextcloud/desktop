@@ -776,9 +776,6 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .insufficientQuota)
-        XCTAssertEqual(proxy.capturedItems.count, 1)
-        XCTAssertEqual(proxy.capturedItems.first?.fileName, "item.txt")
-        XCTAssertEqual(proxy.capturedItems.first?.fileBytes, Int64(newContents.count))
         XCTAssertEqual(proxy.capturedSummaryDomains, [domainIdentifier.rawValue])
     }
 

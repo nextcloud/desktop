@@ -493,8 +493,6 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
             });
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::itemExcludedFromSync,
             this, &User::slotFileProviderItemExcludedFromSync);
-    connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::insufficientQuotaForItem,
-            this, &User::slotFileProviderInsufficientQuotaForItem);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::insufficientQuotaSummary,
             this, &User::slotFileProviderInsufficientQuotaSummary);
     connect(_activityModel, &ActivityListModel::fileProviderRetryUploadsRequested,
@@ -774,9 +772,6 @@ void User::slotCheckExpiredActivities()
     // Bundle-exclusion entries inherit the same expiration cycle as other activity errors. Once
     // their entries are pruned above, allow the same paths to surface again on the next drop.
     _reportedExcludedBundles.clear();
-    // Same lifecycle for quota dedup state: once the per-item activity rows have aged out of
-    // the list, allow the same files to re-surface on the next quota event.
-    _reportedQuotaItems.clear();
 #endif
 }
 
@@ -815,55 +810,6 @@ void User::slotFileProviderItemExcludedFromSync(const QString &domainIdentifier,
     qCInfo(lcActivity) << "Surfaced bundle-exclusion in activity view for" << fileName << "in domain" << domainIdentifier;
 }
 
-void User::slotFileProviderInsufficientQuotaForItem(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, qint64 fileBytes, qint64 availableBytes)
-{
-    const auto reportedAccount = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
-    if (!reportedAccount || reportedAccount != _account) {
-        return;
-    }
-
-    // The system retries failing createItem/modifyItem operations transparently, so a single
-    // user-visible refusal can produce many `reportInsufficientQuotaForItem` calls. Dedupe
-    // per (domain, relativePath) so the activity list shows one row per affected file rather
-    // than one per retry. See https://github.com/nextcloud/desktop/issues/9598.
-    const QString dedupKey = domainIdentifier + QLatin1Char('|') + relativePath;
-    if (_reportedQuotaItems.contains(dedupKey)) {
-        qCDebug(lcActivity) << "Suppressing duplicate quota-item entry for" << relativePath << "in domain" << domainIdentifier;
-        return;
-    }
-    _reportedQuotaItems.insert(dedupKey);
-
-    Activity activity;
-    activity._type = Activity::SyncFileItemType;
-    activity._syncFileItemStatus = SyncFileItem::DetailError;
-    activity._subject = tr("“%1” was not synchronized").arg(fileName);
-    if (fileBytes >= 0 && availableBytes >= 0) {
-        activity._message = tr("Insufficient storage on the server. The file requires %1 but only %2 are available.")
-            .arg(Utility::octetsToString(fileBytes), Utility::octetsToString(availableBytes));
-    } else if (fileBytes >= 0) {
-        activity._message = tr("Insufficient storage on the server. The file requires %1.")
-            .arg(Utility::octetsToString(fileBytes));
-    } else {
-        activity._message = tr("Insufficient storage on the server.");
-    }
-    activity._link = relativePath;
-    activity._file = fileName; // also stashed so the retry sweep can recompute the activity id
-    const auto currentDateTime = QDateTime::currentDateTime();
-    activity._dateTime = QDateTime::fromString(currentDateTime.toString(), Qt::ISODate);
-    activity._expireAtMsecs = currentDateTime.addMSecs(activityDefaultExpirationTimeMsecs).toMSecsSinceEpoch();
-    activity._accName = _account->account()->displayName();
-    activity._folder = domainIdentifier; // payload used by the per-domain sweep on retry click
-    activity._id = ActivityListModel::fileProviderQuotaItemActivityId(domainIdentifier, relativePath, fileName);
-
-    _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
-
-    if (!_expiredActivitiesCheckTimer.isActive()) {
-        _expiredActivitiesCheckTimer.start(expiredActivitiesCheckIntervalMsecs);
-    }
-
-    qCInfo(lcActivity) << "Surfaced insufficient-quota item in activity view for" << fileName << "in domain" << domainIdentifier;
-}
-
 void User::slotFileProviderInsufficientQuotaSummary(const QString &domainIdentifier)
 {
     const auto reportedAccount = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
@@ -892,7 +838,6 @@ void User::slotFileProviderInsufficientQuotaSummary(const QString &domainIdentif
     activity._dateTime = QDateTime::fromString(currentDateTime.toString(), Qt::ISODate);
     activity._expireAtMsecs = currentDateTime.addMSecs(activityDefaultExpirationTimeMsecs).toMSecsSinceEpoch();
     activity._accName = _account->account()->displayName();
-    activity._folder = domainIdentifier; // makes the summary sweepable by the same per-domain key
     activity._id = ActivityListModel::fileProviderQuotaSummaryActivityId(domainIdentifier);
 
     ActivityLink retry;
@@ -919,16 +864,8 @@ void User::slotFileProviderRetryUploads(const QString &domainIdentifier)
     // failed items back for, then re-enumerate the working set so retries kick in.
     Mac::FileProvider::instance()->domainManager()->retryFailedItems(domainIdentifier);
 
-    // Re-arm dedupe so the next quota event for this domain produces a fresh summary entry
-    // and fresh per-item entries (one per affected file, not one per retry).
+    // Re-arm dedupe so the next quota event for this domain produces a fresh summary entry.
     _reportedQuotaSummaryDomains.remove(domainIdentifier);
-    const QString domainPrefix = domainIdentifier + QLatin1Char('|');
-    QMutableSetIterator<QString> it(_reportedQuotaItems);
-    while (it.hasNext()) {
-        if (it.next().startsWith(domainPrefix)) {
-            it.remove();
-        }
-    }
 }
 
 void User::slotFileProviderItemSyncFailed(const QString &domainIdentifier,
@@ -949,7 +886,6 @@ void User::slotFileProviderItemSyncFailed(const QString &domainIdentifier,
     activity._subject = tr("“%1” was not synchronized").arg(relativePath.startsWith(u'/') ? relativePath.sliced(1) : relativePath);
     activity._message = reason;
     activity._file = fileName;
-    // No `_folder`: the quota retry removes every `DetailError` entry whose `_folder` is the domain.
     activity._dateTime = QDateTime::currentDateTime();
     // No expiry: the entry must stay while the item fails, and the extension reports when it stops failing.
     activity._accName = _account->account()->displayName();

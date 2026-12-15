@@ -39,7 +39,7 @@ enum ItemFailureReporter {
         }
 
         switch error.code {
-            // ``InsufficientQuotaReporter``'s entries expire, so the item needs its own while it keeps failing.
+            // macOS does not retry the item by itself, so it stays listed until "Retry all uploads" or "Sync now" succeeds.
             case NSFileProviderError.Code.insufficientQuota.rawValue:
                 return NSLocalizedString(
                     "ItemFailure.InsufficientQuota",

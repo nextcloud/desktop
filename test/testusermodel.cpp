@@ -156,16 +156,6 @@ private Q_SLOTS:
         QVERIFY(failedItemRows(model).isEmpty());
     }
 
-    void quotaRetryKeepsFailedItems()
-    {
-        const auto model = failedItemModel();
-        Q_EMIT Mac::FileProvider::instance()->service()->itemSyncFailed(failedItemDomain(), u"item-a"_s, u"/a.txt"_s, u"a.txt"_s, reason());
-
-        model->removeFileProviderQuotaActivitiesForDomain(failedItemDomain());
-
-        QCOMPARE(failedItemRows(model).size(), 1);
-    }
-
 private:
     static QString failedItemDomain()
     {

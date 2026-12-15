@@ -65,16 +65,6 @@ final class ExclusionCapturingAppProxy: NSObject, AppProtocol {
         )
     }
 
-    /// Unused by these tests but required for protocol conformance — see
-    /// `InsufficientQuotaReporterTests` for the dedicated coverage.
-    func reportInsufficientQuota(
-        forItem _: String,
-        fileName _: String,
-        fileBytes _: NSNumber?,
-        availableBytes _: NSNumber?,
-        forDomainIdentifier _: String
-    ) {}
-
     func reportInsufficientQuotaSummary(forDomainIdentifier _: String) {}
     func reportItemSyncFailed(_: String, relativePath _: String, fileName _: String, reason _: String, forDomainIdentifier _: String) {}
     func reportItemSyncFailureResolved(_: String, forDomainIdentifier _: String) {}

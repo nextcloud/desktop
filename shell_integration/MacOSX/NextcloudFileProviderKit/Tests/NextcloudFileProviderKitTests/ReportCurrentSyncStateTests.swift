@@ -264,7 +264,7 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    /// `InsufficientQuotaReporter`'s entries expire, and macOS does not retry the item by itself, so the item is listed like any other failure.
+    /// macOS does not retry an item over quota by itself, so the item is listed like any other failure until it syncs.
     func testQuotaFailureIsListedUntilResolved() {
         let ext = makeExtension()
         let proxy = SyncStatusCapturingAppProxy()

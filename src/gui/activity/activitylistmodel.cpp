@@ -910,45 +910,23 @@ qint64 ActivityListModel::fileProviderQuotaSummaryActivityId(const QString &doma
     return -static_cast<qint64>(qHash(QStringLiteral("fp-quota-summary:") + domainIdentifier));
 }
 
-qint64 ActivityListModel::fileProviderQuotaItemActivityId(
-    const QString &domainIdentifier, const QString &relativePath, const QString &fileName)
-{
-    return -static_cast<qint64>(qHash(QStringLiteral("fp-quota-item:") + domainIdentifier + relativePath + fileName));
-}
-
-void ActivityListModel::removeFileProviderQuotaActivitiesForDomain(const QString &domainIdentifier)
+void ActivityListModel::removeFileProviderQuotaSummaryForDomain(const QString &domainIdentifier)
 {
     if (domainIdentifier.isEmpty()) {
         return;
     }
 
     const auto summaryId = fileProviderQuotaSummaryActivityId(domainIdentifier);
-
-    // Both the per-folder summary (constructed by `User::slotFileProviderInsufficientQuotaSummary`)
-    // and each per-item entry (constructed by `slotFileProviderInsufficientQuotaForItem`) stamp
-    // the file provider domain identifier into `_folder` for exactly this reason: the retry
-    // sweep can match by it without parsing subjects. A summary entry is identified by its
-    // stable id; per-item entries are identified by `_folder == domainIdentifier` plus the
-    // `DetailError` status (the only status we ever publish for these item entries).
-    ActivityList toRemove;
+    auto toRemove = ActivityList{};
     for (const auto &activity : std::as_const(_finalList)) {
         if (activity._id == summaryId) {
             toRemove.append(activity);
-            continue;
-        }
-        if (activity._type == Activity::SyncFileItemType
-            && activity._syncFileItemStatus == SyncFileItem::DetailError
-            && activity._folder == domainIdentifier) {
-            toRemove.append(activity);
         }
     }
 
-    for (const auto &activity : std::as_const(toRemove)) {
-        removeActivityFromActivityList(activity);
-    }
+    removeActivitiesFromActivityList(toRemove);
 
-    qCInfo(lcActivity) << "Removed" << toRemove.size()
-                       << "file provider quota activities for domain" << domainIdentifier;
+    qCInfo(lcActivity) << "Removed the file provider quota summary for domain" << domainIdentifier;
 }
 #endif
 
@@ -1144,10 +1122,10 @@ void ActivityListModel::slotTriggerAction(const int activityIndex, const int act
     else if (action._verb == ActivityLink::FileProviderRetryUploadsVerb) {
         const auto domainIdentifier = action._link;
         // Tell the system to drop the cached `.insufficientQuota` error and re-enumerate
-        // (handled by `OCC::User::slotFileProviderRetryUploads`), then sweep the related
-        // activity entries from the list so the user gets immediate feedback.
+        // (handled by `OCC::User::slotFileProviderRetryUploads`), then remove the summary
+        // entry from the list so the user gets immediate feedback.
         Q_EMIT fileProviderRetryUploadsRequested(domainIdentifier);
-        removeFileProviderQuotaActivitiesForDomain(domainIdentifier);
+        removeFileProviderQuotaSummaryForDomain(domainIdentifier);
         return;
     }
 #endif
