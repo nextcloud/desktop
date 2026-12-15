@@ -74,7 +74,8 @@ extension DatabaseTestSuites {
                 account: DatabaseTestSuites.account,
                 databaseDirectory: directory,
                 fileProviderDomainIdentifier: .init(domain),
-                log: FileProviderLogMock()
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
             )
             #expect(UserDefaults.standard.object(forKey: domain) == nil)
 
@@ -285,7 +286,8 @@ extension DatabaseTestSuites {
                 account: DatabaseTestSuites.account,
                 databaseDirectory: directory,
                 fileProviderDomainIdentifier: .init(domain),
-                log: FileProviderLogMock()
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
             )
             #expect(UserDefaults.standard.object(forKey: domain) == nil)
 

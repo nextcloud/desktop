@@ -50,7 +50,8 @@ extension DatabaseTestSuites {
                 account: DatabaseTestSuites.account,
                 databaseDirectory: url.deletingLastPathComponent(),
                 fileProviderDomainIdentifier: NSFileProviderDomainIdentifier(domain),
-                log: FileProviderLogMock()
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
             )
             #expect(UserDefaults.standard.object(forKey: domain) == nil)
 
