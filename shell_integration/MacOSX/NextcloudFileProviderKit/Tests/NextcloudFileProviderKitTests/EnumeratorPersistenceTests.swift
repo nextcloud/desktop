@@ -1853,6 +1853,107 @@ struct EnumeratorPersistenceTests {
         #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
     }
 
+    private func failMetadataWritesDuringUpload(ocId: String) {
+        remote.uploadHandler = { [manager] in
+            do {
+                try manager.setItemMetadataWriteFailureForTesting(true, ocId: ocId)
+            } catch {
+                Issue.record(error)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func timedOutEditRetriesAgainstItsOriginalVersion(usesLock: Bool, usesChunks: Bool) async throws {
+        file.data = Data("Original version".utf8)
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        original.size = file.size
+        if usesLock {
+            original.lock = true
+            original.lockToken = "files_lock/test-token"
+            original.fileProviderContentVersion = "before-lock"
+        } else {
+            failMetadataWritesDuringUpload(ocId: original.ocId)
+        }
+        manager.addItemMetadata(original)
+        let contents = Data("Uncommitted edit".utf8)
+        let chunkSize = usesChunks ? contents.count / 2 : nil
+        remote.uploadError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: anchorDate,
+            forcedChunkSize: chunkSize
+        )
+        try #require(failure != nil)
+        try #require(file.versionIdentifier == original.etag)
+        #expect(remote.lastUploadIfMatchHeader == (usesLock ? nil : "\"file-v1\""))
+        #expect((remote.lastUploadIfHeader != nil) == usesLock)
+
+        remote.uploadError = nil
+        remote.uploadHandler = nil
+        if !usesLock {
+            try manager.setItemMetadataWriteFailureForTesting(false)
+        }
+        remote.uploadCommittedETag = "file-v2"
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: anchorDate,
+            database: reopened,
+            forcedChunkSize: chunkSize
+        )
+
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v1\"")
+        #expect((remote.lastUploadIfHeader != nil) == usesLock)
+        #expect(file.data == contents)
+    }
+
+    @Test(arguments: [false, true])
+    func interruptedEditAllowsListingToPublishAReplacement(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Committed edit".utf8)
+        let chunkSize = usesChunks ? contents.count / 2 : nil
+        failMetadataWritesDuringUpload(ocId: original.ocId)
+        remote.uploadReplyError = NKError(error: URLError(.networkConnectionLost))
+        let (_, failure) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: anchorDate,
+            forcedChunkSize: chunkSize
+        )
+        try #require(failure != nil)
+        try #require(file.data == contents)
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remote.uploadHandler = nil
+        remote.uploadReplyError = nil
+        let reopened = try reopenDatabase()
+        let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+        folder.removeChild(file)
+        folder.addChild(replacement)
+
+        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
+        let (_, retryError) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: anchorDate,
+            database: reopened,
+            forcedChunkSize: chunkSize
+        )
+        #expect(retryError != nil)
+        let listing = await readFolder(database: reopened)
+
+        #expect(listing.error == nil)
+        #expect(reopened.itemMetadata(ocId: replacement.identifier)?.remotePath() == original.remotePath())
+        #expect(reopened.itemMetadata(ocId: original.ocId)?.isPendingConflictCopy == true)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
     @Test(arguments: [false, true])
     func timedOutNewerEditRetriesAgainstUnchangedBaseWithoutAnotherDownload(usesChunks: Bool) async throws {
         let accepted = Data("Accepted edit".utf8)
@@ -2517,12 +2618,12 @@ struct EnumeratorPersistenceTests {
         )
     }
 
-    private func readFolder() async -> RemoteReadResult {
+    private func readFolder(database: FilesDatabaseManager? = nil) async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             folder.remotePath,
             account: account,
             remoteInterface: remote,
-            dbManager: manager,
+            dbManager: database ?? manager,
             depth: .targetAndDirectChildren,
             log: FileProviderLogMock()
         )
