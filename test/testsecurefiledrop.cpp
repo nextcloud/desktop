@@ -221,20 +221,20 @@ private Q_SLOTS:
         QTest::addColumn<bool>("existingIsDirectory");
 
         QTest::newRow("unique name") << QStringList{u"other.txt"_s} << QStringList{u"test1.txt"_s} << QStringList{u"other.txt"_s, u"test1.txt"_s} << false;
-        QTest::newRow("existing file") << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s, u"test1 (2).txt"_s}
+        QTest::newRow("existing file") << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s, u"test1 (1).txt"_s}
                                        << false;
-        QTest::newRow("duplicate batch") << QStringList{} << QStringList{u"test1.txt"_s, u"test1.txt"_s} << QStringList{u"test1.txt"_s, u"test1 (2).txt"_s}
+        QTest::newRow("duplicate batch") << QStringList{} << QStringList{u"test1.txt"_s, u"test1.txt"_s} << QStringList{u"test1.txt"_s, u"test1 (1).txt"_s}
                                          << false;
-        QTest::newRow("occupied suffix") << QStringList{u"test1.txt"_s, u"test1 (2).txt"_s} << QStringList{u"test1.txt"_s, u"test1.txt"_s}
-                                         << QStringList{u"test1.txt"_s, u"test1 (2).txt"_s, u"test1 (3).txt"_s, u"test1 (4).txt"_s} << false;
-        QTest::newRow("existing directory") << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s, u"test1 (2).txt"_s}
+        QTest::newRow("occupied suffix") << QStringList{u"test1.txt"_s, u"test1 (1).txt"_s} << QStringList{u"test1.txt"_s, u"test1.txt"_s}
+                                         << QStringList{u"test1.txt"_s, u"test1 (1).txt"_s, u"test1 (2).txt"_s, u"test1 (3).txt"_s} << false;
+        QTest::newRow("existing directory") << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s} << QStringList{u"test1.txt"_s, u"test1 (1).txt"_s}
                                             << true;
-        QTest::newRow("extensionless") << QStringList{u"README"_s} << QStringList{u"README"_s} << QStringList{u"README"_s, u"README (2)"_s} << false;
-        QTest::newRow("dotfile") << QStringList{u".hidden"_s} << QStringList{u".hidden"_s} << QStringList{u".hidden"_s, u".hidden (2)"_s} << false;
+        QTest::newRow("extensionless") << QStringList{u"README"_s} << QStringList{u"README"_s} << QStringList{u"README"_s, u"README (1)"_s} << false;
+        QTest::newRow("dotfile") << QStringList{u".hidden"_s} << QStringList{u".hidden"_s} << QStringList{u".hidden"_s, u".hidden (1)"_s} << false;
         QTest::newRow("multiple extensions") << QStringList{u"archive.tar.gz"_s} << QStringList{u"archive.tar.gz"_s}
-                                             << QStringList{u"archive.tar.gz"_s, u"archive.tar (2).gz"_s} << false;
+                                             << QStringList{u"archive.tar.gz"_s, u"archive.tar (1).gz"_s} << false;
         QTest::newRow("already numbered") << QStringList{u"test1 (2).txt"_s} << QStringList{u"test1 (2).txt"_s}
-                                          << QStringList{u"test1 (2).txt"_s, u"test1 (2) (2).txt"_s} << false;
+                                          << QStringList{u"test1 (2).txt"_s, u"test1 (2) (1).txt"_s} << false;
     }
 
     void testMoveFileDropPreservesFiles()
