@@ -1582,7 +1582,7 @@ static FileInfo &findOrCreateDirs(FileInfo &base, PathComponents components)
 FileInfo FakeFolder::dbState() const
 {
     FileInfo result;
-    [[maybe_unused]] const auto journalDbResult =_journalDb->getFilesBelowPath("", [&](const OCC::SyncJournalFileRecord &record) {
+    const auto success = _journalDb->getFilesBelowPath({}, [&](const OCC::SyncJournalFileRecord &record) {
         auto components = PathComponents(record.path());
         auto &parentDir = findOrCreateDirs(result, components.parentDirComponents());
         auto name = components.fileName();
@@ -1598,7 +1598,20 @@ FileInfo FakeFolder::dbState() const
         item.checksums = record._checksumHeader;
         // item.contentChar can't be set from the db
     });
+    if (!success) {
+        QTest::qFail("Failed to read the sync journal", __FILE__, __LINE__);
+        return {};
+    }
     return result;
+}
+
+OCC::SyncJournalFileRecord dbRecord(const FakeFolder &folder, const QString &path)
+{
+    OCC::SyncJournalFileRecord record;
+    if (!folder.syncJournal().getFileRecord(path, &record)) {
+        QTest::qFail(qPrintable(u"Failed to read journal record for %1"_s.arg(path)), __FILE__, __LINE__);
+    }
+    return record;
 }
 
 OCC::SyncFileItemPtr ItemCompletedSpy::findItem(const QString &path) const

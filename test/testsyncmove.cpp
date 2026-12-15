@@ -154,14 +154,14 @@ private Q_SLOTS:
         // Edit a file in a moved directory.
         fakeFolder.remoteModifier().setContents("folder/folderA/file.txt", 'a');
         fakeFolder.remoteModifier().rename("folder/folderA", "folder/folderB/folderA");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         auto oldState = fakeFolder.currentLocalState();
         QVERIFY(oldState.find("folder/folderB/folderA/file.txt"));
         QVERIFY(!oldState.find("folder/folderA/file.txt"));
 
         // This sync should not remove the file
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QCOMPARE(fakeFolder.currentLocalState(), oldState);
     }
@@ -194,7 +194,7 @@ private Q_SLOTS:
             { "parentFolder/subFolderA/" });
         fakeFolder.syncEngine().journal()->schedulePathForRemoteDiscovery(QByteArrayLiteral("parentFolder/subFolderA/"));
 
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
 
         {
             // Nothing changed on the server
@@ -208,7 +208,7 @@ private Q_SLOTS:
         // Rename parentFolder on the server
         fakeFolder.remoteModifier().rename("parentFolder", "parentFolderRenamed");
         expectedServerState = fakeFolder.currentRemoteState();
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
 
         {
             QCOMPARE(fakeFolder.currentRemoteState(), expectedServerState);
@@ -222,7 +222,7 @@ private Q_SLOTS:
 
         // Rename it again, locally this time.
         fakeFolder.localModifier().rename("parentFolderRenamed", "parentThirdName");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
 
         {
             auto remoteState = fakeFolder.currentRemoteState();
@@ -234,7 +234,7 @@ private Q_SLOTS:
 
             expectedServerState = fakeFolder.currentRemoteState();
             ItemCompletedSpy completeSpy(fakeFolder);
-            fakeFolder.syncOnce(); // This sync should do nothing
+            QVERIFY(fakeFolder.syncOnce()); // This sync should do nothing
             QCOMPARE(completeSpy.count(), 0);
 
             QCOMPARE(fakeFolder.currentRemoteState(), expectedServerState);

@@ -57,13 +57,6 @@ bool itemInstruction(const ItemCompletedSpy &spy, const QString &path, const Syn
     return item->_instruction == instr;
 }
 
-SyncJournalFileRecord dbRecord(FakeFolder &folder, const QString &path)
-{
-    SyncJournalFileRecord record;
-    [[maybe_unused]] const auto result = folder.syncJournal().getFileRecord(path, &record);
-    return record;
-}
-
 void triggerDownload(FakeFolder &folder, const QByteArray &path)
 {
     auto &journal = folder.syncJournal();
@@ -1862,7 +1855,7 @@ private Q_SLOTS:
 
         QCOMPARE(checkStatus(), SyncFileStatus::StatusSync);
 
-        fakeFolder.execUntilFinished();
+        QVERIFY(fakeFolder.execUntilFinished());
 
         // ensure mtime has changed after the sync
         QCOMPARE_GT(lastModified(barFileAaaSubFolder), CURRENT_MTIME);
@@ -1882,7 +1875,7 @@ private Q_SLOTS:
 
         QCOMPARE(checkStatus(), SyncFileStatus::StatusSync);
 
-        fakeFolder.execUntilFinished();
+        QVERIFY(fakeFolder.execUntilFinished());
 
         // ensure mtime has changed after the sync
         QCOMPARE_GT(lastModified(barFileAaaSubFolder), CURRENT_MTIME);
@@ -1903,7 +1896,8 @@ private Q_SLOTS:
         // see also: apps/dav/lib/Connector/Sabre/MtimeSanitizer.php
         QCOMPARE(lastModified(barFileAaaSubFolder), INVALID_MTIME2);
 
-        fakeFolder.execUntilFinished();
+        QVERIFY(fakeFolder.execUntilFinished());
+        QCOMPARE(lastModified(barFileAaaSubFolder), INVALID_MTIME2);
     }
 
     void testServer_caseClash_createConflict()
