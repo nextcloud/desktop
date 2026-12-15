@@ -160,9 +160,12 @@ extension Enumerator {
 
             // Orphans = local trash rows absent from the remote trash listing = permanently deleted
             // remotely. Derive once, then drain in batches.
-            let remoteSet = Set((trashedItems ?? []).map(\.ocId))
+            let remoteItems = trashedItems ?? []
+            let remoteOcIds = Set(remoteItems.map(\.ocId))
+            // Trash listings can return the numeric file ID as oc:id while Finder keeps the original oc:id.
+            let remoteFileIds = Set(remoteItems.map(\.fileId).filter { !$0.isEmpty })
             let orphans = dbManager.trashedItemMetadatas(account: account)
-                .filter { !remoteSet.contains($0.ocId) }
+                .filter { !remoteOcIds.contains($0.ocId) && !remoteFileIds.contains($0.fileId) }
 
             for orphan in orphans {
                 logger.info("Permanently deleting remote trash item which could not be matched with a local one.", [.item: orphan.ocId])
