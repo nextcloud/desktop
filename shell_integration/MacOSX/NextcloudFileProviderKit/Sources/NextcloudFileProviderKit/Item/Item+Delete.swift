@@ -88,7 +88,7 @@ public extension Item {
             }
         }
 
-        if current.isPendingConflictCopy || current.status == Status.uploadAwaitingReconciliation.rawValue {
+        if current.isPendingConflictCopy || current.requiresUploadListing {
             guard !trashing else { return CocoaError(.fileWriteUnknown) }
             if !current.isPendingConflictCopy {
                 guard !current.directory,
@@ -197,7 +197,7 @@ public extension Item {
         }
 
         var headers: [String: String]?
-        let isFailedEdit = current.status == Status.uploadError.rawValue
+        let isFailedEdit = current.status == Status.uploadError.rawValue || current.awaitsUploadVerification
         let requiresVerification = current.requiresSourceVerificationForMutation
         if requiresVerification {
             let source = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask)
