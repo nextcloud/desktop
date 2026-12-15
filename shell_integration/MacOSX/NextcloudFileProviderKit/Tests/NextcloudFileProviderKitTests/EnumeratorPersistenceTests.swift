@@ -1688,6 +1688,132 @@ struct EnumeratorPersistenceTests {
         #expect(!stored.hasPendingUpload)
     }
 
+    private static func checksum(of contents: Data) -> String {
+        "SHA256:" + SHA256.hash(data: contents).map { String(format: "%02x", $0) }.joined()
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func lostEditReplyUsesUploadedChecksumWithoutDownloading(usesChunks: Bool, editedAgain: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Committed edit".utf8)
+        let chunkSize = usesChunks ? contents.count / 2 : nil
+        remote.uploadCommittedETag = "file-v2"
+        remote.uploadReplyError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: Date(),
+            forcedChunkSize: chunkSize
+        )
+        try #require(failure != nil)
+        let checksum = Self.checksum(of: contents)
+        if usesChunks {
+            #expect(remote.lastChunkUploadChecksumHeader == nil)
+            #expect(remote.lastChunkAssemblyChecksum == checksum)
+        } else {
+            #expect(remote.lastUploadChecksumHeader == checksum)
+        }
+
+        remote.uploadReplyError = nil
+        remote.targetChecksumsByPath[file.remotePath] = checksum.uppercased()
+        remote.uploadCommittedETag = "file-v3"
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
+        let current = editedAgain ? Data("A newer local edit".utf8) : contents
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: current,
+            modifiedAt: Date(),
+            database: reopened,
+            forcedChunkSize: chunkSize
+        )
+
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == (editedAgain ? "file-v3" : "file-v2"))
+        #expect(reopened.itemMetadata(ocId: original.ocId)?.hasPendingUpload == false)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == (editedAgain ? 2 : 1))
+        #expect(file.data == current)
+        if editedAgain {
+            #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+            #expect((usesChunks ? remote.lastChunkAssemblyChecksum : remote.lastUploadChecksumHeader) == Self.checksum(of: current))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func lostEditReplyWithoutChecksumUsesMatchingSizeAndModificationTimes(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Edit with preserved timestamp".utf8)
+        let chunkSize = usesChunks ? contents.count / 2 : nil
+        remote.uploadCommittedETag = "file-v2"
+        remote.uploadReplyError = NKError(error: URLError(.networkConnectionLost))
+        let (_, failure) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: original.date,
+            forcedChunkSize: chunkSize
+        )
+        try #require(failure != nil)
+        remote.uploadReplyError = nil
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: original.ocId))
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: original.date,
+            database: reopened,
+            forcedChunkSize: chunkSize
+        )
+
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == "file-v2")
+        #expect(retried?.metadata.date == original.date)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryRecognisesCurrentLocalChecksumAfterAnotherEdit(usesChunks: Bool) async throws {
+        let accepted = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted, forcedChunkSize: usesChunks ? accepted.count / 2 : nil)
+        let current = Data("Converged edit".utf8)
+        file.data = current
+        file.versionIdentifier = "file-v3"
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: current)
+
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: current,
+            modifiedAt: Date(),
+            forcedChunkSize: usesChunks ? current.count / 2 : nil
+        )
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == "file-v3")
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryWithoutChecksumComparesDownloadedBytesWithCurrentEdit(usesChunks: Bool) async throws {
+        let accepted = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted, forcedChunkSize: usesChunks ? accepted.count / 2 : nil)
+        let newer = Data("Newer edit".utf8)
+        remote.omitUploadETag = false
+        remote.targetPathsWithoutModificationDate.insert(file.remotePath)
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: newer,
+            modifiedAt: pending.date,
+            forcedChunkSize: usesChunks ? newer.count / 2 : nil
+        )
+
+        #expect(retried == nil)
+        #expect(error != nil)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.data == accepted)
+    }
+
     @Test(arguments: [URLError.timedOut, URLError.networkConnectionLost], [false, true])
     func lostEditReplyVerifiesCommittedBytesAfterReopen(code: URLError.Code, usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
@@ -1826,11 +1952,16 @@ struct EnumeratorPersistenceTests {
         #expect(remote.uploadOperationCount == 1)
     }
 
-    private func submitEditWithoutETag(_ contents: Data) async throws -> SendableItemMetadata {
+    private func submitEditWithoutETag(_ contents: Data, forcedChunkSize: Int? = nil) async throws -> SendableItemMetadata {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         remote.omitUploadETag = true
         remote.uploadCommittedETag = "file-v2"
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.125),
+            forcedChunkSize: forcedChunkSize
+        )
         #expect(reported == nil)
         #expect((error as? CocoaError)?.code == .fileWriteUnknown)
         #expect(file.data == contents)
