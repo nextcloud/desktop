@@ -10,49 +10,49 @@
 <context>
     <name>AccountWizardWindow</name>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="135"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="136"/>
         <source>Secure connection failed</source>
         <translation>Falha na conexão segura</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="138"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="139"/>
         <source>Connect to %1?</source>
         <translation>Conectar-se a %1?</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="148"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="149"/>
         <source>The secure connection failed. You can retry without encryption, or add a client certificate and try again.</source>
         <translation>A conexão segura falhou. Você pode tentar novamente sem criptografia ou adicionar um certificado de cliente e tentar novamente.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="149"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="150"/>
         <source>The secure connection failed. You can add a client certificate and try again.</source>
         <translation>A conexão segura falhou. Você pode adicionar um certificado de cliente e tentar novamente.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="170"/>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="248"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="171"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="283"/>
         <location filename="../src/gui/wizard/qml/BrowserAuthFooter.qml" line="20"/>
         <source>Cancel</source>
         <translation>Cancelar</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="180"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="181"/>
         <source>Connect without TLS</source>
         <translation>Conectar-se sem TLS</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="192"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="193"/>
         <source>Use client certificate</source>
         <translation>Usar certificado de cliente</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="249"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="284"/>
         <source>Back</source>
         <translation>Voltar</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="262"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="297"/>
         <source>Set up later</source>
         <translation>Configurar mais tarde</translation>
     </message>
@@ -62,17 +62,17 @@
         <translation>Avançado</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="285"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="320"/>
         <source>Sign up</source>
         <translation>Cadastrar</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="297"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="332"/>
         <source>Self-host</source>
         <translation>Hospedagem própria</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="312"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="347"/>
         <source>Proxy settings</source>
         <translation>Configurações de proxy</translation>
     </message>
@@ -87,17 +87,17 @@
         <translation>Abrir</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="363"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="398"/>
         <source>Connect</source>
         <translation>Conectar</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="365"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="400"/>
         <source>Done</source>
         <translation>Concluído</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="367"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="402"/>
         <source>Log in</source>
         <translation>Entrar</translation>
     </message>
@@ -379,32 +379,32 @@
 <context>
     <name>BasicAuthPage</name>
     <message>
-        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="27"/>
+        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Connect public share</source>
         <translation>Conectar compartilhamento público</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="27"/>
+        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Enter credentials</source>
         <translation>Insira as credenciais</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="37"/>
+        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="31"/>
         <source>Enter the share password if the link is password protected.</source>
         <translation>Digite a senha de compartilhamento se o link estiver protegido por senha.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="38"/>
+        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="32"/>
         <source>Enter the username and password for this server.</source>
         <translation>Digite o nome de usuário e a senha para este servidor.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="50"/>
+        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="44"/>
         <source>Username</source>
         <translation>Nome de usuário</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="60"/>
+        <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="54"/>
         <source>Password</source>
         <translation>Senha</translation>
     </message>
@@ -412,7 +412,7 @@
 <context>
     <name>BrowserAuthPage</name>
     <message>
-        <location filename="../src/gui/wizard/qml/BrowserAuthPage.qml" line="39"/>
+        <location filename="../src/gui/wizard/qml/BrowserAuthPage.qml" line="36"/>
         <source>Switch to your browser</source>
         <translation>Mude para o seu navegador</translation>
     </message>
@@ -1873,7 +1873,7 @@ Esta ação irá cancelar qualquer sincronização atualmente em execução.</tr
         <translation>Criar arquivo de depuração</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="274"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="309"/>
         <location filename="../src/gui/advancedsettings.cpp" line="238"/>
         <location filename="../src/gui/settingsdialog.cpp" line="188"/>
         <source>Advanced</source>
@@ -1886,12 +1886,12 @@ Esta ação irá cancelar qualquer sincronização atualmente em execução.</tr
         <translation>Arquivos ZIP</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="398"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="403"/>
         <source>Failed to Access File</source>
         <translation>Falha ao acessar o arquivo</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="399"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="404"/>
         <source>Could not access the selected location. Please try again or choose a different location.</source>
         <translation>Não foi possível acessar o local selecionado. Tente novamente ou escolha um local diferente.</translation>
     </message>
@@ -2879,6 +2879,12 @@ Isso pode ser um problema com suas bibliotecas OpenSSL.</translation>
 </context>
 <context>
     <name>OCC::Flow2Auth</name>
+    <message>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
+        <source>Please sign in as %1 to reconnect this account.</source>
+        <extracomment>%1 is the login name saved for the existing account.</extracomment>
+        <translation type="unfinished"/>
+    </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
         <source>The returned server URL does not start with HTTPS despite the login URL started with HTTPS. Login will not be possible because this might be a security issue. Please contact your administrator.</source>
@@ -4881,22 +4887,22 @@ Um arquivo de log ou diretório especificado na linha de comando substitui essa 
         <translation>O nome do arquivo não pode ser codificado em seu sistema de arquivos.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="493"/>
+        <location filename="../src/libsync/discovery.cpp" line="488"/>
         <source>The filename is blacklisted on the server.</source>
         <translation>O nome do arquivo está na lista negra do servidor.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="500"/>
+        <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2167"/>
+        <location filename="../src/libsync/discovery.cpp" line="2170"/>
         <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
         <translation>Ignorado devido à lista negra &quot;escolher o que sincronizar&quot; </translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2173"/>
+        <location filename="../src/libsync/discovery.cpp" line="2167"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation type="unfinished"/>
     </message>
@@ -6135,7 +6141,7 @@ Servidor respondeu com erro: %2</translation>
         <translation>Não é possível abrir ou criar o banco de dados de sincronização local. Certifique-se de ter acesso de gravação na pasta de sincronização.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="619"/>
+        <location filename="../src/libsync/syncengine.cpp" line="622"/>
         <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
         <translation type="unfinished"/>
     </message>
@@ -6198,7 +6204,7 @@ Servidor respondeu com erro: %2</translation>
 <context>
     <name>OCC::SyncJournalDb</name>
     <message>
-        <location filename="../src/common/syncjournaldb.cpp" line="1078"/>
+        <location filename="../src/common/syncjournaldb.cpp" line="1083"/>
         <source>Failed to connect database.</source>
         <translation>Falha ao conectar ao banco de dados.</translation>
     </message>
@@ -7148,17 +7154,17 @@ Servidor respondeu com erro: %2</translation>
         <translation>Não foi possível criar o arquivo de depuração no local selecionado!</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="192"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="194"/>
         <source>Could not create debug archive in temporary location!</source>
         <translation>Não foi possível criar o arquivo de depuração no local temporário!</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="204"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="206"/>
         <source>Could not remove existing file at destination!</source>
         <translation>Não foi possível remover o arquivo existente no destino!</translation>
     </message>
     <message>
-        <location filename="../src/gui/advancedsettings.cpp" line="216"/>
+        <location filename="../src/gui/advancedsettings.cpp" line="218"/>
         <source>Could not move debug archive to selected location!</source>
         <translation>Não foi possível mover o arquivo de depuração para o local selecionado!</translation>
     </message>
@@ -7465,22 +7471,22 @@ Servidor respondeu com erro: %2</translation>
 <context>
     <name>ServerPage</name>
     <message>
-        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="29"/>
+        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="23"/>
         <source>Log in to %1</source>
         <translation>Entrar em %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="38"/>
+        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="32"/>
         <source>Enter the link to your %1 web interface from the browser or the link to a folder shared with you.</source>
         <translation>Insira o link para o sua interface web %1 a partir do navegador ou do link para uma pasta compartilhada com você.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="181"/>
+        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="175"/>
         <source>Log in</source>
         <translation>Entrar</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="196"/>
+        <location filename="../src/gui/wizard/qml/ServerPage.qml" line="190"/>
         <source>Server address</source>
         <translation>Endereço do servidor</translation>
     </message>
@@ -7861,47 +7867,47 @@ Servidor respondeu com erro: %2</translation>
 <context>
     <name>SyncOptionsPage</name>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="90"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="84"/>
         <source>Virtual files</source>
         <translation>Arquivos virtuais</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="90"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="84"/>
         <source>File Provider</source>
         <translation>Provedor de arquivos</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="90"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="84"/>
         <source>Virtual files (beta)</source>
         <translation>Arquivos virtuais (beta)</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="92"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="86"/>
         <source>Download files on-demand. This feature is in an early preview. Recommended only for testing.</source>
         <translation>Baixe arquivos sob demanda. Esse recurso está em uma versão preliminar. Recomendado apenas para testes.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="93"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="87"/>
         <source>Download files on-demand</source>
         <translation>Baixar arquivos sob demanda</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="101"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="95"/>
         <source>Synchronize everything</source>
         <translation>Sincronizar tudo</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="110"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="104"/>
         <source>Choose what to sync</source>
         <translation>Escolher o que sincronizar</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="124"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="118"/>
         <source>Local sync folder</source>
         <translation>Pasta de sincronização local</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="156"/>
+        <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="150"/>
         <source>Choose</source>
         <translation>Escolher</translation>
     </message>
