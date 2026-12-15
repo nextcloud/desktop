@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 @preconcurrency import Alamofire
+import CryptoKit
 @preconcurrency import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
@@ -1645,6 +1646,353 @@ struct EnumeratorPersistenceTests {
         #expect(stored.hasPendingUpload)
     }
 
+    @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?], [false, true])
+    func uploadWithoutUsableETagVerifiesTheCommittedVersion(responseETag: String?, usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Uploaded without a usable response ETag".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        remote.omitUploadETag = responseETag == nil
+        remote.uploadResponseETag = responseETag
+        remote.uploadCommittedETag = "file-v2"
+        let chunkSize = usesChunks ? contents.count / 2 : nil
+        let (_, firstError) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            forcedChunkSize: chunkSize
+        )
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.downloadOperationCount == 0)
+
+        let reopened = try reopenDatabase()
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            database: reopened,
+            forcedChunkSize: chunkSize
+        )
+
+        #expect(error == nil)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.chunkUploadOperationCount == (usesChunks ? 1 : 0))
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        let stored = try #require(reopened.itemMetadata(ocId: original.ocId))
+        #expect(reported?.metadata == stored)
+        #expect(stored.etag == "file-v2")
+        #expect(stored.fileProviderContentVersion == stored.etag)
+        #expect(stored.size == Int64(contents.count))
+        #expect(stored.date == modifiedAt)
+        #expect(stored.status == Status.normal.rawValue)
+        #expect(!stored.hasPendingUpload)
+    }
+
+    private func submitEditWithoutETag(_ contents: Data) async throws -> SendableItemMetadata {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        remote.omitUploadETag = true
+        remote.uploadCommittedETag = "file-v2"
+        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(file.data == contents)
+        return try #require(manager.itemMetadata(ocId: original.ocId))
+    }
+
+    enum InterruptedReadback: CaseIterable {
+        case partialResponse
+        case truncatedFile
+        case preconditionFailed
+        case cancelled
+        case weakVersion
+        case replacement
+    }
+
+    @Test(arguments: InterruptedReadback.allCases)
+    func uploadRetryVerifiesContentsWithoutWritingAgain(interruption: InterruptedReadback) async throws {
+        let contents = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(contents)
+        let progress = Progress()
+        switch interruption {
+            case .partialResponse:
+                remote.conditionalDownloadStatusCode = 206
+            case .truncatedFile:
+                remote.downloadCompletionHandler = { [weak remote] in
+                    do {
+                        let destination = try #require(remote?.downloadDestinationURL)
+                        try contents.dropLast().write(to: destination)
+                    } catch {
+                        Issue.record(error)
+                    }
+                }
+            case .preconditionFailed:
+                remote.downloadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+            case .cancelled:
+                remote.downloadCompletionHandler = { progress.cancel() }
+            case .weakVersion:
+                file.versionIdentifier = "W/\"file-v2\""
+            case .replacement:
+                file.identifier = "replacement"
+        }
+
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: Date(),
+            progress: progress
+        )
+
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == (interruption == .cancelled ? .userCancelled : .fileWriteUnknown))
+        #expect(remote.downloadOperationCount == (interruption == .weakVersion || interruption == .replacement ? 0 : 1))
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.hasPendingUpload == true)
+        remote.conditionalDownloadStatusCode = 200
+        remote.downloadError = nil
+        remote.downloadCompletionHandler = nil
+        file.identifier = pending.ocId
+        file.versionIdentifier = "file-v2"
+
+        let reopened = try reopenDatabase()
+        let (retried, retryError) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: Date(),
+            database: reopened
+        )
+        #expect(retryError == nil)
+        #expect(retried?.metadata.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryVerifiesAcceptedVersionBeforeSendingNewerLocalEdit(usesChunks: Bool) async throws {
+        let accepted = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted)
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let reopened = try reopenDatabase()
+        let current = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        #expect(current.hasPendingUpload)
+        let newer = Data("Later edit".utf8)
+        remote.omitUploadETag = false
+        remote.uploadCommittedETag = "file-v3"
+
+        let (reported, error) = try await uploadEdit(
+            metadata: current,
+            contents: newer,
+            modifiedAt: Date(),
+            database: reopened,
+            forcedChunkSize: usesChunks ? newer.count / 2 : nil
+        )
+
+        #expect(error == nil)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(file.data == newer)
+        #expect(reported?.metadata.etag == "file-v3")
+    }
+
+    @Test(arguments: [false, true])
+    func acceptedEditDoesNotOverwriteDivergentBytes(rename: Bool) async throws {
+        let accepted = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted)
+        let divergent = Data("External edit".utf8)
+        file.data = divergent
+        file.versionIdentifier = "other-edit"
+        remote.targetChecksumsByPath[file.remotePath] = "SHA256:" + SHA256.hash(data: accepted)
+            .map { String(format: "%02x", $0) }.joined()
+        var target = pending
+        if rename {
+            target.apply(fileName: "another.txt")
+        }
+
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: Data("Newer local edit".utf8),
+            modifiedAt: Date(),
+            targetMetadata: target,
+            changedFields: rename ? [.contents, .filename] : [.contents]
+        )
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.lastDownloadIfMatchHeader == "\"other-edit\"")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        #expect(file.data == divergent)
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let refreshed = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(refreshed.etag == "other-edit")
+        let staleBase = NSFileProviderItemVersion(contentVersion: Data(pending.etag.utf8), metadataVersion: Data())
+        let (_, staleError) = try await uploadEdit(
+            metadata: refreshed,
+            contents: accepted,
+            modifiedAt: Date(),
+            baseVersion: staleBase
+        )
+        #expect(staleError != nil)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func acceptedUploadRetryDoesNotReplayMoveAfterServerRelocation(retry: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let source = Item(
+            metadata: original,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let contents = Data("Moved edit".utf8)
+        var target = original
+        target.apply(fileName: "requested.txt")
+        remote.omitUploadETag = true
+        remote.uploadCommittedETag = "file-v2"
+        let (_, firstError) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: Date(),
+            targetMetadata: target,
+            changedFields: [.contents, .filename]
+        )
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(file.remotePath == target.remotePath())
+        file.move(to: folder, renamingTo: original.fileName)
+        let reopened = try reopenDatabase()
+        let read = await readFile(database: reopened)
+        #expect(read.error == nil)
+        let current = try #require(reopened.itemMetadata(ocId: original.ocId))
+        #expect(current.remotePath() == original.remotePath())
+
+        let (reported, error) = try await uploadEdit(
+            metadata: current,
+            contents: contents,
+            modifiedAt: Date(),
+            targetMetadata: target,
+            changedFields: [.contents, .filename],
+            database: reopened,
+            baseVersion: retry ? source.itemVersion : nil
+        )
+
+        let expectedPath = retry ? original.remotePath() : target.remotePath()
+        #expect(error == nil)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.remotePath == expectedPath)
+        #expect(reported?.metadata.remotePath() == expectedPath)
+        if !retry {
+            #expect(remote.lastMoveIfMatchHeader == "\"file-v2\"")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func failedCompletionUpdateKeepsAcceptedEditPending(duringVerification: Bool) async throws {
+        let contents = Data("On the server despite a failed database write".utf8)
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let current = duringVerification ? try await submitEditWithoutETag(contents) : original
+        remote.uploadCommittedETag = "file-v2"
+        try await manager.rejectMetadataWriteForTesting(.update, size: Int64(contents.count))
+
+        let (reported, error) = try await uploadEdit(metadata: current, contents: contents, modifiedAt: Date())
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        let stored = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(stored.etag == original.etag)
+        #expect(stored.hasPendingUpload)
+        let reopened = try reopenDatabase()
+        let (retried, retryError) = try await uploadEdit(
+            metadata: stored,
+            contents: contents,
+            modifiedAt: Date(),
+            database: reopened
+        )
+        #expect(retryError == nil)
+        #expect(retried?.metadata.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test func acceptedEditSurvivesFailedReceiptUpdate() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Accepted before the database failed".utf8)
+        remote.omitUploadETag = true
+        remote.uploadCommittedETag = "file-v2"
+        remote.uploadCompletionHandler = { [manager] in
+            do {
+                try manager.setItemMetadataWriteFailureForTesting(true, ocId: original.ocId)
+            } catch {
+                Issue.record(error)
+            }
+        }
+        let (_, firstError) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        #expect(firstError != nil)
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remote.uploadCompletionHandler = nil
+        let reopened = try reopenDatabase()
+        let stored = try #require(reopened.itemMetadata(ocId: original.ocId))
+        #expect(stored.hasPendingUpload)
+
+        let (reported, error) = try await uploadEdit(
+            metadata: stored,
+            contents: contents,
+            modifiedAt: Date(),
+            database: reopened
+        )
+
+        #expect(error == nil)
+        #expect(reported?.metadata.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test func acceptedEditUsesVerifiedVersionIfServerChangesBeforeNextWrite() async throws {
+        let pending = try await submitEditWithoutETag(Data("Accepted edit".utf8))
+        let external = Data("Concurrent server edit".utf8)
+        remote.downloadCompletionHandler = { [weak remote, account] in
+            let file = remote?.item(remotePath: pending.remotePath(), account: account.ncKitAccount)
+            file?.versionIdentifier = "concurrent"
+            file?.data = external
+        }
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: Data("Newer local edit".utf8),
+            modifiedAt: Date()
+        )
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(file.data == external)
+    }
+
+    @Test func acceptedEditDoesNotTreatRestoredBytesAsTheLatestUpload() async throws {
+        let first = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(first)
+        remote.uploadCommittedETag = "file-v3"
+        let second = Data("Second edit".utf8)
+        let (_, secondError) = try await uploadEdit(metadata: pending, contents: second, modifiedAt: Date())
+        #expect(secondError != nil)
+        try #require(file.data == second)
+
+        file.data = first
+        file.versionIdentifier = "restored"
+        let reopened = try reopenDatabase()
+        let current = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        let (reported, error) = try await uploadEdit(
+            metadata: current,
+            contents: Data("Third edit".utf8),
+            modifiedAt: Date(),
+            database: reopened
+        )
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(file.data == first)
+    }
+
     @Test func retryOfPendingEditDoesNotWriteToReplacementWithTheSameETag() async throws {
         var pending = try #require(manager.itemMetadata(ocId: file.identifier))
         pending.status = Status.uploadError.rawValue
@@ -1821,6 +2169,7 @@ struct EnumeratorPersistenceTests {
         contents: Data,
         modifiedAt: Date,
         targetMetadata: SendableItemMetadata? = nil,
+        changedFields: NSFileProviderItemFields = [.contents, .contentModificationDate],
         options: NSFileProviderModifyItemOptions = [],
         database: FilesDatabaseManager? = nil,
         baseVersion: NSFileProviderItemVersion? = nil,
@@ -1851,7 +2200,7 @@ struct EnumeratorPersistenceTests {
         return await item.modify(
             itemTarget: target,
             baseVersion: baseVersion ?? item.itemVersion,
-            changedFields: [.contents, .contentModificationDate],
+            changedFields: changedFields,
             contents: url,
             options: options,
             forcedChunkSize: forcedChunkSize,
