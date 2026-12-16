@@ -222,6 +222,69 @@ struct FinderListingSafetyTests {
         #expect(retried.items.contains { $0.itemIdentifier.rawValue == file.identifier })
     }
 
+    @Test(arguments: [false, true])
+    func siblingMountsKeepOneIdentityAndReportTheOtherChildren(paged: Bool) async throws {
+        let first = add("shared", "Mount A", to: root, directory: true)
+        _ = add("shared", "Mount B", to: root, directory: true)
+        let unrelated = add("unrelated", "note.txt", to: root)
+        if paged {
+            enableCachedPages(remote)
+        }
+        let enumerator = try makeEnumerator(for: .rootContainer)
+
+        for _ in 0 ..< 2 {
+            let observer = MockEnumerationObserver(enumerator: enumerator)
+            try await observer.enumerateItems()
+            #expect(observer.observedPages.count == (paged ? 2 : 1))
+            #expect(observer.items.map(\.itemIdentifier.rawValue) == [first.identifier, unrelated.identifier])
+            #expect(observer.items.first?.filename == first.name)
+            #expect(manager.itemMetadata(ocId: first.identifier)?.remotePath() == first.remotePath)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func siblingMountsPreferThePathWithCachedDescendants(paged: Bool) async throws {
+        _ = add("shared", "Mount A", to: root, directory: true)
+        let mount = add("shared", "Mount B", to: root, directory: true)
+        let child = add("child", "cached.txt", to: mount)
+        manager.addItemMetadata(child.toItemMetadata(account: account))
+        if paged {
+            enableCachedPages(remote)
+        }
+        let pageSize = root.children.count + 1
+        let enumerator = try makeEnumerator(for: .rootContainer, pageSize: pageSize)
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.map(\.filename) == [mount.name])
+        #expect(manager.itemMetadata(ocId: mount.identifier)?.remotePath() == mount.remotePath)
+        #expect(manager.itemMetadata(ocId: child.identifier)?.serverUrl == mount.remotePath)
+    }
+
+    @Test func aFailedAliasProbeDoesNotFinishAnIncompleteNativePage() async throws {
+        let canonical = add("shared", "Mount A", to: root, directory: true)
+        let alternate = add("shared", "Mount B", to: root, directory: true)
+        let unrelated = add("unrelated", "note.txt", to: root)
+        manager.addItemMetadata(canonical.toItemMetadata(account: account))
+        let original = try #require(manager.itemMetadata(ocId: canonical.identifier))
+        enableCachedPages(remote)
+        remote.enumerateErrorBySuffix[alternate.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        let pageSize = root.children.count + 1
+        let enumerator = try makeEnumerator(for: .rootContainer, pageSize: pageSize)
+
+        let failed = MockEnumerationObserver(enumerator: enumerator)
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await failed.enumerateItems() }
+        #expect(failed.items.isEmpty)
+        #expect(manager.itemMetadata(ocId: canonical.identifier) == original)
+        #expect(manager.itemMetadata(ocId: unrelated.identifier) == nil)
+
+        remote.enumerateErrorBySuffix = [:]
+        let retried = MockEnumerationObserver(enumerator: enumerator)
+        try await retried.enumerateItems()
+        #expect(retried.items.map(\.itemIdentifier.rawValue) == [canonical.identifier, unrelated.identifier])
+    }
+
     @Test func aDeferredFirstPageKeepsTheCachedContinuationFence() async throws {
         let folder = add("folder", "folder", to: root, directory: true)
         let replacement = add("replacement", "first.txt", to: folder)
