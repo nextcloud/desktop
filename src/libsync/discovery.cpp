@@ -2571,7 +2571,7 @@ void ProcessDirectoryJob::setFolderQuota(const FolderQuota &folderQuota)
     }
 }
 
-QHash<QString, RecordedFileState> ProcessDirectoryJob::recordedFileStates() const
+QHash<QString, RecordedFileState> ProcessDirectoryJob::recordedFileStates()
 {
     // Where the server reports a change, any entry can turn out to be a sync candidate, and a
     // candidate that is locked gets skipped silently, so every entry needs its lock state.
@@ -2581,7 +2581,12 @@ QHash<QString, RecordedFileState> ProcessDirectoryJob::recordedFileStates() cons
 
     QHash<QString, RecordedFileState> states;
     const auto pathU8 = _currentFolder._original.toUtf8();
-    const auto collectState = [&](const SyncJournalFileRecord &record) {
+    const auto collectState = [&](const SyncJournalFileRecord &storedRecord) {
+        // process() applies the pin state to each record before it compares, and with an
+        // online-only pin a hydrated file becomes one to dehydrate. The same view is needed here.
+        auto record = storedRecord;
+        setupDbPinStateActions(record);
+
         // A dehydration or a virtual file has an action pending on it whatever its state on disk.
         if (record._type != ItemTypeFile) {
             return;

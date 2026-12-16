@@ -241,7 +241,7 @@ private:
       * still in its recorded state certain to resolve to CSYNC_INSTRUCTION_NONE, which is what
       * lets local discovery skip reading its lock state.
       */
-    [[nodiscard]] QHash<QString, RecordedFileState> recordedFileStates() const;
+    [[nodiscard]] QHash<QString, RecordedFileState> recordedFileStates();
 
 
     /** Sets _pinState, the directory's pin state

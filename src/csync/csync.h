@@ -212,6 +212,9 @@ struct OCSYNC_EXPORT csync_file_stat_s {
   bool isE2eEncrypted BITFIELD(1);
   bool is_metadata_missing BITFIELD(1); // Indicates the file has missing metadata, f.ex. the file is not a placeholder in case of vfs.
   bool isPermissionsInvalid BITFIELD(1);
+  // A placeholder the virtual file system no longer marks as in sync, read from the directory
+  // listing so that no file needs opening to learn it.
+  bool is_placeholder_out_of_sync BITFIELD(1);
 
   QByteArray path;
   QByteArray rename_path;
@@ -240,6 +243,7 @@ struct OCSYNC_EXPORT csync_file_stat_s {
     , isE2eEncrypted(false)
     , is_metadata_missing(false)
     , isPermissionsInvalid(false)
+    , is_placeholder_out_of_sync(false)
   { }
 };
 

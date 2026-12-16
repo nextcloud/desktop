@@ -354,13 +354,18 @@ bool DiscoverySingleLocalDirectoryJob::matchesRecordedState(const LocalInfo &ent
         return false;
     }
 
-    // Absent or unusable metadata makes the entry a candidate for a metadata update, so it
-    // counts as a difference even where size and modification time match.
-    return recorded->modtime == entry.modtime
+    // A record only counts for a plain file. The virtual file system can report the same file as
+    // one to dehydrate, for example after "Free up space", and that is an action on the file.
+    // Absent or unusable metadata, or a placeholder no longer in sync, makes the entry a candidate
+    // for a metadata update, so each counts as a difference even where size and modification
+    // time match.
+    return entry.type == ItemTypeFile
+        && recorded->modtime == entry.modtime
         && recorded->size == entry.size
         && recorded->inode == entry.inode
         && !entry.isMetadataMissing
-        && !entry.isPermissionsInvalid;
+        && !entry.isPermissionsInvalid
+        && !entry.isPlaceholderOutOfSync;
 }
 
 // Use as QRunnable
@@ -427,6 +432,7 @@ void DiscoverySingleLocalDirectoryJob::run() {
         i.isVirtualFile = dirent->type == ItemTypeVirtualFile || dirent->type == ItemTypeVirtualFileDownload;
         i.isMetadataMissing = dirent->is_metadata_missing;
         i.isPermissionsInvalid = dirent->isPermissionsInvalid;
+        i.isPlaceholderOutOfSync = dirent->is_placeholder_out_of_sync;
         i.type = dirent->type;
 
         // Access lock state on the worker thread so a blocking open cannot freeze the GUI #10464.
