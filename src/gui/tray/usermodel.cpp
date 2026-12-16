@@ -66,21 +66,6 @@ enum class SyncIssueKind {
     Error,
 };
 
-OCC::SyncResult::Status determineSyncStatus(const OCC::SyncResult &syncResult)
-{
-    const auto status = syncResult.status();
-
-    if (status == OCC::SyncResult::Success || status == OCC::SyncResult::Problem) {
-        if (syncResult.hasUnresolvedConflicts()) {
-            return OCC::SyncResult::Problem;
-        }
-        return OCC::SyncResult::Success;
-    } else if (status == OCC::SyncResult::SyncPrepare || status == OCC::SyncResult::Undefined) {
-        return OCC::SyncResult::SyncRunning;
-    }
-    return status;
-}
-
 SyncStatusInfo syncStatusForAccount(const OCC::AccountStatePtr &accountState)
 {
     if (!accountState || !accountState->isConnected()) {
@@ -98,7 +83,7 @@ SyncStatusInfo syncStatusForAccount(const OCC::AccountStatePtr &accountState)
         }
 
         hasConfiguredSyncSource = true;
-        const auto state = determineSyncStatus(folder->syncResult());
+        const auto state = OCC::SyncResult::determineSyncStatus(folder->syncResult());
 
         switch (state) {
         case OCC::SyncResult::Error:
@@ -292,7 +277,7 @@ SyncIssueKind syncIssueKindForAccount(const OCC::AccountStatePtr &accountState)
         if (folder->accountState() != accountState.data()) {
             continue;
         }
-        result = strongestSyncIssueKind(result, syncIssueKindForSyncResult(determineSyncStatus(folder->syncResult())));
+        result = strongestSyncIssueKind(result, syncIssueKindForSyncResult(OCC::SyncResult::determineSyncStatus(folder->syncResult())));
         if (result == SyncIssueKind::Error) {
             return result;
         }

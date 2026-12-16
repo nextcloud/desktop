@@ -22,21 +22,6 @@
 
 namespace {
 
-OCC::SyncResult::Status determineSyncStatus(const OCC::SyncResult &syncResult)
-{
-    const auto status = syncResult.status();
-
-    if (status == OCC::SyncResult::Success || status == OCC::SyncResult::Problem) {
-        if (syncResult.hasUnresolvedConflicts()) {
-            return OCC::SyncResult::Problem;
-        }
-        return OCC::SyncResult::Success;
-    } else if (status == OCC::SyncResult::SyncPrepare || status == OCC::SyncResult::Undefined) {
-        return OCC::SyncResult::SyncRunning;
-    }
-    return status;
-}
-
 bool hasConfiguredSyncSource(const OCC::AccountStatePtr &accountState)
 {
     if (!accountState) {
@@ -180,7 +165,7 @@ void SyncStatusSummary::setSyncStateForFolder(const Folder *folder)
     }
 #endif
 
-    const auto state = determineSyncStatus(folder->syncResult());
+    const auto state = OCC::SyncResult::determineSyncStatus(folder->syncResult());
 
     switch (state) {
     case SyncResult::Success:
