@@ -18,6 +18,21 @@ struct EnumeratorPageResponse: Codable {
     /// The last ID delivered in the local pages preceding the first DAV page.
     var conflictCopiesAfter: String?
     var conflictCopyScope: Data?
+    var pendingMounts: [String: PendingDirectoryMount]?
+
+    var hasOutstandingMounts: Bool {
+        pendingMounts?.values.contains { !$0.skippedNames.isEmpty } == true
+    }
+
+    func hasMoreEntries(pageSize: Int, previousTotal: Int?) -> Bool {
+        guard let total = total ?? previousTotal else { return true }
+        return index * pageSize < total
+    }
+
+    init() {
+        token = nil
+        index = 0
+    }
 
     /// Create a continuation for the local conflict-copy pages ahead of the first DAV page.
     ///

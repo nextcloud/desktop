@@ -156,7 +156,7 @@ extension Enumerator {
 
             // Enable pagination by passing page settings if the server supports it.
             var pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
-                page: reusesToken && cursor.index > 0 ? cursor.page : nil,
+                page: reusesToken && cursor.index > 0 ? page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil
@@ -165,6 +165,7 @@ extension Enumerator {
                 await Self.readServerUrl(
                     serverUrl,
                     pageSettings: pageSettings,
+                    cursor: cursor,
                     cachedSince: cachedSince,
                     listingStart: listingStart,
                     account: account,
@@ -189,7 +190,7 @@ extension Enumerator {
             }
 
             let deferredThisPage = readResult.changes?.hasDeferredRemoteChanges == true
-            let hasDeferredRemoteChanges = cursor.hasDeferredRemoteChanges || deferredThisPage
+            let hasDeferredRemoteChanges = cursor.hasDeferredRemoteChanges == true || deferredThisPage
             if deferredThisPage {
                 forgetReconciledAncestors(includingDirectory: true)
                 changeNotificationInterface?.notifyChange()
@@ -253,7 +254,7 @@ extension Enumerator {
             // so it concludes nothing either.
             var listingReachedTheEnd = entriesReturned < pageItemCount
 
-            if let pendingPage = nextPage, let serverItemTotal, pendingPage.index * pageItemCount >= serverItemTotal {
+            if let pendingPage = nextPage, !pendingPage.hasMoreEntries(pageSize: pageItemCount, previousTotal: cursor.total) {
                 // Server will sometimes provide a valid next page data even though there are no
                 // items to enumerate anymore
                 logger.debug("No more items to enumerate, stopping paged enumeration.")
@@ -486,50 +487,19 @@ extension Enumerator {
     ///
     /// Decode the Nextcloud pagination cursor carried by an `NSFileProviderPage`.
     ///
-    /// The framework's default initial pages are not valid Nextcloud pagination tokens, so they —
-    /// and any page that fails to decode — map to a fresh first-page cursor `(index: 0, total: nil,
-    /// page: nil, startedAt: nil, token: nil)`. A decoded continuation returns what it stored, the token
-    /// the server issued among it, alongside the original page.
-    ///
-    private func paginationCursor(
-        from page: NSFileProviderPage
-    ) -> (
-        index: Int,
-        total: Int?,
-        page: NSFileProviderPage?,
-        startedAt: Date?,
-        remoteState: String?,
-        token: String?,
-        generation: UUID?,
-        hasDeferredRemoteChanges: Bool,
-        conflictCopyListingStartedAt: Date?,
-        conflictCopiesAfter: String?,
-        conflictCopyScope: Data?
-    ) {
+    /// Initial pages and unrecognised tokens start a fresh listing.
+    private func paginationCursor(from page: NSFileProviderPage) -> EnumeratorPageResponse {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil)
+            return EnumeratorPageResponse()
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil)
+            return EnumeratorPageResponse()
         }
-
-        return (
-            response.index,
-            response.total,
-            page,
-            response.startedAt,
-            response.remoteState,
-            response.token,
-            response.generation,
-            response.hasDeferredRemoteChanges == true,
-            response.conflictCopyListingStartedAt,
-            response.conflictCopiesAfter,
-            response.conflictCopyScope
-        )
+        return response
     }
 
     ///

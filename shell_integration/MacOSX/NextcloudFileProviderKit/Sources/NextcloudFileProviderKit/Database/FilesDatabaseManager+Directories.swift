@@ -419,6 +419,46 @@ extension FilesDatabaseManager {
         }
     }
 
+    /// Immediate directory names with live descendants but no row of their own.
+    /// An earlier page can list the same directory under a different name.
+    func missingDirectoryNames(below parent: String) -> Set<String>? {
+        read("Could not find missing directories with cached descendants.", [.url: parent]) { db in
+            let columns = ItemMetadataRecord.Columns.self
+            let parentKey = parent.precomposedStringWithCanonicalMapping
+            // Read just the distinct parent keys from the location index. Only names without
+            // a row need a lookup for live descendants belonging to this account.
+            let paths = try String.fetchCursor(
+                db,
+                ItemMetadataRecord
+                    .select(columns.normalizedServerUrl)
+                    .distinct()
+                    .filter(ItemMetadataRecord.hasServerUrl(equalTo: parent, includingDescendants: true))
+                    .filter(columns.normalizedServerUrl != parentKey)
+            )
+            let prefixLength = (parentKey + "/").utf8.count
+            var names = Set<String>()
+            while let path = try paths.next() {
+                let component = path.utf8.dropFirst(prefixLength).prefix { $0 != UInt8(ascii: "/") }
+                let name = String(decoding: component, as: UTF8.self)
+                guard !name.isEmpty, name != ".", name != "..", !name.contains(Self.holdingNameSeparator) else { continue }
+                names.insert(name)
+            }
+            guard !names.isEmpty else { return [] }
+            let liveItems = ItemMetadataRecord.filter(columns.account == account.ncKitAccount && columns.deleted == false)
+            let stored = try String.fetchCursor(
+                db,
+                liveItems.select(columns.normalizedFileName).filter(ItemMetadataRecord.hasServerUrl(equalTo: parent, includingDescendants: false))
+            )
+            while let name = try stored.next() {
+                names.remove(name)
+            }
+            return try names.filter { name in
+                let descendants = ItemMetadataRecord.hasServerUrl(equalTo: parent + "/" + name, includingDescendants: true)
+                return try !liveItems.filter(descendants).isEmpty(db)
+            }
+        }
+    }
+
     func directoryMetadata(ocId: String, in db: Database) throws -> ItemMetadataRecord? {
         try ItemMetadataRecord
             .filter(key: ocId)
