@@ -2400,8 +2400,7 @@ public final class FilesDatabaseManager: Sendable {
                 unchangedSince = try revision(ocId: existing.ocId, in: db)
             }
         } else {
-            // A unique path match can supply the pin and child directory visit state.
-            // It cannot establish that we have the replacement's contents or lock token.
+            // Only the pin follows a path when a different item takes the name.
             let logicalCandidates = try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
@@ -2411,12 +2410,7 @@ public final class FilesDatabaseManager: Sendable {
                 .fetchRecords(db, logger: logger)
 
             if logicalCandidates.count == 1, let existing = logicalCandidates.first {
-                toWrite = existing.mergingRemoteMetadata(
-                    metadata,
-                    preserveVisitedDirectory: !isTargetDirectory,
-                    preserveDownloadState: false,
-                    lock: .useIncoming
-                )
+                toWrite.keepDownloaded = existing.keepDownloaded
             } else {
                 // No prior row at this ocId or logical address: this is a
                 // genuinely new item. Inherit the parent's "Always keep

@@ -2363,11 +2363,14 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         var original = SendableItemMetadata(ocId: "originalOcId", fileName: "rotated.txt", account: account)
         original.keepDownloaded = true
         original.downloaded = true
+        original.etag = "shared-etag"
+        original.fileProviderContentVersion = "before-lock"
         Self.dbManager.addItemMetadata(original)
 
         var rotated = SendableItemMetadata(ocId: "rotatedOcId", fileName: "rotated.txt", account: account)
         rotated.keepDownloaded = false // fresh from server, no local state
         rotated.downloaded = false
+        rotated.etag = original.etag
 
         let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [rotated]))
         XCTAssertEqual(page.count, 1)
@@ -2375,6 +2378,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertTrue(merged.keepDownloaded, "Should carry over keepDownloaded across the ocId rotation")
         XCTAssertFalse(merged.downloaded)
+        XCTAssertNil(merged.fileProviderContentVersion)
 
         let storedOriginal = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "originalOcId"))
         XCTAssertTrue(storedOriginal.deleted, "Original row should be soft-deleted after rotation")
@@ -2383,18 +2387,19 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(storedRotated.deleted)
         XCTAssertTrue(storedRotated.keepDownloaded, "Persisted row should reflect the merged state")
         XCTAssertFalse(storedRotated.downloaded)
+        XCTAssertNil(storedRotated.fileProviderContentVersion)
     }
 
     func testPaginatedMetadataStoresMergedMetadataForBothIdentityLookups() throws {
         for rotatesIdentifier in [false, true] {
-            for preserveVisitedDirectory in [false, true] {
+            for isChild in [false, true] {
                 for unchangedEtag in [false, true] {
-                    let suffix = "\(rotatesIdentifier)-\(preserveVisitedDirectory)-\(unchangedEtag)"
+                    let suffix = "\(rotatesIdentifier)-\(isChild)-\(unchangedEtag)"
                     var original = SendableItemMetadata(ocId: "original-\(suffix)", fileName: "\(suffix).txt", account: Self.account)
                     original.directory = true
                     original.downloaded = true
                     original.keepDownloaded = false
-                    original.visitedDirectory = false
+                    original.visitedDirectory = isChild
                     original.lockToken = "stored-lock"
                     original.etag = "stored-etag"
                     original.fileProviderContentVersion = "stored-content-version"
@@ -2406,7 +2411,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     }
                     incoming.downloaded = false
                     incoming.keepDownloaded = true
-                    incoming.visitedDirectory = true
+                    incoming.visitedDirectory = !isChild
                     incoming.lockToken = "incoming-lock"
                     incoming.etag = unchangedEtag ? original.etag : "new-etag"
                     incoming.fileProviderContentVersion = "incoming-content-version"
@@ -2415,17 +2420,21 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     incoming.chunkUploadId = "incoming-upload"
 
                     let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(
-                        target: preserveVisitedDirectory ? nil : incoming,
-                        children: preserveVisitedDirectory ? [incoming] : []
+                        target: isChild ? nil : incoming,
+                        children: isChild ? [incoming] : []
                     ))
 
                     var expected = incoming
                     expected.downloaded = !rotatesIdentifier
                     expected.keepDownloaded = false
-                    expected.visitedDirectory = !preserveVisitedDirectory
+                    if isChild, !rotatesIdentifier {
+                        expected.visitedDirectory = original.visitedDirectory
+                    }
                     expected.lockToken = rotatesIdentifier ? incoming.lockToken : original.lockToken
-                    expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
-                    XCTAssertEqual(page, preserveVisitedDirectory ? [expected] : [], "Unexpected page for \(suffix)")
+                    if unchangedEtag, !rotatesIdentifier {
+                        expected.fileProviderContentVersion = original.fileProviderContentVersion
+                    }
+                    XCTAssertEqual(page, isChild ? [expected] : [], "Unexpected page for \(suffix)")
                     XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")
                     if rotatesIdentifier {
                         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId)?.deleted, true)
