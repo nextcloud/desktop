@@ -634,7 +634,7 @@ import OSLog
             }
 
             logger.debug("Found item for identifier.", [.item: identifier, .name: item.filename])
-            let error = await item.delete(domain: domain, ignoredFiles: ignoredFiles, dbManager: dbManager)
+            let error = await item.delete(domain: domain, progress: progress, ignoredFiles: ignoredFiles, dbManager: dbManager)
 
             if error != nil {
                 insertErrorAction(actionId)

@@ -6,6 +6,10 @@ import Foundation
 import NextcloudKit
 
 public extension Item {
+    private func deletionCancelled(progress: Progress, error: NKError? = nil) -> Bool {
+        Task.isCancelled || progress.isCancelled || error?.isCancelledError == true
+    }
+
     /// > Note: The trashing parameter does not affect whether the server will trash this or not.
     /// That's out of our hands. Instead, this is used internally to properly handle the metadata
     /// update automatically when we conduct a move of an item to the trash.
@@ -13,6 +17,7 @@ public extension Item {
         trashing: Bool = false,
         options: NSFileProviderDeleteItemOptions = [.recursive],
         domain: NSFileProviderDomain? = nil,
+        progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager
     ) async -> Error? {
@@ -25,6 +30,7 @@ public extension Item {
             trashing: trashing,
             options: options,
             domain: domain,
+            progress: progress,
             ignoredFiles: ignoredFiles,
             dbManager: dbManager
         )
@@ -37,6 +43,7 @@ public extension Item {
         trashing: Bool,
         options: NSFileProviderDeleteItemOptions = [.recursive],
         domain: NSFileProviderDomain?,
+        progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager
     ) async -> Error? {
@@ -96,10 +103,10 @@ public extension Item {
                       current.hasSameLocation(as: metadata)
                 else { return CocoaError(.fileWriteUnknown) }
 
-                let source = await NetworkOperationCancellation(log: logger.log).run(progress: Progress()) { [self] cancellation in
+                let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
                     await readSourceFile(at: current.remotePath(), cancellation: cancellation, taskHandler: registerTask)
                 }
-                guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
+                guard !deletionCancelled(progress: progress, error: source.error) else { return CocoaError(.userCancelled) }
                 guard source.error.isNotFoundError else { return CocoaError(.fileWriteUnknown) }
             }
 
@@ -107,7 +114,7 @@ public extension Item {
         }
         guard current.hasSameLocation(as: metadata) else { return CocoaError(.fileWriteUnknown) }
 
-        let relativePath = account.filesRootRelativePath(for: metadata.remotePath())
+        let relativePath = account.filesRootRelativePath(for: metadata.remotePath(), sourceMetadata: metadata)
         let isExcluded = relativePath.map { ignoredFiles?.isExcluded($0) ?? false } ?? false
 
         let refusalAtHoldingPath = { [self] () -> Error in
@@ -169,79 +176,67 @@ public extension Item {
             return await deleteLockFile(domain: domain, dbManager: dbManager)
         }
 
+        func finishMissingDeletion() -> Error? {
+            logger.info("The item was not found at the delete path.", [.item: ocId, .url: serverFileNameUrl])
+            guard handleMetadataDeletion() else {
+                return NSFileProviderError(.cannotSynchronize)
+            }
+            deletionCompleted = true
+            return nil
+        }
+
         // Trash entries may have a server-assigned name after a filename collision. Resolve the
         // current name before permanently deleting the item.
-        let isTrashbinPurge = !trashing && metadata.serverUrl.hasPrefix(account.trashUrl)
-        var usedAuthoritativeTrashbinPath = false
+        let isTrashbinPurge = !trashing && serverFileNameUrl.utf8.starts(with: (account.trashUrl + "/").utf8)
+        guard hasValidDeletionSource(relativePath: relativePath, isTrashbinPurge: isTrashbinPurge) else {
+            signalUploadReconciliation(for: domain)
+            return CocoaError(.fileWriteUnknown)
+        }
         if isTrashbinPurge {
-            switch await resolveTrashbinItemRemotePath(domain: domain) {
+            let resolution = await resolveTrashbinItemRemotePath(taskHandler: registerTask)
+            guard !deletionCancelled(progress: progress) else { return CocoaError(.userCancelled) }
+            switch resolution {
                 case let .resolved(resolvedUrl):
                     serverFileNameUrl = resolvedUrl
-                    usedAuthoritativeTrashbinPath = true
                 case .alreadyGone:
-                    logger.info(
-                        "Trashbin item no longer present in a fresh trash listing; treating permanent delete as already complete.",
-                        [.item: ocId, .name: filename]
-                    )
-                    guard handleMetadataDeletion() else {
-                        return NSFileProviderError(.cannotSynchronize)
+                    return finishMissingDeletion()
+                case let .unresolved(error):
+                    if error.isNotFoundError || error == .invalidData || error == .xmlError {
+                        return CocoaError(.fileReadUnknown, userInfo: [NSUnderlyingErrorKey: error])
                     }
-                    deletionCompleted = true
-                    return nil
-                case .unresolved:
-                    logger.info(
-                        "Could not resolve the trashbin item's server name from a fresh listing; falling back to the stored path.",
-                        [.item: ocId, .url: serverFileNameUrl]
-                    )
+                    return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
             }
         }
 
-        var headers: [String: String]?
-        let isFailedEdit = current.status == Status.uploadError.rawValue || current.awaitsUploadVerification
-        let requiresVerification = current.requiresSourceVerificationForMutation
-        if requiresVerification {
-            let source = await verifySourceETag(at: serverFileNameUrl, taskHandler: registerTask)
-            guard !Task.isCancelled, !source.error.isCancelledError else { return CocoaError(.userCancelled) }
-            if isFailedEdit,
+        let error: NKError
+        do {
+            error = try await deleteDAVItem(
+                at: serverFileNameUrl,
+                isTrashbinPurge: isTrashbinPurge,
+                pendingEdit: current.requiresSourceVerificationForMutation,
+                domain: domain,
+                progress: progress,
+                taskHandler: registerTask
+            )
+        } catch {
+            return error
+        }
+
+        if error.isNotFoundError {
+            if current.status == Status.uploadError.rawValue || current.awaitsUploadVerification,
                !trashing,
                !isTrashbinPurge,
-               !current.directory,
-               source.error.isNotFoundError
+               !current.directory
             {
                 return discardLocalEdit()
             }
-            guard let etag = source.etag else {
+            if current.requiresSourceVerificationForMutation {
                 signalUploadReconciliation(for: domain)
                 return CocoaError(.fileWriteUnknown)
             }
-            headers = ["If-Match": "\"\(etag)\""]
+            return finishMissingDeletion()
         }
-        let (_, _, error) = await remoteInterface.delete(
-            remotePath: serverFileNameUrl,
-            account: account,
-            options: .init(customHeader: headers),
-            taskHandler: registerTask
-        )
-
         guard error == .success else {
-            if requiresVerification, error.isNotFoundError || error.isPreconditionFailedError {
-                signalUploadReconciliation(for: domain)
-                return CocoaError(.fileWriteUnknown)
-            }
-            // Treat 404s as success unless a trash purge used an unresolved fallback path.
-            // That path may be stale when the server renamed a colliding trash entry.
-            let canTreatMissingItemAsSuccess = !isTrashbinPurge || usedAuthoritativeTrashbinPath
-            if error.isNotFoundError, canTreatMissingItemAsSuccess {
-                logger.info(
-                    "Delete returned 404; treating the item as already gone.",
-                    [.item: ocId, .url: serverFileNameUrl]
-                )
-                guard handleMetadataDeletion() else {
-                    return NSFileProviderError(.cannotSynchronize)
-                }
-                deletionCompleted = true
-                return nil
-            }
             logger.error("Could not delete item.", [.item: ocId, .url: serverFileNameUrl, .error: error])
             return error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
         }
@@ -255,6 +250,74 @@ public extension Item {
         }
 
         return handleMetadataTrashModification()
+    }
+
+    /// Throw on a failed source check or conflict so an excluded rename can roll back its marker.
+    /// A missing source at lookup is left to the caller's pending-edit policy.
+    internal func deleteDAVItem(
+        at path: String,
+        isTrashbinPurge: Bool,
+        pendingEdit: Bool,
+        domain: NSFileProviderDomain?,
+        progress: Progress,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async throws -> NKError {
+        var headers: [String: String]?
+        // The fresh trash listing already verified the entry using its trash identifiers.
+        if !isTrashbinPurge {
+            let source = await verifySourceETag(
+                at: path,
+                isDirectory: metadata.directory,
+                progress: progress,
+                taskHandler: taskHandler
+            )
+            guard !deletionCancelled(progress: progress, error: source.error) else {
+                throw CocoaError(.userCancelled)
+            }
+            if source.error.isNotFoundError {
+                return source.error
+            }
+            guard source.error == .success else {
+                signalUploadReconciliation(for: domain)
+                if !pendingEdit,
+                   source.error != .staleRemoteRead,
+                   !source.error.isPreconditionFailedError,
+                   let error = source.error.fileProviderError(handlingNoSuchItemErrorUsingItemIdentifier: itemIdentifier)
+                {
+                    throw error
+                }
+                throw CocoaError(.fileWriteUnknown)
+            }
+            headers = source.etag.map { ["If-Match": "\"\($0)\""] }
+        }
+        guard !deletionCancelled(progress: progress) else { throw CocoaError(.userCancelled) }
+        let (_, _, error) = await remoteInterface.delete(
+            remotePath: path,
+            account: account,
+            options: .init(customHeader: headers),
+            taskHandler: taskHandler
+        )
+        if error.isCancelledError {
+            throw CocoaError(.userCancelled)
+        }
+        let lostPendingEditSource = pendingEdit && error.isNotFoundError
+        if lostPendingEditSource || error.isPreconditionFailedError {
+            signalUploadReconciliation(for: domain)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return error
+    }
+
+    internal func hasValidDeletionSource(relativePath: String?, isTrashbinPurge: Bool) -> Bool {
+        guard metadata.account.utf8.elementsEqual(account.ncKitAccount.utf8),
+              metadata.urlBase.utf8.elementsEqual(account.serverUrl.utf8),
+              metadata.userId.utf8.elementsEqual(account.id.utf8)
+        else { return false }
+        if isTrashbinPurge {
+            return true
+        }
+        guard let relativePath, !relativePath.isEmpty else { return false }
+        return !relativePath.split(separator: "/").contains("..")
     }
 
     internal func chunkUploadItemIdentifiersToDiscard(dbManager: FilesDatabaseManager) -> [String] {
@@ -320,45 +383,61 @@ public extension Item {
         case resolved(String)
         /// The item is no longer present in the remote trash — already permanently removed.
         case alreadyGone
-        /// The trash listing itself failed (e.g. transient error); the caller should fall back.
-        case unresolved
+        /// The server did not return a usable trash listing.
+        case unresolved(NKError)
     }
 
     /// Look up the item's current entry in the remote trash and return the correct DELETE URL.
     ///
     /// The database may hold a "rough" plain trashbin filename (see ``handleMetadataTrashModification()``),
-    /// but the server names collided trash entries `"<name>.d<deletion-timestamp>"`. Matching the fresh
-    /// listing by `ocId`/`fileId` (the server sometimes returns the `fileId` as the trash `ocId`, mirroring
-    /// ``Item/trash(_:account:dbManager:domain:log:)``) yields the real on-server name.
+    /// but the server can append a deletion timestamp. Match each identifier against its
+    /// corresponding field in the fresh listing before using the server-assigned name.
     private func resolveTrashbinItemRemotePath(
-        domain: NSFileProviderDomain?
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> TrashbinItemRemotePathResolution {
-        let (_, items, _, error) = await remoteInterface.listingTrashAsync(
+        let (listedAccount, items, _, error) = await remoteInterface.listingTrashAsync(
             filename: nil,
             showHiddenFiles: true,
             account: account.ncKitAccount,
-            options: .init(),
-            taskHandler: { task in
-                if let domain {
-                    NSFileProviderManager(for: domain)?.register(
-                        task,
-                        forItemWithIdentifier: self.itemIdentifier,
-                        completionHandler: { _ in }
-                    )
-                }
-            }
+            options: .init(customHeader: ["Cache-Control": "no-cache"]),
+            taskHandler: taskHandler
         )
 
         guard error == .success else {
-            return .unresolved
+            return .unresolved(error)
         }
 
-        guard let match = items?.first(where: {
-            $0.ocId == metadata.ocId || $0.fileId == metadata.fileId
-        }) else {
-            return .alreadyGone
+        let trashRoots = account.davResponseForms(of: account.trashUrl + "/")
+        guard listedAccount.utf8.elementsEqual(account.ncKitAccount.utf8),
+              let items,
+              items.allSatisfy({ item in
+                  let hasID = !item.ocId.isEmpty || !item.fileId.isEmpty
+                  return hasID && trashRoots.contains { $0.utf8.elementsEqual(item.filePath.utf8) }
+              })
+        else { return .unresolved(.invalidData) }
+
+        let matches = items.filter { item in
+            if !item.ocId.isEmpty, item.ocId == metadata.ocId {
+                return true
+            }
+            guard !metadata.fileId.isEmpty else { return false }
+            return item.fileId == metadata.fileId
         }
 
+        guard let match = matches.first else { return .alreadyGone }
+        let hasNumericID = !match.ocId.isEmpty && match.ocId.allSatisfy(\.isNumber)
+        let conflictingIDs = hasNumericID && !match.fileId.isEmpty && match.ocId != match.fileId
+        let differentFileID = !metadata.fileId.isEmpty && !match.fileId.isEmpty && match.fileId != metadata.fileId
+        guard matches.count == 1,
+              !conflictingIDs,
+              !differentFileID,
+              match.directory == metadata.directory,
+              items.filter({ $0.fileName == match.fileName }).count == 1,
+              !match.fileName.isEmpty,
+              !match.fileName.contains("/"),
+              match.fileName != ".",
+              match.fileName != ".."
+        else { return .unresolved(.invalidData) }
         return .resolved(account.trashUrl + "/" + match.fileName)
     }
 }

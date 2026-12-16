@@ -227,7 +227,7 @@ public class MockRemoteItem: Equatable {
         trashItem.trashbinOriginalLocation = trashbinOriginalLocation ?? ""
         trashItem.trashbinFileName = trashbinOriginalLocation?.split(separator: "/").last?.toString() ?? name
         trashItem.size = size
-        trashItem.filePath = (parent?.remotePath ?? "") + "/" + name
+        trashItem.filePath = (parent?.remotePath ?? "") + "/"
         return trashItem
     }
 

@@ -24,6 +24,7 @@ public extension Item {
     }
 
     private func deleteRemoteItem(
+        progress: Progress,
         domain: NSFileProviderDomain?,
         dbManager: FilesDatabaseManager
     ) async -> RemoteDeletionResult {
@@ -38,22 +39,29 @@ public extension Item {
                 )
             }
         }
-        var headers: [String: String]?
-        if metadata.requiresSourceVerificationForMutation {
-            guard let etag = await verifySourceETag(at: remotePath, taskHandler: registerTask).etag else {
-                signalUploadReconciliation(for: domain)
-                return .retryableFailure(CocoaError(Task.isCancelled ? .userCancelled : .fileWriteUnknown))
-            }
-            headers = ["If-Match": "\"\(etag)\""]
+        let relativePath = account.filesRootRelativePath(for: remotePath, sourceMetadata: metadata)
+        guard let current = dbManager.itemMetadata(ocId: metadata.ocId),
+              !current.deleted,
+              current.hasSameLocation(as: metadata),
+              hasValidDeletionSource(relativePath: relativePath, isTrashbinPurge: false)
+        else {
+            signalUploadReconciliation(for: domain)
+            return .retryableFailure(CocoaError(.fileWriteUnknown))
         }
-        let (_, _, error) = await remoteInterface.delete(
-            remotePath: remotePath,
-            account: account,
-            options: .init(customHeader: headers),
-            taskHandler: registerTask
-        )
-
-        if metadata.requiresSourceVerificationForMutation, error.isNotFoundError || error.isPreconditionFailedError {
+        let error: NKError
+        do {
+            error = try await deleteDAVItem(
+                at: remotePath,
+                isTrashbinPurge: false,
+                pendingEdit: current.requiresSourceVerificationForMutation,
+                domain: domain,
+                progress: progress,
+                taskHandler: registerTask
+            )
+        } catch {
+            return .retryableFailure(error)
+        }
+        if current.requiresSourceVerificationForMutation, error.isNotFoundError {
             signalUploadReconciliation(for: domain)
             return .retryableFailure(CocoaError(.fileWriteUnknown))
         }
@@ -271,15 +279,17 @@ public extension Item {
         return (modifiedItem, nil)
     }
 
-    /// Check that the path still identifies this file before using its ETag in a conditional request.
+    /// Check that the path still identifies this item before writing to it.
     ///
     /// - Parameters:
     ///   - path: Server path to verify.
+    ///   - isDirectory: Whether the item is a directory. SabreDAV only honors If-Match on files.
     ///   - progress: Progress whose cancellation stops the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
-    /// - Returns: A strong ETag and success, the lookup error, or a stale-read error when the response cannot identify the expected file and version.
+    /// - Returns: Success with a strong ETag for a file or no ETag for a directory. A lookup error or stale read prevents the write.
     internal func verifySourceETag(
         at path: String,
+        isDirectory: Bool = false,
         progress: Progress = Progress(),
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (etag: String?, error: NKError) {
@@ -287,10 +297,13 @@ public extension Item {
             let source = await readSourceFile(at: path, cancellation: cancellation, taskHandler: taskHandler)
             guard source.error == .success else { return (nil, source.error) }
             guard let file = source.file,
-                  file.ocId == itemIdentifier.rawValue,
-                  !file.directory,
-                  let etag = etagForConditionalWrite(file.etag)
+                  file.ocId.utf8.elementsEqual(itemIdentifier.rawValue.utf8),
+                  file.directory == isDirectory
             else { return (nil, .staleRemoteRead) }
+            if isDirectory {
+                return (nil, .success)
+            }
+            guard let etag = etagForConditionalWrite(file.etag) else { return (nil, .staleRemoteRead) }
             return (etag, .success)
         }
     }
@@ -328,9 +341,8 @@ public extension Item {
         else { return (nil, nil, error) }
         if !file.fullUrlMatches(path) {
             let metadata = file.toItemMetadata()
-            guard account.matchesDAVResponsePath(metadata.remotePath(), to: path, sourceMetadata: metadata) else {
-                return (nil, nil, error)
-            }
+            let forms = account.davResponseForms(of: path, sourceMetadata: metadata)
+            guard forms.contains(metadata.remotePath()) else { return (nil, nil, error) }
         }
         return (file, response?.data, .success)
     }
@@ -1308,7 +1320,7 @@ public extension Item {
 
             let hasRemoteCounterpart = modifiedItem.isUploaded || !modifiedItem.metadata.etag.isEmpty
             if hasRemoteCounterpart, !modifiedItem.metadata.isTrashed {
-                switch await modifiedItem.deleteRemoteItem(domain: domain, dbManager: dbManager) {
+                switch await modifiedItem.deleteRemoteItem(progress: progress, domain: domain, dbManager: dbManager) {
                     case .success:
                         if let domain, let destinationRelativePath {
                             ItemExclusionReporter.report(
@@ -1426,7 +1438,14 @@ public extension Item {
                 modifiedItem = renameModifiedItem
             }
 
-            let (trashedItem, trashingError) = await Self.trash(modifiedItem, account: account, dbManager: dbManager, domain: domain, log: logger.log)
+            let (trashedItem, trashingError) = await Self.trash(
+                modifiedItem,
+                account: account,
+                dbManager: dbManager,
+                domain: domain,
+                progress: progress,
+                log: logger.log
+            )
 
             guard trashingError == nil else {
                 return (modifiedItem, trashingError)

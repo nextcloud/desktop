@@ -94,12 +94,17 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
 
     /// Match a parsed DAV path against the configured request URL while checking the row's provenance.
     func matchesDAVResponsePath(_ responsePath: String, to requestPath: String, sourceMetadata: any ItemMetadata) -> Bool {
+        davResponseForms(of: requestPath, sourceMetadata: sourceMetadata).contains { $0.utf8.elementsEqual(responsePath.utf8) }
+    }
+
+    /// Only accept normalized paths from the account that owns the request.
+    func davResponseForms(of requestPath: String, sourceMetadata: any ItemMetadata) -> [String] {
         guard sourceMetadata.account.utf8.elementsEqual(ncKitAccount.utf8),
               sourceMetadata.urlBase.utf8.elementsEqual(serverUrl.utf8),
               sourceMetadata.userId.utf8.elementsEqual(id.utf8),
               ownsDAVReadURL(requestPath)
-        else { return false }
-        return davResponseForms(of: requestPath).contains { $0.utf8.elementsEqual(responsePath.utf8) }
+        else { return [] }
+        return davResponseForms(of: requestPath)
     }
 
     /// Returns ``davResponseForms(of:below:)`` for a URL below this account's server URL.
