@@ -201,7 +201,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
 
         // Directory ocIds are ignored — only a file's materialization feeds an
-        // ancestor's displayEvict.
+        // ancestor's displayEvictDescendants.
         XCTAssertTrue(
             Self.dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["subfolder-1"]).isEmpty
         )
