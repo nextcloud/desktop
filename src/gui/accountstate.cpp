@@ -684,6 +684,11 @@ void AccountState::slotPushNotificationsReady()
         return;
     }
 #endif
+    // Wait for credential loading and ConnectionValidator (including E2EE initialization)
+    // to finish before marking the account connected.
+    if (_connectionValidator || _waitingForNewCredentials) {
+        return;
+    }
     if (state() != AccountState::State::Connected) {
         setState(AccountState::State::Connected);
     }
