@@ -374,6 +374,67 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testPagedReadPreservesTheLocalLockTokenOnlyForTheSameItem() throws {
+        let remote = MockRemoteInterface(account: Self.account)
+
+        func check(_ listed: NKFile, sameID: Bool, sameEtag: Bool, lockOwner: String) throws {
+            try Self.dbManager.removeAllRowsForTesting()
+            var file = listed
+            file.permissions = file.directory ? "GCK" : "GW"
+            file.lock = true
+            file.lockOwnerType = NKLockType.token.rawValue
+            file.lockOwner = lockOwner
+
+            var original = file.toItemMetadata()
+            if !sameID {
+                original.ocId = "previous-id"
+                original.fileId = "previous-id"
+            }
+            original.etag = sameEtag ? file.etag : "previous-etag"
+            original.lockOwner = Self.account.id
+            original.lockToken = "files_lock/previous-token"
+            original.keepDownloaded = true
+            original.downloaded = true
+            try Self.dbManager.insertForTesting(original)
+
+            let result = Enumerator.handlePagedReadResults(
+                files: [file],
+                pageIndex: file.directory ? 0 : 1,
+                dbManager: Self.dbManager,
+                log: FileProviderLogMock()
+            )
+
+            let context = "directory=\(file.directory), sameID=\(sameID), sameEtag=\(sameEtag), owner=\(lockOwner)"
+            XCTAssertNil(result.error, context)
+            let page = try XCTUnwrap(result.metadatas)
+            let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: file.ocId))
+            XCTAssertEqual(page, file.directory ? [] : [stored], context)
+            XCTAssertEqual(stored.lockOwner, lockOwner, context)
+            XCTAssertEqual(stored.lockToken, sameID ? original.lockToken : nil, context)
+            XCTAssertTrue(stored.keepDownloaded, context)
+            XCTAssertTrue(stored.downloaded, context)
+            XCTAssertEqual(stored.visitedDirectory, file.directory, context)
+
+            let item = Item(
+                metadata: stored,
+                parentItemIdentifier: file.directory ? .rootContainer : NSFileProviderItemIdentifier(remoteFolder.identifier),
+                account: Self.account,
+                remoteInterface: remote,
+                dbManager: Self.dbManager
+            )
+            XCTAssertEqual(item.capabilities.contains(.allowsWriting), sameID, context)
+            XCTAssertEqual(item.fileSystemFlags.contains(.userWritable), sameID, context)
+        }
+
+        for listed in [remoteFolder.toNKFile(), remoteItemA.toNKFile()] {
+            for sameEtag in [true, false] {
+                try check(listed, sameID: true, sameEtag: sameEtag, lockOwner: Self.account.id)
+                try check(listed, sameID: false, sameEtag: sameEtag, lockOwner: Self.account.id)
+                try check(listed, sameID: false, sameEtag: sameEtag, lockOwner: "another-user")
+            }
+        }
+    }
+
     func testHandlePagedReadResults() {
         // 1. Arrange
         let dbManager = Self.dbManager
