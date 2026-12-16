@@ -2882,7 +2882,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Увійдіть як %1, щоби наново під&apos;єднати цю обліковку.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3179,12 +3179,12 @@ Alternatively, you can restore all deleted files by downloading them from the se
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Дійсно вийти зі спільного доступу до %1?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>Вийти зі спільного доступу</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1907"/>
@@ -3731,6 +3731,16 @@ For advanced users: this issue might be related to multiple sync database files 
         <translation>Неможливо вимкнути автостарт, оскільки увімкнено автоматичний запуск на рівні системи.</translation>
     </message>
     <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
         <source>Login Item Requires Approval</source>
         <translation>Об&apos;єкт входу потребує схвалення</translation>
@@ -4007,7 +4017,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>Глобальний список виключень для всіх облікових записів та синхронізованих каталогів</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="64"/>
@@ -4022,13 +4032,13 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>Налаштування ігнорування каталогів</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Цей шаблон буде застосовано до &quot;%1&quot;. &lt;a href=&quot;%2&quot;&gt;Налаштування глобальних виключень&lt;/a&gt; також впливатимуть.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="62"/>
@@ -4410,14 +4420,15 @@ If enabled, logs will be written to %1</source>
         <location filename="../src/gui/logbrowser.cpp" line="62"/>
         <source>This setting persists across client restarts.
 Note that using any logging command line options will override this setting.</source>
-        <translation>Цей параметр збережеться під час перезапуску клієнта.
-Зауважте, що у разі введення команд журналювання з використанням командного рядкку параметрм можуть змінитися.</translation>
+        <translation>Ці налаштування буде збережено під час перезапуску клієнта.
+Зауважте, що у разі введення команд журналювання з використанням командного рядку, ці налаштування може бути змінено.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>Ці налаштування буде збережено під час перезапуску клієнта.
+Журнал файлу або каталог, який буде введено з використанням командного рядку, може змінити ці налаштування.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4719,7 +4730,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>Файлова система %1 не підтримує розширених атрибутів.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
@@ -4880,24 +4891,14 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>Неможливо зашифрувати ім&apos;я файлу у вашій файловій системі.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>Таке ім&apos;я файлу внесено до чорного списку на сервері.</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Проігноровано, оскільки те, що вибрано для синхронізації, міститься у чорному списку</translation>
+        <translation>Таке ім&apos;я файлу не дозволено на цьому сервері.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
-        <translation type="unfinished"/>
+        <translation>Проігноровано, оскільки виключено у налаштуваннях того, що вибрано для синхронізації</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="496"/>
@@ -6136,7 +6137,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="622"/>
         <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
-        <translation type="unfinished"/>
+        <translation>Не вдалося отримати налаштування &quot;Оберіть, що хочете синхронізувати&quot; в локальній базі даних</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1493"/>
@@ -6177,11 +6178,6 @@ Server replied with error: %2</source>
         <location filename="../src/libsync/syncengine.cpp" line="610"/>
         <source>Using virtual files with suffix, but suffix is not set</source>
         <translation>Використання віртуальних файлів з суфіксом, але суфікс не встановлено</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>Неможливо прочитати чорний список з локальної бази даних</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
@@ -6382,8 +6378,9 @@ Server replied with error: %2</source>
         <translation>&lt;p&gt;&lt;small&gt;Використання плаґіну віртуальних файлів: %1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;Цей випуск надано %1.&lt;/p&gt;</translation>
     </message>
 </context>
@@ -7708,7 +7705,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Посилання скопійовано до буфера обміну</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="185"/>
@@ -7892,7 +7889,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="104"/>
         <source>Choose what to sync</source>
-        <translation>Вибрати, що синхронізовувати</translation>
+        <translation>Оберіть, що хочете синхронізувати</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="118"/>

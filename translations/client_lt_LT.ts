@@ -3732,6 +3732,16 @@ Pažengusiems vartotojams: ši problema gali būti susijusi su keliais sinchroni
         <translation>Automatinio paleidimo išjungti negalima, nes įjungtas visos sistemos automatinis paleidimas.</translation>
     </message>
     <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
         <source>Login Item Requires Approval</source>
         <translation>Prisijungimo elementui reikalingas patvirtinimas</translation>
@@ -4883,19 +4893,9 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>Failo pavadinimo negalima užkoduoti jūsų failų sistemoje.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>Šio failo pavadinimas įtrauktas į serverio juodąjį sąrašą.</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
         <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Ignoruojama dėl juodojo sąrašo „pasirinkti, ką sinchronizuoti“</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
@@ -6182,11 +6182,6 @@ Serveris atsakė su klaida: %2</translation>
         <translation>Naudojami virtualūs failai su priesaga, bet priesaga nenustatyta</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>Nepavyko nuskaityti juodojo sąrašo iš vietinės duomenų bazės</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
         <source>Unable to read from the sync journal.</source>
         <translation>Nepavyko nuskaityti iš sinchronizavimo žurnalo.</translation>
@@ -6385,8 +6380,9 @@ Serveris atsakė su klaida: %2</translation>
         <translation>&lt;p&gt;&lt;small&gt;Naudojant virtualių failų įskiepį: %1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;Šį išleidimą pateikė %1.&lt;/p&gt;</translation>
     </message>
 </context>
