@@ -3729,6 +3729,16 @@ For advanced users: this issue might be related to multiple sync database files 
         <translation>你不能禁用自启动，因为系统级的自启动处于启用状态。</translation>
     </message>
     <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
         <source>Login Item Requires Approval</source>
         <translation>登录项目需要批准</translation>
@@ -4878,19 +4888,9 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>文件名无法在您的文件系统上被编码</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>该文件名在服务器上被列入黑名单</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
         <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>因“选择要同步的内容”黑名单而被忽略</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
@@ -6177,11 +6177,6 @@ Server replied with error: %2</source>
         <translation>使用带后缀的虚拟文件，但未设置后缀。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>无法从本地数据库读取黑名单</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
         <source>Unable to read from the sync journal.</source>
         <translation>无法读取同步日志。</translation>
@@ -6380,8 +6375,9 @@ Server replied with error: %2</source>
         <translation>&lt;p&gt;&lt;small&gt;正使用虚拟文件插件：%1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;此版本由 %1 提供。&lt;/p&gt;</translation>
     </message>
 </context>

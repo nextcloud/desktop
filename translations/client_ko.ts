@@ -3733,6 +3733,16 @@ For advanced users: this issue might be related to multiple sync database files 
         <translation>시스템 단위 자동 시작이 활성화되어 있으므로 자동 시작을 비활성화할 수 없습니다.</translation>
     </message>
     <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
         <source>Login Item Requires Approval</source>
         <translation>로그인 항목 승인 필요</translation>
@@ -4884,19 +4894,9 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>내 파일 시스템에서 파일 이름을 인코딩 할 수 없습니다.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>파일 이름이 서버 블랙리스트에 있습니다.</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
         <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>&quot;동기화 할 대상 선택&quot; 블랙리스트로 인해 무시되었습니다.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
@@ -6183,11 +6183,6 @@ Server replied with error: %2</source>
         <translation>가상 파일에 접미사를 사용 중이나, 접미사가 설정되지 않음</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>로컬 데이터베이스에서 블랙리스트를 읽을 수 없습니다.</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
         <source>Unable to read from the sync journal.</source>
         <translation>동기화 저널에서 읽을 수 없습니다.</translation>
@@ -6386,8 +6381,9 @@ Server replied with error: %2</source>
         <translation>&lt;small&gt;&lt;p&gt;가상 파일 플러그인 사용: %1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;이 릴리즈는 %1에서 제공했습니다.&lt;/p&gt;</translation>
     </message>
 </context>

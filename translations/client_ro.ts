@@ -3732,6 +3732,16 @@ Pentru utilizatorii avansați: problema poate fi legată de mai multe fișiere d
         <translation>Nu poți dezactiva pornirea automată deoarece pornirea automată la nivel de sistem este activată.</translation>
     </message>
     <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
         <source>Login Item Requires Approval</source>
         <translation>Elementul de autentificare necesită aprobare</translation>
@@ -4883,19 +4893,9 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>Numele fișierului nu poate fi codificat pe sistemul tău de fișiere.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>Numele fișierului este pe lista de blocare a serverului.</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
         <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Ignorat din cauza listei de blocare „Alege ce să sincronizezi”</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
@@ -6182,11 +6182,6 @@ Serverul a răspuns cu eroarea: %2</translation>
         <translation>Se folosesc fișiere virtuale cu sufix, dar sufixul nu este setat</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>Lista de blocare nu a putut fi citită din baza de date locală</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
         <source>Unable to read from the sync journal.</source>
         <translation>Nu s-a putut citi din jurnalul de sincronizare.</translation>
@@ -6385,8 +6380,9 @@ Serverul a răspuns cu eroarea: %2</translation>
         <translation>&lt;p&gt;&lt;small&gt;Se folosește pluginul pentru fișiere virtuale: %1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;Această versiune a fost furnizată de %1.&lt;/p&gt;</translation>
     </message>
 </context>
