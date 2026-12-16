@@ -1946,9 +1946,11 @@ private Q_SLOTS:
         conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), 0);
 
-        // remove the other file
+        const auto untrackedCopy = u"report (case clash from 2025-01-02 123456).txt"_s;
+        fakeFolder.localModifier().insert(untrackedCopy);
         fakeFolder.remoteModifier().remove(testUpperCaseFile);
         QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.localModifier().find(untrackedCopy).exists());
     }
 
     void testServer_caseClash_createDiverseConflictsInsideOneFolderAndSolveThem()

@@ -539,6 +539,10 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const Entries &ent
 bool ProcessDirectoryJob::canRemoveCaseClashConflictedCopy(const QString &path, const std::map<QString, Entries> &allEntries)
 {
     const auto conflictRecord = _discoveryData->_statedb->caseConflictRecordByPath(path.toUtf8());
+    if (!conflictRecord.isValid() || conflictRecord.initialBasePath.isEmpty()) {
+        return false;
+    }
+
     const auto originalBaseFileName = QFileInfo(QString(_discoveryData->_localDir + "/" + conflictRecord.initialBasePath)).fileName();
 
     if (allEntries.find(originalBaseFileName) == allEntries.end()) {
