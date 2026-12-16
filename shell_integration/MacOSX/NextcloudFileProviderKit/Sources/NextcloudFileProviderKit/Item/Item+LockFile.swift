@@ -6,6 +6,13 @@ import NextcloudCapabilitiesKit
 import NextcloudKit
 
 extension Item {
+    /// LOCK returns the token without a file ID. Request both together before recording ownership.
+    private static let lockVerificationBody = Data("""
+    <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+        <d:prop>\(NKProperties.properties(createProperties: nil))<nc:lock-token/></d:prop>
+    </d:propfind>
+    """.utf8)
+
     ///
     /// Shared capability assertion before dispatching (un)lock requests to the server.
     ///
@@ -106,34 +113,47 @@ extension Item {
         )
 
         dbManager.addItemMetadata(metadata)
+        let lockItem = await Item(
+            metadata: metadata,
+            parentItemIdentifier: parentItemIdentifier,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            displayFileActions: false,
+            remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
+            log: log
+        )
+        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
+            if let domain {
+                NSFileProviderManager(for: domain)?.register(
+                    task,
+                    forItemWithIdentifier: lockItem.itemIdentifier,
+                    completionHandler: { _ in }
+                )
+            }
+        }
         var errorToReturn: Error?
 
         do {
-            let lock = try await remoteInterface.lockUnlockFile(serverUrlFileName: targetFileRemotePath, type: .token, shouldLock: true, account: account, options: .init(), taskHandler: { task in
-                if let domain {
-                    NSFileProviderManager(for: domain)?.register(
-                        task,
-                        forItemWithIdentifier: itemTemplate.itemIdentifier,
-                        completionHandler: { _ in }
-                    )
-                }
-            })
+            let lock = try await remoteInterface.lockUnlockFile(
+                serverUrlFileName: targetFileRemotePath,
+                type: .token,
+                shouldLock: true,
+                account: account,
+                options: .init(),
+                taskHandler: registerTask
+            )
 
             if let lock {
-                logger.info("Locked file and received lock, will update target item.", [.name: targetFileName, .lock: lock])
-
-                if try dbManager.applyLock(lock, rawServerUrl: parentItemRemotePath, rawFileName: targetFileName) {
-                    if let domain {
-                        FileProviderChangeNotificationInterface(domain: domain, log: log).notifyChange()
-                    }
-                } else {
-                    logger.error("Failed to find target item for acquired lock.", [.lock: lock])
+                try await lockItem.storeVerifiedLock(lock, at: targetFileRemotePath, progress: progress, taskHandler: registerTask)
+                if let domain {
+                    FileProviderChangeNotificationInterface(domain: domain, log: log).notifyChange()
                 }
             } else {
                 logger.info("Locked file but did not receive lock information.", [.name: targetFileName])
             }
         } catch {
-            logger.error("Failed to lock file \"\(targetFileName)\" which has lock file \"\(itemTemplate.filename)\".", [.error: error])
+            logger.error("Failed to acquire or verify a file lock.", [.name: targetFileName, .error: error])
 
             if let nkError = error as? NKError {
                 // Attempt to map a possible NKError to an NSFileProviderError.
@@ -146,19 +166,50 @@ extension Item {
 
         progress.completedUnitCount = 1
 
-        return await (
-            Item(
-                metadata: metadata,
-                parentItemIdentifier: parentItemIdentifier,
-                account: account,
-                remoteInterface: remoteInterface,
-                dbManager: dbManager,
-                displayFileActions: false,
-                remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
-                log: log
-            ),
-            errorToReturn
-        )
+        return (lockItem, errorToReturn)
+    }
+
+    private func storeVerifiedLock(
+        _ lock: NKLock,
+        at path: String,
+        progress: Progress,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async throws {
+        guard lock.ownerType == .token,
+              lock.owner == account.id,
+              let token = lock.token,
+              !token.isEmpty
+        else { throw NSFileProviderError(.cannotSynchronize) }
+
+        let readStartedAt = Date()
+        let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+            await readSourceFile(
+                at: path,
+                requestBody: Self.lockVerificationBody,
+                cancellation: cancellation,
+                taskHandler: taskHandler
+            )
+        }
+        guard source.error == .success else { throw source.error }
+        guard let file = source.file,
+              !file.directory,
+              file.account == account.ncKitAccount,
+              file.lock,
+              file.lockOwner == lock.owner,
+              file.lockOwnerType == lock.ownerType.rawValue,
+              let body = source.responseBody
+        else { throw NSFileProviderError(.cannotSynchronize) }
+        if let etag = lock.etag, !file.etag.utf8.elementsEqual(etag.utf8) {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
+
+        let verified = file.toItemMetadata()
+        let tokens = verified.davProperties(in: body)?.flatMap { $0.elements(forLocalName: "lock-token", uri: "http://nextcloud.org/ns") }
+        guard tokens?.count == 1,
+              let listedToken = tokens?.first?.stringValue,
+              listedToken.utf8.elementsEqual(token.utf8),
+              try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt)
+        else { throw NSFileProviderError(.cannotSynchronize) }
     }
 
     func modifyLockFile(

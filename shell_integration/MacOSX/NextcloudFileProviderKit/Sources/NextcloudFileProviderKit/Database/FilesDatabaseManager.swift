@@ -1429,7 +1429,7 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    private func claimedConflictCopyOcIds(account: String, in db: Database) throws -> Set<String> {
+    func claimedConflictCopyOcIds(account: String, in db: Database) throws -> Set<String> {
         let candidates = try conflictCopyReceiptCandidates(account: account, in: db)
         return Set(candidates.compactMap { $0.uploadRecovery?.conflictCopyReceipt?.ocId })
     }
@@ -2288,6 +2288,18 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// The only live item at this logical path, excluding local lock files.
+    func uniqueLiveItem(at metadata: SendableItemMetadata, in db: Database) throws -> ItemMetadataRecord? {
+        let candidates = try ItemMetadataRecord
+            .filter(
+                ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                    && ItemMetadataRecord.Columns.deleted == false
+                    && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
+            )
+            .fetchRecords(db, logger: logger)
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     /// Preserves download and lock state for the same ID. Only child directories retain their visit state.
     ///
     /// - Parameters:
@@ -2401,22 +2413,10 @@ public final class FilesDatabaseManager: Sendable {
             }
         } else {
             // Only the pin follows a path when a different item takes the name.
-            let logicalCandidates = try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
-                )
-                .fetchRecords(db, logger: logger)
-
-            if logicalCandidates.count == 1, let existing = logicalCandidates.first {
+            if let existing = try uniqueLiveItem(at: metadata, in: db) {
                 toWrite.keepDownloaded = existing.keepDownloaded
             } else {
-                // No prior row at this ocId or logical address: this is a
-                // genuinely new item. Inherit the parent's "Always keep
-                // downloaded" flag so a file surfacing here via remote
-                // enumeration acquires the same pin as its already-pinned
-                // siblings (#10054).
+                // Without a unique match, inherit the parent folder's pin (#10054).
                 toWrite.keepDownloaded = try inheritedKeepDownloaded(for: metadata, in: db)
             }
         }

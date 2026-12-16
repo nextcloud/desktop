@@ -6,9 +6,7 @@ import GRDB
 import NextcloudKit
 
 ///
-/// Lock state of items addressed by the raw location an application's lock file names.
-///
-/// These lookups compare the stored `serverUrl` and `fileName` columns as they are, without Unicode normalization and without excluding deleted items, because lock file handling matches the name an application wrote byte for byte.
+/// Lock state for documents named by application lock files.
 ///
 extension FilesDatabaseManager {
     /// The item stored at exactly this raw location, deleted or not. A live row wins over a deleted one.
@@ -18,15 +16,29 @@ extension FilesDatabaseManager {
         } ?? nil
     }
 
-    /// Store a lock acquired from the server on the item at the raw location.
-    ///
-    /// Returns `false` when no item is stored there. Throws when the write fails.
-    ///
+    /// Associate a verified lock with its server ID unless the local item changed during the lookup.
     @discardableResult
-    func applyLock(_ lock: NKLock, rawServerUrl: String, rawFileName: String) throws -> Bool {
+    func applyLock(_ lock: NKLock, to verified: SendableItemMetadata, readStartedAt: Date = Date()) throws -> Bool {
         try write(durability: .full) { db in
-            guard var target = try rawLocationMatch(serverUrl: rawServerUrl, fileName: rawFileName, in: db) else {
-                return false
+            guard var target = try uniqueLiveItem(at: verified, in: db),
+                  target.account == verified.account,
+                  !target.directory,
+                  target.syncTime <= readStartedAt
+            else { return false }
+
+            if !target.ocId.utf8.elementsEqual(verified.ocId.utf8) {
+                // A lock lookup cannot move an existing item or displace an unfinished transfer.
+                guard target.status == Status.normal.rawValue,
+                      !hasActiveItemModification(ocId: target.ocId),
+                      try itemMetadata(ocId: verified.ocId, in: db) == nil,
+                      try !claimedConflictCopyOcIds(account: verified.account, in: db).contains(verified.ocId)
+                else { return false }
+
+                var replacement = verified
+                replacement.keepDownloaded = target.keepDownloaded
+                replacement.lockToken = lock.token
+                try insertItemMetadata(replacement, in: db)
+                return true
             }
 
             target.lock = true

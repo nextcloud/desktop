@@ -38,9 +38,9 @@ extension DatabaseTestSuites {
         }
 
         @Test func applyingALockStoresEveryLockFieldAndStampsTheSyncTime() throws {
-            _ = seed()
+            let row = seed()
 
-            #expect(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            #expect(try manager.applyLock(makeLock(), to: row))
 
             let stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.lock)
@@ -55,23 +55,23 @@ extension DatabaseTestSuites {
         }
 
         @Test func applyingALockWithAnEtagKeepsTheKnownContentVersion() throws {
-            _ = seed(etag: "etag-1")
+            let row = seed(etag: "etag-1")
 
-            #expect(try manager.applyLock(makeLock(etag: "etag-2"), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            #expect(try manager.applyLock(makeLock(etag: "etag-2"), to: row))
             var stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.etag == "etag-2")
             #expect(stored.fileProviderContentVersion == "etag-1")
 
-            #expect(try manager.applyLock(makeLock(etag: "etag-3"), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            #expect(try manager.applyLock(makeLock(etag: "etag-3"), to: row))
             stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.etag == "etag-3")
             #expect(stored.fileProviderContentVersion == "etag-1", "The content version File Provider already knows survives further lock responses.")
         }
 
         @Test func applyingALockWithoutAnEtagLeavesTheEtagAlone() throws {
-            _ = seed(etag: "etag-1")
+            let row = seed(etag: "etag-1")
 
-            #expect(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            #expect(try manager.applyLock(makeLock(), to: row))
 
             let stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.etag == "etag-1")
@@ -79,16 +79,20 @@ extension DatabaseTestSuites {
         }
 
         @Test func applyingALockToAnUnknownLocationReportsFalse() throws {
-            _ = seed()
+            let row = seed()
 
-            #expect(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Other.docx") == false)
-            #expect(try manager.applyLock(makeLock(), rawServerUrl: parentUrl + "/Sub", rawFileName: "Report.docx") == false)
+            var other = row
+            other.fileName = "Other.docx"
+            #expect(try manager.applyLock(makeLock(), to: other) == false)
+            other = row
+            other.serverUrl += "/Sub"
+            #expect(try manager.applyLock(makeLock(), to: other) == false)
             #expect(manager.itemMetadata(ocId: "doc")?.lock == false)
         }
 
         @Test func clearingALockRemovesTheLockFieldsAndStampsTheSyncTime() throws {
-            _ = seed()
-            #expect(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            let row = seed()
+            #expect(try manager.applyLock(makeLock(), to: row))
             let locked = try #require(manager.itemMetadata(ocId: "doc"))
             manager.markReported([locked])
 
