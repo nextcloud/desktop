@@ -262,6 +262,105 @@ struct FinderListingSafetyTests {
         #expect(manager.itemMetadata(ocId: child.identifier)?.serverUrl == mount.remotePath)
     }
 
+    private func addMountWithCachedChild() -> (MockRemoteItem, MockRemoteItem) {
+        let mount = add("shared", "Mount B", to: root, directory: true)
+        let child = add("child", "cached.txt", to: mount)
+        manager.addItemMetadata(child.toItemMetadata(account: account))
+        return (mount, child)
+    }
+
+    @Test(arguments: [false, true])
+    func aCachedChildKeepsItsParentWhenTheSecondMountArrivesOnALaterPage(firstMountStored: Bool) async throws {
+        let first = add("shared", "Mount A", to: root, directory: true)
+        let (mount, child) = addMountWithCachedChild()
+        if firstMountStored {
+            manager.addItemMetadata(first.toItemMetadata(account: account))
+        }
+        enableCachedPages(remote)
+        let enumerator = try makeEnumerator(for: .rootContainer)
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+
+        try await observer.enumerateItems()
+
+        #expect(observer.observedPages.count == 2)
+        #expect(observer.items.map(\.filename) == [mount.name])
+        let cached = try #require(manager.itemMetadata(ocId: child.identifier))
+        #expect(manager.parentDirectoryMetadataForItem(cached)?.ocId == mount.identifier)
+
+        let listing = await Enumerator.readServerUrl(
+            root.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        #expect(listing.error == nil)
+    }
+
+    @Test func aFailedLaterMountProbeLeavesTheFirstPageRetryable() async throws {
+        let first = add("shared", "Mount A", to: root, directory: true)
+        let unrelated = add("unrelated", "note.txt", to: root)
+        let (mount, _) = addMountWithCachedChild()
+        enableCachedPages(remote)
+        remote.enumerateErrorBySuffix[mount.remotePath] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        let pageSize = root.children.count
+        let enumerator = try makeEnumerator(for: .rootContainer, pageSize: pageSize)
+        let failed = MockEnumerationObserver(enumerator: enumerator)
+
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await failed.enumerateItems() }
+        #expect(failed.items.isEmpty)
+        #expect(manager.itemMetadata(ocId: first.identifier) == nil)
+        #expect(manager.itemMetadata(ocId: unrelated.identifier) == nil)
+
+        remote.enumerateErrorBySuffix = [:]
+        let retried = MockEnumerationObserver(enumerator: enumerator)
+        try await retried.enumerateItems()
+        #expect(retried.items.map(\.filename).sorted() == [mount.name, unrelated.name].sorted())
+    }
+
+    @Test func aMissingLaterMountDoesNotFinishTheListingWithoutEitherName() async throws {
+        let first = add("shared", "Mount A", to: root, directory: true)
+        let (mount, _) = addMountWithCachedChild()
+        enableCachedPages(remote)
+        let enumerator = try makeEnumerator(for: .rootContainer)
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let continuation = try #require(observer.page)
+        #expect(observer.items.isEmpty)
+        #expect(manager.itemMetadata(ocId: first.identifier) == nil)
+
+        root.removeChild(mount)
+        let replacement = add("other", "other.txt", to: root)
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
+            try await observer.enumerateItemsPage(page: continuation)
+        }
+        #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+
+        let retried = MockEnumerationObserver(enumerator: enumerator)
+        try await retried.enumerateItems()
+        #expect(retried.items.map(\.filename) == [first.name, replacement.name])
+    }
+
+    @Test func aLaterMountCannotMoveChildrenCachedUnderTheFirstNameBetweenPages() async throws {
+        let first = add("shared", "Mount A", to: root, directory: true)
+        let (mount, child) = addMountWithCachedChild()
+        manager.addItemMetadata(first.toItemMetadata(account: account))
+        enableCachedPages(remote)
+        let enumerator = try makeEnumerator(for: .rootContainer)
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let continuation = try #require(observer.page)
+
+        let newChild = add("other", "other.txt", to: first)
+        manager.addItemMetadata(newChild.toItemMetadata(account: account))
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
+            try await observer.enumerateItemsPage(page: continuation)
+        }
+        #expect(manager.itemMetadata(ocId: first.identifier)?.remotePath() == first.remotePath)
+        #expect(manager.itemMetadata(ocId: newChild.identifier)?.serverUrl == first.remotePath)
+        #expect(manager.itemMetadata(ocId: child.identifier)?.serverUrl == mount.remotePath)
+    }
+
     @Test func aFailedAliasProbeDoesNotFinishAnIncompleteNativePage() async throws {
         let canonical = add("shared", "Mount A", to: root, directory: true)
         let alternate = add("shared", "Mount B", to: root, directory: true)
