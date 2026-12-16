@@ -14,16 +14,17 @@
 #include "clientsideencryptiontokenselector.h"
 #include "common/result.h"
 
-#include <QString>
-#include <QObject>
+#include <QFile>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
+#include <QObject>
+#include <QPointer>
 #include <QSslCertificate>
 #include <QSslKey>
-#include <QFile>
+#include <QString>
 #include <QVector>
-#include <QMap>
-#include <QHash>
 
 #include <libp11.h>
 
@@ -238,6 +239,7 @@ class OWNCLOUDSYNC_EXPORT ClientSideEncryption : public QObject {
     Q_PROPERTY(bool canEncrypt READ canEncrypt NOTIFY canEncryptChanged FINAL)
     Q_PROPERTY(bool canDecrypt READ canDecrypt NOTIFY canDecryptChanged FINAL)
     Q_PROPERTY(bool userCertificateNeedsMigration READ userCertificateNeedsMigration NOTIFY userCertificateNeedsMigrationChanged FINAL)
+    Q_PROPERTY(InitializationState initializationState READ initializationState NOTIFY initializationStateChanged FINAL)
 public:
     enum class EncryptionErrorType
     {
@@ -245,11 +247,21 @@ public:
         FatalError,
     };
 
+    enum class InitializationState {
+        NotStarted,
+        Initializing,
+        Initialized,
+        Failed,
+    };
+
     Q_ENUM(EncryptionErrorType)
+    Q_ENUM(InitializationState)
 
     explicit ClientSideEncryption();
 
     [[nodiscard]] bool isInitialized() const;
+
+    [[nodiscard]] InitializationState initializationState() const;
 
     [[nodiscard]] bool tokenIsSetup() const;
 
@@ -295,6 +307,7 @@ public:
 
 Q_SIGNALS:
     void initializationFinished(bool isNewMnemonicGenerated = false);
+    void initializationStateChanged(OCC::ClientSideEncryption::InitializationState state);
     void sensitiveDataForgotten();
     void privateKeyDeleted();
     void certificateDeleted();
@@ -391,12 +404,20 @@ private:
 
     [[nodiscard]] bool checkEncryptionIsWorking(const CertificateInformation &currentCertificate);
 
+    void startInitialization(QWidget *settingsDialog);
+    void setInitializationState(InitializationState state);
+    void finishInitialization(bool isNewMnemonicGenerated = false);
+    void failInitialization();
+    void clearSensitiveData();
     void failedToInitialize();
 
     void saveCertificateIdentification() const;
     void cacheTokenPin(const QString pin);
 
     AccountPtr _account;
+
+    InitializationState _initializationState = InitializationState::NotStarted;
+    QPointer<QWidget> _pendingInteractiveSettingsDialog;
 
     QString _mnemonic;
     bool _newMnemonicGenerated = false;
