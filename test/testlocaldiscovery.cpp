@@ -68,7 +68,7 @@ private Q_SLOTS:
         FakeFolder folder{FileInfo { }};
         folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
         auto &local = folder.localModifier();
-        const auto workbook = u"Report."_s + extension;
+        const auto workbook = u"Report.%1"_s.arg(extension);
         const auto temporary = u"134BB500"_s;
         local.insert(workbook, 10);
         QVERIFY(folder.syncOnce());
