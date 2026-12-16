@@ -2884,7 +2884,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>請以 %1 身份登入以重新連結此帳號</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3731,6 +3731,16 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/generalsettings.cpp" line="58"/>
         <source>You cannot disable autostart because system-wide autostart is enabled.</source>
         <translation>您無法停用自動啟動，因為已啟用系統層級的自動啟動。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
@@ -4889,24 +4899,14 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>您的檔案系統無法對此檔案名進行編碼。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>伺服器已將此檔名列為黑名單。</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>由於是「選擇要同步的項目」黑名單，故忽略</translation>
+        <translation>伺服器不允許使用此檔案名稱。</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
-        <translation type="unfinished"/>
+        <translation>因已在「選擇要同步的內容」中排除而被忽略</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="496"/>
@@ -6145,7 +6145,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="622"/>
         <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
-        <translation type="unfinished"/>
+        <translation>無法從本機資料庫讀取「選擇要同步的內容」設定</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1493"/>
@@ -6186,11 +6186,6 @@ Server replied with error: %2</source>
         <location filename="../src/libsync/syncengine.cpp" line="610"/>
         <source>Using virtual files with suffix, but suffix is not set</source>
         <translation>正在使用有後綴的虛擬檔案，但未設定後綴</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>無法從本機資料庫讀取黑名單</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
@@ -6391,8 +6386,9 @@ Server replied with error: %2</source>
         <translation>&lt;p&gt;&lt;small&gt;正在使用虛擬檔案插入式元件：%1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;此發行版本由 %1 提供。&lt;/p&gt;</translation>
     </message>
 </context>

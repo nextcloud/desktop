@@ -2883,7 +2883,7 @@ See võib olla seotud kasutatavate OpenSSl-i teekidega.</translation>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Selle kasutajakontoga uuesti ühendamiseks palun logi sisse kasutajana %1.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3730,6 +3730,16 @@ Lisateave asjatundjatele: see olukord võib olla ka seotud asjaoluga, et ühes k
         <location filename="../src/gui/generalsettings.cpp" line="58"/>
         <source>You cannot disable autostart because system-wide autostart is enabled.</source>
         <translation>Kuna kasutusel on süsteemiülene automaatne käivitus, siis rakenduse automaatset käivitamist sisselogimisel ei saa välja lülitada.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="67"/>
+        <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.cpp" line="72"/>
+        <source>Learn more</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
@@ -4887,19 +4897,9 @@ Käsurealt lisatud logifail või -kaust on alati primaarsed nende seadistuste ee
         <translation>Seda failinime ei saa sinu arvuti failisüsteemis kodeerida.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="488"/>
-        <source>The filename is blacklisted on the server.</source>
-        <translation>See failinimi on serveris keelatud</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>The filename is not allowed on the server.</source>
         <translation>See failinimi pole serveris lubatud.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="2170"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Vahelejäetud „Vali, mida sünkroonida“ keeluloendi alusel</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2167"/>
@@ -6186,11 +6186,6 @@ Veateade serveri päringuvastuses: %2</translation>
         <translation>Kasutan järelliitega virtuaalseid faile, aga järelliide on määramata</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="622"/>
-        <source>Unable to read the blacklist from the local database</source>
-        <translation>Ei õnnestunud lugeda keeluloendit kohalikust andmebaasist</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/syncengine.cpp" line="663"/>
         <source>Unable to read from the sync journal.</source>
         <translation>Ei õnnesta lugeda sünkroonimislogist.</translation>
@@ -6389,8 +6384,9 @@ Veateade serveri päringuvastuses: %2</translation>
         <translation>&lt;p&gt;&lt;small&gt;Kasutusel on virtuaalsete failide lisamoodul: %1&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="706"/>
+        <location filename="../src/libsync/theme.cpp" line="711"/>
         <source>&lt;p&gt;This release was supplied by %1.&lt;/p&gt;</source>
+        <extracomment>%1 is the name of the vendor that supplied this release.</extracomment>
         <translation>&lt;p&gt;Selle versiooni levitaja: %1.&lt;/p&gt;</translation>
     </message>
 </context>
