@@ -1443,6 +1443,23 @@ extension WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: sibling.identifier)?.serverUrl == folder.remotePath)
     }
 
+    @Test func missingParentIsDeliveredBeforeChildrenAcrossConversionChunks() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("deferred-child", in: folder)
+        let childrenPerChunk = 64
+        for index in 1 ..< childrenPerChunk {
+            _ = makeFile("sibling-\(index)", in: folder)
+        }
+        let deferred = try await enumerateOrphan(file, signals: SignalCount())
+        #expect(deferred.changedItems.isEmpty)
+
+        let recovered = try await pass()
+        let identifiers = recovered.observer.changedItems.map(\.itemIdentifier.rawValue)
+        #expect(identifiers.count == childrenPerChunk + 1)
+        #expect(identifiers.first == folder.identifier)
+        #expect(identifiers.contains(file.identifier))
+    }
+
     @Test(arguments: [404, 502])
     func missingParentRetriesAnUnvisitedBranchAfterAPartialListing(status: Int) async throws {
         let ancestor = makeFolder("ancestor", in: rootItem)
