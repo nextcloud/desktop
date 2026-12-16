@@ -17,6 +17,7 @@ extension Enumerator {
         dbManager: FilesDatabaseManager,
         readStartedAt: Date? = nil,
         confirmedMounts: [String: Set<String>] = [:],
+        preferredMounts: [String: PendingDirectoryMount] = [:],
         expectedDirectory: (ocId: String, path: String)? = nil,
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         noteDeferredChange: () -> Void = {},
@@ -62,6 +63,7 @@ extension Enumerator {
             cachedSince: cachedSince,
             readStartedAt: readStartedAt,
             confirmedMounts: confirmedMounts,
+            preferredMounts: preferredMounts,
             expectedDirectory: expectedDirectory,
             isCancelled: isCancelled,
             noteDeferredChange: noteDeferredChange
@@ -100,6 +102,7 @@ extension Enumerator {
         storedAtListingStart: (time: Date, paths: [String: String])?,
         readStartedAt: Date,
         confirmedMounts: [String: Set<String>],
+        preferredMounts: [String: PendingDirectoryMount],
         confirmedSiblingMountOcIds: Set<String>,
         expectedDirectoryOcId: String?,
         persistDeletions: Bool,
@@ -126,6 +129,7 @@ extension Enumerator {
                     dbManager: dbManager,
                     readStartedAt: readStartedAt,
                     confirmedMounts: confirmedMounts,
+                    preferredMounts: preferredMounts,
                     expectedDirectory: expectedDirectoryOcId.map { ($0, serverUrl) },
                     isCancelled: isCancelled,
                     noteDeferredChange: { changes.hasDeferredRemoteChanges = true },
@@ -324,11 +328,13 @@ extension Enumerator {
     /// reads them one at a time.
     ///
     /// - Parameter fetchingDirectoryContents: Pass `true` for a folder download so a soft-deleted target stays deleted until the download succeeds.
+    /// - Parameter cursor: The listing state from the previous page, even when the server token cannot be reused.
     /// - Parameter persistDeletions: Pass `false` for item enumeration to leave deletion of missing children to change enumeration.
     /// - Parameter checkUnlistedSiblingMounts: Probe a stored name missing from this read. Working-set scans rely on their complete parent listing for renames.
     static func readServerUrl(
         _ serverUrl: String,
         pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = nil,
+        cursor: EnumeratorPageResponse = .init(),
         cachedSince: Date? = nil,
         listingStart: Date? = nil,
         account: Account,
@@ -453,7 +459,7 @@ extension Enumerator {
 
         // This will be nil if the page settings were also nil, as the server will not give us the
         // pagination-related headers.
-        let nextPage = EnumeratorPageResponse(
+        var nextPage = EnumeratorPageResponse(
             nkResponseData: data,
             index: (pageSettings?.index ?? 0) + 1,
             fallbackToken: pageSettings == nil ? nil : options.paginateToken,
@@ -478,6 +484,9 @@ extension Enumerator {
         }
 
         guard let receivedFile = files.first else {
+            if cursor.hasOutstandingMounts {
+                return RemoteReadResult(error: .staleRemoteRead)
+            }
             logger.error("Received no items.", [.url: serverUrl])
             // This is technically possible when doing a paginated request with the index too high.
             // It's technically not an error reply.
@@ -530,7 +539,49 @@ extension Enumerator {
             return RemoteReadResult(error: .cancelled)
         }
         guard !mounts.hasUnverifiedSibling else { return RemoteReadResult(error: .staleRemoteRead) }
+        var preferredMounts = [String: PendingDirectoryMount]()
+        if let pageSettings, depth == .targetAndDirectChildren {
+            let hasMore = nextPage?.hasMoreEntries(pageSize: pageSettings.size, previousTotal: cursor.total) == true
+            var pending = cursor.pendingMounts ?? [:]
+            if listsTarget, hasMore {
+                let parent = receivedFile.toItemMetadata()
+                guard parent.directory,
+                      parent.account == account.ncKitAccount,
+                      account.davResponseForms(of: serverUrl).contains(parent.remotePath())
+                else { return RemoteReadResult(error: .invalidData) }
+                guard let candidates = await missingDirectoryMounts(
+                    below: parent,
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    taskHandler: registeringTaskHandler,
+                    isCancelled: isCancelled
+                ) else { return RemoteReadResult(error: isCancelled() ? .cancelled : .staleRemoteRead) }
+                pending = candidates
+            }
+            if !pending.isEmpty {
+                guard let result = await resolvePageMounts(
+                    pending,
+                    among: listedDirectories,
+                    below: serverUrl,
+                    kept: mounts.kept,
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    taskHandler: registeringTaskHandler,
+                    isCancelled: isCancelled
+                ) else { return RemoteReadResult(error: isCancelled() ? .cancelled : .staleRemoteRead) }
+                preferredMounts = result.preferred.filter { !$0.value.skippedNames.isEmpty }
+                pending = result.pending
+                guard hasMore || pending.values.allSatisfy(\.skippedNames.isEmpty) else {
+                    return RemoteReadResult(error: .staleRemoteRead)
+                }
+                nextPage?.pendingMounts = pending.isEmpty ? nil : pending
+            }
+        }
         files.removeAll { file in
+            if file.directory, let preferred = preferredMounts[file.ocId] {
+                return file.fileName != preferred.name
+            }
             guard let stored = mounts.kept[file.ocId] else { return false }
             return !file.toItemMetadata().hasSameLocation(as: stored)
         }
@@ -543,7 +594,7 @@ extension Enumerator {
             return await finishTargetRead(receivedFile.toItemMetadata())
         } else if depth == .targetAndDirectChildren {
             let confirmedMounts = await confirmDirectoryMounts(
-                among: listedDirectories.filter { mounts.kept[$0.ocId] == nil },
+                among: listedDirectories.filter { mounts.kept[$0.ocId] == nil && preferredMounts[$0.ocId] == nil },
                 account: account,
                 remoteInterface: remoteInterface,
                 dbManager: dbManager,
@@ -566,6 +617,7 @@ extension Enumerator {
                 storedAtListingStart: storedAtListingStart,
                 readStartedAt: readStartedAt,
                 confirmedMounts: confirmedMounts,
+                preferredMounts: preferredMounts,
                 confirmedSiblingMountOcIds: mounts.confirmedSiblingMountOcIds,
                 expectedDirectoryOcId: expectedDirectoryOcId,
                 persistDeletions: persistDeletions,
@@ -598,6 +650,85 @@ extension Enumerator {
             logger.error("Infinite depth read requested.")
             return RemoteReadResult(error: .cancelled)
         }
+    }
+
+    /// Probe only missing parents. Their children identify a path, but only the server can identify the directory.
+    private static func missingDirectoryMounts(
+        below parent: SendableItemMetadata,
+        account: Account,
+        remoteInterface: RemoteInterface,
+        dbManager: FilesDatabaseManager,
+        taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
+        isCancelled: @Sendable () -> Bool
+    ) async -> [String: PendingDirectoryMount]? {
+        let path = parent.remotePath()
+        guard let names = await dbManager.perform({ $0.missingDirectoryNames(below: path) }) else { return nil }
+        var candidates = [String: PendingDirectoryMount]()
+        for name in names {
+            guard !isCancelled() else { return nil }
+            let (target, error) = await readExactTarget(
+                at: path + "/" + name,
+                sourceMetadata: parent,
+                account: account,
+                remoteInterface: remoteInterface,
+                taskHandler: taskHandler
+            )
+            if error.isNotFoundError { continue }
+            guard let target else { return nil }
+            guard target.directory else { continue }
+            guard !target.fileId.isEmpty, candidates[target.ocId] == nil else { return nil }
+            candidates[target.ocId] = PendingDirectoryMount(name: name, fileId: target.fileId)
+        }
+        return candidates
+    }
+
+    /// Keep the server's page order. Only the parent listing supplies the permissions of a mount.
+    private static func resolvePageMounts(
+        _ candidates: [String: PendingDirectoryMount],
+        among directories: [SendableItemMetadata],
+        below serverUrl: String,
+        kept: [String: SendableItemMetadata],
+        account: Account,
+        remoteInterface: RemoteInterface,
+        taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
+        isCancelled: @Sendable () -> Bool
+    ) async -> (preferred: [String: PendingDirectoryMount], pending: [String: PendingDirectoryMount])? {
+        var preferred = [String: PendingDirectoryMount]()
+        var pending = candidates
+        let parentPaths = account.davResponseForms(of: serverUrl)
+        for folder in directories {
+            guard let candidate = candidates[folder.ocId] else { continue }
+            guard !isCancelled(),
+                  folder.account == account.ncKitAccount,
+                  parentPaths.contains(folder.serverUrl),
+                  folder.fileId == candidate.fileId
+            else { return nil }
+            if let stored = kept[folder.ocId], stored.serverUrl != folder.serverUrl {
+                guard candidate.skippedNames.isEmpty else { return nil }
+                pending.removeValue(forKey: folder.ocId)
+                continue
+            }
+            var mount = preferred[folder.ocId] ?? candidate
+            if folder.fileName == mount.name {
+                if let stored = kept[folder.ocId], stored.fileName != mount.name {
+                    mount.skippedNames.insert(stored.fileName)
+                }
+                pending.removeValue(forKey: folder.ocId)
+            } else {
+                let (target, _) = await readExactTarget(
+                    at: folder.remotePath(),
+                    sourceMetadata: folder,
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    taskHandler: taskHandler
+                )
+                guard target?.directory == true, target?.ocId == folder.ocId, target?.fileId == folder.fileId else { return nil }
+                mount.skippedNames.insert(folder.fileName)
+                pending[folder.ocId]?.skippedNames = mount.skippedNames
+            }
+            preferred[folder.ocId] = mount
+        }
+        return (preferred, pending)
     }
 
     private enum StoredMountCheck {

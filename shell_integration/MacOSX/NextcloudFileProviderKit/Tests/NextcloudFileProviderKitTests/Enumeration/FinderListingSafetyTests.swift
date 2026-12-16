@@ -242,12 +242,13 @@ struct FinderListingSafetyTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func siblingMountsPreferThePathWithCachedDescendants(paged: Bool) async throws {
-        _ = add("shared", "Mount A", to: root, directory: true)
-        let mount = add("shared", "Mount B", to: root, directory: true)
-        let child = add("child", "cached.txt", to: mount)
-        manager.addItemMetadata(child.toItemMetadata(account: account))
+    @Test(arguments: [false, true], [false, true])
+    func siblingMountsPreferThePathWithCachedDescendants(paged: Bool, firstMountStored: Bool) async throws {
+        let first = add("shared", "Mount A", to: root, directory: true)
+        let (mount, child) = addMountWithCachedChild()
+        if firstMountStored {
+            manager.addItemMetadata(first.toItemMetadata(account: account))
+        }
         if paged {
             enableCachedPages(remote)
         }
