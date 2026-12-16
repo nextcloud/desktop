@@ -412,7 +412,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             XCTAssertEqual(stored.lockOwner, lockOwner, context)
             XCTAssertEqual(stored.lockToken, sameID ? original.lockToken : nil, context)
             XCTAssertTrue(stored.keepDownloaded, context)
-            XCTAssertTrue(stored.downloaded, context)
+            XCTAssertEqual(stored.downloaded, sameID, context)
             XCTAssertEqual(stored.visitedDirectory, file.directory, context)
 
             let item = Item(

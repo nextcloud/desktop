@@ -2357,7 +2357,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testPaginatedMetadataFallsBackOnOcIdRotation() throws {
+    func testPaginatedMetadataKeepsPinButNotDownloadWhenItemIsReplaced() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
         var original = SendableItemMetadata(ocId: "originalOcId", fileName: "rotated.txt", account: account)
@@ -2374,7 +2374,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let merged = try XCTUnwrap(page.first)
 
         XCTAssertTrue(merged.keepDownloaded, "Should carry over keepDownloaded across the ocId rotation")
-        XCTAssertTrue(merged.downloaded, "Should carry over downloaded across the ocId rotation")
+        XCTAssertFalse(merged.downloaded)
 
         let storedOriginal = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "originalOcId"))
         XCTAssertTrue(storedOriginal.deleted, "Original row should be soft-deleted after rotation")
@@ -2382,7 +2382,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let storedRotated = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "rotatedOcId"))
         XCTAssertFalse(storedRotated.deleted)
         XCTAssertTrue(storedRotated.keepDownloaded, "Persisted row should reflect the merged state")
-        XCTAssertTrue(storedRotated.downloaded)
+        XCTAssertFalse(storedRotated.downloaded)
     }
 
     func testPaginatedMetadataStoresMergedMetadataForBothIdentityLookups() throws {
@@ -2420,7 +2420,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     ))
 
                     var expected = incoming
-                    expected.downloaded = true
+                    expected.downloaded = !rotatesIdentifier
                     expected.keepDownloaded = false
                     expected.visitedDirectory = !preserveVisitedDirectory
                     expected.lockToken = rotatesIdentifier ? incoming.lockToken : original.lockToken

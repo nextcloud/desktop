@@ -833,7 +833,7 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.keepDownloaded == reported.keepDownloaded)
         #expect(manager.itemMetadata(ocId: file.identifier)?.downloaded == reported.downloaded)
         #expect(manager.itemMetadata(ocId: newFile.ocId)?.keepDownloaded == true)
-        #expect(manager.itemMetadata(ocId: newFile.ocId)?.downloaded == true)
+        #expect(manager.itemMetadata(ocId: newFile.ocId)?.downloaded == false)
         #expect(manager.itemMetadata(ocId: oldFile.ocId)?.deleted == true)
         #expect(manager.itemMetadata(ocId: failingFile.ocId)?.keepDownloaded == true)
         #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == (pageIndex == 0 ? "folder-v2" : "folder-v1"))

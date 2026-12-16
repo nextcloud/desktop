@@ -2288,7 +2288,7 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Preserves local pin, download and lock state, and visit state for child directories only.
+    /// Preserves download and lock state for the same ID. Only child directories retain their visit state.
     ///
     /// - Parameters:
     ///   - isClaimedConflictCopy: Checks whether a local copy's upload receipt already identifies this server item.
@@ -2400,18 +2400,8 @@ public final class FilesDatabaseManager: Sendable {
                 unchangedSince = try revision(ocId: existing.ocId, in: db)
             }
         } else {
-            // The ocId lookup missed. Before falling back to defaults from the
-            // server payload, look for a single non-deleted, non-local-lock row
-            // at the same logical address — an ocId rotation (restore-from-
-            // trash, recreate during reconnect, upload finalizer assigning a
-            // new server-side ocId) leaves the local-only state on the previous
-            // row, and #9923's preservation contract would otherwise silently
-            // drop `keepDownloaded`, `downloaded`, and `visitedDirectory`.
-            // Only carry over when exactly one candidate exists:
-            // multiple candidates mean the DB is already in the duplicated
-            // state and choosing one would risk merging from the row about to
-            // be evicted. Eviction in `insertItemMetadata` will then prune the
-            // prior row in the same write that persists the fresh one.
+            // A unique path match can supply the pin and child directory visit state.
+            // It cannot establish that we have the replacement's contents or lock token.
             let logicalCandidates = try ItemMetadataRecord
                 .filter(
                     ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
@@ -2424,7 +2414,7 @@ public final class FilesDatabaseManager: Sendable {
                 toWrite = existing.mergingRemoteMetadata(
                     metadata,
                     preserveVisitedDirectory: !isTargetDirectory,
-                    preserveDownloadState: true,
+                    preserveDownloadState: false,
                     lock: .useIncoming
                 )
             } else {
