@@ -127,7 +127,7 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QVERIFY(fakeFolder.currentLocalState().find("A/a1" DVSUFFIX));
 
-        const auto folderPath = fakeFolder.localPath() + QStringLiteral("A");
+        const auto folderPath = QString{fakeFolder.localPath() + QStringLiteral("A")};
         QVERIFY(QFile::setPermissions(folderPath, QFileDevice::ReadOwner));
         ItemCompletedSpy completeSpy(fakeFolder);
 
