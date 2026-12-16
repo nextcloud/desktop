@@ -47,13 +47,17 @@ struct RemoteReadResult {
     ///
     var listedRemoteState: String?
 
+    /// The server's children on a Finder page, before merging in locally retained items.
+    var listedChildIds: Set<String>
+
     init(
         metadatas: [SendableItemMetadata]? = nil,
         changes: ChangeSet? = nil,
         nextPage: EnumeratorPageResponse? = nil,
         error: NKError? = nil,
         entriesListed: Int? = nil,
-        listedRemoteState: String? = nil
+        listedRemoteState: String? = nil,
+        listedChildIds: Set<String> = []
     ) {
         self.metadatas = metadatas
         self.changes = changes
@@ -61,5 +65,6 @@ struct RemoteReadResult {
         self.error = error
         self.entriesListed = entriesListed
         self.listedRemoteState = listedRemoteState
+        self.listedChildIds = listedChildIds
     }
 }

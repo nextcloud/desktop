@@ -96,7 +96,8 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
         finalAnchorRawValue: Data,
         updated: [SendableItemMetadata],
         deleted: [SendableItemMetadata],
-        incomplete: Bool = false
+        incomplete: Bool = false,
+        childrenWithConfirmedParents: [SendableItemMetadata] = []
     ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -112,7 +113,8 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
             updated: updated,
             deleted: deleted,
             incomplete: incomplete,
-            hardRemoveDeleted: hardRemoveDeleted
+            hardRemoveDeleted: hardRemoveDeleted,
+            childrenWithConfirmedParents: childrenWithConfirmedParents
         ) else {
             sessionId = nil
             logger.error("Could not persist change delivery session.")

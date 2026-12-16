@@ -7,9 +7,48 @@ import GRDB
 ///
 /// What the working-set scan remembers between passes and asks while it walks.
 ///
+/// While an item awaits its parent listing, the pending state takes precedence over every directory scan result.
+/// Only a confirmed change stored for delivery or handed over on a folder page releases it.
+///
 /// `scannedRemoteState` is the etag and permissions of a directory, as its parent's listing reports them, at the moment the scan had reconciled everything materialized below it. The parent's listing is the view the walk decides by, and it is not the directory's own: the server rewrites a mount point's permissions in the parent's listing (`View::getDirectoryContent()` adds or removes update and delete for mount points), so a state taken from the directory's own listing never matches for shares, group folders and app mounts. The state is written by the scan, and by the item enumeration of a directory below which nothing is left for the scan to descend into; every other writer of a directory's etag (item pages of its parent, action replies, the materialized-item mirror) stores the etag without looking below the directory, so the stored etag cannot stand in for "subtree reconciled". A listing which fails forgets the state of the directory and its ancestors, so the next pass descends there again, and so does the first visit of a directory which its own listing does not reconcile, for its ancestors.
 ///
 extension FilesDatabaseManager {
+    /// Items withheld from enumeration until their parent directories have been listed.
+    func pendingParentReconciliations() throws -> [String: SendableItemMetadata] {
+        try writer.read { db in
+            let rows = try ItemMetadataRecord
+                .filter(ItemMetadataRecord.needsParentReconciliation && ItemMetadataRecord.Columns.deleted == false)
+                .fetchRecords(db, logger: logger)
+            return Dictionary(rows.map { ($0.ocId, $0.metadata) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// Persist before acknowledging a batch. Only a newly deferred item needs another working-set signal.
+    func deferParentReconciliation(ocIds: [String]) -> Bool? {
+        guard !ocIds.isEmpty else { return false }
+        return write("Could not defer items for parent reconciliation.") { db in
+            var count = 0
+            for chunk in ocIds.chunked(into: Self.inClauseChunkSize) {
+                count += try ItemMetadataRecord
+                    .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                    .filter(!ItemMetadataRecord.needsParentReconciliation && ItemMetadataRecord.Columns.deleted == false)
+                    .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: ItemMetadataRecord.awaitingParent))
+            }
+            return count > 0
+        }
+    }
+
+    /// Clear only the location the listing confirmed, in the transaction recording its delivery.
+    func clearParentReconciliations(_ children: [SendableItemMetadata], in db: Database) throws {
+        for child in children {
+            try ItemMetadataRecord
+                .filter(key: child.ocId)
+                .filter(ItemMetadataRecord.hasLocation(serverUrl: child.serverUrl, fileName: child.fileName))
+                .filter(ItemMetadataRecord.needsParentReconciliation)
+                .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: nil))
+        }
+    }
+
     /// The mount types the server reports for every item on an external storage; one whose credentials are kept in the session reports `external-session`.
     static let externalMountTypes: Set<String> = ["external", "external-session"]
 
@@ -27,7 +66,7 @@ extension FilesDatabaseManager {
                     db,
                     ItemMetadataRecord
                         .select(ItemMetadataRecord.Columns.ocId, ItemMetadataRecord.scannedRemoteStateColumn)
-                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.scannedRemoteStateColumn != nil)
+                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.scannedRemoteStateColumn != ItemMetadataRecord.awaitingParent)
                 )
                 while let row = try rows.next() {
                     states[row[0]] = row[1]
@@ -43,7 +82,8 @@ extension FilesDatabaseManager {
             var states: [String: String] = [:]
             let rows = try Row.fetchCursor(
                 db,
-                sql: "SELECT ocId, scannedRemoteState FROM itemMetadata WHERE directory = 1 AND scannedRemoteState IS NOT NULL"
+                sql: "SELECT ocId, scannedRemoteState FROM itemMetadata WHERE directory = 1 AND scannedRemoteState != ?",
+                arguments: [ItemMetadataRecord.awaitingParent]
             )
 
             while let row = try rows.next() {
@@ -68,12 +108,13 @@ extension FilesDatabaseManager {
             for chunk in Array(forgottenOcIds).chunked(into: Self.inClauseChunkSize) {
                 try ItemMetadataRecord
                     .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                    .filter(!ItemMetadataRecord.needsParentReconciliation)
                     .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: nil))
             }
 
-            let statement = try db.cachedStatement(sql: "UPDATE itemMetadata SET scannedRemoteState = ? WHERE ocId = ?")
+            let statement = try db.cachedStatement(sql: "UPDATE itemMetadata SET scannedRemoteState = ? WHERE ocId = ? AND scannedRemoteState IS NOT ?")
             for (ocId, state) in states where !forgottenOcIds.contains(ocId) {
-                try statement.execute(arguments: [state, ocId])
+                try statement.execute(arguments: [state, ocId, ItemMetadataRecord.awaitingParent])
             }
         }
     }
@@ -94,8 +135,8 @@ extension FilesDatabaseManager {
                         && ItemMetadataRecord.Columns.directory == true
                         && ItemMetadataRecord.Columns.visitedDirectory == true
                         && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.scannedRemoteStateColumn == nil
                 )
+                .filter(ItemMetadataRecord.scannedRemoteStateColumn == nil || ItemMetadataRecord.needsParentReconciliation)
                 .limit(1)
                 .fetchCount(db) > 0
 
@@ -117,10 +158,10 @@ extension FilesDatabaseManager {
                 return false
             }
 
-            try ItemMetadataRecord
+            return try ItemMetadataRecord
                 .filter(key: directory.ocId)
-                .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: state))
-            return true
+                .filter(!ItemMetadataRecord.needsParentReconciliation)
+                .updateAll(db, ItemMetadataRecord.scannedRemoteStateColumn.set(to: state)) > 0
         } ?? false
     }
 

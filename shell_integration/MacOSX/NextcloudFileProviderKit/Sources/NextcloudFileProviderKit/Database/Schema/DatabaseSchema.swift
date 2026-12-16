@@ -7,7 +7,7 @@ import GRDB
 ///
 /// Tables and indexes of the metadata database, applied through a `DatabaseMigrator`.
 ///
-/// Every table mirrors one record type under `Database/Records`, with exceptions on `itemMetadata`: `revision` and `reportedRevision`, and `scannedRemoteState`, written only by the working-set scan. They stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
+/// Every table mirrors one record type under `Database/Records`, with exceptions on `itemMetadata`: `revision` and `reportedRevision`, and `scannedRemoteState`, which records directory scans and pending parent checks. They stay outside ``ItemMetadataRecord``, so the record's upsert never touches them. A trigger raises `revision` on every write of a record column; only `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite write `reportedRevision`. Dates are `REAL` seconds since the reference date, booleans `INTEGER`, arrays JSON `TEXT`.
 ///
 enum DatabaseSchema {
     /// File extension of the database next to the domain's logs.
@@ -136,7 +136,7 @@ enum DatabaseSchema {
                 table.column("revision", .integer).notNull().defaults(to: 1)
                 table.column("reportedRevision", .integer)
 
-                // Outside ``ItemMetadataRecord``: the remote state (etag and permissions) at which the working-set scan last reconciled everything materialized below a directory; `NULL` means never.
+                // A directory scan result, a pending parent check, or NULL for neither.
                 table.column("scannedRemoteState", .text)
             }
 
@@ -161,6 +161,13 @@ enum DatabaseSchema {
                 index: "itemMetadata_on_fileId",
                 on: ItemMetadataRecord.databaseTableName,
                 columns: ["fileId"]
+            )
+
+            try db.create(
+                index: "itemMetadata_pendingParents",
+                on: ItemMetadataRecord.databaseTableName,
+                columns: ["ocId"],
+                condition: ItemMetadataRecord.needsParentReconciliation
             )
 
             try db.create(table: ExcludedFromSyncItemRecord.databaseTableName) { table in

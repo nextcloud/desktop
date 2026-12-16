@@ -65,6 +65,10 @@ struct WorkingSetScanState {
     /// Pending edits whose source folders need complete listings.
     var pendingUploads: [SendableItemMetadata] = []
 
+    /// Children whose parent relationship needs a complete listing, even outside visited directories.
+    var deferredChildren: [String: SendableItemMetadata] = [:]
+    var listedDeferredChildren: [SendableItemMetadata] = []
+
     /// Pending edits which vacate a name before another item takes it.
     var predecessors: [String: Set<String>] = [:]
 
@@ -95,6 +99,7 @@ struct WorkingSetScanState {
         subtree.unrevivedCandidates = unrevivedCandidates
         subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
         subtree.pendingUploads = pendingUploads
+        subtree.deferredChildren = deferredChildren
         return subtree
     }
 
@@ -110,6 +115,7 @@ struct WorkingSetScanState {
 
     /// Take over what the subtree below one child accumulated.
     mutating func merge(_ subtree: WorkingSetScanState) {
+        listedDeferredChildren.append(contentsOf: subtree.listedDeferredChildren)
         stoppedAtDeadline = stoppedAtDeadline || subtree.stoppedAtDeadline
         coverage.merge(subtree.coverage) { min($0, $1) }
         tombstoningChains.formUnion(subtree.tombstoningChains)

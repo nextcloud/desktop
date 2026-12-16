@@ -51,8 +51,16 @@ extension ItemMetadataRecord {
     /// The mark of a row the system holds other state of than the database. Below every revision, as revisions start at 1.
     static let otherStateReportedRevision: Int64 = 0
 
-    /// The remote state at which the working-set scan last reconciled a directory's materialized subtree. Not part of the record, see `FilesDatabaseManager.recordScannedRemoteStates(_:forgetting:)`.
+    /// A directory scan result or an item awaiting confirmation from its parent listing.
     static let scannedRemoteStateColumn = Column("scannedRemoteState")
+
+    /// A directory scan result always contains `|` between the etag and permissions.
+    static let awaitingParent = "awaitingParent"
+
+    /// Use SQL `IS` so the negated predicate also matches rows with a `NULL` scan state.
+    static var needsParentReconciliation: SQLExpression {
+        scannedRemoteStateColumn === awaitingParent
+    }
 
     /// Rows whose current state the system has not received yet.
     static var hasUnreportedState: SQLExpression {

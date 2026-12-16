@@ -30,15 +30,9 @@ public final class FilesDatabaseManager: Sendable {
 
     public enum ErrorCode: Int {
         case metadataNotFound = -1000
-        case parentMetadataNotFound = -1001
-    }
-
-    public enum ErrorUserInfoKey: String {
-        case missingParentServerUrlAndFileName = "MissingParentServerUrlAndFileName"
     }
 
     static let errorDomain = "FilesDatabaseManager"
-    static let missingParentChildIdentifierKey = "MissingParentChildIdentifier"
 
     /// Why the database could not be opened. The domain must not be set up until a later attempt succeeds.
     public enum OpenError: Error {
@@ -48,20 +42,6 @@ public final class FilesDatabaseManager: Sendable {
         case importFailed(URL)
         /// The database file could not be opened or migrated.
         case openFailed(URL, underlying: any Error)
-    }
-
-    static func error(code: ErrorCode, userInfo: [String: String]) -> NSError {
-        NSError(domain: errorDomain, code: code.rawValue, userInfo: userInfo)
-    }
-
-    static func parentMetadataNotFoundError(for metadata: SendableItemMetadata) -> NSError {
-        error(
-            code: .parentMetadataNotFound,
-            userInfo: [
-                ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue: metadata.serverUrl,
-                missingParentChildIdentifierKey: metadata.ocId
-            ]
-        )
     }
 
     /// Longest list bound into one `IN (...)` clause, well below SQLite's variable limit.
@@ -112,7 +92,7 @@ public final class FilesDatabaseManager: Sendable {
     /// Downloads of this domain which the system has not yet reported as materialized, kept here because one process can host several domains and each has its own manager.
     let pendingMaterializations = PendingMaterializationRegistry()
 
-    /// Set by a working-set pass which stopped at its budget, consumed when its last batch is acknowledged. Kept here, with the domain, because the framework may deliver that batch through another enumerator.
+    /// A pass that exhausted its budget or left a parent check pending after a failure resumes after its last batch. The framework may deliver that batch through another enumerator.
     let workingSetResumeRequest = ResumeRequest()
 
     /// See ``WorkingSetScanProgress``.

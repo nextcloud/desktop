@@ -32,6 +32,11 @@ extension FilesDatabaseManager {
     ///
     @discardableResult
     public func markReported(_ metadatas: [SendableItemMetadata], unless abandoned: () -> Bool = { false }) -> Bool {
+        markReported(metadatas, listedChildIds: [], unless: abandoned)
+    }
+
+    /// Only children returned by the server can have their parent confirmed by a folder page.
+    func markReported(_ metadatas: [SendableItemMetadata], listedChildIds: Set<String>, unless abandoned: () -> Bool) -> Bool {
         guard !metadatas.isEmpty else {
             return true
         }
@@ -39,6 +44,7 @@ extension FilesDatabaseManager {
         let marked: Void? = write("Could not record the reported item state.", [.name: "\(metadatas.count) item(s)"], durability: .relaxed) { db in
             let now = Date().timeIntervalSinceReferenceDate
             var storedStateMarks: [(revision: Int64, ocId: String)] = []
+            var confirmed: [SendableItemMetadata] = []
 
             for metadata in metadatas {
                 guard let row = try Row.fetchOne(db, sql: Self.storedStateSQL, arguments: [metadata.ocId]),
@@ -49,6 +55,9 @@ extension FilesDatabaseManager {
 
                 if metadata.deliversSameState(as: stored) {
                     storedStateMarks.append((row["revision"], metadata.ocId))
+                    if listedChildIds.contains(metadata.ocId), row["scannedRemoteState"] as String? == ItemMetadataRecord.awaitingParent {
+                        confirmed.append(metadata)
+                    }
                 } else {
                     try db.cachedStatement(sql: Self.markUnreportedSQL).execute(arguments: [ItemMetadataRecord.otherStateReportedRevision, now, metadata.ocId])
                 }
@@ -59,6 +68,7 @@ extension FilesDatabaseManager {
             }
 
             try db.inSavepoint {
+                try clearParentReconciliations(confirmed, in: db)
                 for mark in storedStateMarks {
                     try db.cachedStatement(sql: Self.markReportedSQL).execute(arguments: [mark.revision, mark.ocId])
                 }

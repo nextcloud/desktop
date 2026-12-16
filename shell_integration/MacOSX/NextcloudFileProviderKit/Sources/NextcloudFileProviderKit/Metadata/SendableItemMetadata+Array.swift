@@ -4,15 +4,21 @@
 import Foundation
 
 extension [SendableItemMetadata] {
-    ///
-    /// Concurrently compact chunks of an array of ``SendableItemMetadata`` to an array of ``Item``.
-    ///
-    func toFileProviderItems(account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, log: any FileProviderLogging) async throws -> [Item] {
+    /// Resolve parents locally. A directory at a deferred child's path is insufficient until its listing confirms the child.
+    func toFileProviderItems(
+        account: Account,
+        remoteInterface: RemoteInterface,
+        dbManager: FilesDatabaseManager,
+        listedChildIds: Set<String> = [],
+        log: any FileProviderLogging
+    ) async throws -> (items: [Item], deferred: [String]) {
+        let pending = isEmpty ? [:] : try dbManager.pendingParentReconciliations()
         let logger = FileProviderLogger(category: "toFileProviderItems", log: log)
         let remoteSupportsTrash = await remoteInterface.supportsTrash(account: account)
         let allFilters = await Item.getContextMenuItemTypeFilters(account: account, remoteInterface: remoteInterface)
 
-        return try await concurrentChunkedCompactMap { (itemMetadata: SendableItemMetadata) -> Item? in
+        let candidates = try await indices.concurrentChunkedCompactMap { index -> (index: Int, item: Item?)? in
+            let itemMetadata = self[index]
             guard !itemMetadata.ocId.isEmpty else {
                 logger.error("Skipping metadata with empty ocId in enumeration.", [.name: itemMetadata.fileName, .url: itemMetadata.serverUrl])
                 return nil
@@ -34,9 +40,10 @@ extension [SendableItemMetadata] {
                 return nil
             }
 
-            guard let parentItemIdentifier = dbManager.parentItemIdentifierFromMetadata(itemMetadata) else {
-                logger.error("Could not get valid parentItemIdentifier for item by ocId.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
-                throw FilesDatabaseManager.parentMetadataNotFoundError(for: itemMetadata)
+            let needsListing = pending[itemMetadata.ocId] != nil && !listedChildIds.contains(itemMetadata.ocId)
+            guard !needsListing, let parentItemIdentifier = dbManager.parentItemIdentifierFromMetadata(itemMetadata) else {
+                logger.debug("Deferring an item until its parent has been reconciled.", [.item: itemMetadata.ocId])
+                return (index, nil)
             }
 
             let displayFileActions = Item.typeHasApplicableContextMenuItems(filters: allFilters, candidate: itemMetadata.contentType)
@@ -54,7 +61,21 @@ extension [SendableItemMetadata] {
 
             logger.debug("Will enumerate item.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
 
-            return item
+            return (index, item)
         }
+
+        let missing = candidates.compactMap { $0.item == nil ? self[$0.index] : nil }
+        var items = candidates.compactMap(\.item)
+        guard !missing.isEmpty || !pending.isEmpty else { return (items, []) }
+
+        // A child can resolve its immediate parent even when that folder itself is deferred.
+        let directories = Set((Array(pending.values) + missing).filter(\.directory).map { $0.remotePath() })
+        var deferred = missing.map(\.ocId)
+        items.removeAll { item in
+            guard directories.contains(where: { item.metadata.isDescendant(of: $0) }) else { return false }
+            deferred.append(item.metadata.ocId)
+            return true
+        }
+        return (items, deferred)
     }
 }

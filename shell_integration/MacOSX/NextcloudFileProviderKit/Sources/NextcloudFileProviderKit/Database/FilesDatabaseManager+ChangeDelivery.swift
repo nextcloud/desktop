@@ -28,7 +28,8 @@ extension FilesDatabaseManager {
         updated: [SendableItemMetadata],
         deleted: [SendableItemMetadata],
         incomplete: Bool,
-        hardRemoveDeleted: Bool
+        hardRemoveDeleted: Bool,
+        childrenWithConfirmedParents: [SendableItemMetadata] = []
     ) -> Bool {
         let encoder = JSONEncoder()
         let allChanges: [(metadata: SendableItemMetadata, deleted: Bool)] =
@@ -55,6 +56,9 @@ extension FilesDatabaseManager {
                 incomplete: incomplete,
                 hardRemoveDeleted: hardRemoveDeleted
             ).upsert(db)
+
+            // A failed session write must leave the next scan responsible for these updates.
+            try clearParentReconciliations(childrenWithConfirmedParents, in: db)
 
             for (index, change) in encodedChanges.enumerated() {
                 try ChangeDeliveryItemRecord(

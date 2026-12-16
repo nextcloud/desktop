@@ -49,7 +49,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
+            #expect(digest == "bc8fadda66bb5c32ef8e553350ff90c9c2e26d6281afccb8af6f6188b5ad03f0", "Schema:\n\(schema)")
         }
 
         @Test func databaseVersionsStayInTheTestProcess() async throws {
@@ -361,6 +361,20 @@ extension DatabaseTestSuites {
                 #expect(plan.contains("sqlite_autoindex_itemMetadata_1"), "Plan: \(plan)")
                 #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
             }
+        }
+
+        @Test func pendingParentLookupsUseThePartialIndex() throws {
+            let plan = try manager.writer.read { db in
+                let statement = try ItemMetadataRecord
+                    .filter(ItemMetadataRecord.needsParentReconciliation && ItemMetadataRecord.Columns.deleted == false)
+                    .makePreparedRequest(db).statement
+                return try Row
+                    .fetchAll(db, sql: "EXPLAIN QUERY PLAN " + statement.sql, arguments: statement.arguments)
+                    .map { $0["detail"] as String }
+                    .joined(separator: " | ")
+            }
+
+            #expect(plan.contains("itemMetadata_pendingParents"))
         }
 
         @Test func fileIdLookupsUseTheFileIdIndex() throws {

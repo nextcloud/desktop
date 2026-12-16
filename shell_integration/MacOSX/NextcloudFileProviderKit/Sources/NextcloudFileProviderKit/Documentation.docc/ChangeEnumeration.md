@@ -128,6 +128,31 @@ A write which changes state the framework must learn about through
 enumeration therefore stamps a `syncTime` after the anchor, as the lock state
 does, or is followed by a hand-over which marks the row.
 
+## Missing parents
+
+Enumeration resolves each parent from the local database. A lookup of the
+parent path alone cannot establish that the directory there contains the child.
+A change batch can still deliver unrelated items. An incomplete item page
+fails without marking any rows as reported.
+
+Before acknowledging the batch, the enumerator stores `awaitingParent` in
+each deferred child's `scannedRemoteState` and requests a working-set scan.
+Recording or forgetting a directory scan leaves that state intact. The scan
+lists the branch from the root even if the child is online-only and the
+ancestors have unchanged etags. A listing that returns the child's identifier
+puts it back in the ordered changes, even when its version is unchanged.
+Storing those changes clears the marker in the same transaction. Opening
+the folder in Finder can also confirm the child. The server must list it
+under the expected parent, and the database must record the page as reported.
+Locally retained items alone cannot confirm a parent. A complete listing
+that omits the child follows the usual move and deletion rules.
+
+If a listing fails and children still await confirmation, the last batch
+requests another working-set pass. The delay starts at five seconds by
+default and doubles on consecutive failures up to five minutes. A pass
+that exhausts its listing budget keeps the usual short delay so other
+branches can make progress.
+
 ## Working-set scan
 
 ``Enumerator/scanMaterialisedItemsForRemoteChanges()`` finds the remote
@@ -194,8 +219,8 @@ because the new directory's listing reconciles the children. Every tombstone
 the scan writes is stamped with a fresh `syncTime`, so a deletion lost with
 its batch is derived again from the database.
 
-An idle domain costs one request per pass, and nothing when nothing is
-materialised. A change deep in the tree costs the listings on its path from
+An idle domain costs one request per pass, and none when nothing is
+materialised and no upload or deferred child needs a listing. A change deep in the tree costs the listings on its path from
 the root. Unchanged downloaded files are not re-reported, their rows are not
 rewritten.
 

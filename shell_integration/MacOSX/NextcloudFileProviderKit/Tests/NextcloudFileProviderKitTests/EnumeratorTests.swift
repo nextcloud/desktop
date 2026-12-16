@@ -2219,7 +2219,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let folderPath = remoteFolder.remotePath
         remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
             if path == folderPath {
-                XCTAssertEqual(depth, .target)
+                XCTAssertEqual(depth, .targetAndDirectChildren)
             }
         }
 
@@ -2237,9 +2237,22 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
         )
-        let observer = MockChangeObserver(enumerator: enumerator)
+        let initial = MockChangeObserver(enumerator: enumerator)
+        try await initial.enumerateChanges()
+        XCTAssertTrue(initial.changedItems.isEmpty)
+        XCTAssertTrue(initial.deletedItemIdentifiers.isEmpty)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
+
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: workingSet)
         try await observer.enumerateChanges()
-        XCTAssertEqual(observer.changedItems.count, 2) // Must include the folder that was missing
+        XCTAssertEqual(observer.changedItems.first?.itemIdentifier.rawValue, remoteFolder.identifier)
         XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
 
         let retrievedItemA = try XCTUnwrap(observer.changedItems.first(

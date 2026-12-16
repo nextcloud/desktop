@@ -1480,6 +1480,45 @@ extension WorkingSetScanTests {
         #expect(settled.reported.isEmpty)
     }
 
+    @Test func pendingParentRetriesBackOffAndResetAfterRecovery() {
+        let request = ResumeRequest()
+        let initial = Duration.seconds(100)
+        let maximum = Duration.seconds(300)
+
+        func nextDelay(retry: Bool, stoppedAtDeadline: Bool = false) -> Duration? {
+            request.record(stoppedAtDeadline: stoppedAtDeadline, retryPendingParents: retry, resumeDelay: initial)
+            var delay: Duration?
+            request.consume {
+                delay = $0
+                return nil
+            }
+            return delay
+        }
+
+        #expect(nextDelay(retry: true) == initial)
+        #expect(nextDelay(retry: true) == initial * 2)
+        #expect(nextDelay(retry: true) == maximum)
+        #expect(nextDelay(retry: true) == maximum)
+        #expect(nextDelay(retry: true, stoppedAtDeadline: true) == initial)
+        #expect(nextDelay(retry: false) == nil)
+        #expect(nextDelay(retry: true) == initial)
+    }
+
+    @Test func pendingParentSurvivesOtherDirectoryScans() async throws {
+        let ancestor = makeFolder("ancestor", in: rootItem)
+        let folder = makeFolder("folder", in: ancestor)
+        let row = seed(folder, visited: true)
+        let state = FilesDatabaseManager.scanRemoteState(of: row)
+        try #require(manager.deferParentReconciliation(ocIds: [folder.identifier]) == true)
+        #expect(!manager.recordEnumeratedDirectoryState(state, of: row))
+        manager.recordScannedRemoteStates([folder.identifier: state], forgetting: [])
+        manager.recordScannedRemoteStates([:], forgetting: [folder.identifier])
+
+        let recovered = try await pass()
+        #expect(recovered.reported.contains(folder.identifier))
+        #expect(try manager.pendingParentReconciliations().isEmpty)
+    }
+
     @Test func missingParentCanBeConfirmedAtANewLocation() async throws {
         let folder = makeFolder("folder", in: rootItem)
         let destination = makeFolder("destination", in: rootItem)

@@ -2,12 +2,10 @@
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
 @preconcurrency import FileProvider
-import NextcloudKit
 
 ///
 /// Translating derived metadata into the `NSFileProviderEnumerationObserver` /
-/// `NSFileProviderChangeObserver` callbacks the framework expects, plus the shared recovery used
-/// when an item's parent identifier is not yet known locally.
+/// `NSFileProviderChangeObserver` callbacks the framework expects.
 ///
 extension Enumerator {
     ///
@@ -18,22 +16,20 @@ extension Enumerator {
     /// the framework's per-page limit is the caller's responsibility — see ``effectiveBatchSize(suggested:)``.
     ///
     /// Right before the observer takes the page, every item of it is marked as reported, including the rows
-    /// the conversion leaves out on purpose, which are never handed over at all. A parent recovered for
-    /// the page is not marked: it is not a child of the enumerated container. When the mark cannot be
-    /// written, the page is not handed over and the enumeration finishes with `cannotSynchronize`. A page for
-    /// an invalidated enumerator may never be ingested, so it is handed over without marking the rows it
-    /// delivers in their stored state, also when the invalidation lands while the marks are written. Rows it
-    /// delivers in another state are still repaired, as the system may take the page all the same.
+    /// the conversion leaves out on purpose, which are never handed over at all. An incomplete page is
+    /// never marked or handed over. The system may discard a page from an invalidated enumerator,
+    /// so it is handed over without marking the rows it delivers in their stored state. Rows it delivers
+    /// in another state are still repaired, as the system may take the page all the same.
     ///
     /// - Parameter expectedParentIdentifier: The parent every reported item must have. A missing or different parent expires the page.
+    /// - Parameter listedChildIds: Only a server listing can confirm a deferred child's parent.
     /// - Parameter isCancelled: Returns `true` when a cancelled or superseded request should finish with `.pageExpired`.
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
         nextPage: NSFileProviderPage?,
         itemMetadatas: [SendableItemMetadata],
-        handleInvalidParent: Bool = true,
-        recoveredParentOcId: String? = nil,
         expectedParentIdentifier: NSFileProviderItemIdentifier? = nil,
+        listedChildIds: Set<String> = [],
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
     ) {
         Task {
@@ -48,8 +44,12 @@ extension Enumerator {
                 "count=\(itemMetadatas.count)"
             )
             do {
-                let items = try await itemMetadatas.toFileProviderItems(
-                    account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log
+                let (items, deferred) = try await itemMetadatas.toFileProviderItems(
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    listedChildIds: listedChildIds,
+                    log: logger.log
                 )
                 signposter.endInterval("ToFileProviderItems", toItemsState)
 
@@ -61,8 +61,20 @@ extension Enumerator {
                         observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
                         return
                     }
+                    if !deferred.isEmpty {
+                        guard let signal = dbManager.deferParentReconciliation(ocIds: deferred) else {
+                            observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
+                            return
+                        }
+                        let error = NSFileProviderError(expectedParentIdentifier == nil ? .cannotSynchronize : .pageExpired)
+                        observer.finishEnumeratingWithError(error)
+                        if signal {
+                            changeNotificationInterface?.notifyChange()
+                        }
+                        return
+                    }
                     // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
-                    if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
+                    if !dbManager.markReported(itemMetadatas, listedChildIds: listedChildIds, unless: { invalidation.isSet }) {
                         logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
                         observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
                         return
@@ -77,43 +89,10 @@ extension Enumerator {
                     observer.finishEnumerating(upTo: nextPage)
                     signposter.endInterval("ObserverReport", reportState)
                 }
-            } catch let error as NSError {
+            } catch {
                 signposter.endInterval("ToFileProviderItems", toItemsState)
-                let missingExpectedParent = expectedParentIdentifier != nil
-                    && error.domain == FilesDatabaseManager.errorDomain
-                    && error.code == FilesDatabaseManager.ErrorCode.parentMetadataNotFound.rawValue
-                guard !isCancelled(), !missingExpectedParent else {
-                    observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
-                    return
-                }
-                guard handleInvalidParent else {
-                    logger.info("Not handling invalid parent in enumeration.")
-                    observer.finishEnumeratingWithError(error)
-                    return
-                }
-
-                do {
-                    let metadata = try await attemptInvalidParentRecovery(
-                        error: error,
-                        itemMetadatas: itemMetadatas,
-                        account: account,
-                        remoteInterface: remoteInterface,
-                        dbManager: dbManager,
-                        isCancelled: isCancelled
-                    )
-
-                    completeEnumerationObserver(
-                        observer,
-                        nextPage: nextPage,
-                        itemMetadatas: [metadata] + itemMetadatas,
-                        handleInvalidParent: false,
-                        recoveredParentOcId: metadata.ocId,
-                        expectedParentIdentifier: expectedParentIdentifier,
-                        isCancelled: isCancelled
-                    )
-                } catch {
-                    observer.finishEnumeratingWithError(isCancelled() ? NSFileProviderError(.pageExpired) : error)
-                }
+                logger.error("Could not read pending parent reconciliations for an item page.", [.error: error])
+                observer.finishEnumeratingWithError(NSFileProviderError(isCancelled() ? .pageExpired : .cannotSynchronize))
             }
         }
     }
@@ -169,10 +148,7 @@ extension Enumerator {
             deleted: batch.deleted,
             anchor: reportedAnchor,
             moreComing: batch.moreComing,
-            acknowledgement: batch.acknowledgement,
-            account: account,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager
+            acknowledgement: batch.acknowledgement
         )
     }
 
@@ -186,10 +162,7 @@ extension Enumerator {
         deleted: [SendableItemMetadata],
         anchor: NSFileProviderSyncAnchor,
         moreComing: Bool,
-        acknowledgement: (sessionId: String, endSequence: Int)?,
-        account: Account,
-        remoteInterface: RemoteInterface,
-        dbManager: FilesDatabaseManager
+        acknowledgement: (sessionId: String, endSequence: Int)?
     ) {
         let updated = dbManager.atStoredLocations(updated)
 
@@ -202,45 +175,20 @@ extension Enumerator {
             logger.debug("Reporting deleted item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
         }
 
-        reportBatchUpdates(
-            observer,
-            updated: updated,
-            deleted: deleted,
-            anchor: anchor,
-            moreComing: moreComing,
-            acknowledgement: acknowledgement,
-            account: account,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager
-        )
-    }
-
-    ///
-    /// Convert updated items, report the deletions and the updates, finish the batch, then acknowledge it.
-    /// If an update has a missing parent, recover the parent and retry once.
-    ///
-    /// A buffered snapshot which differs from the stored state of a row the system holds a state of is left
-    /// out, so newer state is not overwritten, and so is a deletion whose row is live again. Batches are not
-    /// marked as reported: the framework may ask again from the anchor this batch started at, and the
-    /// advancing anchor already keeps delivered rows out of the next derivation.
-    ///
-    private func reportBatchUpdates(
-        _ observer: NSFileProviderChangeObserver,
-        updated: [SendableItemMetadata],
-        deleted: [SendableItemMetadata],
-        anchor: NSFileProviderSyncAnchor,
-        moreComing: Bool,
-        acknowledgement: (sessionId: String, endSequence: Int)?,
-        account: Account,
-        remoteInterface: RemoteInterface,
-        dbManager: FilesDatabaseManager,
-        handleInvalidParent: Bool = true
-    ) {
-        Task { [updated, deleted] in
+        Task {
             do {
-                let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
+                let (convertedItems, deferred) = try await updated.toFileProviderItems(
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    log: logger.log
+                )
+                guard let signal = dbManager.deferParentReconciliation(ocIds: deferred) else {
+                    observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
+                    return
+                }
 
-                Task { @MainActor in
+                await MainActor.run {
                     // Checked on the main actor right before the hand-over, so a page marked during the conversion is seen.
                     let updatedItems = dbManager.notYetReported(convertedItems, metadata: \.metadata)
                     if updatedItems.count < convertedItems.count {
@@ -271,100 +219,18 @@ extension Enumerator {
 
                     observer.finishEnumeratingChanges(upTo: anchor, moreComing: moreComing)
                     changeBuffer.acknowledgeBatch(acknowledgement)
+                    if signal {
+                        changeNotificationInterface?.notifyChange()
+                    }
 
-                    // The enumeration is no longer outstanding from here on; a pass which stopped early asks for the next one now.
-                    if !moreComing, enumeratedItemIdentifier == .workingSet, dbManager.workingSetResumeRequest.consume() {
-                        resumeAfterDelay()
+                    if !moreComing, enumeratedItemIdentifier == .workingSet {
+                        dbManager.workingSetResumeRequest.consume(resumeAfterDelay)
                     }
                 }
-            } catch let error as NSError { // This error can only mean a missing parent item identifier
-                guard handleInvalidParent else {
-                    logger.error("Not handling invalid parent in change enumeration!")
-                    observer.finishEnumeratingWithError(error)
-                    return
-                }
-
-                logger.info("Attempting handling invalid parent in change enumeration.")
-
-                do {
-                    let metadata = try await attemptInvalidParentRecovery(
-                        error: error,
-                        itemMetadatas: updated,
-                        account: account,
-                        remoteInterface: remoteInterface,
-                        dbManager: dbManager
-                    )
-
-                    // Prepend the recovered parent so it keeps the parent-before-child ordering within
-                    // this batch, then retry once with recovery disabled.
-                    reportBatchUpdates(
-                        observer,
-                        updated: [metadata] + updated,
-                        deleted: deleted,
-                        anchor: anchor,
-                        moreComing: moreComing,
-                        acknowledgement: acknowledgement,
-                        account: account,
-                        remoteInterface: remoteInterface,
-                        dbManager: dbManager,
-                        handleInvalidParent: false
-                    )
-                } catch {
-                    observer.finishEnumeratingWithError(error)
-                }
+            } catch {
+                logger.error("Could not read pending parent reconciliations for a change batch.", [.error: error])
+                observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
             }
         }
-    }
-
-    /// Read the missing parent of the child named in the database error.
-    ///
-    /// - Parameter isCancelled: Returns `true` when the parent read should stop without updating the database.
-    func attemptInvalidParentRecovery(
-        error: NSError,
-        itemMetadatas: [SendableItemMetadata],
-        account: Account,
-        remoteInterface: RemoteInterface,
-        dbManager: FilesDatabaseManager,
-        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
-    ) async throws -> SendableItemMetadata {
-        logger.info("Attempting recovery from invalid parent identifier.")
-        let parentURLKey = FilesDatabaseManager.ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue
-        guard let urlToEnumerate = error.userInfo[parentURLKey] as? String,
-              let childIdentifier = error.userInfo[FilesDatabaseManager.missingParentChildIdentifierKey] as? String,
-              let child = itemMetadatas.first(where: {
-                  $0.ocId == childIdentifier && $0.serverUrl.utf8.elementsEqual(urlToEnumerate.utf8)
-              })
-        else {
-            logger.error("Could not identify the child whose parent metadata is missing.")
-            throw error
-        }
-
-        logger.info("Recovering from invalid parent identifier at \(urlToEnumerate)")
-
-        let readResult = await Enumerator.readServerUrl(
-            urlToEnumerate,
-            account: account,
-            sourceMetadata: child,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager,
-            depth: .target,
-            isCancelled: isCancelled,
-            log: logger.log
-        )
-        guard readResult.error == nil || readResult.error == .success,
-              let metadata = readResult.metadatas?.first
-        else {
-            logger.error(
-                """
-                Problem retrieving parent for metadata.
-                    Error: \(readResult.error?.errorDescription ?? "NONE")
-                    Metadatas: \(readResult.metadatas?.count ?? -1)
-                """
-            )
-
-            throw readResult.error?.fileProviderError ?? NSFileProviderError(.cannotSynchronize)
-        }
-        // Provide it to the caller method so it can ingest it into the database and fix future errs
-        return metadata
     }
 }

@@ -552,7 +552,8 @@ extension Enumerator {
                 nextPage: nextPage,
                 error: depth1Read.readError,
                 entriesListed: pageSettings == nil ? nil : enumeratedFiles.count,
-                listedRemoteState: listsTarget ? enumeratedFiles.first.map { FilesDatabaseManager.scanRemoteState(of: $0.toItemMetadata()) } : nil
+                listedRemoteState: listsTarget ? enumeratedFiles.first.map { FilesDatabaseManager.scanRemoteState(of: $0.toItemMetadata()) } : nil,
+                listedChildIds: persistDeletions ? [] : Set(files.dropFirst(listsTarget ? 1 : 0).map(\.ocId))
             )
         } else if let pageIndex = pageSettings?.index {
             let (metadatas, error) = handlePagedReadResults(
