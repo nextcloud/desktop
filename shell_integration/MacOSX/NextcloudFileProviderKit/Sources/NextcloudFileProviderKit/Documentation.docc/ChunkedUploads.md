@@ -21,26 +21,14 @@ files with interrupted uploads.
 
 ## Upload identity
 
-A chunked upload identifier is scoped to the item and the version of its
-contents. When a modification date is available, `chunkUploadIdentifier()`
-derives it from:
+`chunkUploadIdentifier()` combines the File Provider item identifier, file
+size and modification date rounded to seconds. The item identifier forms
+a prefix that lets cleanup find earlier attempts for the same item.
 
-- the File Provider item identifier;
-- the local file size; and
-- the modification date, rounded to seconds.
-
-The item identifier forms a prefix shared by all upload attempts for that
-item. Repeating an upload with the same size and modification date produces
-the same identifier and can resume the existing attempt. A changed size or
-modification date produces a different identifier, so chunks from an older
-version are not reused for new contents. The File Provider model is expected
-to provide a changed content modification date when contents change.
-
-For file creation, the destination is also part of the identifier. The server
-remembers the destination when it creates the upload folder, so a retry under
-a different name or parent needs a fresh upload folder. A create also includes
-its content checksum when available so resumed chunks match the checksum sent
-on the final `MOVE`.
+Creates, edits and conflict copies include a hash of the destination and
+whole-file checksum. The server remembers the destination of the upload
+folder. A new destination therefore needs a fresh folder. The checksum
+keeps two equal-size edits made in the same second from sharing chunks.
 
 If no modification date is available, the upload uses a unique identifier.
 That attempt cannot be resumed by deriving the same identifier later, but it

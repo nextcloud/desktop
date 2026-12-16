@@ -111,7 +111,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // See nextcloud/desktop#10065.
         let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
-        if metadata.isPendingConflictCopy {
+        let includesLocation = metadata.isPendingConflictCopy || metadata.awaitsUploadVerification
+        if includesLocation {
             metadataVersionString += "|\(parentItemIdentifier.rawValue)|\(metadata.fileName)"
             metadataVersionString += "|\(requiresExplicitConflictCopyRecovery)"
         }
@@ -140,8 +141,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
 
         let contentVersion = metadata.fileProviderContentVersion ?? metadata.etag
         let attributes = Data(metadataVersionString.utf8)
-        // Hash the conflict copy's location to keep it within File Provider's size limit.
-        let metadataVersion = metadata.isPendingConflictCopy ? Data(SHA256.hash(data: attributes)) : attributes
+        // A fresh base at a rediscovered location can request a new move to the original destination.
+        let metadataVersion = includesLocation ? Data(SHA256.hash(data: attributes)) : attributes
         return NSFileProviderItemVersion(
             contentVersion: Data(contentVersion.utf8),
             metadataVersion: metadataVersion

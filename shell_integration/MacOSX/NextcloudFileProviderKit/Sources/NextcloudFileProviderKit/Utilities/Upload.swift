@@ -69,20 +69,13 @@ func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -
 
 /// Derives the identifier for a chunked upload's server folder and local `RemoteFileChunk` records.
 ///
-/// The item, size and modification date identify the version whose chunks can be resumed.
-/// Creates and conflict copies also bind the identifier to the destination and content checksum.
-/// The encoded item prefix lets cleanup find older uploads for the same item.
-///
-/// When no modification date is available the content can't be bound to an id, so a per-attempt unique
-/// id is used: this forgoes resume for that upload but never risks a bad splice. In the File Provider
-/// model a real content change always bumps `contentModificationDate` (that is how the change was
-/// detected), so equal `(size, modificationDate)` reliably means identical content.
+/// The checksum distinguishes equal-size edits within the same second. The server also remembers
+/// the destination of an upload folder. Without a modification date each attempt gets a fresh ID.
 func chunkUploadIdentifier(
     forItemWithIdentifier itemIdentifier: String,
     fileSize: Int64,
     modificationDate: Date?,
-    createDestination: String? = nil,
-    createChecksum: String? = nil
+    version: (destination: String, checksum: String)? = nil
 ) -> String {
     let prefix = chunkUploadIdentifierPrefix(forItemWithIdentifier: itemIdentifier)
 
@@ -92,17 +85,13 @@ func chunkUploadIdentifier(
 
     let mtimeSeconds = Int64(modificationDate.timeIntervalSince1970.rounded())
     let contentIdentifier = "\(prefix)\(fileSize)_\(mtimeSeconds)"
-    guard let createDestination else { return contentIdentifier }
+    guard let version else { return contentIdentifier }
 
-    var createIdentity = Data(createDestination.utf8)
-    if let createChecksum {
-        createIdentity.append(0)
-        createIdentity.append(contentsOf: createChecksum.utf8)
-    }
-    let createHash = SHA256.hash(data: createIdentity)
+    let identity = Data("\(version.destination)\0\(version.checksum)".utf8)
+    let versionHash = SHA256.hash(data: identity)
         .map { String(format: "%02x", $0) }
         .joined()
-    return "\(contentIdentifier)_\(createHash)"
+    return "\(contentIdentifier)_\(versionHash)"
 }
 
 typealias UploadResult = (
@@ -137,6 +126,7 @@ private enum CreateDestinationCheck {
 ///   - options: Request options, including any DAV lock or create-only condition.
 ///   - creatingNewFile: Whether to use create-attempt tracking to recover an interrupted create.
 ///   - destinationEtag: Strong destination ETag required by a conditional edit, if supplied.
+///   - editChecksum: Whole-file checksum for the edit's direct PUT or final assembly MOVE.
 ///   - log: File Provider log for the transfer.
 ///   - requestHandler: Callback when the transport exposes an upload request.
 ///   - taskHandler: Callback for network tasks exposed by the transport.
@@ -159,6 +149,7 @@ func upload(
     options: NKRequestOptions = .init(queue: .global(qos: .utility)),
     creatingNewFile: Bool = false,
     destinationEtag: String? = nil,
+    editChecksum: String? = nil,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void = { _ in },
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
@@ -182,6 +173,7 @@ func upload(
             options: options,
             creatingNewFile: creatingNewFile,
             destinationEtag: destinationEtag,
+            editChecksum: editChecksum,
             log: log,
             requestHandler: { request in
                 cancellation.register(request: request)
@@ -200,6 +192,7 @@ func upload(
 
 /// - Parameters:
 ///   - destinationEtag: The destination version required for an edit's PUT or final chunk assembly.
+///   - editChecksum: The checksum of the complete edit, never of an individual chunk.
 ///   - destinationWriteStartHandler: A check that can stop the destination write by throwing before it is sent.
 private func performUpload(
     fileLocatedAt localFilePath: String,
@@ -216,6 +209,7 @@ private func performUpload(
     options: NKRequestOptions,
     creatingNewFile: Bool,
     destinationEtag: String?,
+    editChecksum: String?,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void,
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
@@ -275,14 +269,7 @@ private func performUpload(
         let contentsUnchanged = priorAttempt.checksum == createChecksum
         if listed.checksums.isEmpty {
             // Like classic sync, compare size and mtime when the server omits a checksum.
-            guard contentsUnchanged,
-                  listed.size == fileSize,
-                  let modificationDate,
-                  modificationDate.timeIntervalSince1970 > 0,
-                  listed.modificationDate?.timeIntervalSince1970 == modificationDate.timeIntervalSince1970.rounded(.towardZero)
-            else {
-                return nil
-            }
+            guard contentsUnchanged, listed.matchesMetadata(size: fileSize, modifiedAt: modificationDate) else { return nil }
         } else if !listed.checksums.contains(priorAttempt.checksum.lowercased()) {
             return nil
         }
@@ -422,7 +409,7 @@ private func performUpload(
 
     func recordCreateAttempt() throws -> PendingCreateUploadRecord? {
         guard let createChecksum else { return nil }
-        guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
+        guard !cancellation.isCancelled, !Task.isCancelled else { throw NKError.cancelled }
         let attempt = PendingCreateUploadRecord(
             account: account.ncKitAccount,
             itemIdentifier: itemIdentifier,
@@ -445,42 +432,28 @@ private func performUpload(
         }
     }
 
+    let writeETag = creatingNewFile ? replacement?.etag : destinationEtag
     var createAttempt: PendingCreateUploadRecord?
+
+    // Only the direct PUT or final assembly MOVE can change the destination.
+    func startDestinationWrite() throws -> String? {
+        createAttempt = try recordCreateAttempt()
+        guard !cancellation.isCancelled, !Task.isCancelled else { throw NKError.cancelled }
+        try destinationWriteStartHandler()
+        return createChecksum ?? editChecksum
+    }
+
     guard fileSize > chunkSize else {
-        let uploadOptions: NKRequestOptions
-        if creatingNewFile {
-            var headers = options.customHeader ?? [:]
-            if let replacement {
-                headers["If-Match"] = "\"\(replacement.etag)\""
-            } else {
-                headers["If-None-Match"] = "*"
-            }
-            do {
-                createAttempt = try recordCreateAttempt()
-            } catch let error as NKError {
-                return (nil, nil, nil, nil, .other(error), nil)
-            } catch {
-                return (nil, nil, nil, nil, .other(.cancelled), nil)
-            }
-            if let createAttempt {
-                headers["OC-Checksum"] = createAttempt.checksum
-            }
-            uploadOptions = NKRequestOptions(customHeader: headers, queue: options.queue)
-        } else if let destinationEtag {
-            var headers = options.customHeader ?? [:]
-            headers["If-Match"] = "\"\(destinationEtag)\""
-            uploadOptions = options.withUploadHeaders(headers)
-        } else {
-            uploadOptions = options
-        }
-        guard !cancellation.isCancelled, !Task.isCancelled else {
-            if let createAttempt {
-                restorePriorAttempt(replacing: createAttempt)
-            }
-            return (nil, nil, nil, nil, .other(.cancelled), nil)
+        var headers = options.customHeader ?? [:]
+        if let writeETag {
+            headers["If-Match"] = "\"\(writeETag)\""
+        } else if creatingNewFile {
+            headers["If-None-Match"] = "*"
         }
         do {
-            try destinationWriteStartHandler()
+            if let checksum = try startDestinationWrite() {
+                headers["OC-Checksum"] = checksum
+            }
         } catch {
             if let createAttempt {
                 restorePriorAttempt(replacing: createAttempt)
@@ -494,7 +467,7 @@ private func performUpload(
             creationDate: creationDate,
             modificationDate: modificationDate,
             account: account,
-            options: uploadOptions,
+            options: options.withUploadHeaders(headers),
             requestHandler: requestHandler,
             taskHandler: taskHandler,
             progressHandler: progressHandler
@@ -520,12 +493,12 @@ private func performUpload(
         return (nil, nil, nil, nil, .other(.cancelled), nil)
     }
     let requiresEmptyDestination = !creatingNewFile && options.customHeader?["If-None-Match"] == "*"
-    let bindsChunkContent = !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
+    let needsCopyChecksum = !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
     let chunkChecksum: String?
     do {
-        chunkChecksum = bindsChunkContent
+        chunkChecksum = needsCopyChecksum
             ? try CreateUploadChecksum.header(forFileAt: localFilePath, cancellation: cancellation)
-            : createChecksum
+            : createChecksum ?? editChecksum
     } catch where cancellation.isCancelled || Task.isCancelled {
         return (nil, nil, nil, nil, .other(.cancelled), nil)
     } catch {
@@ -535,8 +508,7 @@ private func performUpload(
         forItemWithIdentifier: itemIdentifier,
         fileSize: fileSize,
         modificationDate: modificationDate,
-        createDestination: creatingNewFile || bindsChunkContent ? remotePath : nil,
-        createChecksum: chunkChecksum
+        version: chunkChecksum.map { (remotePath, $0) }
     )
 
     uploadLogger.info(
@@ -562,7 +534,7 @@ private func performUpload(
         }
     }
 
-    // Discard local chunks for older contents or create destinations. The lookup by the current
+    // Discard local chunks for older contents or destinations. The lookup by the current
     // identifier below keeps stale rows out of this upload even if their cleanup fails.
     discardChunkUploads(
         forItemIdentifiers: [itemIdentifier],
@@ -616,7 +588,7 @@ private func performUpload(
         creationDate: creationDate,
         modificationDate: modificationDate,
         overwrite: !requiresEmptyDestination && (!creatingNewFile || replacement != nil),
-        destinationEtag: creatingNewFile ? replacement?.etag : destinationEtag,
+        destinationEtag: writeETag,
         account: account,
         options: chunkOptions,
         currentNumChunksUpdateHandler: { _ in },
@@ -641,13 +613,7 @@ private func performUpload(
         requestHandler: requestHandler,
         taskHandler: taskHandler,
         progressHandler: progressHandler,
-        assemblyChecksum: {
-            try cancellation.checkCancellation()
-            try Task.checkCancellation()
-            createAttempt = try recordCreateAttempt()
-            try destinationWriteStartHandler()
-            return createAttempt?.checksum
-        },
+        assemblyChecksum: startDestinationWrite,
         chunkUploadCompleteHandler: { chunk in
             uploadLogger.info(
                 "\(localFilePath) chunk \(chunk.fileName) done"

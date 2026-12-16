@@ -546,8 +546,17 @@ public final class FilesDatabaseManager: Sendable {
 
     // MARK: - Writing
 
-    enum UploadCompletionError: Error {
-        case metadataNotStored(SendableItemMetadata)
+    /// A delayed result may only change the upload session that issued the request.
+    private func currentUpload(_ attempted: SendableItemMetadata, in db: Database) throws -> ItemMetadataRecord? {
+        guard let session = attempted.session,
+              !session.isEmpty,
+              let current = try itemMetadata(ocId: attempted.ocId, in: db),
+              !current.deleted,
+              current.account == attempted.account,
+              current.session == session,
+              current.isUpload || current.awaitsUploadVerification
+        else { return nil }
+        return current
     }
 
     /// Commit the accepted content version and transfer state for the attempt that sent the edit.
@@ -561,18 +570,12 @@ public final class FilesDatabaseManager: Sendable {
         etag: String,
         modificationDate: Date,
         size: Int64
-    ) throws -> SendableItemMetadata {
-        var preparedLocalVersion: SendableItemMetadata?
-        do {
-            return try write(durability: .full) { db in
-                guard let attemptID = attempted.session,
-                      !attemptID.isEmpty,
-                      var current = try itemMetadata(ocId: attempted.ocId, in: db),
-                      !current.deleted,
-                      current.isUpload || current.awaitsUploadVerification,
-                      current.session == attemptID,
-                      current.account == attempted.account
-                else { throw NSFileProviderError(.cannotSynchronize) }
+    ) -> SendableItemMetadata? {
+        write(
+            "Could not store accepted upload metadata.",
+            [.item: attempted.ocId],
+            { db in
+                guard var current = try currentUpload(attempted, in: db) else { throw NSFileProviderError(.cannotSynchronize) }
                 if current.isPendingConflictCopy {
                     guard let uploadedOcId,
                           !uploadedOcId.isEmpty,
@@ -623,33 +626,10 @@ public final class FilesDatabaseManager: Sendable {
                     try insertItemMetadata(recovered.metadata, in: db)
                     return recovered.metadata
                 }
-                try current.updateChanges(db) {
-                    finishUpload(&$0)
-                    preparedLocalVersion = $0.metadata
-                }
+                try current.updateChanges(db) { finishUpload(&$0) }
                 return current.metadata
             }
-        } catch {
-            guard let preparedLocalVersion else { throw error }
-            logger.error("Could not store accepted upload metadata.", [.item: attempted.ocId, .error: error])
-            write("Could not settle the accepted upload attempt.", [.item: attempted.ocId]) { db in
-                guard var current = try itemMetadata(ocId: attempted.ocId, in: db),
-                      !current.deleted,
-                      current.status == Status.uploading.rawValue,
-                      current.session == attempted.session
-                else { return }
-
-                try current.updateChanges(db) {
-                    $0.status = Status.normal.rawValue
-                    $0.uploaded = true
-                    $0.session = ""
-                    $0.sessionError = ""
-                    $0.sessionTaskIdentifier = 0
-                    $0.syncTime = Date()
-                }
-            }
-            throw UploadCompletionError.metadataNotStored(preparedLocalVersion)
-        }
+        )
     }
 
     /// Persist `metadata`, evicting any other live row at its logical address first.
@@ -782,7 +762,11 @@ public final class FilesDatabaseManager: Sendable {
             relocated.session = recovery.makeSessionIdentifier()
         } else {
             let abandonedUpload = allowsAbandonedUpload && existing.isUpload && !existing.isPendingConflictCopy
-            guard existing.status == Status.uploadError.rawValue || abandonedUpload else { return nil }
+            if existing.uploadRecovery?.editReceipt != nil {
+                guard !hasActiveItemModification(ocId: existing.ocId) else { return nil }
+            } else if existing.status != Status.uploadError.rawValue, !abandonedUpload {
+                return nil
+            }
             relocated.status = Status.uploadError.rawValue
             relocated.uploaded = false
         }
@@ -810,7 +794,7 @@ public final class FilesDatabaseManager: Sendable {
         keepExistingDownloadState: Bool,
         readStartedAt: Date?
     ) -> SendableItemMetadata? {
-        guard existing.status == Status.uploadAwaitingReconciliation.rawValue,
+        guard existing.requiresUploadListing,
               existing.hasPendingUpload,
               let readStartedAt,
               existing.syncTime <= readStartedAt,
@@ -1577,7 +1561,7 @@ public final class FilesDatabaseManager: Sendable {
                   incoming.serverUrl.precomposedStringWithCanonicalMapping == parentPath.precomposedStringWithCanonicalMapping,
                   !received.ocId.isEmpty,
                   !storedAtPath.directory,
-                  !storedAtPath.isUpload,
+                  !storedAtPath.isUpload || storedAtPath.uploadRecovery?.editReceipt != nil,
                   !hasActiveItemModification(ocId: storedAtPath.ocId),
                   !isStaleConflictListing(for: storedAtPath, readStartedAt: readStartedAt),
                   storedAtPath.syncTime <= readStartedAt,
@@ -1769,7 +1753,7 @@ public final class FilesDatabaseManager: Sendable {
                 return nil
             }
             if status == .uploading {
-                if record.awaitsUploadVerification {
+                if record.awaitsUploadVerification, record.status != Status.uploading.rawValue {
                     return record.metadata
                 }
                 record.session = record.uploadRecovery?.makeSessionIdentifier() ?? UUID().uuidString
@@ -1863,20 +1847,34 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Mark the first destination write before allowing the request to leave the client.
-    ///
-    /// - Returns: The new upload session ID to use when recording the result.
-    func markConflictCopyDestinationStarted(ocId: String, stagingSession: String, destinationURL: String) throws -> String {
-        try write(durability: .full) { db in
-            guard var item = try itemMetadata(ocId: ocId, in: db),
-                  !item.deleted,
-                  item.isPendingConflictCopy,
-                  item.session == stagingSession,
-                  item.uploadRecovery?.isConflictCopyStaging == true,
+    /// Save the edit receipt or clear the conflict copy's staging marker before the destination write.
+    /// A newer edit to an existing copy already has a verification session.
+    func markUploadDestinationStarted(
+        _ attempted: SendableItemMetadata,
+        at destinationURL: String,
+        editReceipt: UploadRecovery? = nil
+    ) throws -> String {
+        if attempted.isPendingConflictCopy, attempted.uploadRecovery?.conflictCopyReceipt != nil, let session = attempted.session {
+            return session
+        }
+        return try write(durability: .full) { db in
+            guard var item = try currentUpload(attempted, in: db),
                   matchesUploadPath(destinationURL, item: item)
             else { throw NKError.metadataDatabaseWriteFailed }
-            let session = UUID().uuidString
-            try item.updateChanges(db) { $0.session = session }
+
+            if item.isPendingConflictCopy {
+                guard editReceipt == nil, item.uploadRecovery?.isConflictCopyStaging == true else { throw NKError.metadataDatabaseWriteFailed }
+            } else if editReceipt == nil {
+                throw NKError.metadataDatabaseWriteFailed
+            }
+            let session = editReceipt?.makeSessionIdentifier() ?? UUID().uuidString
+            try item.updateChanges(db) {
+                $0.session = session
+                if editReceipt != nil {
+                    $0.status = Status.uploading.rawValue
+                    $0.syncTime = Date()
+                }
+            }
             return session
         }
     }
@@ -1914,7 +1912,7 @@ public final class FilesDatabaseManager: Sendable {
         baseVersion: Data,
         allowsFirstSyncUpload: Bool
     ) throws {
-        guard matchesUploadPath(destinationURL, item: item), item.status != Status.uploadAwaitingReconciliation.rawValue else {
+        guard matchesUploadPath(destinationURL, item: item), !item.requiresUploadListing else {
             throw UploadReconciliationError.awaitingListing
         }
         let conflictNeedsRefresh = item.uploadRecovery?.conflictNeedsRefresh
@@ -1959,13 +1957,7 @@ public final class FilesDatabaseManager: Sendable {
         recovery: UploadRecovery? = nil
     ) -> SendableItemMetadata? {
         write("Could not record upload failure.", [.item: attempted.ocId]) { db -> SendableItemMetadata? in
-            guard let attemptID = attempted.session,
-                  !attemptID.isEmpty,
-                  var record = try itemMetadata(ocId: attempted.ocId, in: db),
-                  !record.deleted,
-                  record.isUpload || record.awaitsUploadVerification,
-                  record.session == attemptID
-            else { return nil }
+            guard var record = try currentUpload(attempted, in: db) else { return nil }
             if let verifiedRemotePath, !matchesUploadPath(verifiedRemotePath, item: record) {
                 return nil
             }

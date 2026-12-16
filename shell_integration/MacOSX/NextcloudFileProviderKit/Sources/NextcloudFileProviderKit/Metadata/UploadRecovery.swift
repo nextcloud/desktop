@@ -5,6 +5,10 @@ import Foundation
 
 /// Saved in the item's database `session` field so upload retries can resume safely after an error or restart.
 enum UploadRecovery: Sendable {
+    /// An ordinary edit may have reached the server. Its database row identifies the original file.
+    /// While delivery is uncertain, the base ETag identifies the write's original version, including a lock's ETag.
+    case editVerification(digest: String, destination: String, baseETag: String?)
+
     /// A new conflict copy is being prepared. An interrupted upload can start again while this state is saved,
     /// because the client clears it before sending any request that could create the copy at its destination.
     case conflictCopyStaging
@@ -24,6 +28,7 @@ enum UploadRecovery: Sendable {
     /// the refreshed content version as the base for the edit.
     case conflict(needsRefresh: Bool)
 
+    private static let editVerificationPrefix = "verify-edit"
     private static let conflictCopyVerificationPrefix = "verify-conflict-copy"
     private static let conflictCopyStagingPrefix = "stage-conflict-copy"
     private static let conflictPrefix = "guard-upload"
@@ -35,6 +40,17 @@ enum UploadRecovery: Sendable {
         guard let prefix = fields.first else { return nil }
 
         switch String(prefix) {
+            case Self.editVerificationPrefix where fields.count == 4 || fields.count == 5:
+                guard !fields[1].isEmpty,
+                      let payload = Data(base64Encoded: String(fields[2])),
+                      let destination = String(data: payload, encoding: .utf8)
+                else { return nil }
+                let baseETag: String? = if fields.count == 5, let data = Data(base64Encoded: String(fields[3])) {
+                    String(data: data, encoding: .utf8)
+                } else {
+                    nil
+                }
+                self = .editVerification(digest: String(fields[1]), destination: destination, baseETag: baseETag)
             case Self.conflictCopyStagingPrefix where fields.count == 2:
                 self = .conflictCopyStaging
             case Self.conflictCopyVerificationPrefix where fields.count == 4 || fields.count == 5:
@@ -56,6 +72,12 @@ enum UploadRecovery: Sendable {
     /// Encode the recovery state with a fresh identifier to distinguish it from earlier upload attempts.
     func makeSessionIdentifier() -> String {
         let fields: [String] = switch self {
+            case let .editVerification(digest, destination, baseETag):
+                [
+                    Self.editVerificationPrefix,
+                    digest,
+                    Data(destination.utf8).base64EncodedString()
+                ] + (baseETag.map { [Data($0.utf8).base64EncodedString()] } ?? [])
             case .conflictCopyStaging:
                 [Self.conflictCopyStagingPrefix]
             case let .conflictCopyVerification(digest, ocId, attemptedDigest):
@@ -68,6 +90,11 @@ enum UploadRecovery: Sendable {
                 [Self.conflictPrefix, needsRefresh ? "refresh" : "guarded"]
         }
         return (fields + [UUID().uuidString]).joined(separator: ":")
+    }
+
+    var editReceipt: (digest: String, destination: String, baseETag: String?)? {
+        guard case let .editVerification(digest, destination, baseETag) = self else { return nil }
+        return (digest, destination, baseETag)
     }
 
     var isConflictCopyStaging: Bool {
