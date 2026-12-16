@@ -9,24 +9,22 @@
 
 #include "conflictsolver.h"
 
-#include "config.h"
-#include "configfile.h"
-#include "deletejob.h"
-#include "folderman.h"
-#include "folder.h"
-#include "encryptfolderjob.h"
-#include "theme.h"
-#include "common/syncjournalfilerecord.h"
-#include "syncengine.h"
-#include "syncfileitem.h"
-#include "filesystem.h"
-#include "version.h"
-#include "account.h"
-#include "accountstate.h"
 #include "account.h"
 #include "accountmanager.h"
-#include "capabilities.h"
+#include "accountstate.h"
 #include "application.h"
+#include "capabilities.h"
+#include "common/syncjournalfilerecord.h"
+#include "config.h"
+#include "configfile.h"
+#include "encryptfolderjob.h"
+#include "filesystem.h"
+#include "folder.h"
+#include "folderman.h"
+#include "syncengine.h"
+#include "syncfileitem.h"
+#include "theme.h"
+#include "version.h"
 #if defined(Q_OS_MACOS)
 #include "macOS/findersyncxpc.h"
 #endif
@@ -1962,5 +1960,5 @@ void SocketApiJobV2::setWarning(const QString &warning)
 
 } // namespace OCC
 
-#include "socketapi.moc"
 #include "moc_socketapi_p.cpp"
+#include "socketapi.moc"
