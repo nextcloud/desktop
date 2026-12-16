@@ -1395,3 +1395,270 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "b")?.visitedDirectory == false)
     }
 }
+
+extension WorkingSetScanTests {
+    private func enumerateOrphan(_ file: MockRemoteItem, signals: SignalCount) async throws -> MockChangeObserver {
+        var metadata = file.toItemMetadata(account: account)
+        metadata.etag = "old"
+        manager.addItemMetadata(metadata)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(file.identifier),
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            changeNotificationInterface: MockChangeNotificationInterface { signals.increment() },
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges(from: anchor)
+        await MainActor.run {}
+        return observer
+    }
+
+    @Test func missingParentWaitsForListingsBeforeMovingACachedDirectory() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("child", in: folder)
+        let sibling = makeFile("sibling", in: folder)
+        var cachedFolder = folder.toItemMetadata(account: account)
+        cachedFolder.serverUrl += "/elsewhere"
+        manager.addItemMetadata(cachedFolder)
+        var cachedSibling = sibling.toItemMetadata(account: account)
+        cachedSibling.serverUrl = cachedFolder.remotePath()
+        manager.addItemMetadata(cachedSibling)
+        let signals = SignalCount()
+
+        let initial = try await enumerateOrphan(file, signals: signals)
+        #expect(initial.changedItems.isEmpty)
+        #expect(initial.deletedItemIdentifiers.isEmpty)
+        #expect(recorder.paths == [file.remotePath])
+        #expect(signals.value == 1)
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.serverUrl == cachedFolder.serverUrl)
+        #expect(manager.itemMetadata(ocId: sibling.identifier)?.serverUrl == cachedSibling.serverUrl)
+
+        let recovered = try await pass()
+        #expect(recovered.paths == ["", "/folder"])
+        let items = recovered.observer.changedItems
+        #expect(items.first?.itemIdentifier.rawValue == folder.identifier)
+        #expect(items.first { $0.itemIdentifier.rawValue == file.identifier }?.parentItemIdentifier.rawValue == folder.identifier)
+        #expect(manager.itemMetadata(ocId: sibling.identifier)?.serverUrl == folder.remotePath)
+    }
+
+    @Test(arguments: [404, 502])
+    func missingParentRetriesAnUnvisitedBranchAfterAPartialListing(status: Int) async throws {
+        let ancestor = makeFolder("ancestor", in: rootItem)
+        seed(ancestor, visited: true)
+        let warm = try await warmUp()
+        let folder = makeFolder("folder", in: ancestor)
+        let file = makeFile("file", in: folder)
+        let signals = SignalCount()
+        let initial = try await enumerateOrphan(file, signals: signals)
+        #expect(initial.changedItems.isEmpty)
+
+        remoteInterface.enumerateErrorBySuffix = ["/folder": NKError(statusCode: status, fallbackDescription: "Listing failed")]
+        let limits = WorkingSetScanLimits(listingBudget: WorkingSetScanLimits.default.listingBudget, resumeDelay: .zero)
+        let partial = try await pass(from: warm, limits: limits, signalling: signals)
+        #expect(partial.paths == ["", "/ancestor", "/ancestor/folder"])
+        #expect(partial.reported == [folder.identifier])
+        #expect(partial.deleted.isEmpty)
+        try await waitUntil("The failed listing requests another pass without a new server change.") { signals.value == 2 }
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let partialAnchor = try #require(partial.anchor)
+        try manager.setChangeDeliverySessionWriteFailureForTesting(true)
+        await #expect(throws: (any Error).self) {
+            try await pass(from: partialAnchor)
+        }
+        try manager.setChangeDeliverySessionWriteFailureForTesting(false)
+        let recovered = try await pass(from: partialAnchor)
+        #expect(recovered.paths == partial.paths)
+        #expect(recovered.reported == [file.identifier])
+        #expect(recovered.observer.changedItems.first?.parentItemIdentifier.rawValue == folder.identifier)
+
+        let recoveredAnchor = try #require(recovered.anchor)
+        let settled = try await pass(from: recoveredAnchor)
+        #expect(settled.paths == [""])
+        #expect(settled.reported.isEmpty)
+    }
+
+    @Test func missingParentCanBeConfirmedAtANewLocation() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let destination = makeFolder("destination", in: rootItem)
+        seed(destination, visited: true)
+        let file = makeFile("changed", in: folder)
+        let initial = try await enumerateOrphan(file, signals: SignalCount())
+        #expect(initial.changedItems.isEmpty)
+
+        file.move(to: destination, renamingTo: "renamed")
+        let recovered = try await pass()
+        let child = try #require(recovered.observer.changedItems.first { $0.itemIdentifier.rawValue == file.identifier })
+        #expect(child.parentItemIdentifier.rawValue == destination.identifier)
+        #expect(child.filename == "renamed")
+        #expect(!recovered.deleted.contains(file.identifier))
+    }
+
+    @Test(arguments: [false, true])
+    func missingParentCanBeConfirmedByOpeningTheFolder(failWrite: Bool) async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("child", in: folder)
+        _ = try await enumerateOrphan(file, signals: SignalCount())
+        remoteInterface.enumerateErrorBySuffix = ["/folder": NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let partial = try await pass()
+        try #require(partial.reported == [folder.identifier])
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let page = MockEnumerationObserver(enumerator: enumerator)
+        if failWrite {
+            try manager.refuseReportedStateWritesForTesting()
+            await #expect(throws: (any Error).self) { try await page.enumerateItems() }
+            #expect((page.error as? NSFileProviderError)?.code == .cannotSynchronize)
+            #expect(page.items.isEmpty)
+            #expect(manager.scannedRemoteStateForTesting(ocId: file.identifier) != nil)
+        } else {
+            try await page.enumerateItems()
+            #expect(page.items.map(\.itemIdentifier.rawValue) == [file.identifier])
+            #expect(manager.scannedRemoteStateForTesting(ocId: file.identifier) == nil)
+        }
+    }
+
+    @Test func missingParentDoesNotBindAChildToAReplacementAtTheSamePath() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("child", in: folder)
+        let initial = try await enumerateOrphan(file, signals: SignalCount())
+        #expect(initial.changedItems.isEmpty)
+
+        folder.identifier = "replacement"
+        folder.children = []
+        let url = try #require(manager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: url.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(url.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults
+        )
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: reopened,
+            log: FileProviderLogMock()
+        )
+        recorder.reset()
+        let replacement = MockChangeObserver(enumerator: enumerator)
+        try await replacement.enumerateChanges(from: anchor)
+        #expect(recorder.paths == [rootItem.remotePath, folder.remotePath])
+        #expect(replacement.changedItems.map(\.itemIdentifier.rawValue) == [folder.identifier])
+        #expect(replacement.deletedItemIdentifiers.map(\.rawValue) == [file.identifier])
+    }
+
+    @Test func missingParentOnAWorkingSetPageRequestsReconciliation() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("child", in: folder)
+        seed(file, downloaded: true)
+        let signals = SignalCount()
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            changeNotificationInterface: MockChangeNotificationInterface { signals.increment() },
+            log: FileProviderLogMock()
+        )
+        let page = MockEnumerationObserver(enumerator: enumerator)
+        await #expect(throws: (any Error).self) {
+            try await page.enumerateItems()
+        }
+        #expect((page.error as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(page.items.isEmpty)
+        #expect(recorder.paths.isEmpty)
+        #expect(signals.value == 1)
+
+        let recovered = try await pass()
+        #expect(recovered.observer.changedItems.map(\.itemIdentifier.rawValue) == [folder.identifier, file.identifier])
+    }
+
+    @Test func missingParentReplaysTheBatchIfDeferralCannotBeSaved() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("child", in: folder)
+        var metadata = file.toItemMetadata(account: account)
+        metadata.downloaded = true
+        manager.addItemMetadata(metadata)
+        let signals = SignalCount()
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        try manager.setItemMetadataWriteFailureForTesting(true, ocId: file.identifier)
+        await #expect(throws: (any Error).self) {
+            try await pass(signalling: signals)
+        }
+        #expect(signals.value == 0)
+
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let replay = try await pass(signalling: signals)
+        #expect(replay.paths.isEmpty)
+        #expect(replay.reported.isEmpty)
+        #expect(signals.value == 1)
+
+        let recovered = try await pass(from: replay.anchor)
+        #expect(recovered.observer.changedItems.map(\.itemIdentifier.rawValue) == [folder.identifier, file.identifier])
+    }
+
+    @Test func missingParentDefersTheChildrenOfAnUnresolvedFolder() async throws {
+        let ancestor = makeFolder("ancestor", in: rootItem)
+        let folder = makeFolder("folder", in: ancestor)
+        let file = makeFile("child", in: folder)
+        for item in [folder, file] {
+            var metadata = item.toItemMetadata(account: account)
+            metadata.visitedDirectory = item.directory
+            metadata.downloaded = !item.directory
+            manager.addItemMetadata(metadata)
+        }
+        let signals = SignalCount()
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let deferred = try await pass(signalling: signals)
+        #expect(deferred.reported.isEmpty)
+        #expect(deferred.paths == [""])
+        #expect(signals.value == 1)
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let recovered = try await pass(from: deferred.anchor)
+        let identifiers = recovered.observer.changedItems.map(\.itemIdentifier.rawValue)
+        #expect(identifiers == [ancestor.identifier, folder.identifier, file.identifier])
+    }
+
+    @Test func missingParentDoesNotBlockOtherWorkingSetChanges() async throws {
+        let folder = makeFolder("folder", in: rootItem)
+        let file = makeFile("child", in: folder)
+        let other = makeFile("other", in: rootItem)
+        let anchorDate = try #require(Enumerator.parseSyncAnchor(anchor)).date
+        for item in [file, other] {
+            var metadata = item.toItemMetadata(account: account)
+            metadata.syncTime = anchorDate.addingTimeInterval(1)
+            metadata.downloaded = true
+            manager.addItemMetadata(metadata)
+        }
+        let signals = SignalCount()
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let partial = try await pass(signalling: signals)
+        #expect(partial.paths == [""])
+        #expect(partial.reported == [other.identifier])
+        #expect(partial.deleted.isEmpty)
+        #expect(signals.value == 1)
+
+        remoteInterface.enumerateErrorBySuffix = ["/folder": NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let partialAnchor = try #require(partial.anchor)
+        let failedAgain = try await pass(from: partialAnchor, signalling: signals)
+        #expect(failedAgain.reported == [folder.identifier])
+        #expect(signals.value == 1)
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let failedAgainAnchor = try #require(failedAgain.anchor)
+        let recovered = try await pass(from: failedAgainAnchor)
+        #expect(recovered.reported == [file.identifier])
+    }
+}
