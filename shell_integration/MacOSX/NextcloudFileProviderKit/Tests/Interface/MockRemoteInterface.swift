@@ -1596,10 +1596,19 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 } else {
                     "<d:getlastmodified>\(Self.davDateFormatter.string(from: item.modificationDate))</d:getlastmodified>"
                 }
+                let lockProperty = if let token = item.lockToken,
+                                      let requestBody,
+                                      String(decoding: requestBody, as: UTF8.self).contains("nc:lock-token")
+                {
+                    "<nc:lock-token>\(token)</nc:lock-token>"
+                } else {
+                    ""
+                }
                 let body = Data("""
-                <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+                <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
                     <d:response><d:propstat><d:prop>
                         <oc:id>\(item.identifier)</oc:id>
+                        \(lockProperty)
                         <d:resourcetype>\(item.directory ? "<d:collection/>" : "")</d:resourcetype>
                         <oc:checksums>\(checksum)</oc:checksums>
                         <d:getcontentlength>\(item.size)</d:getcontentlength>
@@ -1673,7 +1682,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
 
         item.locked = shouldLock
-        if shouldLock, let etag = lockUnlockResult?.etag {
+        let lock = shouldLock ? lockUnlockResult : nil
+        item.lockOwner = lock?.owner ?? ""
+        item.lockOwnerType = lock?.ownerType.rawValue
+        item.lockToken = lock?.token
+        if let etag = lock?.etag {
             item.versionIdentifier = etag
         }
 

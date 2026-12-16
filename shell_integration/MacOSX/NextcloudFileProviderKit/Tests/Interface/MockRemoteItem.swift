@@ -23,6 +23,8 @@ public class MockRemoteItem: Equatable {
     public var data: Data?
     public var locked: Bool
     public var lockOwner: String
+    public var lockOwnerType: Int?
+    public var lockToken: String?
     public var lockTimeOut: Date?
     /// The permissions the item's own listing reports.
     public var permissions = "RGDNVW"
@@ -57,6 +59,8 @@ public class MockRemoteItem: Equatable {
             lhs.directory == rhs.directory &&
             lhs.locked == rhs.locked &&
             lhs.lockOwner == rhs.lockOwner &&
+            lhs.lockOwnerType == rhs.lockOwnerType &&
+            lhs.lockToken == rhs.lockToken &&
             lhs.lockTimeOut == rhs.lockTimeOut &&
             lhs.data == rhs.data &&
             lhs.size == rhs.size &&
@@ -210,6 +214,9 @@ public class MockRemoteItem: Equatable {
         file.urlBase = serverUrl
         file.lock = locked
         file.lockOwner = lockOwner
+        if let lockOwnerType {
+            file.lockOwnerType = lockOwnerType
+        }
         file.lockTimeOut = lockTimeOut
         file.trashbinFileName = name
         file.trashbinOriginalLocation = trashbinOriginalLocation ?? ""

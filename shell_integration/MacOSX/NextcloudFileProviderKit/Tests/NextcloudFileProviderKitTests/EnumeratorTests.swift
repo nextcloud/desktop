@@ -374,6 +374,148 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    private func lockReplacement(using remote: MockRemoteInterface, status: Status = .normal) async throws -> Error? {
+        remote.lockUnlockResult = NKLock(
+            owner: Self.account.id,
+            ownerEditor: "",
+            ownerType: .token,
+            ownerDisplayName: Self.account.username,
+            time: nil,
+            timeOut: nil,
+            token: "files_lock/new-token",
+            etag: "after-lock"
+        )
+        let folder = remoteFolder.toNKFile().toItemMetadata()
+        try Self.dbManager.insertForTesting(folder)
+        var old = remoteItemA.toNKFile().toItemMetadata()
+        old.ocId = "old-id"
+        old.fileId = old.ocId
+        old.keepDownloaded = true
+        old.downloaded = true
+        old.status = status.rawValue
+        try Self.dbManager.insertForTesting(old)
+
+        let template = Item(
+            metadata: SendableItemMetadata(ocId: "lock", fileName: ".~lock.\(old.fileName)#", account: Self.account),
+            parentItemIdentifier: NSFileProviderItemIdentifier(folder.ocId),
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager
+        )
+        let (_, error) = await Item.create(
+            basedOn: template,
+            contents: nil,
+            account: Self.account,
+            remoteInterface: remote,
+            progress: Progress(),
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        XCTAssertTrue(remoteItemA.locked)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: old.ocId)?.lockToken)
+        return error
+    }
+
+    func testPagedReadAfterLockingAReplacementBeforeItsFirstListing() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let target = try XCTUnwrap(remoteItemA)
+        remote.enumerateCallHandler = { path, depth, _, _, body, _, options, _ in
+            XCTAssertTrue(target.locked)
+            XCTAssertEqual(path, target.remotePath)
+            XCTAssertEqual(depth, .target)
+            XCTAssertEqual(options.customHeader?["Cache-Control"], "no-cache")
+            XCTAssertTrue(String(decoding: body ?? Data(), as: UTF8.self).contains("nc:lock-token"))
+        }
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNil(error)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier)?.lockToken, "files_lock/new-token")
+
+        let page = Enumerator.handlePagedReadResults(
+            files: [remoteFolder.toNKFile(), remoteItemA.toNKFile()],
+            pageIndex: 0,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        XCTAssertNil(page.error)
+        let replacement = try XCTUnwrap(page.metadatas?.first)
+        let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+        for metadata in [replacement, stored] {
+            XCTAssertEqual(metadata.ocId, remoteItemA.identifier)
+            XCTAssertEqual(metadata.lockToken, "files_lock/new-token")
+            XCTAssertTrue(metadata.keepDownloaded)
+            XCTAssertFalse(metadata.downloaded)
+            XCTAssertNil(metadata.fileProviderContentVersion)
+        }
+        let item = Item(
+            metadata: replacement,
+            parentItemIdentifier: NSFileProviderItemIdentifier(remoteFolder.identifier),
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager
+        )
+        XCTAssertTrue(item.capabilities.contains(.allowsWriting))
+    }
+
+    func testLockVerificationRejectsMissingOrDifferentToken() async throws {
+        for token in [nil, "files_lock/other-client"] {
+            try Self.dbManager.removeAllRowsForTesting()
+            let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+            let target = try XCTUnwrap(remoteItemA)
+            remote.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+                target.lockToken = token
+            }
+            let error = try await lockReplacement(using: remote)
+            XCTAssertNotNil(error)
+            XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier)?.lockToken)
+        }
+    }
+
+    func testLockVerificationRejectsChangedContents() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let target = try XCTUnwrap(remoteItemA)
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+            target.versionIdentifier = "new-content"
+        }
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNotNil(error)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: target.identifier))
+    }
+
+    func testLockVerificationReadFailureDoesNotAssignTokenByPath() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.enumerateErrorBySuffix[remoteItemA.remotePath] = .urlError
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNotNil(error)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+    }
+
+    func testLockVerificationDoesNotOverwriteANewerListing() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let target = try XCTUnwrap(remoteItemA)
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+            var newer = target.toNKFile().toItemMetadata()
+            newer.ocId = "newer-id"
+            newer.fileId = newer.ocId
+            Self.dbManager.addItemMetadata(newer)
+        }
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNotNil(error)
+        let newer = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "newer-id"))
+        XCTAssertFalse(newer.deleted)
+        XCTAssertNil(newer.lockToken)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+    }
+
+    func testLockVerificationDoesNotDisplaceAnUpload() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let error = try await lockReplacement(using: remote, status: .uploading)
+        XCTAssertNotNil(error)
+        let pending = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "old-id"))
+        XCTAssertFalse(pending.deleted)
+        XCTAssertEqual(pending.status, Status.uploading.rawValue)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+    }
+
     func testPagedReadPreservesTheLocalLockTokenOnlyForTheSameItem() throws {
         let remote = MockRemoteInterface(account: Self.account)
 
