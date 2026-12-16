@@ -44,28 +44,22 @@ extension RandomAccessCollection {
         }
     }
 
-    /// Performs an asynchronous `compactMap` operation on the collection in concurrent chunks.
+    /// Applies the transform concurrently in chunks and keeps the original order of the surviving elements.
     func concurrentChunkedCompactMap<T: Sendable>(into size: Int = defaultChunkSize, transform: @escaping @Sendable (Element) throws -> T?) async throws -> [T] where Element: Sendable {
-        try await withThrowingTaskGroup(of: [T].self) { group in
-            var results = [T]()
-            // Reserving capacity is still a good optimization, though we can't know the exact final count.
-            results.reserveCapacity(Int(self.count))
-
-            for chunk in chunked(into: size) {
-                let chunkArray = Array(chunk) // Convert to Array to ensure Sendable
-
-                group.addTask(operation: { @Sendable in
-                    try chunkArray.compactMap {
-                        try transform($0)
-                    }
-                })
+        let chunks = chunked(into: size)
+        return try await withThrowingTaskGroup(of: (Int, [T]).self) { group in
+            for (index, chunk) in chunks.enumerated() {
+                let elements = Array(chunk)
+                group.addTask {
+                    try (index, elements.compactMap(transform))
+                }
             }
 
-            for try await chunkResult in group {
-                results += chunkResult
+            var results = Array(repeating: [T](), count: chunks.count)
+            for try await (index, values) in group {
+                results[index] = values
             }
-
-            return results
+            return results.flatMap(\.self)
         }
     }
 }
