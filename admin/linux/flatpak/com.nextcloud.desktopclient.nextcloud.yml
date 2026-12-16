@@ -153,6 +153,8 @@ modules:
       - -DPLUGIN_INSTALL_DIR=/app/lib/plugins
       - -DPLUGINDIR=/app/lib/plugins
       - -DQT_MAJOR_VERSION=6
+      - -DBUILD_TESTING=OFF
+      - -DCMAKE_UNITY_BUILD=ON
     cleanup:
       - /include
     post-install:
