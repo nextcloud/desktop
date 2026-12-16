@@ -136,7 +136,7 @@ private Q_SLOTS:
         QFile::setPermissions(folderPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 
         QVERIFY(fakeFolder.currentRemoteState().find("A/a1"));
-        QCOMPARE(completeSpy.findItem("A/a1")->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QCOMPARE(completeSpy.findItem("A/a1" DVSUFFIX)->_instruction, CSYNC_INSTRUCTION_IGNORE);
     }
 #endif
 
