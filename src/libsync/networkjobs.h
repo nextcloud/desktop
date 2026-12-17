@@ -141,10 +141,22 @@ public:
     };
     Q_ENUM(FolderType)
 
+    /// Number of entries requested per page of a paginated listing
+    static constexpr qint64 paginationPageSize = 1000;
+
     explicit LsColJob(AccountPtr account, const QString &path);
     explicit LsColJob(AccountPtr account, const QUrl &url);
     void start() override;
     QHash<QString, ExtraFolderInfo> _folderInfos;
+
+    /**
+     * Requests the listing in pages of paginationPageSize entries if the server supports it.
+     *
+     * The pages are requested one after the other and their entries are reported through
+     * directoryListingIterated() in listing order; the other signals are emitted once, as for
+     * a listing without pages. A receiver must also handle listingRestarted().
+     */
+    void setPaginationEnabled(bool enabled);
 
     /**
      * Used to specify which properties shall be retrieved.
@@ -166,12 +178,34 @@ Q_SIGNALS:
     void finishedWithError(QNetworkReply *reply);
     void finishedWithoutError();
 
+    /**
+     * The entries reported so far must be discarded.
+     *
+     * Emitted when a paginated listing cannot be continued and the complete listing is used
+     * instead. directoryListingIterated() then reports the listing again from its first entry,
+     * the directory itself.
+     */
+    void listingRestarted();
+
 private Q_SLOTS:
     bool finished() override;
 
 private:
+    void sendListingRequest(QNetworkRequest request);
+    bool processPage(qint64 *pageEntryCount);
+    void restartListing();
+    void finishWithError();
+
     QList<QByteArray> _properties;
     QUrl _url; // Used instead of path() if the url is specified in the constructor
+
+    bool _paginationEnabled = false;
+    // Identifies the paginated listing on the server, empty when the listing is not paginated
+    QByteArray _paginationToken;
+    qint64 _paginationTotal = 0;
+    qint64 _paginationReceived = 0;
+    QStringList _subfolders;
+    QByteArray _listingTimestamp;
 };
 
 /**
