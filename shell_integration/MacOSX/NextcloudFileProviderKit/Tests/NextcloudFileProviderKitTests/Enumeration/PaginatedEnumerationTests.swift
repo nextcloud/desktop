@@ -178,19 +178,29 @@ struct PaginatedEnumerationTests {
         #expect(child.parentItemIdentifier.rawValue == rows.goneDirectory.ocId)
     }
 
-    @Test func anAcknowledgedFolderDeletionKeepsAnUploadBelowIt() async throws {
-        _ = seedStaleChildren()
-        var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
-        uploading.status = Status.uploading.rawValue
-        seed(uploading)
+    @Test func aMissingFolderIsRemovedOnceItsUploadFinishes() async throws {
+        let rows = seedStaleChildren()
+        let file = DatabaseTestSuites.makeFile(
+            ocId: "uploading",
+            fileName: "uploading.txt",
+            serverUrl: rows.goneDirectory.remotePath(),
+            account: account
+        )
+        seed(file)
+        let upload = try #require(manager.setStatusForItemMetadata(file, status: .uploading))
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: rows.goneDirectory.ocId)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: upload.ocId)?.hasPendingUpload == true)
+
+        _ = try #require(manager.setStatusForItemMetadata(upload, status: .normal))
         try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
         let pending = try #require(manager.pendingWorkingSetChanges(since: old))
-
         let endSequence = try reportDeletions(pending.deleted)
         #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
 
-        #expect(manager.itemMetadata(ocId: "deep") == nil)
-        #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "An upload in transit outlives the folder, as the recursive tombstone keeps it.")
+        #expect(manager.itemMetadata(ocId: rows.goneDirectory.ocId) == nil)
+        #expect(manager.itemMetadata(ocId: rows.deep.ocId) == nil)
+        #expect(manager.itemMetadata(ocId: upload.ocId) == nil)
     }
 
     @Test func aFolderListedAgainBeforeTheAcknowledgementKeepsItsContents() async throws {
