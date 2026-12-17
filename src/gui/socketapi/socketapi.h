@@ -67,6 +67,7 @@ public:
     ~SocketApi() override;
 
     [[nodiscard]] QString socketPath() const;
+    [[nodiscard]] static QString runtimeSocketPath();
 
 public Q_SLOTS:
     void slotUpdateFolderView(OCC::Folder *f);

@@ -1,20 +1,33 @@
-/*
- * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
- * SPDX-License-Identifier: GPL-2.0-or-later
- */
+// SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
 
 #include <KDSingleApplication>
-#include <memory>
+#include <QLocalServer>
 
-namespace OCC::Utility
+#include <optional>
+
+namespace OCC
 {
 
-/** Creates an application guard shared by the user's login sessions. */
-[[nodiscard]] inline std::unique_ptr<KDSingleApplication> makeLinuxSingleApplication(const QString &name)
+// The per-user socket spans login sessions. Older clients only know the session guard.
+class LinuxSingleApplication final : public QObject
 {
-    return std::make_unique<KDSingleApplication>(name, KDSingleApplication::Option::IncludeUsernameInSocketName);
-}
+    Q_OBJECT
 
+public:
+    LinuxSingleApplication(const QString &name, const QString &legacyName, const QString &socketApiPath);
+
+    [[nodiscard]] bool isPrimaryInstance() const;
+    bool sendMessage(const QByteArray &message);
+
+Q_SIGNALS:
+    void messageReceived(const QByteArray &message);
+
+private:
+    QLocalServer _instanceGuard;
+    KDSingleApplication _commands;
+    std::optional<KDSingleApplication> _legacy;
+};
 }

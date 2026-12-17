@@ -14,6 +14,8 @@
 
 #ifdef Q_OS_MACOS
 #include "macOS/singleinstancemanager_mac.h"
+#elif defined(Q_OS_LINUX) && !KF6DBusAddons_FOUND
+#include "linuxsingleapplication.h"
 #else
 #include <KDSingleApplication>
 #endif
@@ -170,6 +172,8 @@ private:
     using SingleInstanceService = OCC::SingleInstanceManager;
 #elif defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     using SingleInstanceService = KDBusService;
+#elif defined(Q_OS_LINUX)
+    using SingleInstanceService = LinuxSingleApplication;
 #else
     using SingleInstanceService = KDSingleApplication;
 #endif

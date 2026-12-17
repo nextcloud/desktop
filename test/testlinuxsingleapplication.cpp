@@ -4,6 +4,7 @@
  */
 
 #include <QDeadlineTimer>
+#include <QFile>
 #include <QLocalServer>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -14,11 +15,15 @@
 
 #include <cstdio>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "gui/linuxsingleapplication.h"
+#include <kdsingleapplication_version.h>
 
 using namespace Qt::StringLiterals;
+
+static constexpr auto forwardingFailed = 2;
 
 class TestLinuxSingleApplication : public QObject
 {
@@ -27,12 +32,12 @@ class TestLinuxSingleApplication : public QObject
     static constexpr auto processTimeoutMs = 5000;
 
     std::unique_ptr<QTemporaryDir> _directory;
+    QProcessEnvironment _environment;
     std::vector<std::unique_ptr<QProcess>> _processes;
 
     QProcess *startChild(const QString &name, const QString &session, const QString &message = {}, bool legacy = false)
     {
-        auto environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(u"TMPDIR"_s, _directory->path());
+        auto environment = _environment;
         if (session.isNull()) {
             environment.remove(u"XDG_SESSION_ID"_s);
         } else {
@@ -70,6 +75,10 @@ private Q_SLOTS:
     {
         _directory = std::make_unique<QTemporaryDir>(QDir::tempPath() + u"/nc-si-XXXXXX"_s);
         QVERIFY(_directory->isValid());
+        _environment = QProcessEnvironment::systemEnvironment();
+        _environment.insert(u"TMPDIR"_s, _directory->path());
+        _environment.insert(u"XDG_STATE_HOME"_s, _directory->path());
+        _environment.insert(u"XDG_RUNTIME_DIR"_s, _directory->path());
     }
 
     void cleanup()
@@ -91,27 +100,77 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("firstSession");
         QTest::addColumn<QString>("secondSession");
-        QTest::newRow("unset-to-set") << QString() << u"session-1"_s;
-        QTest::newRow("set-to-unset") << u"session-1"_s << QString();
-        QTest::newRow("different-sessions") << u"session-1"_s << u"session-2"_s;
-        QTest::newRow("same-session") << u"session-1"_s << u"session-1"_s;
+        QTest::addColumn<QStringList>("changedDirectories");
+        const auto runtime = u"XDG_RUNTIME_DIR"_s;
+        const auto state = u"XDG_STATE_HOME"_s;
+        QTest::newRow("unset-to-set") << QString() << u"session-1"_s << QStringList{};
+        QTest::newRow("set-to-unset") << u"session-1"_s << QString() << QStringList{};
+        QTest::newRow("different-sessions") << u"session-1"_s << u"session-2"_s << QStringList{};
+        QTest::newRow("same-session") << u"session-1"_s << u"session-1"_s << QStringList{};
+        QTest::newRow("different-runtime-and-session") << u"session-1"_s << u"session-2"_s << QStringList{runtime};
+        QTest::newRow("different-runtime-same-session") << u"session-1"_s << u"session-1"_s << QStringList{runtime};
+        QTest::newRow("different-state-and-session") << u"session-1"_s << u"session-2"_s << QStringList{state};
+        QTest::newRow("different-state-same-session") << u"session-1"_s << u"session-1"_s << QStringList{state};
+        QTest::newRow("different-runtime-state-and-session") << u"session-1"_s << u"session-2"_s << QStringList{runtime, state};
     }
 
     void sharedAcrossSessions()
     {
         QFETCH(QString, firstSession);
         QFETCH(QString, secondSession);
+        QFETCH(QStringList, changedDirectories);
         const auto identity = u"nextcloud-session-test"_s;
         auto primary = startChild(identity, firstSession);
         QCOMPARE(readLine(primary), QByteArray("PRIMARY"));
+        for (const auto &variable : std::as_const(changedDirectories)) {
+            const auto directory = _directory->filePath(variable);
+            QVERIFY(QDir().mkdir(directory));
+            _environment.insert(variable, directory);
+        }
         const auto message = u"forwarded action"_s;
         auto secondary = startChild(identity, secondSession, message);
         QCOMPARE(readLine(secondary), QByteArray("SECONDARY"));
         QVERIFY(secondary->state() == QProcess::NotRunning || secondary->waitForFinished(processTimeoutMs));
         QCOMPARE(secondary->exitStatus(), QProcess::NormalExit);
-        QCOMPARE(secondary->exitCode(), 0);
-        QCOMPARE(readLine(primary), QByteArray("MESSAGE ") + message.toUtf8().toHex());
+        constexpr auto supportsCrossSessionForwarding = KDSINGLEAPPLICATION_VERSION >= QT_VERSION_CHECK(1, 1, 0);
+        if (firstSession == secondSession || supportsCrossSessionForwarding) {
+            QCOMPARE(secondary->exitCode(), 0);
+            QCOMPARE(readLine(primary), QByteArray("MESSAGE ") + message.toUtf8().toHex());
+        } else {
+            QCOMPARE(secondary->exitCode(), forwardingFailed);
+            const auto localMessage = u"local action"_s;
+            auto local = startChild(identity, firstSession, localMessage);
+            QCOMPARE(readLine(local), QByteArray("SECONDARY"));
+            QCOMPARE(readLine(primary), QByteArray("MESSAGE ") + localMessage.toUtf8().toHex());
+        }
         QCOMPARE(primary->state(), QProcess::Running);
+    }
+
+    void temporaryFileCleanupAcrossSessions()
+    {
+        const auto identity = QDir(_directory->path()).dirName();
+        auto primary = startChild(identity, u"session-1"_s);
+        QCOMPARE(readLine(primary), QByteArray("PRIMARY"));
+
+        QVERIFY(_directory->remove());
+        const auto other = QTemporaryDir(QDir::tempPath() + u"/nc-si-XXXXXX"_s);
+        QVERIFY(other.isValid());
+        for (const auto &variable : {u"HOME"_s, u"TMPDIR"_s, u"XDG_RUNTIME_DIR"_s, u"XDG_STATE_HOME"_s}) {
+            _environment.insert(variable, other.path());
+        }
+        auto secondary = startChild(identity, u"session-2"_s);
+        QCOMPARE(readLine(secondary), QByteArray("SECONDARY"));
+        QVERIFY(secondary->state() == QProcess::NotRunning || secondary->waitForFinished(processTimeoutMs));
+        QCOMPARE(secondary->exitCode(), 0);
+        QCOMPARE(primary->state(), QProcess::Running);
+
+        primary->kill();
+        QVERIFY(primary->waitForFinished(processTimeoutMs));
+        auto replacement = startChild(identity, u"session-2"_s);
+        auto contender = startChild(identity, u"session-3"_s);
+        const auto roles = QList{readLine(replacement), readLine(contender)};
+        QCOMPARE(roles.count("PRIMARY"), 1);
+        QCOMPARE(roles.count("SECONDARY"), 1);
     }
 
     void upgrade_data()
@@ -170,41 +229,51 @@ private Q_SLOTS:
     }
 };
 
+template<typename Guard>
+static int runChild(QCoreApplication &application, Guard &guard, const QString &message)
+{
+    constexpr auto childLifetimeMs = 15000;
+    auto output = QTextStream(stdout);
+    if (!guard.isPrimaryInstance()) {
+        output << u"SECONDARY\n"_s << Qt::flush;
+        if (!message.isEmpty() && !guard.sendMessage(message.toUtf8())) {
+            return forwardingFailed;
+        }
+        return 0;
+    }
+    QObject::connect(&guard, &Guard::messageReceived, &application, [&](const auto &message) {
+        output << u"MESSAGE "_s << QString::fromLatin1(message.toHex()) << Qt::endl;
+    });
+    auto input = QFile();
+    if (!input.open(stdin, QIODevice::ReadOnly)) {
+        return 2;
+    }
+    auto notifier = QSocketNotifier(fileno(stdin), QSocketNotifier::Read);
+    QObject::connect(&notifier, &QSocketNotifier::activated, &application, [&] {
+        if (input.readLine().trimmed() == "quit") {
+            application.quit();
+        }
+    });
+    QTimer::singleShot(childLifetimeMs, &application, [&] {
+        application.exit(3);
+    });
+    output << u"PRIMARY\n"_s << Qt::flush;
+    return application.exec();
+}
+
 int main(int argc, char **argv)
 {
     auto application = QCoreApplication(argc, argv);
     const auto arguments = application.arguments();
     if (arguments.size() == 4 && (arguments.at(1) == u"--child" || arguments.at(1) == u"--legacy")) {
-        constexpr auto messageTimeoutMs = 1000;
-        constexpr auto childLifetimeMs = 15000;
-        auto guard =
-            arguments.at(1) == u"--legacy" ? std::make_unique<KDSingleApplication>(arguments.at(2)) : OCC::Utility::makeLinuxSingleApplication(arguments.at(2));
-        auto output = QTextStream(stdout);
-        if (!guard->isPrimaryInstance()) {
-            if (!arguments.at(3).isEmpty() && !guard->sendMessageWithTimeout(arguments.at(3).toUtf8(), messageTimeoutMs)) {
-                return 2;
-            }
-            output << u"SECONDARY\n"_s << Qt::flush;
-            return 0;
+        const auto &name = arguments.at(2);
+        if (arguments.at(1) == u"--legacy") {
+            auto guard = KDSingleApplication(name);
+            return runChild(application, guard, arguments.at(3));
         }
-        QObject::connect(guard.get(), &KDSingleApplication::messageReceived, &application, [&](const auto &message) {
-            output << u"MESSAGE "_s << QString::fromLatin1(message.toHex()) << Qt::endl;
-        });
-        auto input = QFile();
-        if (!input.open(stdin, QIODevice::ReadOnly)) {
-            return 2;
-        }
-        auto notifier = QSocketNotifier(fileno(stdin), QSocketNotifier::Read);
-        QObject::connect(&notifier, &QSocketNotifier::activated, &application, [&] {
-            if (input.readLine().trimmed() == "quit") {
-                application.quit();
-            }
-        });
-        QTimer::singleShot(childLifetimeMs, &application, [&] {
-            application.exit(3);
-        });
-        output << u"PRIMARY\n"_s << Qt::flush;
-        return application.exec();
+        const auto runtime = QDir(qEnvironmentVariable("XDG_RUNTIME_DIR"));
+        auto guard = OCC::LinuxSingleApplication(name, name, runtime.filePath(u"socket"_s));
+        return runChild(application, guard, arguments.at(3));
     }
 
     auto test = TestLinuxSingleApplication();

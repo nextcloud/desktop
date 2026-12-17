@@ -25,6 +25,7 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
         const auto temporaryDir = QTemporaryDir(QDir::temp().filePath(u"nc-opt-XXXXXX"_s));
         QVERIFY(temporaryDir.isValid());
+        qputenv("HOME", QFile::encodeName(temporaryDir.path()));
         qputenv("TMPDIR", QFile::encodeName(temporaryDir.path()));
         qputenv("XDG_RUNTIME_DIR", QFile::encodeName(temporaryDir.path()));
 
@@ -65,6 +66,7 @@ private Q_SLOTS:
         // A secondary with an explicit profile must exit without creating it or forwarding --quit.
         const auto rejectedDirectory = root.filePath(u"rejected"_s);
         auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(u"XDG_STATE_HOME"_s, root.filePath(u"child-state"_s));
         environment.insert(u"XDG_CONFIG_HOME"_s, root.filePath(u"child-config"_s));
         environment.insert(u"XDG_DATA_HOME"_s, root.filePath(u"child-data"_s));
         auto secondary = QProcess();

@@ -66,7 +66,7 @@ nextcloud_add_test(ExcludedFiles)
 nextcloud_add_test(Utility)
 
 if(LINUX)
-    add_executable(LinuxSingleApplicationTest testlinuxsingleapplication.cpp)
+    add_executable(LinuxSingleApplicationTest testlinuxsingleapplication.cpp ${CMAKE_SOURCE_DIR}/src/gui/linuxsingleapplication.cpp)
     target_include_directories(LinuxSingleApplicationTest PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(LinuxSingleApplicationTest PRIVATE Qt::Core Qt::Network Qt::Test KDAB::kdsingleapplication)
     target_compile_definitions(LinuxSingleApplicationTest PRIVATE QT_NO_KEYWORDS)
