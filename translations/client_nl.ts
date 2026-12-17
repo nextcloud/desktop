@@ -57,7 +57,7 @@
         <translation>Later instellen</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Geavanceerd</translation>
     </message>
@@ -1859,7 +1859,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="391"/>
         <source>Show sync folders in &amp;Explorer&apos;s navigation pane</source>
-        <translation>Synchronisatiemappen tonen in het navigatievenster van &amp;Verkenner</translation>
+        <translation>Synchronisatiemappen weergeven in het navigatievenster van &amp;Verkenner</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="430"/>
@@ -3664,7 +3664,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.ui" line="259"/>
         <source>Show Call Notifications</source>
-        <translation>Oproepmeldingen tonen</translation>
+        <translation>Oproepmeldingen weergeven</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="110"/>
@@ -3674,12 +3674,12 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.ui" line="225"/>
         <source>Show Chat Notifications</source>
-        <translation>Chatmeldingen tonen</translation>
+        <translation>Chatmeldingen weergeven</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="191"/>
         <source>Show Server &amp;Notifications</source>
-        <translation>Server&amp;meldingen tonen</translation>
+        <translation>Server&amp;meldingen weergeven</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="46"/>
@@ -3704,7 +3704,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.ui" line="293"/>
         <source>Show &amp;Quota Warning Notifications</source>
-        <translation>&amp;Quotumwaarschuwingen tonen</translation>
+        <translation>&amp;Quotumwaarschuwingen weergeven</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="42"/>
@@ -3714,17 +3714,17 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="46"/>
         <source>Show chat notification dialogs.</source>
-        <translation>Chatmeldingsvensters tonen.</translation>
+        <translation>Chatmeldingsvensters weergeven.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="50"/>
         <source>Show call notification dialogs.</source>
-        <translation>Oproepmeldingsvensters tonen.</translation>
+        <translation>Oproepmeldingsvensters weergeven.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="53"/>
         <source>Show notification when quota usage exceeds 80%.</source>
-        <translation>Melding tonen wanneer het quotumgebruik 80% overschrijdt.</translation>
+        <translation>Melding weergeven wanneer het quotumgebruik 80% overschrijdt.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="58"/>
@@ -3734,12 +3734,12 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Je systeem kan %1 nog steeds automatisch starten, bijvoorbeeld via D-Bus-activering of een systemd-gebruikersservice.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Meer informatie</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
@@ -3795,7 +3795,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="295"/>
         <source>Items that were not uploaded yet will be preserved and shown to you. Classic sync folders are not set up again automatically — you can add folder sync connections afterwards in each account&apos;s settings.</source>
-        <translation>Items die nog niet zijn geüpload, blijven behouden en worden aan je getoond. Klassieke synchronisatiemappen worden niet automatisch opnieuw ingesteld, maar je kunt daarna mapsynchronisatieverbindingen toevoegen in de instellingen van elk account.</translation>
+        <translation>Items die nog niet zijn geüpload, blijven behouden en worden aan je weergegeven. Klassieke synchronisatiemappen worden niet automatisch opnieuw ingesteld, maar je kunt daarna mapsynchronisatieverbindingen toevoegen in de instellingen van elk account.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="298"/>
@@ -7284,7 +7284,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="523"/>
         <source>You made too many requests. Please wait and try again. If you keep seeing this, your server administrator can help.</source>
-        <translation>Je hebt te veel verzoeken gedaan. Wacht even en probeer het opnieuw. Als je dit blijft zien, kan je serverbeheerder je helpen.</translation>
+        <translation>Je deed te veel verzoeken. Wacht even en probeer het opnieuw. Als je dit blijft zien, kan je serverbeheerder je helpen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="526"/>

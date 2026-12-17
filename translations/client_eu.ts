@@ -57,7 +57,7 @@
         <translation>Konfiguratu geroago</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Aurreratua</translation>
     </message>
@@ -2883,7 +2883,7 @@ Baliteke OpenSSL liburutegiekin arazoa egotea.</translation>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Hasi %1ren saioa kontu hau berriro konektatzeko.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3734,12 +3734,12 @@ Erabiltzaile aurreratuentzat: baliteke arazo hau karpeta batean aurkitutako sink
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Baliteke zure sistema %1 automatikoki hastea, adibidez, D-Bus aktibazioa edo systemd erabiltzaile-zerbitzu baten bidez.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Ikasi gehiago</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
