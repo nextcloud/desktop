@@ -708,6 +708,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// The body of a successful reply to a search by file ID, which then has no entries, as NextcloudKit reads a body it cannot parse or turn into a file. Without it, a multistatus reply lists the item with the file ID, if any, in the form the server writes.
     public var fileIdSearchResponseBody: Data?
 
+    /// Override a search result to simulate a stale or inconsistent server index.
+    public var fileIdSearchHandler: (@Sendable (String) -> NKFile?)?
+
     /// The file ID of the most recent search by file ID.
     public private(set) var lastSearchedFileId: String?
 
@@ -1676,6 +1679,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             serializationDuration: 0,
             result: .success(body)
         )
+        if let fileIdSearchHandler, let fileId {
+            return (account, fileIdSearchHandler(fileId), response, .success)
+        }
         return (account, found?.toNKFile(), response, .success)
     }
 

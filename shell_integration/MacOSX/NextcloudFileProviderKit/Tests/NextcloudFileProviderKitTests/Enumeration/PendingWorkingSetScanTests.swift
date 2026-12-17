@@ -393,6 +393,211 @@ struct PendingWorkingSetScanTests {
         #expect(collisionIDs.first == pending.ocId)
     }
 
+    enum MissingPendingFolder: CaseIterable {
+        case removed
+        case replacedByDirectory
+        case replacedByFile
+    }
+
+    @Test(arguments: MissingPendingFolder.allCases, [false, true])
+    func missingPendingUploadFolderDoesNotBlockVerifiedDeletions(state: MissingPendingFolder, nested: Bool) async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let missing = add("missing", id: "missing", to: root, directory: true)
+        let source = nested ? add("source", id: "source", to: missing, directory: true) : missing
+        let file = add("pending.txt", id: "42", to: source)
+        let tracked = add("tracked", id: "tracked", to: root, directory: true)
+        let removed = add("removed.txt", id: "removed", to: tracked)
+        for directory in [root, missing, source, tracked] {
+            recordVisit(directory, in: manager)
+        }
+        manager.addItemMetadata(removed.toItemMetadata(account: account))
+        let pending = rejectedUpload(file, in: manager)
+        var copy = add("copy.txt", id: "43", to: source).toItemMetadata(account: account)
+        copy.uploaded = false
+        copy.status = Status.uploadConflictCopy.rawValue
+        copy.session = UploadRecovery.conflictCopyVerification(digest: "edit-digest", ocId: "accepted-copy").makeSessionIdentifier()
+        manager.addItemMetadata(copy)
+        root.removeChild(missing)
+        tracked.removeChild(removed)
+        if state != .removed {
+            _ = add(missing.name, id: "replacement", to: root, directory: state == .replacedByDirectory)
+        }
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let lookups = EnumeratePathRecorder()
+        remote.fileIdSearchHandler = { fileId in
+            lookups.add(fileId)
+            return nil
+        }
+
+        let observer = try changeObserver(manager: manager, remote: remote)
+        try await observer.enumerateChanges()
+
+        #expect(lookups.paths == [pending.fileId])
+        #expect(observer.deletedItemIdentifiers == [.init(removed.identifier)])
+        #expect(manager.itemMetadata(ocId: missing.identifier)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: "replacement") == nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(manager.itemMetadata(ocId: copy.ocId)?.session == copy.session)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == copy)
+    }
+
+    @Test(arguments: [false, true])
+    func searchFindsPendingEditMovedOutOfAMissingFolder(nested: Bool) async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let source = add("source", id: "source", to: root, directory: true)
+        let file = add("pending.txt", id: "42", to: source)
+        let unopened = add("unvisited", id: "unvisited", to: root, directory: true)
+        let destination = nested ? add("inside", id: "inside", to: unopened, directory: true) : unopened
+        let unrelated = add("unrelated", id: "unrelated", to: root, directory: true)
+        recordVisit(root, in: manager)
+        recordVisit(source, in: manager)
+        let pending = rejectedUpload(file, in: manager)
+        file.move(to: destination, renamingTo: "moved.txt")
+        root.removeChild(source)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let reads = EnumeratePathRecorder()
+        reads.record(on: remote)
+        let observer = try changeObserver(manager: manager, remote: remote)
+        observer.suggestedBatchSize = 1
+        let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
+        try await observer.enumerateChanges(from: anchor)
+
+        let stored = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(stored.remotePath() == file.remotePath)
+        #expect(stored.status == Status.uploadError.rawValue)
+        #expect(stored.downloaded && !stored.uploaded)
+        #expect(stored.etag == pending.etag)
+        #expect(!observer.deletedItemIdentifiers.contains(.init(source.identifier)))
+        let reported = observer.changedItems.first { $0.itemIdentifier == .init(pending.ocId) }
+        #expect(reported?.parentItemIdentifier == .init(destination.identifier))
+        #expect(reported?.filename == file.name)
+        #expect(reads.paths.contains(destination.remotePath))
+        #expect(!reads.paths.contains(unrelated.remotePath))
+
+        let next = try changeObserver(manager: manager, remote: remote)
+        try await next.enumerateChanges(from: observer.finishes.last?.anchor)
+        #expect(next.deletedItemIdentifiers.contains(.init(source.identifier)))
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.remotePath() == file.remotePath)
+    }
+
+    enum LookupFailure: CaseIterable {
+        case unavailable
+        case unexpectedStatus
+        case wrongAccount
+        case differentIdentity
+        case differentType
+        case differentPath
+        case differentParent
+        case wrongFileId
+        case wrongOcId
+        case outsideFilesRoot
+        case invalidated
+    }
+
+    @Test(arguments: LookupFailure.allCases)
+    func unverifiedMovePreservesPendingEdit(failure: LookupFailure) async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let source = add("source", id: "source", to: root, directory: true)
+        let file = add("pending.txt", id: "42", to: source)
+        let destination = add("unvisited", id: "unvisited", to: root, directory: true)
+        recordVisit(root, in: manager)
+        recordVisit(source, in: manager)
+        let pending = rejectedUpload(file, in: manager)
+        file.move(to: destination)
+        root.removeChild(source)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        var candidate = file.toNKFile()
+        switch failure {
+            case .unexpectedStatus:
+                remote.fileIdSearchStatusCode = 200
+            case .wrongAccount:
+                candidate.account = "other"
+            case .differentIdentity:
+                file.identifier = "other"
+            case .differentType:
+                destination.removeChild(file)
+                _ = add(file.name, id: file.identifier, to: destination, directory: true)
+            case .differentPath:
+                candidate.fileName = "stale.txt"
+            case .differentParent:
+                candidate.serverUrl += "/deeper"
+            case .wrongFileId:
+                candidate.fileId = "99"
+            case .wrongOcId:
+                candidate.ocId = "other"
+            case .outsideFilesRoot:
+                candidate.serverUrl = account.trashUrl
+            case .unavailable:
+                remote.fileIdSearchStatusCode = 503
+            case .invalidated:
+                break
+        }
+        remote.fileIdSearchHandler = { [weak enumerator, candidate] _ in
+            if failure == .invalidated {
+                enumerator?.invalidate()
+            }
+            return candidate
+        }
+
+        _ = await enumerator.scanMaterialisedItemsForRemoteChanges()
+
+        #expect(remote.lastSearchedFileId == pending.fileId)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(manager.itemMetadata(ocId: source.identifier)?.deleted == false)
+    }
+
+    @Test func missingFolderLookupsRotateAcrossPasses() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let source = add("source", id: "source", to: root, directory: true)
+        recordVisit(root, in: manager)
+        recordVisit(source, in: manager)
+        let identifiers = ["41", "42"]
+        for id in identifiers {
+            _ = rejectedUpload(add(id, id: id, to: source), in: manager)
+        }
+        root.removeChild(source)
+        let remote = MockRemoteInterface(account: account, rootItem: root)
+        let lookups = EnumeratePathRecorder()
+        remote.fileIdSearchHandler = { fileId in
+            lookups.add(fileId)
+            return nil
+        }
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            scanLimits: WorkingSetScanLimits(listingBudget: .seconds(10), resumeDelay: .zero, concurrentListings: 1),
+            log: FileProviderLogMock()
+        )
+
+        for count in 1 ... identifiers.count {
+            _ = await enumerator.scanMaterialisedItemsForRemoteChanges()
+            #expect(lookups.count == count)
+        }
+        #expect(Set(lookups.paths) == Set(identifiers))
+    }
+
+    private func rejectedUpload(_ file: MockRemoteItem, in manager: FilesDatabaseManager) -> SendableItemMetadata {
+        var pending = file.toItemMetadata(account: account)
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        manager.addItemMetadata(pending)
+        return pending
+    }
+
     private func changeObserver(manager: FilesDatabaseManager, remote: MockRemoteInterface) throws -> MockChangeObserver {
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
