@@ -950,6 +950,11 @@ struct EnumeratorPersistenceTests {
                 switch http.request.httpMethod {
                     case "LOCK": http.respond(status: 200, body: Data(lock.utf8))
                     case "PROPFIND": http.respond(status: 207, body: listing)
+                    case "UNLOCK":
+                        #expect(http.request.value(forHTTPHeaderField: "Lock-Token") == "<opaquelocktoken:files_lock/new-token>")
+                        #expect(http.request.value(forHTTPHeaderField: "X-User-Lock") == nil)
+                        #expect(http.request.value(forHTTPHeaderField: "X-User-Lock-Type") == nil)
+                        http.respond(status: 204)
                     default: http.respond(status: 405)
                 }
             },
@@ -958,7 +963,7 @@ struct EnumeratorPersistenceTests {
         defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
 
         let error = await fixture.createLockFile(in: fixture.manager, using: Self.makeParsingRemote(for: account))
-        #expect(methods.withLock { $0 } == ["LOCK", "PROPFIND"])
+        #expect(methods.withLock { $0 } == (duplicate ? ["LOCK", "PROPFIND", "UNLOCK"] : ["LOCK", "PROPFIND"]))
         let stored = fixture.manager.itemMetadata(ocId: "replacement")
         #expect((error != nil) == duplicate)
         #expect((stored == nil) == duplicate)

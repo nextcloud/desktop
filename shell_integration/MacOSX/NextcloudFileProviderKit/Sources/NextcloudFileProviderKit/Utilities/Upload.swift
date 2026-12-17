@@ -41,15 +41,9 @@ func contentUploadOptions(
     fallbackVersion: String
 ) -> NKRequestOptions? {
     let headers: [String: String]
-    if let token = lockToken,
-       !token.isEmpty,
-       !token.contains(where: { "<>()".contains($0) }),
-       token.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.whitespacesAndNewlines)) == nil,
-       let destination = remotePath.urlEncoded
-    {
+    if let token = NKLock.davTokenHeaderValue(lockToken), let destination = remotePath.urlEncoded {
         // Acquiring a lock can change the ETag of the version being edited.
-        let lockToken = token.hasPrefix("opaquelocktoken:") ? token : "opaquelocktoken:\(token)"
-        headers = ["If": "<\(destination)> (<\(lockToken)>)"]
+        headers = ["If": "<\(destination)> (\(token))"]
     } else {
         let version = baseVersion.isEmpty ? fallbackVersion : String(data: baseVersion, encoding: .utf8)
         guard let etag = etagForConditionalWrite(version) else { return nil }

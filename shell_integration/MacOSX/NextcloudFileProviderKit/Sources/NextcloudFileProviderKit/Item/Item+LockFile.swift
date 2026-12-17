@@ -30,13 +30,13 @@ extension Item {
         return true
     }
 
-    private func requestLock(at path: String, acquire: Bool, domain: NSFileProviderDomain?) async throws -> NKLock? {
+    private func requestLock(at path: String, acquire: Bool, domain: NSFileProviderDomain?, options: NKRequestOptions = .init()) async throws -> NKLock? {
         try await remoteInterface.lockUnlockFile(
             serverUrlFileName: path,
             type: .token,
             shouldLock: acquire,
             account: account,
-            options: .init(),
+            options: options,
             taskHandler: registerTask(in: domain)
         )
     }
@@ -154,9 +154,33 @@ extension Item {
             return
         }
         // Servers without typed locks can grant a user lock without a token.
-        let tokenLock = lock.ownerType == .token && lock.token?.isEmpty == false
-        guard lock.owner == account.id, tokenLock || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
+        let token = lock.ownerType == .token ? NKLock.davTokenHeaderValue(lock.token) : nil
+        guard lock.owner == account.id, token != nil || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
 
+        do {
+            try await verifyLock(lock, progress: progress, domain: domain)
+        } catch {
+            if let token {
+                await rollbackLock(token: token, domain: domain)
+            }
+            throw error
+        }
+    }
+
+    private func rollbackLock(token: String, domain: NSFileProviderDomain?) async {
+        // A later deletion of this failed marker must not unlock the path again.
+        dbManager.deleteItemMetadata(ocId: metadata.ocId)
+        guard !hasAutoCADSibling(in: dbManager) else { return }
+
+        let options = NKRequestOptions(customHeader: ["Lock-Token": token])
+        do {
+            _ = try await requestLock(at: metadata.path, acquire: false, domain: domain, options: options)
+        } catch {
+            logger.error("Failed to release an unverified lock.", [.name: filename, .error: error])
+        }
+    }
+
+    private func verifyLock(_ lock: NKLock, progress: Progress, domain: NSFileProviderDomain?) async throws {
         let taskHandler = registerTask(in: domain)
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
@@ -183,7 +207,7 @@ extension Item {
                   etag.utf8.elementsEqual(expected.utf8)
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
-        if tokenLock {
+        if lock.ownerType == .token {
             guard file.explicitLockProperties.contains(.lockToken),
                   let expected = lock.token,
                   file.lockToken?.utf8.elementsEqual(expected.utf8) == true
@@ -254,6 +278,12 @@ extension Item {
         return (modifiedItem, nil)
     }
 
+    /// AutoCAD creates .dwl and .dwl2 as a pair. Only unlock when both are gone.
+    private func hasAutoCADSibling(in dbManager: FilesDatabaseManager) -> Bool {
+        isAutoCADLockFileName(metadata.fileName)
+            && autoCADSiblingLockFileExists(lockFilename: metadata.fileName, parentServerUrl: metadata.serverUrl, dbManager: dbManager)
+    }
+
     func deleteLockFile(domain: NSFileProviderDomain? = nil, dbManager: FilesDatabaseManager) async -> Error? {
         // Always drop the local lock metadata first so it is never orphaned, even when the
         // server lacks the locking capability or the guarded document cannot be determined.
@@ -269,10 +299,7 @@ extension Item {
             return nil
         }
 
-        // (Newer versions of) AutoCAD creates .dwl and .dwl2 as a pair. Only unlock when both are gone.
-        if isAutoCADLockFileName(metadata.fileName),
-           autoCADSiblingLockFileExists(lockFilename: metadata.fileName, parentServerUrl: metadata.serverUrl, dbManager: dbManager)
-        {
+        if hasAutoCADSibling(in: dbManager) {
             logger.info("AutoCAD sibling lock file still present; keeping document locked.", [.name: originalFileName])
             return nil
         }
