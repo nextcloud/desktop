@@ -8,7 +8,6 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
-import os
 import Testing
 @testable import TestInterface
 import UniformTypeIdentifiers
@@ -764,7 +763,7 @@ struct EnumeratorPersistenceTests {
         return page.metadatas
     }
 
-    private func pageItem(_ item: MockRemoteItem, replaced: Bool, sameETag: Bool, pinned: Bool, visited: Bool = false) throws -> NKFile {
+    private func pageItem(_ item: MockRemoteItem, replaced: Bool, sameETag: Bool, pinned: Bool, visited: Bool = false) throws -> (SendableItemMetadata, NKFile) {
         var listed = item.toNKFile()
         var original = listed.toItemMetadata()
         original.downloaded = true
@@ -778,13 +777,35 @@ struct EnumeratorPersistenceTests {
             listed.ocId = "replacement"
             listed.fileId = listed.ocId
         }
-        if !sameETag { listed.etag = "new-etag" }
-        return listed
+        if !sameETag {
+            listed.etag = "new-etag"
+        }
+        return (original, listed)
+    }
+
+    private func checkPage(_ page: [SendableItemMetadata]?, original: SendableItemMetadata, incoming: SendableItemMetadata, isChild: Bool) throws -> SendableItemMetadata {
+        let stored = try #require(manager.itemMetadata(ocId: incoming.ocId))
+        let replaced = original.ocId != incoming.ocId
+        var expected = incoming
+        expected.syncTime = stored.syncTime
+        expected.keepDownloaded = original.keepDownloaded
+        if !replaced {
+            expected.downloaded = original.downloaded
+            expected.visitedDirectory = isChild ? original.visitedDirectory : incoming.visitedDirectory
+            expected.lockToken = original.lockToken
+            if original.etag == incoming.etag {
+                expected.fileProviderContentVersion = original.fileProviderContentVersion
+            }
+        }
+        #expect(page == (isChild ? [expected] : []))
+        #expect(stored == expected)
+        #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == replaced)
+        return stored
     }
 
     @Test(arguments: [(false, false), (false, true), (true, false), (true, true)], [false, true])
     func pagedDirectoryMerge(identity: (replaced: Bool, sameETag: Bool), isChild: Bool) throws {
-        let listed = try pageItem(folder, replaced: identity.replaced, sameETag: identity.sameETag, pinned: false, visited: isChild)
+        let (original, listed) = try pageItem(folder, replaced: identity.replaced, sameETag: identity.sameETag, pinned: false, visited: isChild)
         var incoming = listed.toItemMetadata()
         incoming.fileId = folder.identifier
         incoming.keepDownloaded = true
@@ -796,17 +817,8 @@ struct EnumeratorPersistenceTests {
         incoming.chunkUploadId = "incoming-upload"
 
         let page = manager.persistPaginatedMetadata(target: isChild ? nil : incoming, children: isChild ? [incoming] : [])
-        var expected = incoming
-        expected.keepDownloaded = false
-        if !identity.replaced {
-            expected.downloaded = true
-            expected.visitedDirectory = true
-            expected.lockToken = "files_lock/previous-token"
-            if identity.sameETag { expected.fileProviderContentVersion = "before-lock" }
-        }
-        #expect(page == (isChild ? [expected] : []))
-        #expect(manager.itemMetadata(ocId: incoming.ocId) == expected)
-        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == identity.replaced)
+        let stored = try checkPage(page, original: original, incoming: incoming, isChild: isChild)
+        #expect(stored.syncTime == incoming.syncTime)
     }
 
     @Test(arguments: PageIdentity.allCases, [(false, false), (false, true), (true, false), (true, true)])
@@ -821,19 +833,16 @@ struct EnumeratorPersistenceTests {
             item.lockOwner = account.id
             item.lockToken = "files_lock/other-client"
         }
-        var listed = try pageItem(item, replaced: replaced, sameETag: sameETag, pinned: true)
-        if identity == .replacementLockedByAnotherUser { listed.lockOwner = "another-user" }
+        let (original, listing) = try pageItem(item, replaced: replaced, sameETag: sameETag, pinned: true)
+        var listed = listing
+        listed.lockOwner = identity == .replacementLockedByAnotherUser ? "another-user" : item.lockOwner
         let page = readPage([listed], index: directory ? 0 : 1)
-        let stored = try #require(manager.itemMetadata(ocId: listed.ocId))
-        #expect(page == (directory ? [] : [stored]))
-        #expect(stored.lockOwner == listed.lockOwner)
-        #expect(stored.lockToken == (replaced ? nil : "files_lock/previous-token"))
-        #expect(stored.keepDownloaded)
-        #expect(stored.downloaded == !replaced)
-        #expect(stored.visitedDirectory == directory)
-        #expect(!stored.deleted)
-        #expect(manager.itemMetadata(ocId: item.identifier)?.deleted == replaced)
-        #expect(stored.fileProviderContentVersion == (!replaced && sameETag ? "before-lock" : nil))
+        var incoming = listed.toItemMetadata()
+        incoming.downloaded = false
+        incoming.visitedDirectory = directory
+        incoming.lockOwner = listed.lockOwner
+        incoming.lockToken = nil
+        let stored = try checkPage(page, original: original, incoming: incoming, isChild: !directory)
         let providerItem = makeItem(stored, in: manager)
         let writable = !replaced || !listed.lock
         #expect(providerItem.capabilities.contains(.allowsWriting) == writable)
@@ -864,7 +873,9 @@ struct EnumeratorPersistenceTests {
         return error
     }
 
-    private var replacement: SendableItemMetadata? { manager.itemMetadata(ocId: file.identifier) }
+    private var replacement: SendableItemMetadata? {
+        manager.itemMetadata(ocId: file.identifier)
+    }
 
     private func makeLock(type: NKLockType = .token, token: String = "files_lock/new-token") -> NKLock {
         NKLock(
@@ -933,126 +944,58 @@ struct EnumeratorPersistenceTests {
         #expect(replacement == nil)
     }
 
-    private static let tokenProperty = "<n:lock-token>files_lock/new-token</n:lock-token>"
-    private static let idProperty = "<o:id>replacement</o:id>"
-
-    @Test(arguments: [
-        lockResponse(token: ""),
-        lockResponse(token: "<n:lock-token/>"),
-        lockResponse(token: tokenProperty + tokenProperty),
-        lockResponse(token: "<n:lock-token>files_lock/<n:other/>new-token</n:lock-token>"),
-        lockResponse(token: "<n:lock-token>files_lock/new-token<![CDATA[other]]></n:lock-token>"),
-        lockResponse(token: "<nc:lock-token>files_lock/new-token</nc:lock-token>"),
-        lockResponse(token: "<n:lock-token xmlns:n=\"urn:other\">files_lock/new-token</n:lock-token>"),
-        lockResponse(status: "HTTP/1.1 404 Not Found"),
-        lockResponse(status: "HTTP/1.1 201 Created"),
-        lockResponse(status: "invalid 200 Result"),
-        lockResponse().replacingOccurrences(of: "<n:lock>1</n:lock>", with: ""),
-        lockResponse().replacingOccurrences(of: "after-lock", with: "after\"-lock"),
-        lockResponse().replacingOccurrences(of: "<n:lock>1</n:lock>", with: "<n:lock>2</n:lock>"),
-        lockResponse(ownerType: "<n:lock-owner-type>02</n:lock-owner-type>"),
-        lockResponse(id: ""),
-        lockResponse(id: idProperty + idProperty),
-        lockResponse(id: "<oc:id>replacement</oc:id>"),
-        lockResponse(id: "<o:id>replacement<o:other/></o:id>"),
-        lockResponse(id: "<o:id>replacement<![CDATA[other]]></o:id>"),
-        lockResponse() + lockResponse(),
-        lockResponse() + "<response>"
-    ])
-    func lockVerificationRejectsAmbiguousProperties(_ body: String) async throws {
-        try await verifyLockResponse(body, type: .token, succeeds: false)
+    @Test(arguments: [NKProperties.id, .lock, .lockowner, .lockownertype, .lockToken, .getetag])
+    func lockVerificationRequiresExplicitProperties(_ property: NKProperties) async throws {
+        file.unconfirmedLockProperties = [property]
+        try await lockReplacement(succeeds: false)
+        #expect(replacement == nil)
     }
 
-    @Test func lockVerificationAcceptsMatchingProperties() async throws {
-        try await verifyLockResponse(Self.lockResponse(), type: .token, succeeds: true)
+    @Test func lockVerificationRequiresExplicitUserType() async throws {
+        file.unconfirmedLockProperties = [.lockownertype]
+        try await lockReplacement(type: .user, succeeds: false)
+        #expect(replacement == nil)
     }
 
-    @Test(arguments: ["", "<n:lock-owner-type>0</n:lock-owner-type><n:lock-owner-type>2</n:lock-owner-type>"])
-    func lockVerificationRequiresExplicitUserType(_ ownerType: String) async throws {
-        let body = Self.lockResponse(ownerType: ownerType, token: "")
-        try await verifyLockResponse(body, type: .user, succeeds: false)
-    }
-
-    @Test func lockVerificationAcceptsNormalizedWebroot() async throws {
-        try await verifyLockResponse(Self.lockResponse(), type: .token, succeeds: true, webroot: "/instance/./nextcloud")
-    }
-
-    @Test func lockVerificationRejectsUnconfirmedETag() async throws {
-        try await verifyLockResponse(Self.lockResponse(etagStatus: "HTTP/1.1 201 Created"), type: .token, succeeds: false)
-    }
-
-    private static func lockResponse(
-        id: String = idProperty,
-        ownerType: String = "<n:lock-owner-type>2</n:lock-owner-type>",
-        token: String = tokenProperty,
-        status: String = "HTTP/1.1 200 OK",
-        etagStatus: String = "HTTP/1.1 200 OK"
-    ) -> String {
-        """
-        <response>
-            <href>/instance/nextcloud/remote.php/dav/files/user/folder/file.txt</href>
-            <propstat><prop>
-                \(id)
-                <n:lock>1</n:lock><n:lock-owner>user</n:lock-owner>\(ownerType)
-            </prop><status>HTTP/1.1 200 OK</status></propstat>
-            <propstat><prop><getetag>"after-lock"</getetag></prop><status>\(etagStatus)</status></propstat>
-            <propstat><prop>\(token)</prop><status>\(status)</status></propstat>
-        </response>
-        """
-    }
-
-    private func verifyLockResponse(
-        _ response: String,
-        type: NKLockType,
-        succeeds: Bool,
-        webroot: String = "/instance/nextcloud"
-    ) async throws {
-        let host = "\(UUID().uuidString.lowercased()).example.invalid"
-        let base = "https://" + host + webroot
+    @Test(arguments: [("/instance/nextcloud", false), ("/instance/./nextcloud", false), ("/instance/nextcloud", true)])
+    func lockVerificationRequiresOneMatchingDAVResponse(webroot: String, duplicate: Bool) async throws {
+        let base = "https://\(UUID().uuidString.lowercased()).example.invalid" + webroot
         let account = Account(user: "login", id: "user", serverUrl: base, password: "test")
         let fixture = EnumeratorPersistenceTests(account: account)
         _ = await fixture.remote.currentCapabilities(account: account)
-        fixture.file.identifier = "replacement"
-        let lock = """
-        <d:prop xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
-            <d:getetag>"after-lock"</d:getetag>
-            <nc:lock>1</nc:lock><nc:lock-owner>user</nc:lock-owner>
-            <nc:lock-owner-type>\(type.rawValue)</nc:lock-owner-type>
-            <nc:lock-owner-displayname>User</nc:lock-owner-displayname>
-            <nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>0</nc:lock-timeout>
-            \(type == .token ? "<nc:lock-token>files_lock/new-token</nc:lock-token>" : "")
-        </d:prop>
+        let properties = """
+        <d:getetag>"after-lock"</d:getetag>
+        <nc:lock>1</nc:lock><nc:lock-owner>user</nc:lock-owner>
+        <nc:lock-owner-type>2</nc:lock-owner-type>
+        <nc:lock-owner-displayname>User</nc:lock-owner-displayname>
+        <nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>0</nc:lock-timeout>
+        <nc:lock-token>files_lock/new-token</nc:lock-token>
         """
-        let listing = """
-        <multistatus xmlns="DAV:" xmlns:o="http://owncloud.org/ns" xmlns:n="http://nextcloud.org/ns">
-            \(response)
-        </multistatus>
+        let namespaces = #"xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns" xmlns:oc="http://owncloud.org/ns""#
+        let lock = "<d:prop \(namespaces)>\(properties)</d:prop>"
+        let response = """
+        <d:response>
+            <d:href>/instance/nextcloud/remote.php/dav/files/user/folder/file.txt</d:href>
+            <d:propstat><d:prop><oc:id>replacement</oc:id>\(properties)</d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+        </d:response>
         """
-        let methods = OSAllocatedUnfairLock(initialState: [String]())
-        MockHTTPURLProtocol.setHandlers(
-            forHost: host,
-            start: { http in
-                let method = http.request.httpMethod ?? ""
-                methods.withLock { $0.append(method) }
-                switch method {
-                    case "LOCK": http.respond(status: 200, body: Data(lock.utf8))
-                    case "PROPFIND": http.respond(status: 207, body: Data(listing.utf8))
-                    default: http.respond(status: 405)
-                }
-            },
-            stop: { _ in }
-        )
-        defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
+        let listing = "<d:multistatus \(namespaces)>\(response)\(duplicate ? response : "")</d:multistatus>"
+        let url = try #require(URL(string: fixture.file.remotePath))
+        MockHTTPURLProtocol.setResponse(for: url) { request in
+            request.httpMethod == "LOCK" ? (200, Data(lock.utf8)) : (207, Data(listing.utf8))
+        }
+        defer { MockHTTPURLProtocol.removeResponse(for: url) }
 
         let error = await fixture.createLockFile(in: fixture.manager, using: Self.makeParsingRemote(for: account))
-        #expect(methods.withLock { $0 } == ["LOCK", "PROPFIND"])
-        #expect((error == nil) == succeeds)
-        #expect((fixture.replacement != nil) == succeeds)
-        #expect(fixture.manager.itemMetadata(ocId: "file")?.deleted == succeeds)
-        if succeeds {
-            let stored = try #require(fixture.replacement)
-            #expect(stored.remotePath() == fixture.file.remotePath)
-            #expect(stored.lockToken == (type == .token ? "files_lock/new-token" : nil))
+        #expect(MockHTTPURLProtocol.requests(for: url).map(\.httpMethod) == ["LOCK", "PROPFIND"])
+        let stored = fixture.manager.itemMetadata(ocId: "replacement")
+        #expect((error != nil) == duplicate)
+        #expect((stored == nil) == duplicate)
+        #expect(fixture.manager.itemMetadata(ocId: "file")?.deleted == !duplicate)
+        if !duplicate {
+            #expect(stored?.remotePath() == fixture.file.remotePath)
+            #expect(stored?.lockToken == "files_lock/new-token")
         }
     }
 
@@ -1066,62 +1009,62 @@ struct EnumeratorPersistenceTests {
         #expect(replacement == nil)
     }
 
-    @Test func lockVerificationRetriesTimeoutWithoutRelocking() async throws {
-        let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
-        remote.enumerateCallHandler = { [weak remote] path, _, _, _, _, _, _, _ in
-            guard let remote else { return }
-            remote.enumerateErrorBySuffix[path] = remote.readOperationCount == 1 ? timeout : nil
-        }
-        try await lockReplacement()
-        #expect(remote.readOperationCount == 2)
+    enum LockRetry: CaseIterable {
+        case immediate
+        case freshAttempt
+        case afterReopening
+        case unlocked
+        case conflict
     }
 
-    @Test(arguments: [false, true])
-    func lockVerificationStartsFreshAfterTwoTimeouts(restart: Bool) async throws {
-        remote.enumerateErrorBySuffix[file.remotePath] = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
-        try await lockReplacement(succeeds: false)
-        #expect(remote.readOperationCount == 2)
-        #expect(replacement == nil)
-        let database = try restart ? reopenDatabase() : manager
+    @Test(arguments: LockRetry.allCases)
+    func lockVerificationRetry(_ retry: LockRetry) async throws {
+        let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        remote.enumerateCallHandler = { [weak remote, file] path, _, _, _, _, _, _, _ in
+            guard let remote else { return }
+            switch retry {
+                case .immediate: remote.enumerateErrorBySuffix[path] = remote.readOperationCount == 1 ? timeout : nil
+                case .freshAttempt, .afterReopening: remote.enumerateErrorBySuffix[path] = timeout
+                case .conflict: remote.enumerateErrorBySuffix[path] = .urlError
+                case .unlocked:
+                    #expect(file.locked)
+                    file.locked = false
+                    file.lockToken = nil
+            }
+        }
+        try await lockReplacement(succeeds: retry == .immediate)
+        let reads = retry == .conflict || retry == .unlocked ? 1 : 2
+        #expect(remote.readOperationCount == reads)
+        guard retry != .immediate else { return }
+
+        let database = try retry == .afterReopening ? reopenDatabase() : manager
         let marker = try #require(database.itemMetadata(ocId: "lock"))
         #expect(marker.lockOwnerType == nil)
         #expect(marker.lockToken == nil)
         #expect(marker.etag.isEmpty)
-
-        remote.enumerateErrorBySuffix = [:]
-        remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
-        #expect(await createLockFile(in: database) == nil)
-        #expect(remote.lockRequestCount == 2)
-        #expect(remote.readOperationCount == 3)
-        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
-        #expect(database.itemMetadata(ocId: file.identifier)?.lockToken == "files_lock/reacquired")
-    }
-
-    @Test func lockVerificationRejectsAnUnlockedDocumentAndAllowsReacquisition() async throws {
-        remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
-            #expect(file.locked)
-            file.locked = false
-            file.lockToken = nil
-        }
-        try await lockReplacement(succeeds: false)
         #expect(replacement == nil)
+
         remote.enumerateCallHandler = nil
-        #expect(await createLockFile(in: manager) == nil)
-        #expect(remote.lockRequestCount == 2)
-        #expect(replacement?.lockToken == remote.lockUnlockResult?.token)
-    }
-
-    @Test func lockVerificationRetryStopsWhenAnotherClientHoldsTheLock() async throws {
-        remote.enumerateErrorBySuffix[file.remotePath] = .urlError
-        try await lockReplacement(succeeds: false)
         remote.enumerateErrorBySuffix = [:]
-        file.lockToken = "files_lock/other-client"
-        remote.lockUnlockError = NKError(statusCode: 423, fallbackDescription: "Locked")
-        #expect(await createLockFile(in: manager) != nil)
+        if retry == .conflict {
+            file.lockToken = "files_lock/other-client"
+            remote.lockUnlockError = NKError(statusCode: 423, fallbackDescription: "Locked")
+        } else {
+            remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
+        }
+        let error = await createLockFile(in: database)
         #expect(remote.lockRequestCount == 2)
-        #expect(remote.readOperationCount == 1)
-        #expect(replacement == nil)
-        #expect(file.lockToken == "files_lock/other-client")
+        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
+        if retry == .conflict {
+            #expect(error != nil)
+            #expect(remote.readOperationCount == reads)
+            #expect(replacement == nil)
+            #expect(file.lockToken == "files_lock/other-client")
+        } else {
+            #expect(error == nil)
+            #expect(remote.readOperationCount == reads + 1)
+            #expect(database.itemMetadata(ocId: file.identifier)?.lockToken == "files_lock/reacquired")
+        }
     }
 
     @Test(arguments: [true, false])

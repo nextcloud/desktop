@@ -25,6 +25,7 @@ public class MockRemoteItem: Equatable {
     public var lockOwner: String
     public var lockOwnerType: Int?
     public var lockToken: String?
+    public var unconfirmedLockProperties: Set<NKProperties> = []
     public var lockTimeOut: Date?
     /// The permissions the item's own listing reports.
     public var permissions = "RGDNVW"
@@ -223,6 +224,7 @@ public class MockRemoteItem: Equatable {
             file.explicitLockProperties.insert(.lockownertype)
             file.lockOwnerType = lockOwnerType
         }
+        file.explicitLockProperties.subtract(unconfirmedLockProperties)
         file.lockTimeOut = lockTimeOut
         file.trashbinFileName = name
         file.trashbinOriginalLocation = trashbinOriginalLocation ?? ""
