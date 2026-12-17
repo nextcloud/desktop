@@ -21,6 +21,7 @@
 #include "filesystem.h"
 #include "folder.h"
 #include "folderman.h"
+#include "networkjobs.h"
 #include "syncengine.h"
 #include "syncfileitem.h"
 #include "theme.h"
@@ -1092,10 +1093,21 @@ void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun
         return;
     }
 
-    const auto url = fileData.folder->accountState()->account()->internalLinkUrl(record.numericFileId());
-    if (!url.isEmpty()) {
-        targetFun(url.toString(QUrl::FullyEncoded));
-    }
+    const auto job = new PropfindJob(fileData.folder->accountState()->account(), fileData.serverRelativePath, this);
+    job->setProperties(QList<QByteArray>() << "http://owncloud.org/ns:fileid");
+    job->setTimeout(10 * 1000);
+    connect(job, &PropfindJob::result, this, [fileData, targetFun](const QVariantMap &result) {
+        const auto fileId = result["fileid"].toByteArray();
+        if (fileId.isEmpty()) {
+            return;
+        }
+
+        const auto url = fileData.folder->accountState()->account()->internalLinkUrl(fileId);
+        if (!url.isEmpty()) {
+            targetFun(url.toString(QUrl::FullyEncoded));
+        }
+    });
+    job->start();
 }
 
 void SocketApi::command_COPY_PRIVATE_LINK(const QString &localFile, SocketListener *)
