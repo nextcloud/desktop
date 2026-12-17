@@ -73,8 +73,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
     /// Hard ceiling on the items reported in a single page/batch. The framework asserts past 100× the
     /// system's suggested size (≈20000 for the default suggestion of 200, which is the limit the
     /// `__FILEPROVIDER_OBSERVER_TOO_MANY_ITEMS__` crash hit); staying well under that avoids the assertion
-    /// while keeping batch counts low. It also leaves headroom for the single recovered-parent item that
-    /// invalid-parent recovery may prepend to a batch.
+    /// while keeping batch counts low.
     static let maxBatchSize = 4000
 
     private static func isSystemIdentifier(_ identifier: NSFileProviderItemIdentifier) -> Bool {

@@ -108,7 +108,7 @@ extension FilesDatabaseManager {
             let metadatas = useStoredLocations ? try atStoredLocations(snapshots, in: db) : snapshots
             var parents: [String: NSFileProviderItemIdentifier] = [:]
             for metadata in metadatas where parents[metadata.serverUrl] == nil {
-                parents[metadata.serverUrl] = try parentItemIdentifierFromMetadata(metadata, in: db)
+                parents[metadata.serverUrl] = try parentItemIdentifierFromMetadata(metadata, requireLiveParent: true, in: db)
             }
             return (metadatas, parents)
         }

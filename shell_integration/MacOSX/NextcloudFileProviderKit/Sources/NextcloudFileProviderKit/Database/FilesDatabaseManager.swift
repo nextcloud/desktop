@@ -30,15 +30,9 @@ public final class FilesDatabaseManager: Sendable {
 
     public enum ErrorCode: Int {
         case metadataNotFound = -1000
-        case parentMetadataNotFound = -1001
-    }
-
-    public enum ErrorUserInfoKey: String {
-        case missingParentServerUrlAndFileName = "MissingParentServerUrlAndFileName"
     }
 
     static let errorDomain = "FilesDatabaseManager"
-    static let missingParentChildIdentifierKey = "MissingParentChildIdentifier"
 
     /// Why the database could not be opened. The domain must not be set up until a later attempt succeeds.
     public enum OpenError: Error {
@@ -52,16 +46,6 @@ public final class FilesDatabaseManager: Sendable {
 
     static func error(code: ErrorCode, userInfo: [String: String]) -> NSError {
         NSError(domain: errorDomain, code: code.rawValue, userInfo: userInfo)
-    }
-
-    static func parentMetadataNotFoundError(for metadata: SendableItemMetadata) -> NSError {
-        error(
-            code: .parentMetadataNotFound,
-            userInfo: [
-                ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue: metadata.serverUrl,
-                missingParentChildIdentifierKey: metadata.ocId
-            ]
-        )
     }
 
     /// Longest list bound into one `IN (...)` clause, well below SQLite's variable limit.
@@ -2543,11 +2527,16 @@ public final class FilesDatabaseManager: Sendable {
 
     public func parentItemIdentifierFromMetadata(_ metadata: SendableItemMetadata) -> NSFileProviderItemIdentifier? {
         read("Could not resolve the parent identifier.", [.item: metadata.ocId]) { db in
-            try parentItemIdentifierFromMetadata(metadata, in: db)
+            try parentItemIdentifierFromMetadata(metadata, requireLiveParent: false, in: db)
         } ?? nil
     }
 
-    func parentItemIdentifierFromMetadata(_ metadata: SendableItemMetadata, in db: Database) throws -> NSFileProviderItemIdentifier? {
+    /// Local operations can still need a parked directory's identity while its placement is pending.
+    func parentItemIdentifierFromMetadata(
+        _ metadata: SendableItemMetadata,
+        requireLiveParent: Bool,
+        in db: Database
+    ) throws -> NSFileProviderItemIdentifier? {
         let homeServerFilesUrl = metadata.urlBase + Account.webDavFilesUrlSuffix + metadata.userId
         let trashServerFilesUrl = metadata.urlBase + Account.webDavTrashUrlSuffix + metadata.userId + "/trash"
         // Children of the files root can carry the path the DAV response parser normalized, and only a path ending like the files root can be that.
@@ -2561,13 +2550,13 @@ public final class FilesDatabaseManager: Sendable {
             return .trashContainer
         }
 
-        guard let parentDirectoryMetadata = try parentDirectoryMetadataForItem(metadata, in: db) else {
-            logger.error("Could not get item parent directory item metadata for metadata.", [.item: metadata.ocId])
-
+        guard let parent = try parentDirectoryMetadataForItem(metadata, in: db), parent.directory else {
             return nil
         }
-
-        return NSFileProviderItemIdentifier(parentDirectoryMetadata.ocId)
+        if requireLiveParent, parent.deleted {
+            return nil
+        }
+        return NSFileProviderItemIdentifier(parent.ocId)
     }
 
     public func parentItemIdentifierWithRemoteFallback(

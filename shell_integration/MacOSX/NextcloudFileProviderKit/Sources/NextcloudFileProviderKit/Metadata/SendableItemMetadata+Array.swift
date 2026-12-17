@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+@preconcurrency import FileProvider
 import Foundation
 
 extension [SendableItemMetadata] {
@@ -41,7 +42,7 @@ extension [SendableItemMetadata] {
 
             guard let parentItemIdentifier = parents[itemMetadata.serverUrl] else {
                 logger.error("Could not get valid parentItemIdentifier for item by ocId.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
-                throw FilesDatabaseManager.parentMetadataNotFoundError(for: itemMetadata)
+                throw NSFileProviderError(.cannotSynchronize)
             }
 
             let displayFileActions = Item.typeHasApplicableContextMenuItems(filters: allFilters, candidate: itemMetadata.contentType)

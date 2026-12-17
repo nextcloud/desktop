@@ -116,6 +116,13 @@ reported whether the row was marked or not. A listing which changed nothing
 the framework sees carries the mark along with the rewrite.
 The root container row is never reported, the framework synthesises that item.
 
+Conversion reads the current locations of buffered changes and working-set
+items together with their parent identifiers in one database snapshot.
+Folder pages keep the server's listed values. A path lookup on the server
+cannot confirm which folder contains the child, so enumeration never uses
+one to supply a missing parent. An unresolved parent expires a folder page
+or leaves a change batch unacknowledged for retry.
+
 Right before a batch is handed over, a buffered snapshot is left out when its
 row carries a mark and the snapshot differs from the stored state. The snapshot
 was the stored state when the batch was derived, so the stored state is newer.

@@ -122,10 +122,7 @@ extension Enumerator {
                         deleted: [itemMetadata],
                         anchor: anchor,
                         moreComing: false,
-                        acknowledgement: nil,
-                        account: account,
-                        remoteInterface: remoteInterface,
-                        dbManager: dbManager
+                        acknowledgement: nil
                     )
                     return
                 } else if readError!.isNoChangesError { // All is well, just no changed etags
