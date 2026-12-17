@@ -207,6 +207,19 @@ private Q_SLOTS:
         QCOMPARE(readLine(startChild(identity, {})), QByteArray("PRIMARY"));
     }
 
+    void doNotSendProfileCommandsToLegacyClient()
+    {
+        const auto identity = u"nextcloud-upgrade"_s;
+        const auto session = u"session-1"_s;
+        auto primary = startChild(identity, session, {}, true);
+        QCOMPARE(readLine(primary), QByteArray("PRIMARY"));
+        auto secondary = startChild(identity, session, u"MSG_PARSEOPTIONS:nextcloud|--pause"_s);
+        QVERIFY(secondary->waitForFinished(processTimeoutMs));
+        QCOMPARE(secondary->exitStatus(), QProcess::NormalExit);
+        QCOMPARE(secondary->exitCode(), forwardingFailed);
+        QCOMPARE(primary->state(), QProcess::Running);
+    }
+
     void takeoverAfterExit()
     {
         const auto identity = u"nextcloud-takeover-test"_s;

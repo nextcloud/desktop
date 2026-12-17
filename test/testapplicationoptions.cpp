@@ -5,10 +5,13 @@
 
 #include "application.h"
 #include "configfile.h"
+#include "linuxsingleapplication.h"
+#include "socketapi/socketapi.h"
 
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -19,15 +22,25 @@ class TestApplicationOptions : public QObject
 {
     Q_OBJECT
 
+    static constexpr auto processTimeoutMs = 10000;
+    const QDir _temporaryRoot = QDir::temp();
+
+    static void setupEnvironment(const QTemporaryDir &directory)
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        const auto path = QFile::encodeName(directory.path());
+        qputenv("HOME", path);
+        qputenv("TMPDIR", path);
+        qputenv("XDG_RUNTIME_DIR", path);
+        qputenv("XDG_STATE_HOME", path);
+    }
+
 private Q_SLOTS:
     void configDirectoryIsStartupOnly()
     {
-        QStandardPaths::setTestModeEnabled(true);
-        const auto temporaryDir = QTemporaryDir(QDir::temp().filePath(u"nc-opt-XXXXXX"_s));
+        const auto temporaryDir = QTemporaryDir(_temporaryRoot.filePath(u"nc-opt-XXXXXX"_s));
         QVERIFY(temporaryDir.isValid());
-        qputenv("HOME", QFile::encodeName(temporaryDir.path()));
-        qputenv("TMPDIR", QFile::encodeName(temporaryDir.path()));
-        qputenv("XDG_RUNTIME_DIR", QFile::encodeName(temporaryDir.path()));
+        setupEnvironment(temporaryDir);
 
         const auto root = QDir(temporaryDir.path());
         const auto original = root.filePath(u"original|profile"_s);
@@ -72,11 +85,66 @@ private Q_SLOTS:
         auto secondary = QProcess();
         secondary.setProcessEnvironment(environment);
         secondary.start(QLatin1String(NEXTCLOUD_EXECUTABLE_PATH), {u"--confdir"_s, rejectedDirectory, u"--quit"_s});
-        QVERIFY2(secondary.waitForFinished(10000), qPrintable(secondary.errorString()));
+        QVERIFY2(secondary.waitForFinished(processTimeoutMs), qPrintable(secondary.errorString()));
         QCOMPARE(secondary.exitStatus(), QProcess::NormalExit);
         QCOMPARE(secondary.exitCode(), 1);
         QVERIFY(secondary.readAllStandardError().contains("Quit the running desktop client before using --confdir"));
         QVERIFY(!QFile::exists(rejectedDirectory));
+    }
+
+    void forwardToMatchingProfile_data()
+    {
+        QTest::addColumn<QStringList>("options");
+        QTest::addColumn<bool>("matches");
+        QTest::newRow("same-profile") << QStringList{u"--confdir"_s, u"primary|home/"_s + QLatin1String(APPLICATION_NAME), u"--quit"_s} << true;
+        QTest::newRow("alias") << QStringList{u"--confdir=alias"_s, u"--quit"_s} << true;
+        QTest::newRow("other-config-home") << QStringList{u"--pause"_s} << false;
+    }
+
+    void forwardToMatchingProfile()
+    {
+        QFETCH(QStringList, options);
+        QFETCH(bool, matches);
+        auto argc = 1;
+        char name[] = "nextcloud";
+        char *argv[] = {name, nullptr};
+        auto application = QCoreApplication(argc, argv);
+        const auto temporaryDir = QTemporaryDir(_temporaryRoot.filePath(u"nc-opt-XXXXXX"_s));
+        QVERIFY(temporaryDir.isValid());
+        const auto root = QDir(temporaryDir.path());
+        const auto profile = root.filePath(u"primary|home/"_s + QLatin1String(APPLICATION_NAME));
+        QVERIFY(root.mkpath(profile));
+        QVERIFY(QFile::link(profile, root.filePath(u"alias"_s)));
+        setupEnvironment(temporaryDir);
+        const auto executable = QString::fromLatin1(APPLICATION_EXECUTABLE);
+        auto primary = OCC::LinuxSingleApplication(executable, executable, OCC::SocketApi::runtimeSocketPath());
+        QVERIFY(primary.isPrimaryInstance());
+        auto messages = QSignalSpy(&primary, &OCC::LinuxSingleApplication::messageReceived);
+
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(u"XDG_RUNTIME_DIR"_s, root.filePath(u"other-runtime"_s));
+        environment.insert(u"XDG_STATE_HOME"_s, root.filePath(u"other-state"_s));
+        environment.insert(u"XDG_CONFIG_HOME"_s, root.filePath(u"other-home"_s));
+        environment.insert(u"XDG_DATA_HOME"_s, root.filePath(u"data"_s));
+        auto secondary = QProcess();
+        secondary.setWorkingDirectory(root.path());
+        secondary.setProcessEnvironment(environment);
+        secondary.start(QLatin1String(NEXTCLOUD_EXECUTABLE_PATH), options);
+        if (matches) {
+            // A busy primary should not need to process events before the sender can exit.
+            QVERIFY2(secondary.waitForFinished(processTimeoutMs), qPrintable(secondary.errorString()));
+            QCOMPARE(secondary.exitCode(), 0);
+            QTRY_COMPARE(messages.size(), 1);
+            const auto message = messages.first().first().toByteArray();
+            QVERIFY(message.endsWith("|--quit"));
+            QVERIFY(!message.contains("--confdir"));
+            QVERIFY(!message.contains("primary|home"));
+        } else {
+            QTRY_COMPARE(secondary.state(), QProcess::NotRunning);
+            QVERIFY(secondary.exitCode() != 0);
+            QVERIFY(messages.isEmpty());
+        }
+        QCOMPARE(secondary.exitStatus(), QProcess::NormalExit);
     }
 };
 
