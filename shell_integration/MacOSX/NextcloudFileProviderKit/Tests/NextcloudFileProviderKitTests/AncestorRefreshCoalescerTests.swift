@@ -41,7 +41,7 @@ struct AncestorRefreshCoalescerTests {
         Set(ocIds.map { NSFileProviderItemIdentifier(String($0.split(separator: "/")[0])) })
     }
 
-    /// Poll until `condition` holds, failing the test if it has not held by `timeout`, which is only a backstop against a hang.
+    /// The timeout bounds polling. Work may finish while the last sleep runs past the deadline.
     private func waitUntil(_ condition: @Sendable () async -> Bool, timeout: Duration = .seconds(10), _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         let deadline = ContinuousClock().now + timeout
 
@@ -52,6 +52,9 @@ struct AncestorRefreshCoalescerTests {
             try await Task.sleep(for: .milliseconds(5))
         }
 
+        if await condition() {
+            return
+        }
         Issue.record(comment, sourceLocation: sourceLocation)
     }
 
