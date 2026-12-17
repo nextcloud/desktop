@@ -1080,7 +1080,7 @@ public:
 #endif
 
 // Builds the internal link from the journal file ID and calls the target.
-void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url))
+void SocketApi::internalLinkUrlHelper(const QString &localFile, const std::function<void(const QString &)> &targetFun)
 {
     auto fileData = FileData::get(localFile);
     if (!fileData.folder) {
