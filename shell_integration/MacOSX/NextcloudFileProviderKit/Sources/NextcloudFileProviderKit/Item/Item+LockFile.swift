@@ -176,36 +176,25 @@ extension Item {
         guard let file = source.file,
               !file.directory,
               file.account == account.ncKitAccount,
-              let body = source.responseBody,
-              let properties = DAVProperties(body),
-              let id = properties.value("id", namespace: "http://owncloud.org/ns"),
-              id.utf8.elementsEqual(file.ocId.utf8),
-              let lockState = properties.value("lock")
+              let lock = file.reportedLock,
+              lock.ocId?.utf8.elementsEqual(file.ocId.utf8) == true
         else { throw NSFileProviderError(.cannotSynchronize) }
-        if !file.lock, lockState == "0" {
+        guard lock.locked else {
             _ = try dbManager.applyLock(from: pending, to: nil, readStartedAt: readStartedAt)
             throw NSFileProviderError(.cannotSynchronize)
         }
-        guard file.lock,
-              lockState == "1",
-              file.lockOwner == pending.lockOwner,
-              properties.value("lock-owner") == file.lockOwner,
-              file.lockOwnerType == pending.lockOwnerType,
-              properties.value("lock-owner-type") == String(file.lockOwnerType)
-        else { throw NSFileProviderError(.cannotSynchronize) }
+        guard lock.owner == pending.lockOwner, lock.ownerType == pending.lockOwnerType else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
         if !pending.etag.isEmpty {
-            guard let etag = etagForConditionalWrite(properties.value("getetag", namespace: "DAV:")),
-                  etag.utf8.elementsEqual(pending.etag.utf8),
-                  file.etag.utf8.elementsEqual(pending.etag.utf8)
-            else { throw NSFileProviderError(.cannotSynchronize) }
+            guard let etag = etagForConditionalWrite(lock.etag), etag.utf8.elementsEqual(pending.etag.utf8) else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
         }
         if tokenLock {
-            guard let expected = pending.lockToken,
-                  let reported = file.lockToken,
-                  reported.utf8.elementsEqual(expected.utf8),
-                  let token = properties.value("lock-token"),
-                  token.utf8.elementsEqual(expected.utf8)
-            else { throw NSFileProviderError(.cannotSynchronize) }
+            guard let expected = pending.lockToken, lock.token?.utf8.elementsEqual(expected.utf8) == true else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
         }
         guard try dbManager.applyLock(from: pending, to: file.toItemMetadata(), readStartedAt: readStartedAt) else {
             throw NSFileProviderError(.cannotSynchronize)
