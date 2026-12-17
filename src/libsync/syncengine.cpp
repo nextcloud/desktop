@@ -147,12 +147,15 @@ bool SyncEngine::checkErrorBlacklisting(SyncFileItem &item)
         return false;
     }
 
+    // A file that keeps changing locally stays blacklisted until the backoff expires
+    const auto backsOffLocalChanges = entry._errorCategory == SyncJournalErrorBlacklistRecord::LocalFileChanged;
+
     // If the file has changed locally or on the server, the blacklist
     // entry no longer applies
     if (item._direction == SyncFileItem::Up) { // check the modtime
         if (item._modtime == 0 || entry._lastTryModtime == 0) {
             return false;
-        } else if (item._modtime != entry._lastTryModtime) {
+        } else if (item._modtime != entry._lastTryModtime && !backsOffLocalChanges) {
             qCInfo(lcEngine) << item._file << " is blacklisted, but has changed mtime!";
             return false;
         } else if (item._renameTarget != entry._renameTarget) {
@@ -187,6 +190,12 @@ bool SyncEngine::checkErrorBlacklisting(SyncFileItem &item)
 
     if (entry._errorCategory == SyncJournalErrorBlacklistRecord::InsufficientRemoteStorage) {
         slotInsufficientRemoteStorage();
+    }
+
+    if (backsOffLocalChanges && _discoveryPhase) {
+        // Retry when the backoff expires, even if no further local change triggers a sync
+        _discoveryPhase->_anotherSyncNeeded = true;
+        _discoveryPhase->_filesNeedingScheduledSync.insert(item._file, waitSeconds);
     }
 
     return true;

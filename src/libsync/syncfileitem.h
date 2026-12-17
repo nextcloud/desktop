@@ -130,6 +130,7 @@ public:
         , _serverHasIgnoredFiles(false)
         , _hasBlacklistEntry(false)
         , _errorMayBeBlacklisted(false)
+        , _localFileChangedDuringUpload(false)
         , _status(NoStatus)
         , _isRestoration(false)
         , _isSelectiveSync(false)
@@ -273,6 +274,9 @@ public:
      * blacklisted independently of this flag.
      */
     bool _errorMayBeBlacklisted BITFIELD(1);
+
+    /// The upload failed because the local file changed while it was being uploaded
+    bool _localFileChangedDuringUpload BITFIELD(1);
 
     // Variables useful to report to the user
     Status _status BITFIELD(4);
