@@ -56,8 +56,8 @@ extension FilesDatabaseManager {
         item.lockToken = lock?.ownerType == .user ? nil : lock?.token
     }
 
-    /// Publish the verified lock and clear the pending response in one transaction.
-    func applyLock(from pending: SendableItemMetadata, to verified: SendableItemMetadata, readStartedAt: Date) throws -> Bool {
+    /// Clear the pending response after publishing a verified lock, or when the server explicitly reports an unlocked document (nil).
+    func applyLock(from pending: SendableItemMetadata, to verified: SendableItemMetadata?, readStartedAt: Date) throws -> Bool {
         try write(durability: .full) { db in
             guard var marker = try localLockFile(pending, in: db),
                   marker.lockOwnerType != nil,
@@ -66,7 +66,18 @@ extension FilesDatabaseManager {
                   marker.lockToken == pending.lockToken,
                   marker.etag == pending.etag
             else { throw NKError.staleRemoteRead }
-            guard let target = try uniqueLiveItem(at: verified, in: db),
+
+            func clearPendingLock() throws {
+                Self.setLockFields(nil, on: &marker)
+                marker.etag = ""
+                try marker.upsertRow(db)
+            }
+
+            guard let verified else {
+                try clearPendingLock()
+                return false
+            }
+            guard let target = try uniqueLiveItem(at: verified, requestedServerUrl: pending.serverUrl, in: db),
                   target.account == verified.account,
                   !target.directory
             else { return false }
@@ -94,6 +105,7 @@ extension FilesDatabaseManager {
             }
 
             var document = sameID ? target.metadata : verified
+            document.serverUrl = target.serverUrl
             document.keepDownloaded = target.keepDownloaded
             if sameID, !hasNewerListing {
                 document.lock = true
@@ -113,9 +125,7 @@ extension FilesDatabaseManager {
             document.syncTime = Date()
             try insertItemMetadata(document, in: db)
 
-            Self.setLockFields(nil, on: &marker)
-            marker.etag = ""
-            try marker.upsertRow(db)
+            try clearPendingLock()
             return true
         }
     }

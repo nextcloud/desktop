@@ -2289,10 +2289,14 @@ public final class FilesDatabaseManager: Sendable {
     }
 
     /// The only live item at this logical path, excluding local lock files.
-    func uniqueLiveItem(at metadata: SendableItemMetadata, in db: Database) throws -> ItemMetadataRecord? {
+    func uniqueLiveItem(at metadata: SendableItemMetadata, requestedServerUrl: String? = nil, in db: Database) throws -> ItemMetadataRecord? {
+        var location = ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+        if let requestedServerUrl, requestedServerUrl != metadata.serverUrl {
+            location = location || ItemMetadataRecord.hasLocation(serverUrl: requestedServerUrl, fileName: metadata.fileName)
+        }
         let candidates = try ItemMetadataRecord
             .filter(
-                ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+                location
                     && ItemMetadataRecord.Columns.deleted == false
                     && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
             )

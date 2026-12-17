@@ -1598,12 +1598,14 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 } else {
                     "<d:getlastmodified>\(Self.davDateFormatter.string(from: item.modificationDate))</d:getlastmodified>"
                 }
+                let etag = XMLElement(name: "d:getetag", stringValue: item.versionIdentifier).xmlString
                 let lockType = item.lockOwnerType.map { "<nc:lock-owner-type>\($0)</nc:lock-owner-type>" } ?? ""
                 let lockToken = item.lockToken.map { "<nc:lock-token>\($0)</nc:lock-token>" } ?? ""
                 let body = Data("""
                 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
                     <d:response><d:propstat><d:prop>
                         <oc:id>\(item.identifier)</oc:id>
+                        \(etag)
                         <nc:lock>\(item.locked ? 1 : 0)</nc:lock>
                         <nc:lock-owner>\(item.lockOwner)</nc:lock-owner>
                         \(lockType)\(lockToken)
