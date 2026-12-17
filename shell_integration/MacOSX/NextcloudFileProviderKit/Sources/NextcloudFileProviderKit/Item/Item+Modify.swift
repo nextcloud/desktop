@@ -312,13 +312,11 @@ public extension Item {
     ///
     /// - Parameters:
     ///   - path: Server path of the entry to read.
-    ///   - createProperties: DAV properties to request, or nil for the default metadata.
     ///   - cancellation: Cancellation scope that owns the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
-    /// - Returns: The matching DAV entry, the raw response body, and the request result.
+    /// - Returns: The matching DAV entry, the raw properties for upload recovery, and the request result.
     internal func readSourceFile(
         at path: String,
-        createProperties: [NKProperties]? = nil,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (file: NKFile?, responseBody: Data?, error: NKError) {
@@ -329,7 +327,7 @@ public extension Item {
             includeHiddenFiles: [],
             requestBody: nil,
             account: account,
-            options: .init(customHeader: ["Cache-Control": "no-cache"], createProperties: createProperties),
+            options: .init(customHeader: ["Cache-Control": "no-cache"]),
             taskHandler: { task in
                 cancellation.register(task: task)
                 taskHandler(task)

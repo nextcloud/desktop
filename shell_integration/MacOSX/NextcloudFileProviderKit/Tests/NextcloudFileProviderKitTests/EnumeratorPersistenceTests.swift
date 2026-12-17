@@ -818,6 +818,7 @@ struct EnumeratorPersistenceTests {
             item.locked = true
             item.lockOwnerType = NKLockType.token.rawValue
             item.lockOwner = account.id
+            item.lockToken = "files_lock/other-client"
         }
         var listed = try pageItem(item, replaced: replaced, sameETag: sameETag, pinned: true)
         if identity == .replacementLockedByAnotherUser { listed.lockOwner = "another-user" }
@@ -848,13 +849,13 @@ struct EnumeratorPersistenceTests {
         )
     }
 
-    private func createLockFile(in database: FilesDatabaseManager) async -> Error? {
+    private func createLockFile(in database: FilesDatabaseManager, using client: RemoteInterface? = nil) async -> Error? {
         let marker = SendableItemMetadata(ocId: "lock", fileName: ".~lock.\(file.name)#", account: account)
         let (_, error) = await Item.create(
             basedOn: makeItem(marker, in: database),
             contents: nil,
             account: account,
-            remoteInterface: remote,
+            remoteInterface: client ?? remote,
             progress: Progress(),
             dbManager: database,
             log: FileProviderLogMock()
@@ -896,7 +897,8 @@ struct EnumeratorPersistenceTests {
             #expect(depth == .target)
             #expect(options.customHeader?["Cache-Control"] == "no-cache")
             #expect(body == nil)
-            #expect(options.createProperties == NKProperties.defaultProperties + [.lockToken])
+            #expect(options.createProperties == nil)
+            #expect(!options.removeProperties.contains(.lockToken))
         }
         try await lockReplacement(type: type)
         let stored = try #require(replacement)
@@ -924,6 +926,82 @@ struct EnumeratorPersistenceTests {
         }
         try await lockReplacement(succeeds: false)
         #expect(replacement == nil)
+    }
+
+    private static let tokenProperty = "<n:lock-token>files_lock/new-token</n:lock-token>"
+    private static let idProperty = "<o:id>replacement</o:id>"
+
+    @Test(arguments: [
+        lockResponse(token: ""),
+        lockResponse(token: "<n:lock-token/>"),
+        lockResponse(token: tokenProperty + tokenProperty),
+        lockResponse(token: "<n:lock-token>files_lock/<n:other/>new-token</n:lock-token>"),
+        lockResponse(token: "<n:lock-token>files_lock/new-token<![CDATA[other]]></n:lock-token>"),
+        lockResponse(token: "<nc:lock-token>files_lock/new-token</nc:lock-token>"),
+        lockResponse(token: "<n:lock-token xmlns:n=\"urn:other\">files_lock/new-token</n:lock-token>"),
+        lockResponse(status: "HTTP/1.1 404 Not Found"),
+        lockResponse(status: "HTTP/1.1 201 Created"),
+        lockResponse(status: "invalid 200 Result"),
+        lockResponse(id: ""),
+        lockResponse(id: idProperty + idProperty),
+        lockResponse(id: "<oc:id>replacement</oc:id>"),
+        lockResponse(id: "<o:id>replacement<o:other/></o:id>"),
+        lockResponse(id: "<o:id>replacement<![CDATA[other]]></o:id>"),
+        lockResponse() + lockResponse(),
+        lockResponse() + "<response>"
+    ])
+    func lockVerificationRejectsAmbiguousProperties(_ body: String) async throws {
+        try await verifyLockResponse(body, type: .token, succeeds: false)
+    }
+
+    @Test func lockVerificationAcceptsMatchingProperties() async throws {
+        try await verifyLockResponse(Self.lockResponse(), type: .token, succeeds: true)
+    }
+
+    @Test(arguments: ["", "<n:lock-owner-type>0</n:lock-owner-type><n:lock-owner-type>2</n:lock-owner-type>"])
+    func lockVerificationRequiresExplicitUserType(_ ownerType: String) async throws {
+        let body = Self.lockResponse(ownerType: ownerType, token: "")
+        try await verifyLockResponse(body, type: .user, succeeds: false)
+    }
+
+    private static func lockResponse(
+        id: String = idProperty,
+        ownerType: String = "<n:lock-owner-type>2</n:lock-owner-type>",
+        token: String = tokenProperty,
+        status: String = "HTTP/1.1 200 OK"
+    ) -> String {
+        """
+        <response>
+            <href>/instance/nextcloud/remote.php/dav/files/user/folder/file.txt</href>
+            <propstat><prop>
+                \(id)<getetag>"after-lock"</getetag>
+                <n:lock>1</n:lock><n:lock-owner>user</n:lock-owner>\(ownerType)
+            </prop><status>HTTP/1.1 200 OK</status></propstat>
+            <propstat><prop>\(token)</prop><status>\(status)</status></propstat>
+        </response>
+        """
+    }
+
+    private func verifyLockResponse(_ response: String, type: NKLockType, succeeds: Bool) async throws {
+        let base = "https://\(UUID().uuidString.lowercased()).example.invalid/instance/nextcloud"
+        let account = Account(user: "login", id: "user", serverUrl: base, password: "test")
+        let fixture = EnumeratorPersistenceTests(account: account)
+        fixture.remote.enumerateErrorBySuffix[fixture.file.remotePath] = .urlError
+        try await fixture.lockReplacement(type: type, succeeds: false)
+        let url = try #require(URL(string: fixture.file.remotePath))
+        let xml = """
+        <multistatus xmlns="DAV:" xmlns:o="http://owncloud.org/ns" xmlns:n="http://nextcloud.org/ns">
+            \(response)
+        </multistatus>
+        """
+        MockHTTPURLProtocol.setResponse(for: url, statusCode: 207, body: Data(xml.utf8))
+        defer { MockHTTPURLProtocol.removeResponse(for: url) }
+
+        let error = await fixture.createLockFile(in: fixture.manager, using: Self.makeParsingRemote(for: account))
+        #expect(MockHTTPURLProtocol.requests(for: url).map(\.httpMethod) == ["PROPFIND"])
+        #expect((error == nil) == succeeds)
+        #expect((fixture.replacement != nil) == succeeds)
+        #expect(fixture.manager.itemMetadata(ocId: "file")?.deleted == succeeds)
     }
 
     @Test func lockVerificationDiscardsResultAfterLockFileDeletion() async throws {

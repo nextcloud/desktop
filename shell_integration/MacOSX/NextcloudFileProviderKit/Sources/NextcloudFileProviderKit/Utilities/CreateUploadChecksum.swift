@@ -86,23 +86,9 @@ struct CreateUploadChecksum {
         // NextcloudKit currently reads the checksum container's text and misses its child elements.
         let dav = "DAV:"
         let ownCloud = "http://owncloud.org/ns"
-        guard !responseBody.isEmpty,
-              let document = try? XMLDocument(data: responseBody, options: [.nodeLoadExternalEntitiesNever]),
-              let responses = document.rootElement()?.elements(forLocalName: "response", uri: dav),
-              responses.count == 1,
-              let response = responses.first
-        else {
-            return nil
-        }
-
-        let properties = response.elements(forLocalName: "propstat", uri: dav).compactMap { propstat -> XMLElement? in
-            let status = propstat.elements(forLocalName: "status", uri: dav).first?.stringValue
-            guard status?.split(separator: " ").dropFirst().first == "200" else { return nil }
-            return propstat.elements(forLocalName: "prop", uri: dav).first
-        }
-        guard properties.contains(where: { $0.elements(forLocalName: "id", uri: ownCloud).first?.stringValue == metadata.ocId }) else {
-            return nil
-        }
+        guard let properties = DAVProperties(responseBody)?.groups,
+              properties.contains(where: { $0.elements(forLocalName: "id", uri: ownCloud).first?.stringValue == metadata.ocId })
+        else { return nil }
 
         let checksums = properties
             .flatMap { $0.elements(forLocalName: "checksums", uri: ownCloud) }

@@ -165,12 +165,7 @@ extension Item {
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             let readLock = { [self] in
-                await readSourceFile(
-                    at: metadata.path,
-                    createProperties: NKProperties.defaultProperties + [.lockToken],
-                    cancellation: cancellation,
-                    taskHandler: taskHandler
-                )
+                await readSourceFile(at: metadata.path, cancellation: cancellation, taskHandler: taskHandler)
             }
 
             let first = await readLock()
@@ -181,9 +176,16 @@ extension Item {
         guard let file = source.file,
               !file.directory,
               file.account == account.ncKitAccount,
+              let body = source.responseBody,
+              let properties = DAVProperties(body),
+              let id = properties.value("id", namespace: "http://owncloud.org/ns"),
+              id.utf8.elementsEqual(file.ocId.utf8),
               file.lock,
+              properties.value("lock") == "1",
               file.lockOwner == pending.lockOwner,
-              file.lockOwnerType == pending.lockOwnerType
+              properties.value("lock-owner") == file.lockOwner,
+              file.lockOwnerType == pending.lockOwnerType,
+              properties.value("lock-owner-type") == String(file.lockOwnerType)
         else { throw NSFileProviderError(.cannotSynchronize) }
         guard pending.etag.isEmpty || file.etag.utf8.elementsEqual(pending.etag.utf8) else {
             throw NSFileProviderError(.cannotSynchronize)
@@ -191,7 +193,9 @@ extension Item {
         if tokenLock {
             guard let expected = pending.lockToken,
                   let reported = file.lockToken,
-                  reported.utf8.elementsEqual(expected.utf8)
+                  reported.utf8.elementsEqual(expected.utf8),
+                  let token = properties.value("lock-token"),
+                  token.utf8.elementsEqual(expected.utf8)
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
         guard try dbManager.applyLock(from: pending, to: file.toItemMetadata(), readStartedAt: readStartedAt) else {

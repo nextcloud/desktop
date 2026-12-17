@@ -1598,10 +1598,15 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 } else {
                     "<d:getlastmodified>\(Self.davDateFormatter.string(from: item.modificationDate))</d:getlastmodified>"
                 }
+                let lockType = item.lockOwnerType.map { "<nc:lock-owner-type>\($0)</nc:lock-owner-type>" } ?? ""
+                let lockToken = item.lockToken.map { "<nc:lock-token>\($0)</nc:lock-token>" } ?? ""
                 let body = Data("""
-                <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+                <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
                     <d:response><d:propstat><d:prop>
                         <oc:id>\(item.identifier)</oc:id>
+                        <nc:lock>\(item.locked ? 1 : 0)</nc:lock>
+                        <nc:lock-owner>\(item.lockOwner)</nc:lock-owner>
+                        \(lockType)\(lockToken)
                         <d:resourcetype>\(item.directory ? "<d:collection/>" : "")</d:resourcetype>
                         <oc:checksums>\(checksum)</oc:checksums>
                         <d:getcontentlength>\(item.size)</d:getcontentlength>
@@ -1610,11 +1615,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 </d:multistatus>
                 """.utf8)
                 let responseData = generateResponse(itemCount: 1, finalPage: true, body: body)
-                var file = item.toNKFile()
-                if options.createProperties?.contains(.lockToken) == true, !options.removeProperties.contains(.lockToken) {
-                    file.lockToken = item.lockToken
-                }
-                return (account.ncKitAccount, [file], responseData, .success)
+                return (account.ncKitAccount, [item.toNKFile()], responseData, .success)
             case .targetAndDirectChildren:
                 let files = [item.toNKFile()] + item.children.map { $0.toNKFile(asListedByParent: true) }
                 return generateReturn(files: files)

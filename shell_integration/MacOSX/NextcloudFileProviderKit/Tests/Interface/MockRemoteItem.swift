@@ -214,6 +214,7 @@ public class MockRemoteItem: Equatable {
         file.urlBase = serverUrl
         file.lock = locked
         file.lockOwner = lockOwner
+        file.lockToken = lockToken
         if let lockOwnerType {
             file.lockOwnerType = lockOwnerType
         }
