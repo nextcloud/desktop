@@ -41,6 +41,18 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    enum PublishedConflictCopyRetry: CaseIterable {
+        case acceptedContents
+        case newerLocalContents
+        case matchingUnrecordedContents
+        case newerPublishedVersion
+        case deletedParent
+        case replacedIdentity
+        case ownedPublishedItem
+        case partialDownload
+        case cancelled
+    }
+
     enum ConflictCopyReadback: CaseIterable {
         case reopened
         case replacedIdentity
@@ -2823,6 +2835,200 @@ struct EnumeratorPersistenceTests {
         #expect(remote.uploadOperationCount == 1)
         #expect(folder.children.first { $0.identifier == "accepted-copy" }?.data == bytes)
         #expect(reopened.itemMetadata(ocId: copy.ocId)?.deleted == true)
+    }
+
+    private func publishConflictCopy(
+        contents: Data,
+        in parent: MockRemoteItem
+    ) async throws -> (pending: SendableItemMetadata, published: SendableItemMetadata) {
+        let copy = makePendingConflictCopy()
+        let destination = parent.remotePath + "/moved-copy.txt"
+        let acceptedId = "accepted-before-receipt"
+        remote.uploadIdentifierOverride = acceptedId
+        remote.uploadCompletionHandler = { [weak remote, account, manager] in
+            guard let remote else { return }
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: copy.remotePath(),
+                remotePathDestination: destination,
+                account: account
+            )
+            #expect(moveError == .success)
+            let read = await Enumerator.readServerUrl(
+                destination,
+                account: account,
+                sourceMetadata: copy,
+                remoteInterface: remote,
+                dbManager: manager,
+                depth: .target,
+                log: FileProviderLogMock()
+            )
+            #expect(read.error == nil)
+            #expect(manager.itemMetadata(ocId: acceptedId)?.remotePath() == destination)
+        }
+        defer { remote.uploadCompletionHandler = nil }
+
+        let (reported, error) = try await uploadEdit(metadata: copy, contents: contents)
+        try #require(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
+        try #require(pending.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedId)
+        let published = try #require(manager.itemMetadata(ocId: acceptedId))
+        return (pending, published)
+    }
+
+    @Test func conflictCopyCanHandOffToAnItemAtTheParsedDAVRoot() async throws {
+        let account = Account(user: "user", id: "user-id", serverUrl: "https://example.invalid/instance//nextcloud", password: "password")
+        let fixture = Self(account: account)
+        let root = try #require(fixture.folder.parent)
+        root.remotePath = account.davFilesUrl.replacingOccurrences(of: "/instance//", with: "/instance/")
+        let contents = Data("Accepted local edit".utf8)
+        let (pending, published) = try await fixture.publishConflictCopy(contents: contents, in: root)
+        try #require(published.serverUrl != account.davFilesUrl)
+
+        let (completed, error) = try await fixture.uploadEdit(metadata: pending, contents: contents)
+
+        #expect(error == nil)
+        #expect(completed?.itemIdentifier.rawValue == published.ocId)
+        #expect(completed?.parentItemIdentifier == .rootContainer)
+        #expect(completed?.metadata.remotePath() == published.remotePath())
+        #expect(fixture.manager.itemMetadata(ocId: pending.ocId)?.deleted == true)
+        #expect(fixture.manager.itemMetadata(ocId: published.ocId) == published)
+        #expect(fixture.remote.uploadOperationCount == 1)
+    }
+
+    @Test func conflictCopyWaitsForThePublishedParentToBeEnumerated() async throws {
+        let root = try #require(folder.parent)
+        let parent = MockRemoteItem(
+            identifier: "uncached-parent",
+            name: "unvisited",
+            remotePath: root.remotePath + "/unvisited",
+            directory: true,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        parent.parent = root
+        root.children.append(parent)
+        let contents = Data("Pending local edit".utf8)
+        let (pending, published) = try await publishConflictCopy(contents: contents, in: parent)
+        try #require(manager.itemMetadata(ocId: parent.identifier) == nil)
+
+        let (waiting, waitError) = try await uploadEdit(metadata: pending, contents: contents)
+        #expect(waiting == nil)
+        #expect((waitError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == 1)
+
+        let rootItems = try MockEnumerationObserver(enumerator: makeEnumerator(.rootContainer))
+        try await rootItems.enumerateItems()
+        try #require(rootItems.items.contains { $0.itemIdentifier.rawValue == parent.identifier })
+        let retry = try #require(manager.itemMetadata(ocId: pending.ocId))
+        let (completed, error) = try await uploadEdit(metadata: retry, contents: contents)
+
+        #expect(error == nil)
+        #expect(completed?.itemIdentifier.rawValue == published.ocId)
+        #expect(completed?.parentItemIdentifier.rawValue == parent.identifier)
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.deleted == true)
+        #expect(manager.itemMetadata(ocId: published.ocId) == published)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: PublishedConflictCopyRetry.allCases)
+    func conflictCopyCanFinishAfterDestinationWasPublishedBeforeItsReceipt(outcome: PublishedConflictCopyRetry) async throws {
+        let contents = Data("Pending local edit".utf8)
+        let (pending, published) = try await publishConflictCopy(contents: contents, in: folder)
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        #expect(item.isDownloaded)
+        #expect(item.isUploading)
+        #expect(item.uploadingError == nil)
+
+        let accepted = try #require(remote.item(remotePath: published.remotePath(), account: account.ncKitAccount))
+        let otherContents = Data("Another local edit".utf8)
+        let progress = Progress()
+        var retryContents = contents
+        switch outcome {
+            case .acceptedContents:
+                remote.downloadHandler = { [manager] in
+                    #expect(manager.hasActiveItemModification(ocId: published.ocId))
+                }
+            case .newerLocalContents:
+                retryContents = otherContents
+            case .matchingUnrecordedContents:
+                accepted.data = otherContents
+                retryContents = otherContents
+            case .newerPublishedVersion:
+                remote.downloadCompletionHandler = { [weak remote, manager, account] in
+                    guard let remote, let moved = remote.item(remotePath: published.remotePath(), account: account.ncKitAccount) else { return }
+                    moved.data = otherContents
+                    moved.versionIdentifier = "newer-published-version"
+                    let read = await Enumerator.readServerUrl(
+                        published.remotePath(),
+                        account: account,
+                        remoteInterface: remote,
+                        dbManager: manager,
+                        depth: .target,
+                        log: FileProviderLogMock()
+                    )
+                    #expect(read.error == nil)
+                }
+            case .deletedParent:
+                remote.downloadCompletionHandler = { [manager, parentId = folder.identifier] in
+                    #expect(manager.deleteItemMetadata(ocId: parentId))
+                }
+            case .replacedIdentity:
+                accepted.identifier = "replacement"
+            case .ownedPublishedItem:
+                try #require(manager.beginItemModification(ocId: published.ocId))
+            case .partialDownload:
+                let partialContentStatus = 206
+                remote.conditionalDownloadStatusCode = partialContentStatus
+            case .cancelled:
+                remote.downloadCompletionHandler = { progress.cancel() }
+        }
+        defer {
+            remote.downloadHandler = nil
+            remote.downloadCompletionHandler = nil
+            if outcome == .ownedPublishedItem {
+                manager.endItemModification(ocId: published.ocId)
+            }
+        }
+
+        let (completed, error) = try await uploadEdit(metadata: pending, contents: retryContents, progress: progress)
+
+        if outcome == .acceptedContents {
+            #expect(error == nil)
+            #expect(completed?.itemIdentifier.rawValue == published.ocId)
+            #expect(completed?.metadata.remotePath() == published.remotePath())
+            #expect(completed?.parentItemIdentifier.rawValue == folder.identifier)
+            #expect(manager.itemMetadata(ocId: pending.ocId)?.deleted == true)
+        } else {
+            #expect(completed == nil)
+            #expect((error as? CocoaError)?.code == (outcome == .cancelled ? .userCancelled : .fileWriteUnknown))
+            #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        }
+        if outcome == .newerPublishedVersion {
+            #expect(manager.itemMetadata(ocId: published.ocId)?.etag == "newer-published-version")
+        } else {
+            #expect(manager.itemMetadata(ocId: published.ocId) == published)
+        }
+        #expect(manager.hasActiveItemModification(ocId: published.ocId) == (outcome == .ownedPublishedItem))
+        if outcome == .ownedPublishedItem || outcome == .replacedIdentity {
+            #expect(remote.downloadOperationCount == 0)
+        } else {
+            #expect(remote.downloadOperationCount == 1)
+            #expect(remote.lastDownloadIfMatchHeader == "\"\(published.etag)\"")
+        }
+        let changedOnServer = outcome == .newerPublishedVersion || outcome == .matchingUnrecordedContents
+        #expect(accepted.data == (changedOnServer ? otherContents : contents))
+        #expect(remote.uploadOperationCount == 1)
     }
 
     @Test func independentlyPublishedConflictCopyLeavesTheLocalEditPending() async throws {
