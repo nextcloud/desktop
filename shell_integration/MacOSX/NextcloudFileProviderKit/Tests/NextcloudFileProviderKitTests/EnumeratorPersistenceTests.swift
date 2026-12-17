@@ -819,8 +819,8 @@ struct EnumeratorPersistenceTests {
         )
     }
 
-    private func createLockFile(in database: FilesDatabaseManager, using client: RemoteInterface? = nil) async -> Error? {
-        let marker = SendableItemMetadata(ocId: "lock", fileName: ".~lock.\(file.name)#", account: account)
+    private func createLockFile(in database: FilesDatabaseManager, using client: RemoteInterface? = nil, name: String? = nil) async -> Error? {
+        let marker = SendableItemMetadata(ocId: "lock", fileName: name ?? ".~lock.\(file.name)#", account: account)
         let (_, error) = await Item.create(
             basedOn: makeItem(marker, in: database),
             contents: nil,
@@ -916,6 +916,7 @@ struct EnumeratorPersistenceTests {
         }
         try await lockReplacement(type: type, succeeds: false)
         #expect(replacement == nil)
+        #expect(remote.unlockTokens == (type == .token ? ["<opaquelocktoken:files_lock/new-token>"] : []))
     }
 
     @Test(arguments: [("/instance/nextcloud", false), ("/instance/./nextcloud", false), ("/instance/nextcloud", true)])
@@ -993,6 +994,60 @@ struct EnumeratorPersistenceTests {
         return database
     }
 
+    @Test(arguments: [false, true])
+    func lockVerificationTimeoutPreservesErrorAfterRollback(unlockFails: Bool) async {
+        remote.lockUnlockResult = makeLock()
+        remote.enumerateErrorBySuffix[file.remotePath] = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        if unlockFails {
+            remote.enumerateCallHandler = { [weak remote] _, _, _, _, _, _, _, _ in
+                remote?.lockUnlockError = NKError(statusCode: 403, fallbackDescription: "Unlock failed")
+            }
+        }
+
+        let error = await createLockFile(in: manager)
+        #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
+        #expect(remote.readOperationCount == 2)
+        #expect(remote.unlockTokens == ["<opaquelocktoken:files_lock/new-token>"])
+        #expect(file.locked == unlockFails)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.lockToken == nil)
+    }
+
+    @Test func lockVerificationRollbackLeavesReplacementLocked() async throws {
+        let otherLock = makeLock(token: "files_lock/other-client")
+        remote.lockUnlockResult = makeLock()
+        remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
+            file.identifier = "different-file"
+            file.serverLock = otherLock
+        }
+
+        let error = await createLockFile(in: manager)
+        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+        let marker = try #require(manager.itemMetadata(ocId: "lock"))
+        #expect(await makeItem(marker, in: manager).delete(dbManager: manager) == nil)
+        #expect(remote.unlockTokens == ["<opaquelocktoken:files_lock/new-token>"])
+        #expect(file.serverLock == otherLock)
+        #expect(file.locked)
+        #expect(replacement == nil)
+    }
+
+    @Test func lockVerificationKeepsAutoCADLockWhileSiblingExists() async throws {
+        file.name = "drawing.dwg"
+        file.remotePath = folder.remotePath + "/" + file.name
+        var sibling = SendableItemMetadata(ocId: "sibling", fileName: "drawing.dwl", account: account)
+        sibling.serverUrl = folder.remotePath
+        sibling.isLockFileOfLocalOrigin = true
+        try manager.insertForTesting(sibling)
+        remote.lockUnlockResult = makeLock()
+        remote.enumerateErrorBySuffix[file.remotePath] = .urlError
+
+        #expect(await createLockFile(in: manager, name: "drawing.dwl2") != nil)
+        #expect(remote.lockRequestCount == 1)
+        #expect(remote.unlockTokens.isEmpty)
+        #expect(file.locked)
+        #expect(await makeItem(sibling, in: manager).delete(dbManager: manager) == nil)
+        #expect(!file.locked)
+    }
+
     @Test func lockVerificationRetriesTimeoutWithoutRelocking() async throws {
         let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
         remote.enumerateCallHandler = { [weak remote] path, _, _, _, _, _, _, _ in
@@ -1001,6 +1056,7 @@ struct EnumeratorPersistenceTests {
         }
         try await lockReplacement()
         #expect(remote.readOperationCount == 2)
+        #expect(remote.unlockTokens.isEmpty)
     }
 
     private func expectReacquisition(in database: FilesDatabaseManager, afterReads reads: Int) async {
