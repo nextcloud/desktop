@@ -1088,8 +1088,7 @@ void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun
         return;
     }
 
-    auto record = fileData.journalRecord();
-    if (!record.isValid()) {
+    if (!fileData.journalRecord().isValid()) {
         return;
     }
 
