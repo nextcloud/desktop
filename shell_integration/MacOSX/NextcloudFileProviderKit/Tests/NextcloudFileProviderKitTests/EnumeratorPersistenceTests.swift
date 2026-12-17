@@ -8,6 +8,7 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
+import os
 import Testing
 @testable import TestInterface
 import UniformTypeIdentifiers
@@ -865,6 +866,19 @@ struct EnumeratorPersistenceTests {
 
     private var replacement: SendableItemMetadata? { manager.itemMetadata(ocId: file.identifier) }
 
+    private func makeLock(type: NKLockType = .token, token: String = "files_lock/new-token") -> NKLock {
+        NKLock(
+            owner: account.id,
+            ownerEditor: "",
+            ownerType: type,
+            ownerDisplayName: account.username,
+            time: nil,
+            timeOut: nil,
+            token: type == .user ? nil : token,
+            etag: "after-lock"
+        )
+    }
+
     private func lockReplacement(type: NKLockType = .token, status: Status = .normal, succeeds: Bool = true) async throws {
         var old = try #require(manager.itemMetadata(ocId: file.identifier))
         old.keepDownloaded = true
@@ -872,19 +886,10 @@ struct EnumeratorPersistenceTests {
         old.status = status.rawValue
         try manager.insertForTesting(old)
         file.identifier = "replacement"
-        remote.lockUnlockResult = NKLock(
-            owner: account.id,
-            ownerEditor: "",
-            ownerType: type,
-            ownerDisplayName: account.username,
-            time: nil,
-            timeOut: nil,
-            token: type == .user ? nil : "files_lock/new-token",
-            etag: "after-lock"
-        )
+        remote.lockUnlockResult = makeLock(type: type)
         let error = await createLockFile(in: manager)
         #expect((error == nil) == succeeds)
-        #expect(file.locked)
+        #expect(remote.lockRequestCount == 1)
         #expect(manager.itemMetadata(ocId: old.ocId)?.lockToken == nil)
         #expect(replacement?.lockToken == (succeeds ? remote.lockUnlockResult?.token : nil))
     }
@@ -1002,31 +1007,52 @@ struct EnumeratorPersistenceTests {
         succeeds: Bool,
         webroot: String = "/instance/nextcloud"
     ) async throws {
-        let base = "https://\(UUID().uuidString.lowercased()).example.invalid" + webroot
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let base = "https://" + host + webroot
         let account = Account(user: "login", id: "user", serverUrl: base, password: "test")
         let fixture = EnumeratorPersistenceTests(account: account)
-        fixture.remote.enumerateErrorBySuffix[fixture.file.remotePath] = .urlError
-        try await fixture.lockReplacement(type: type, succeeds: false)
-        let url = try #require(URL(string: fixture.file.remotePath))
-        let xml = """
+        _ = await fixture.remote.currentCapabilities(account: account)
+        fixture.file.identifier = "replacement"
+        let lock = """
+        <d:prop xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
+            <d:getetag>"after-lock"</d:getetag>
+            <nc:lock>1</nc:lock><nc:lock-owner>user</nc:lock-owner>
+            <nc:lock-owner-type>\(type.rawValue)</nc:lock-owner-type>
+            <nc:lock-owner-displayname>User</nc:lock-owner-displayname>
+            <nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>0</nc:lock-timeout>
+            \(type == .token ? "<nc:lock-token>files_lock/new-token</nc:lock-token>" : "")
+        </d:prop>
+        """
+        let listing = """
         <multistatus xmlns="DAV:" xmlns:o="http://owncloud.org/ns" xmlns:n="http://nextcloud.org/ns">
             \(response)
         </multistatus>
         """
-        MockHTTPURLProtocol.setResponse(for: url, statusCode: 207, body: Data(xml.utf8))
-        defer { MockHTTPURLProtocol.removeResponse(for: url) }
+        let methods = OSAllocatedUnfairLock(initialState: [String]())
+        MockHTTPURLProtocol.setHandlers(
+            forHost: host,
+            start: { http in
+                let method = http.request.httpMethod ?? ""
+                methods.withLock { $0.append(method) }
+                switch method {
+                    case "LOCK": http.respond(status: 200, body: Data(lock.utf8))
+                    case "PROPFIND": http.respond(status: 207, body: Data(listing.utf8))
+                    default: http.respond(status: 405)
+                }
+            },
+            stop: { _ in }
+        )
+        defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
 
         let error = await fixture.createLockFile(in: fixture.manager, using: Self.makeParsingRemote(for: account))
-        #expect(MockHTTPURLProtocol.requests(for: url).map(\.httpMethod) == ["PROPFIND"])
+        #expect(methods.withLock { $0 } == ["LOCK", "PROPFIND"])
         #expect((error == nil) == succeeds)
         #expect((fixture.replacement != nil) == succeeds)
         #expect(fixture.manager.itemMetadata(ocId: "file")?.deleted == succeeds)
         if succeeds {
             let stored = try #require(fixture.replacement)
             #expect(stored.remotePath() == fixture.file.remotePath)
-            #expect(stored.lockToken == fixture.remote.lockUnlockResult?.token)
-        } else {
-            #expect(fixture.manager.itemMetadata(ocId: "lock")?.lockOwnerType == type.rawValue)
+            #expect(stored.lockToken == (type == .token ? "files_lock/new-token" : nil))
         }
     }
 
@@ -1040,52 +1066,61 @@ struct EnumeratorPersistenceTests {
         #expect(replacement == nil)
     }
 
-    @Test(arguments: [false, true])
-    func lockVerificationRetriesTimeoutWithoutRelocking(restart: Bool) async throws {
+    @Test func lockVerificationRetriesTimeoutWithoutRelocking() async throws {
         let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
         remote.enumerateCallHandler = { [weak remote] path, _, _, _, _, _, _, _ in
             guard let remote else { return }
-            remote.enumerateErrorBySuffix[path] = restart || remote.readOperationCount == 1 ? timeout : nil
+            remote.enumerateErrorBySuffix[path] = remote.readOperationCount == 1 ? timeout : nil
         }
-        try await lockReplacement(succeeds: !restart)
+        try await lockReplacement()
         #expect(remote.readOperationCount == 2)
-        if restart {
-            #expect(replacement == nil)
-            let reopened = try reopenDatabase()
-            remote.enumerateCallHandler = nil
-            remote.enumerateErrorBySuffix = [:]
-            remote.lockUnlockError = .invalidResponseError
-            #expect(await createLockFile(in: reopened) == nil)
-            #expect(remote.readOperationCount == 3)
-            #expect(reopened.itemMetadata(ocId: "file")?.lockToken == nil)
-            #expect(reopened.itemMetadata(ocId: "lock")?.lockToken == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func lockVerificationStartsFreshAfterTwoTimeouts(restart: Bool) async throws {
+        remote.enumerateErrorBySuffix[file.remotePath] = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        try await lockReplacement(succeeds: false)
+        #expect(remote.readOperationCount == 2)
+        #expect(replacement == nil)
+        let database = try restart ? reopenDatabase() : manager
+        let marker = try #require(database.itemMetadata(ocId: "lock"))
+        #expect(marker.lockOwnerType == nil)
+        #expect(marker.lockToken == nil)
+        #expect(marker.etag.isEmpty)
+
+        remote.enumerateErrorBySuffix = [:]
+        remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
+        #expect(await createLockFile(in: database) == nil)
+        #expect(remote.lockRequestCount == 2)
+        #expect(remote.readOperationCount == 3)
+        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
+        #expect(database.itemMetadata(ocId: file.identifier)?.lockToken == "files_lock/reacquired")
+    }
+
+    @Test func lockVerificationRejectsAnUnlockedDocumentAndAllowsReacquisition() async throws {
+        remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
+            #expect(file.locked)
+            file.locked = false
+            file.lockToken = nil
         }
-        #expect(remote.lockRequestCount == 1)
+        try await lockReplacement(succeeds: false)
+        #expect(replacement == nil)
+        remote.enumerateCallHandler = nil
+        #expect(await createLockFile(in: manager) == nil)
+        #expect(remote.lockRequestCount == 2)
         #expect(replacement?.lockToken == remote.lockUnlockResult?.token)
     }
 
-    @Test func lockVerificationRetiresAPendingLockWhenTheServerConfirmsUnlock() async throws {
+    @Test func lockVerificationRetryStopsWhenAnotherClientHoldsTheLock() async throws {
         remote.enumerateErrorBySuffix[file.remotePath] = .urlError
         try await lockReplacement(succeeds: false)
-        remote.enumerateErrorBySuffix = [:]
-        file.locked = false
-        file.lockToken = nil
-        #expect(await createLockFile(in: manager) != nil)
-        #expect(remote.lockRequestCount == 1)
-        #expect(manager.itemMetadata(ocId: "lock")?.lockToken == nil)
-        #expect(await createLockFile(in: manager) == nil)
-        #expect(remote.lockRequestCount == 2)
-    }
-
-    @Test func lockVerificationRetryRejectsAnotherClientsToken() async throws {
-        remote.enumerateErrorBySuffix[file.remotePath] = .urlError
-        try await lockReplacement(succeeds: false)
-        #expect(replacement == nil)
         remote.enumerateErrorBySuffix = [:]
         file.lockToken = "files_lock/other-client"
+        remote.lockUnlockError = NKError(statusCode: 423, fallbackDescription: "Locked")
         #expect(await createLockFile(in: manager) != nil)
-        #expect(remote.lockRequestCount == 1)
-        #expect(replacement?.lockToken == nil)
+        #expect(remote.lockRequestCount == 2)
+        #expect(remote.readOperationCount == 1)
+        #expect(replacement == nil)
         #expect(file.lockToken == "files_lock/other-client")
     }
 

@@ -11,9 +11,8 @@ extension FilesDatabaseManager {
         var file = DatabaseTestSuites.makeFile(ocId: UUID().uuidString, fileName: ".~lock.\(document.fileName)#", serverUrl: document.serverUrl)
         file.isLockFileOfLocalOrigin = true
         file.path = document.remotePath()
-        let marker = try prepareLockFile(file)
-        let pending = try recordPendingLock(lock, for: marker)
-        return try applyLock(from: pending, to: document, readStartedAt: Date())
+        try prepareLockFile(file)
+        return try applyLock(lock, to: document, for: file, readStartedAt: Date())
     }
 }
 

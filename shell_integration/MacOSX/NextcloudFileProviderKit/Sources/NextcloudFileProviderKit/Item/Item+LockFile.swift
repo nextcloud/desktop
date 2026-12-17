@@ -148,18 +148,14 @@ extension Item {
     }
 
     private func acquireLock(progress: Progress, domain: NSFileProviderDomain?) async throws {
-        var pending = try dbManager.prepareLockFile(metadata)
-        if pending.lockOwnerType == nil {
-            guard let acquired = try await requestLock(at: metadata.path, acquire: true, domain: domain) else {
-                logger.info("Locked file but did not receive lock information.", [.url: metadata.path])
-                return
-            }
-            pending = try dbManager.recordPendingLock(acquired, for: pending)
+        try dbManager.prepareLockFile(metadata)
+        guard let lock = try await requestLock(at: metadata.path, acquire: true, domain: domain) else {
+            logger.info("Locked file but did not receive lock information.", [.url: metadata.path])
+            return
         }
         // Servers without typed locks can grant a user lock without a token.
-        let tokenLock = pending.lockOwnerType == NKLockType.token.rawValue && pending.lockToken?.isEmpty == false
-        let userLock = pending.lockOwnerType == NKLockType.user.rawValue
-        guard pending.lockOwner == account.id, tokenLock || userLock else { throw NSFileProviderError(.cannotSynchronize) }
+        let tokenLock = lock.ownerType == .token && lock.token?.isEmpty == false
+        guard lock.owner == account.id, tokenLock || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
 
         let taskHandler = registerTask(in: domain)
         let readStartedAt = Date()
@@ -176,29 +172,24 @@ extension Item {
         guard let file = source.file,
               !file.directory,
               file.account == account.ncKitAccount,
-              file.explicitLockProperties.isSuperset(of: [.id, .lock])
+              file.explicitLockProperties.isSuperset(of: [.id, .lock, .lockowner, .lockownertype]),
+              file.lock,
+              file.lockOwner == lock.owner,
+              file.lockOwnerType == lock.ownerType.rawValue
         else { throw NSFileProviderError(.cannotSynchronize) }
-        guard file.lock else {
-            _ = try dbManager.applyLock(from: pending, to: nil, readStartedAt: readStartedAt)
-            throw NSFileProviderError(.cannotSynchronize)
-        }
-        guard file.explicitLockProperties.isSuperset(of: [.lockowner, .lockownertype]),
-              file.lockOwner == pending.lockOwner,
-              file.lockOwnerType == pending.lockOwnerType
-        else { throw NSFileProviderError(.cannotSynchronize) }
-        if !pending.etag.isEmpty {
+        if let expected = lock.etag, !expected.isEmpty {
             guard file.explicitLockProperties.contains(.getetag),
                   let etag = etagForConditionalWrite(file.etag),
-                  etag.utf8.elementsEqual(pending.etag.utf8)
+                  etag.utf8.elementsEqual(expected.utf8)
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
         if tokenLock {
             guard file.explicitLockProperties.contains(.lockToken),
-                  let expected = pending.lockToken,
+                  let expected = lock.token,
                   file.lockToken?.utf8.elementsEqual(expected.utf8) == true
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
-        guard try dbManager.applyLock(from: pending, to: file.toItemMetadata(), readStartedAt: readStartedAt) else {
+        guard try dbManager.applyLock(lock, to: file.toItemMetadata(), for: metadata, readStartedAt: readStartedAt) else {
             throw NSFileProviderError(.cannotSynchronize)
         }
         if let domain {
