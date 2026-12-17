@@ -151,6 +151,33 @@ struct PaginatedEnumerationTests {
         #expect(workingSet.items.map(\.itemIdentifier.rawValue).contains(folder.identifier), "No row is left without its parent, so the working set lists again.")
     }
 
+    @Test func aPaginatedListingKeepsTheParentOfAnUploadingFileInTheWorkingSet() async throws {
+        let rows = seedStaleChildren()
+        let upload = try #require(manager.setStatusForItemMetadata(rows.deep, status: .uploading))
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let changes = MockChangeObserver(enumerator: workingSet)
+        try await changes.enumerateChanges(from: Enumerator.syncAnchor(at: old, storeIdentity: manager.storeIdentity))
+        await MainActor.run {}
+
+        #expect(changes.deletedItemIdentifiers.contains(.init(rows.gone.ocId)))
+        #expect(!changes.deletedItemIdentifiers.contains(.init(rows.goneDirectory.ocId)))
+        #expect(manager.itemMetadata(ocId: rows.goneDirectory.ocId)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: upload.ocId)?.session == upload.session)
+
+        let page = MockEnumerationObserver(enumerator: workingSet)
+        try await page.enumerateItems()
+        let child = try #require(page.items.first { $0.itemIdentifier.rawValue == upload.ocId })
+        #expect(child.parentItemIdentifier.rawValue == rows.goneDirectory.ocId)
+    }
+
     @Test func anAcknowledgedFolderDeletionKeepsAnUploadBelowIt() async throws {
         _ = seedStaleChildren()
         var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
