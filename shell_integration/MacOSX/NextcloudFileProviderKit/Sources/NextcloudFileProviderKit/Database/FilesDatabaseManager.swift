@@ -2525,9 +2525,26 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    public func parentItemIdentifierFromMetadata(_ metadata: SendableItemMetadata) -> NSFileProviderItemIdentifier? {
+    /// A cached child can outlive its parent. Distinguish that case from an absent child and a failed read.
+    func itemMetadataWithParent(_ identifier: NSFileProviderItemIdentifier) -> (SendableItemMetadata?, NSFileProviderItemIdentifier?)? {
+        read("Could not read the item and its parent.", [.item: identifier]) { db in
+            guard let metadata = try itemMetadata(ocId: identifier.rawValue, in: db)?.metadata else {
+                return (nil, nil)
+            }
+            if metadata.isTrashed {
+                return (metadata, .trashContainer)
+            }
+            let parent = try parentItemIdentifierFromMetadata(metadata, requireLiveParent: !metadata.isAtHoldingPath, in: db)
+            return (metadata, parent)
+        }
+    }
+
+    public func parentItemIdentifierFromMetadata(
+        _ metadata: SendableItemMetadata,
+        requireLiveParent: Bool = false
+    ) -> NSFileProviderItemIdentifier? {
         read("Could not resolve the parent identifier.", [.item: metadata.ocId]) { db in
-            try parentItemIdentifierFromMetadata(metadata, requireLiveParent: false, in: db)
+            try parentItemIdentifierFromMetadata(metadata, requireLiveParent: requireLiveParent, in: db)
         } ?? nil
     }
 
@@ -2557,44 +2574,6 @@ public final class FilesDatabaseManager: Sendable {
             return nil
         }
         return NSFileProviderItemIdentifier(parent.ocId)
-    }
-
-    public func parentItemIdentifierWithRemoteFallback(
-        fromMetadata metadata: SendableItemMetadata,
-        remoteInterface: RemoteInterface,
-        account: Account,
-        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
-        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
-    ) async -> NSFileProviderItemIdentifier? {
-        guard !isCancelled() else { return nil }
-        if let parentItemIdentifier = parentItemIdentifierFromMetadata(metadata) {
-            return parentItemIdentifier
-        }
-
-        let readResult = await Enumerator.readServerUrl(
-            metadata.serverUrl,
-            account: account,
-            sourceMetadata: metadata,
-            remoteInterface: remoteInterface,
-            dbManager: self,
-            depth: .target,
-            taskHandler: taskHandler,
-            isCancelled: isCancelled,
-            log: logger.log
-        )
-
-        guard !isCancelled() else { return nil }
-
-        guard readResult.error == nil, let parentMetadata = readResult.metadatas?.first else {
-            logger.error("Could not retrieve parent item identifier remotely.", [
-                .error: readResult.error,
-                .item: metadata.ocId,
-                .name: metadata.fileName
-            ])
-
-            return nil
-        }
-        return NSFileProviderItemIdentifier(parentMetadata.ocId)
     }
 
     ///

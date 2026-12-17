@@ -161,15 +161,29 @@ extension Item {
     ) async -> (Item, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
 
+        let relativePath = modifiedItem.metadata.trashbinOriginalLocation
+        guard !relativePath.isEmpty else {
+            logger.error("The original location of the trashed item is missing.", [.item: modifiedItem.itemIdentifier])
+            return (modifiedItem, NSFileProviderError(.unsyncedEdits))
+        }
+
+        // The server restores to the original folder before any requested move. Check it before changing the server.
+        let originalLocation = account.davFilesUrl + "/" + relativePath
+        guard let separator = originalLocation.lastIndex(of: "/") else {
+            return (modifiedItem, NSFileProviderError(.cannotSynchronize))
+        }
+        let parentDirectoryRemotePath = String(originalLocation[..<separator])
+        var original = modifiedItem.metadata
+        original.serverUrl = parentDirectoryRemotePath
+        guard let parentItemIdentifier = dbManager.parentItemIdentifierFromMetadata(original, requireLiveParent: true) else {
+            return (modifiedItem, NSFileProviderError(.cannotSynchronize))
+        }
+
         func finaliseRestore(target: NKFile) async -> (Item, Error?) {
             let restoredItemMetadata = target.toItemMetadata()
 
-            guard let parentItemIdentifier = await dbManager.parentItemIdentifierWithRemoteFallback(
-                fromMetadata: restoredItemMetadata,
-                remoteInterface: remoteInterface,
-                account: account
-            ) else {
-                logger.error("Could not find parent item identifier for \(originalLocation)")
+            guard dbManager.parentItemIdentifierFromMetadata(restoredItemMetadata, requireLiveParent: true) == parentItemIdentifier else {
+                logger.error("The restore destination changed during the operation.", [.url: originalLocation])
                 return (modifiedItem, NSFileProviderError(.cannotSynchronize))
             }
 
@@ -208,13 +222,6 @@ extension Item {
             return (modifiedItem, restoreError.fileProviderError)
         }
 
-        guard modifiedItem.metadata.trashbinOriginalLocation != "" else {
-            logger.error("Could not scan restored item. The trashed file's original location is invalid.", [.name: modifiedItem.filename])
-            return (modifiedItem, NSFileProviderError(.unsyncedEdits))
-        }
-
-        let originalLocation = account.davFilesUrl + "/" + modifiedItem.metadata.trashbinOriginalLocation
-
         let (_, files, _, enumerateError) = await modifiedItem.remoteInterface.enumerate(
             remotePath: originalLocation,
             depth: .target,
@@ -240,13 +247,6 @@ extension Item {
 
         guard target.ocId == modifiedItem.itemIdentifier.rawValue else {
             logger.info("Restored item at location does not match name (it is likely that when restoring from the trash, there was another identical item).", [.name: modifiedItem.filename, .url: originalLocation])
-
-            guard let finalSlashIndex = originalLocation.lastIndex(of: "/") else {
-                return (modifiedItem, NSFileProviderError(.cannotSynchronize))
-            }
-
-            var parentDirectoryRemotePath = originalLocation
-            parentDirectoryRemotePath.removeSubrange(finalSlashIndex ..< originalLocation.endIndex)
 
             logger.info("Scanning parent folder at \(parentDirectoryRemotePath) for current state of item restored from trash.")
 

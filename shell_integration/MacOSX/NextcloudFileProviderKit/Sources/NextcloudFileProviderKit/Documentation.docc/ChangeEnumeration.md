@@ -123,6 +123,16 @@ cannot confirm which folder contains the child, so enumeration never uses
 one to supply a missing parent. An unresolved parent expires a folder page
 or leaves a change batch unacknowledged for retry.
 
+A paginated listing keeps a missing folder while a descendant has a
+pending upload. Acknowledging the deletion would otherwise remove the
+parent but keep the upload. Once the upload settles, a subsequent
+listing can report the deletion.
+
+Stored item lookups also read the item and its parent together. Downloads
+and thumbnails can be retried when the parent is available locally.
+Restoring from trash requires the original folder to be known before
+the restore request, even when the item will then move to another folder.
+
 Right before a batch is handed over, a buffered snapshot is left out when its
 row carries a mark and the snapshot differs from the stored state. The snapshot
 was the stored state when the batch was derived, so the stored state is newer.

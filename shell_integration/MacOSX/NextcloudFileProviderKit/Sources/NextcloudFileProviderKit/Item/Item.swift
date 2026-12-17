@@ -541,7 +541,6 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         account: Account,
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager,
-        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         log: any FileProviderLogging
     ) async -> Item? {
@@ -550,7 +549,6 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             account: account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
-            taskHandler: taskHandler,
             isCancelled: isCancelled,
             log: log
         )
@@ -563,7 +561,6 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         dbManager: FilesDatabaseManager,
         includeDeleted: Bool = true,
         unresolvedParentError: any Error = NSFileProviderError(.cannotSynchronize),
-        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
         isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled },
         log: any FileProviderLogging
     ) async throws -> Item {
@@ -600,24 +597,12 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             )
         }
 
-        guard let metadata = dbManager.itemMetadata(identifier), includeDeleted || !metadata.deleted else {
+        guard let (stored, parentItemIdentifier) = dbManager.itemMetadataWithParent(identifier) else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
+        guard let metadata = stored, includeDeleted || !metadata.deleted else {
             throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
         }
-
-        let parentItemIdentifier: NSFileProviderItemIdentifier? = if metadata.isTrashed {
-            .trashContainer
-        } else {
-            await dbManager.parentItemIdentifierWithRemoteFallback(
-                fromMetadata: metadata,
-                remoteInterface: remoteInterface,
-                account: account,
-                taskHandler: taskHandler,
-                isCancelled: isCancelled
-            )
-        }
-
-        try checkCancellation()
-        // A failed parent read says nothing about whether the cached child was removed.
         guard let parentItemIdentifier else {
             throw unresolvedParentError
         }
