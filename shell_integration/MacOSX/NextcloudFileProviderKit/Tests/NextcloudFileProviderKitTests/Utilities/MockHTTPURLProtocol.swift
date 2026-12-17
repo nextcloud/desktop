@@ -9,11 +9,9 @@ final class MockHTTPURLProtocol: URLProtocol, @unchecked Sendable {
         stop: @Sendable (URLRequest) -> Void
     )
 
-    typealias Reply = @Sendable (URLRequest) -> (statusCode: Int, body: Data)
-
     private static let lock = NSLock()
     private nonisolated(unsafe) static var handlersByHost: [String: Handlers] = [:]
-    private nonisolated(unsafe) static var responses: [URL: (reply: Reply, requests: [URLRequest])] = [:]
+    private nonisolated(unsafe) static var responses: [URL: (statusCode: Int, body: Data, requests: [URLRequest])] = [:]
 
     private var handlers: Handlers? {
         guard let host = request.url?.host else { return nil }
@@ -37,12 +35,8 @@ final class MockHTTPURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func setResponse(for url: URL, statusCode: Int, body: Data) {
-        setResponse(for: url) { _ in (statusCode, body) }
-    }
-
-    static func setResponse(for url: URL, reply: @escaping Reply) {
         lock.withLock {
-            responses[url] = (reply, [])
+            responses[url] = (statusCode, body, [])
         }
     }
 
@@ -73,19 +67,18 @@ final class MockHTTPURLProtocol: URLProtocol, @unchecked Sendable {
         }
 
         guard let url = request.url,
-              let reply = Self.lock.withLock({ () -> Reply? in
+              let response = Self.lock.withLock({ () -> (Int, Data)? in
                   guard var stored = Self.responses[url] else { return nil }
                   stored.requests.append(request)
                   Self.responses[url] = stored
-                  return stored.reply
+                  return (stored.statusCode, stored.body)
               })
         else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             return
         }
 
-        let response = reply(request)
-        respond(status: response.statusCode, headers: ["Content-Type": "application/json"], body: response.body)
+        respond(status: response.0, headers: ["Content-Type": "application/json"], body: response.1)
     }
 
     func respond(status: Int, headers: [String: String] = [:], body: Data = Data()) {

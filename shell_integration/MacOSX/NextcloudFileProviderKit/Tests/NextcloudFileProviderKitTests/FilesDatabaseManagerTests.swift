@@ -2357,6 +2357,85 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testPaginatedMetadataFallsBackOnOcIdRotation() throws {
+        let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
+
+        var original = SendableItemMetadata(ocId: "originalOcId", fileName: "rotated.txt", account: account)
+        original.keepDownloaded = true
+        original.downloaded = true
+        Self.dbManager.addItemMetadata(original)
+
+        var rotated = SendableItemMetadata(ocId: "rotatedOcId", fileName: "rotated.txt", account: account)
+        rotated.keepDownloaded = false // fresh from server, no local state
+        rotated.downloaded = false
+
+        let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [rotated]))
+        XCTAssertEqual(page.count, 1)
+        let merged = try XCTUnwrap(page.first)
+
+        XCTAssertTrue(merged.keepDownloaded, "Should carry over keepDownloaded across the ocId rotation")
+        XCTAssertFalse(merged.downloaded, "The replacement has not been downloaded")
+
+        let storedOriginal = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "originalOcId"))
+        XCTAssertTrue(storedOriginal.deleted, "Original row should be soft-deleted after rotation")
+
+        let storedRotated = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "rotatedOcId"))
+        XCTAssertFalse(storedRotated.deleted)
+        XCTAssertTrue(storedRotated.keepDownloaded, "Persisted row should reflect the merged state")
+        XCTAssertFalse(storedRotated.downloaded)
+    }
+
+    func testPaginatedMetadataStoresMergedMetadataForBothIdentityLookups() throws {
+        for rotatesIdentifier in [false, true] {
+            for preserveVisitedDirectory in [false, true] {
+                for unchangedEtag in [false, true] {
+                    let suffix = "\(rotatesIdentifier)-\(preserveVisitedDirectory)-\(unchangedEtag)"
+                    var original = SendableItemMetadata(ocId: "original-\(suffix)", fileName: "\(suffix).txt", account: Self.account)
+                    original.directory = true
+                    original.fileId = original.ocId
+                    original.downloaded = true
+                    original.keepDownloaded = false
+                    original.visitedDirectory = preserveVisitedDirectory
+                    original.lockToken = "stored-lock"
+                    original.etag = "stored-etag"
+                    original.fileProviderContentVersion = "stored-content-version"
+                    try Self.dbManager.insertForTesting(original)
+
+                    var incoming = original
+                    if rotatesIdentifier {
+                        incoming.ocId = "rotated-\(suffix)"
+                    }
+                    incoming.downloaded = false
+                    incoming.keepDownloaded = true
+                    incoming.visitedDirectory = !preserveVisitedDirectory
+                    incoming.lockToken = "incoming-lock"
+                    incoming.etag = unchangedEtag ? original.etag : "new-etag"
+                    incoming.fileProviderContentVersion = "incoming-content-version"
+                    incoming.size = 1024
+                    incoming.status = Status.uploadError.rawValue
+                    incoming.chunkUploadId = "incoming-upload"
+
+                    let page = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(
+                        target: preserveVisitedDirectory ? nil : incoming,
+                        children: preserveVisitedDirectory ? [incoming] : []
+                    ))
+
+                    var expected = incoming
+                    expected.keepDownloaded = false
+                    if !rotatesIdentifier {
+                        expected.downloaded = true
+                        expected.visitedDirectory = true
+                        expected.lockToken = original.lockToken
+                        expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
+                    }
+                    XCTAssertEqual(page, preserveVisitedDirectory ? [expected] : [], "Unexpected page for \(suffix)")
+                    XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")
+                    XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId)?.deleted, rotatesIdentifier)
+                }
+            }
+        }
+    }
+
     func testPaginatedMetadataKeepsContentVersionForSameEtag() throws {
         let account = Account(user: "test", id: "t", serverUrl: "https://example.com", password: "")
 
