@@ -895,9 +895,8 @@ struct EnumeratorPersistenceTests {
             #expect(path == file.remotePath)
             #expect(depth == .target)
             #expect(options.customHeader?["Cache-Control"] == "no-cache")
-            if type == .token {
-                #expect(String(decoding: body ?? Data(), as: UTF8.self).contains("nc:lock-token"))
-            }
+            #expect(body == nil)
+            #expect(options.includeLockToken)
         }
         try await lockReplacement(type: type)
         let stored = try #require(replacement)

@@ -6,13 +6,6 @@ import NextcloudCapabilitiesKit
 import NextcloudKit
 
 extension Item {
-    /// LOCK returns the token without a file ID. Request both together before recording ownership.
-    private static let lockVerificationBody = Data("""
-    <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
-        <d:prop>\(NKProperties.properties(createProperties: nil))<nc:lock-token/></d:prop>
-    </d:propfind>
-    """.utf8)
-
     ///
     /// Shared capability assertion before dispatching (un)lock requests to the server.
     ///
@@ -171,13 +164,8 @@ extension Item {
         let taskHandler = registerTask(in: domain)
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
-            func readLock() async -> (file: NKFile?, responseBody: Data?, error: NKError) {
-                await readSourceFile(
-                    at: metadata.path,
-                    requestBody: tokenLock ? Self.lockVerificationBody : nil,
-                    cancellation: cancellation,
-                    taskHandler: taskHandler
-                )
+            let readLock = { [self] in
+                await readSourceFile(at: metadata.path, includeLockToken: true, cancellation: cancellation, taskHandler: taskHandler)
             }
 
             let first = await readLock()
@@ -190,24 +178,18 @@ extension Item {
               file.account == account.ncKitAccount,
               file.lock,
               file.lockOwner == pending.lockOwner,
-              file.lockOwnerType == pending.lockOwnerType,
-              let body = source.responseBody
+              file.lockOwnerType == pending.lockOwnerType
         else { throw NSFileProviderError(.cannotSynchronize) }
         guard pending.etag.isEmpty || file.etag.utf8.elementsEqual(pending.etag.utf8) else {
             throw NSFileProviderError(.cannotSynchronize)
         }
-
-        let verified = file.toItemMetadata()
-        guard let properties = verified.davProperties(in: body) else { throw NSFileProviderError(.cannotSynchronize) }
         if tokenLock {
-            let tokens = properties.flatMap { $0.elements(forLocalName: "lock-token", uri: "http://nextcloud.org/ns") }
-            guard tokens.count == 1,
-                  let listedToken = tokens.first?.stringValue,
-                  let token = pending.lockToken,
-                  listedToken.utf8.elementsEqual(token.utf8)
+            guard let expected = pending.lockToken,
+                  let reported = file.lockToken,
+                  reported.utf8.elementsEqual(expected.utf8)
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
-        guard try dbManager.applyLock(from: pending, to: verified, readStartedAt: readStartedAt) else {
+        guard try dbManager.applyLock(from: pending, to: file.toItemMetadata(), readStartedAt: readStartedAt) else {
             throw NSFileProviderError(.cannotSynchronize)
         }
         if let domain {

@@ -312,13 +312,13 @@ public extension Item {
     ///
     /// - Parameters:
     ///   - path: Server path of the entry to read.
-    ///   - requestBody: An optional PROPFIND body for additional DAV properties.
+    ///   - includeLockToken: Request the server token when verifying a lock.
     ///   - cancellation: Cancellation scope that owns the lookup.
     ///   - taskHandler: Callback for the lookup's network task.
     /// - Returns: The matching DAV entry, the raw response body, and the request result.
     internal func readSourceFile(
         at path: String,
-        requestBody: Data? = nil,
+        includeLockToken: Bool = false,
         cancellation: NetworkOperationCancellation,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async -> (file: NKFile?, responseBody: Data?, error: NKError) {
@@ -327,9 +327,9 @@ public extension Item {
             depth: .target,
             showHiddenFiles: true,
             includeHiddenFiles: [],
-            requestBody: requestBody,
+            requestBody: nil,
             account: account,
-            options: .init(customHeader: ["Cache-Control": "no-cache"]),
+            options: .init(customHeader: ["Cache-Control": "no-cache"], includeLockToken: includeLockToken),
             taskHandler: { task in
                 cancellation.register(task: task)
                 taskHandler(task)
