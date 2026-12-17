@@ -1079,7 +1079,7 @@ public:
 #endif
 
 // Builds the internal link from the journal file ID and calls the target.
-void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url)) const
+void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url))
 {
     auto fileData = FileData::get(localFile);
     if (!fileData.folder) {
