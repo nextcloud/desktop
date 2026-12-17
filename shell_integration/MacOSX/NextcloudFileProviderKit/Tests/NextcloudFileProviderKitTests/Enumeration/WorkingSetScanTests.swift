@@ -1380,6 +1380,30 @@ struct WorkingSetScanTests {
         #expect(changed.reported.isSuperset(of: ["folder", "f"]))
     }
 
+    @Test(arguments: [false, true])
+    func aWorkingSetPageRequiresALiveDirectoryAsParent(deletedDirectory: Bool) async throws {
+        let folder = makeFolder("Docs", in: rootItem)
+        let child = makeFile("report.pdf", in: folder)
+        var occupant = folder.toItemMetadata(account: account)
+        occupant.directory = deletedDirectory
+        occupant.deleted = deletedDirectory
+        manager.addItemMetadata(occupant)
+        seed(child, downloaded: true)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let page = MockEnumerationObserver(enumerator: enumerator)
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await page.enumerateItems() }
+        #expect(page.items.isEmpty)
+        #expect(recorder.paths.isEmpty)
+        #expect(manager.itemMetadata(ocId: folder.identifier)?.deleted == deletedDirectory)
+    }
+
     @Test func aScanListingDoesNotMarkADirectoryVisited() async throws {
         let a = makeFolder("a", in: rootItem)
         let b = makeFolder("b", in: a)
