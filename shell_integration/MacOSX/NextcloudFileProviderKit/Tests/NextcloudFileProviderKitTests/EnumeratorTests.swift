@@ -489,6 +489,35 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
     }
 
+    func testLockVerificationAcceptsAConcurrentListingOnlyForTheSameLock() async throws {
+        let target = try XCTUnwrap(remoteItemA)
+        let folder = try XCTUnwrap(remoteFolder)
+        for sameLock in [true, false] {
+            try Self.dbManager.removeAllRowsForTesting()
+            let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+            remote.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+                var listed = target.toNKFile()
+                if !sameLock {
+                    listed.lockOwner = "another-user"
+                }
+                let page = Enumerator.handlePagedReadResults(
+                    files: [folder.toNKFile(), listed],
+                    pageIndex: 0,
+                    dbManager: Self.dbManager,
+                    log: FileProviderLogMock()
+                )
+                XCTAssertNil(page.error)
+            }
+
+            let error = try await lockReplacement(using: remote)
+            XCTAssertEqual(error == nil, sameLock)
+            let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: target.identifier))
+            XCTAssertEqual(stored.lockOwner, sameLock ? Self.account.id : "another-user")
+            XCTAssertEqual(stored.lockToken, sameLock ? remote.lockUnlockResult?.token : nil)
+            XCTAssertNil(stored.fileProviderContentVersion)
+        }
+    }
+
     func testLockVerificationDoesNotOverwriteANewerListing() async throws {
         let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let target = try XCTUnwrap(remoteItemA)
