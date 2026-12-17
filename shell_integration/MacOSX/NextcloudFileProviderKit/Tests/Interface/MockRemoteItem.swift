@@ -215,15 +215,12 @@ public class MockRemoteItem: Equatable {
         file.lock = locked
         file.lockOwner = lockOwner
         file.lockToken = lockToken
-        file.reportedLock = NKDAVLockProperties(
-            locked: locked,
-            ocId: identifier,
-            owner: lockOwner,
-            ownerType: lockOwnerType,
-            token: lockToken,
-            etag: versionIdentifier
-        )
+        file.explicitLockProperties = [.id, .getetag, .lock, .lockowner]
+        if lockToken != nil {
+            file.explicitLockProperties.insert(.lockToken)
+        }
         if let lockOwnerType {
+            file.explicitLockProperties.insert(.lockownertype)
             file.lockOwnerType = lockOwnerType
         }
         file.lockTimeOut = lockTimeOut

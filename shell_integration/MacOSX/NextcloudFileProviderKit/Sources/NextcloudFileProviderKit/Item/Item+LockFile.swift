@@ -176,25 +176,27 @@ extension Item {
         guard let file = source.file,
               !file.directory,
               file.account == account.ncKitAccount,
-              let lock = file.reportedLock,
-              lock.ocId?.utf8.elementsEqual(file.ocId.utf8) == true
+              file.explicitLockProperties.isSuperset(of: [.id, .lock])
         else { throw NSFileProviderError(.cannotSynchronize) }
-        guard lock.locked else {
+        guard file.lock else {
             _ = try dbManager.applyLock(from: pending, to: nil, readStartedAt: readStartedAt)
             throw NSFileProviderError(.cannotSynchronize)
         }
-        guard lock.owner == pending.lockOwner, lock.ownerType == pending.lockOwnerType else {
-            throw NSFileProviderError(.cannotSynchronize)
-        }
+        guard file.explicitLockProperties.isSuperset(of: [.lockowner, .lockownertype]),
+              file.lockOwner == pending.lockOwner,
+              file.lockOwnerType == pending.lockOwnerType
+        else { throw NSFileProviderError(.cannotSynchronize) }
         if !pending.etag.isEmpty {
-            guard let etag = etagForConditionalWrite(lock.etag), etag.utf8.elementsEqual(pending.etag.utf8) else {
-                throw NSFileProviderError(.cannotSynchronize)
-            }
+            guard file.explicitLockProperties.contains(.getetag),
+                  let etag = etagForConditionalWrite(file.etag),
+                  etag.utf8.elementsEqual(pending.etag.utf8)
+            else { throw NSFileProviderError(.cannotSynchronize) }
         }
         if tokenLock {
-            guard let expected = pending.lockToken, lock.token?.utf8.elementsEqual(expected.utf8) == true else {
-                throw NSFileProviderError(.cannotSynchronize)
-            }
+            guard file.explicitLockProperties.contains(.lockToken),
+                  let expected = pending.lockToken,
+                  file.lockToken?.utf8.elementsEqual(expected.utf8) == true
+            else { throw NSFileProviderError(.cannotSynchronize) }
         }
         guard try dbManager.applyLock(from: pending, to: file.toItemMetadata(), readStartedAt: readStartedAt) else {
             throw NSFileProviderError(.cannotSynchronize)
