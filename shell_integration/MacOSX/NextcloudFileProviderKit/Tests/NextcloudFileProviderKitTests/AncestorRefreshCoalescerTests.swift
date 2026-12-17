@@ -61,6 +61,10 @@ struct AncestorRefreshCoalescerTests {
         }
     }
 
+    @Test func waitUntilChecksTheConditionAtTheDeadline() async throws {
+        try await waitUntil({ true }, timeout: .zero, "An already satisfied condition timed out.")
+    }
+
     @Test func eachDomainHasItsOwnCoalescer() {
         let first = NSFileProviderDomainIdentifier("AncestorRefreshCoalescerTests.first")
         let second = NSFileProviderDomainIdentifier("AncestorRefreshCoalescerTests.second")
