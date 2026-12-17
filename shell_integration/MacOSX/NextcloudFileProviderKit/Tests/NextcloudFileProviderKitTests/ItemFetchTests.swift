@@ -2938,6 +2938,25 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.downloadDestinationURL.map { FileManager.default.fileExists(atPath: $0.path) }, false)
     }
 
+    func testLookingUpAChildDoesNotRelocateItsCachedFolder() async {
+        let (child, remote, folder) = makeNestedFetchItem()
+        var moved = folder.toItemMetadata(account: Self.account)
+        moved.apply(fileName: "Archive")
+        Self.dbManager.addItemMetadata(moved)
+
+        let item = await Item.storedItem(
+            identifier: child.itemIdentifier,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertNil(item)
+        XCTAssertEqual(remote.readOperationCount, 0)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: moved.ocId)?.remotePath(), moved.remotePath())
+    }
+
     func testMissingParentLookupSucceedsForContentsAndThumbnails() async throws {
         for thumbnail in [false, true] {
             let (item, remoteInterface, directory) = makeNestedFetchItem()
