@@ -2541,9 +2541,13 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    public func parentItemIdentifierFromMetadata(
-        _ metadata: SendableItemMetadata
-    ) -> NSFileProviderItemIdentifier? {
+    public func parentItemIdentifierFromMetadata(_ metadata: SendableItemMetadata) -> NSFileProviderItemIdentifier? {
+        read("Could not resolve the parent identifier.", [.item: metadata.ocId]) { db in
+            try parentItemIdentifierFromMetadata(metadata, in: db)
+        } ?? nil
+    }
+
+    func parentItemIdentifierFromMetadata(_ metadata: SendableItemMetadata, in db: Database) throws -> NSFileProviderItemIdentifier? {
         let homeServerFilesUrl = metadata.urlBase + Account.webDavFilesUrlSuffix + metadata.userId
         let trashServerFilesUrl = metadata.urlBase + Account.webDavTrashUrlSuffix + metadata.userId + "/trash"
         // Children of the files root can carry the path the DAV response parser normalized, and only a path ending like the files root can be that.
@@ -2557,7 +2561,7 @@ public final class FilesDatabaseManager: Sendable {
             return .trashContainer
         }
 
-        guard let parentDirectoryMetadata = parentDirectoryMetadataForItem(metadata) else {
+        guard let parentDirectoryMetadata = try parentDirectoryMetadataForItem(metadata, in: db) else {
             logger.error("Could not get item parent directory item metadata for metadata.", [.item: metadata.ocId])
 
             return nil

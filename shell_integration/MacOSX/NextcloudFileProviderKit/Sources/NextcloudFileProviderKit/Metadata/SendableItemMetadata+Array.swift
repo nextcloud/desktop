@@ -4,15 +4,20 @@
 import Foundation
 
 extension [SendableItemMetadata] {
-    ///
-    /// Concurrently compact chunks of an array of ``SendableItemMetadata`` to an array of ``Item``.
-    ///
-    func toFileProviderItems(account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, log: any FileProviderLogging) async throws -> [Item] {
+    /// Return the exact page used for conversion so its reported revisions match the items handed over.
+    func toFileProviderItems(
+        account: Account,
+        remoteInterface: RemoteInterface,
+        dbManager: FilesDatabaseManager,
+        useStoredLocations: Bool = false,
+        log: any FileProviderLogging
+    ) async throws -> (items: [Item], metadatas: [SendableItemMetadata]) {
         let logger = FileProviderLogger(category: "toFileProviderItems", log: log)
         let remoteSupportsTrash = await remoteInterface.supportsTrash(account: account)
         let allFilters = await Item.getContextMenuItemTypeFilters(account: account, remoteInterface: remoteInterface)
 
-        return try await concurrentChunkedCompactMap { (itemMetadata: SendableItemMetadata) -> Item? in
+        let (metadatas, parents) = try dbManager.resolveLocations(self, useStoredLocations: useStoredLocations)
+        let items = try await metadatas.concurrentChunkedCompactMap { (itemMetadata: SendableItemMetadata) -> Item? in
             guard !itemMetadata.ocId.isEmpty else {
                 logger.error("Skipping metadata with empty ocId in enumeration.", [.name: itemMetadata.fileName, .url: itemMetadata.serverUrl])
                 return nil
@@ -34,7 +39,7 @@ extension [SendableItemMetadata] {
                 return nil
             }
 
-            guard let parentItemIdentifier = dbManager.parentItemIdentifierFromMetadata(itemMetadata) else {
+            guard let parentItemIdentifier = parents[itemMetadata.serverUrl] else {
                 logger.error("Could not get valid parentItemIdentifier for item by ocId.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
                 throw FilesDatabaseManager.parentMetadataNotFoundError(for: itemMetadata)
             }
@@ -56,5 +61,6 @@ extension [SendableItemMetadata] {
 
             return item
         }
+        return (items, metadatas)
     }
 }

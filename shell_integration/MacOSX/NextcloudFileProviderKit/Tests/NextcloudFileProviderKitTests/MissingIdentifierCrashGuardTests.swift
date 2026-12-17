@@ -66,7 +66,7 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
         var poison = SendableItemMetadata(ocId: "", fileName: "bad.txt", account: Self.account)
         poison.serverUrl = Self.account.davFilesUrl
 
-        let items = try await [valid, poison].toFileProviderItems(
+        let (items, _) = try await [valid, poison].toFileProviderItems(
             account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,

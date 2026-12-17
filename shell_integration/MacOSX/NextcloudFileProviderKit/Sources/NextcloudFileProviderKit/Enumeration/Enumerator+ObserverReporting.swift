@@ -48,8 +48,12 @@ extension Enumerator {
                 "count=\(itemMetadatas.count)"
             )
             do {
-                let items = try await itemMetadatas.toFileProviderItems(
-                    account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log
+                let (items, reported) = try await itemMetadatas.toFileProviderItems(
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    useStoredLocations: enumeratedItemIdentifier == .workingSet,
+                    log: logger.log
                 )
                 signposter.endInterval("ToFileProviderItems", toItemsState)
 
@@ -62,7 +66,7 @@ extension Enumerator {
                         return
                     }
                     // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
-                    if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
+                    if !dbManager.markReported(reported.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
                         logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
                         observer.finishEnumeratingWithError(NSFileProviderError(.cannotSynchronize))
                         return
@@ -191,8 +195,6 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager
     ) {
-        let updated = dbManager.atStoredLocations(updated)
-
         // Per-item trace so a debug archive can reconstruct exactly which items each batch carried.
         for metadata in updated {
             logger.debug("Reporting updated item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
@@ -238,7 +240,13 @@ extension Enumerator {
     ) {
         Task { [updated, deleted] in
             do {
-                let convertedItems = try await updated.toFileProviderItems(account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: self.logger.log)
+                let (convertedItems, _) = try await updated.toFileProviderItems(
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    useStoredLocations: true,
+                    log: logger.log
+                )
 
                 Task { @MainActor in
                     // Checked on the main actor right before the hand-over, so a page marked during the conversion is seen.
