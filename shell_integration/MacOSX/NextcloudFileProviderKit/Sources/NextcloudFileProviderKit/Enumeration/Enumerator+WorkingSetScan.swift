@@ -123,9 +123,9 @@ extension Enumerator {
     /// the root shows which top-level directories changed, and the walk descends only into directories
     /// whose remote state (etag and permissions) differs from the state at which the scan last
     /// reconciled them, and which hold a materialized item. Unchanged subtrees cost nothing; an idle
-    /// domain costs one request. Files are never read on their own, their parent's listing carries
-    /// their state. A pending upload makes the scan list its ancestors even when their remote state
-    /// matches the previous pass, so a complete listing can reconcile the upload.
+    /// domain costs one request. A pending upload forces a listing of its ancestors. If the source
+    /// folder disappears, a file-ID search can direct the walk to an unopened destination. Only a
+    /// fresh directory listing can reconcile the upload.
     ///
     /// The reconciled state is remembered per directory in `scannedRemoteState`, as the parent's
     /// listing reports it (the server rewrites a mount point's permissions there), and only for
@@ -211,6 +211,8 @@ extension Enumerator {
             readLimiter: readLimiter,
             state: &state
         )
+
+        await findMovedUploads(readLimiter: readLimiter, state: &state)
 
         var deletionCandidates: [String: Int] = [:]
         var unrevived = state.unrevivedCandidates
@@ -331,6 +333,80 @@ extension Enumerator {
         }
     }
 
+    private func findMovedUploads(readLimiter: ScanReadLimiter, state: inout WorkingSetScanState) async {
+        guard !state.unresolvedUploadIds.isEmpty else { return }
+
+        // A conflict copy's numeric ID can still belong to the original file.
+        let uploads = state.pendingUploads.filter { upload in
+            state.unresolvedUploadIds.contains(upload.ocId)
+                && !state.survivingOcIds.contains(upload.ocId)
+                && !upload.directory
+                && !upload.isUpload
+                && !upload.isPendingConflictCopy
+                && !upload.isAtHoldingPath
+                && UInt64(upload.fileId) != nil
+        }.sorted { $0.ocId < $1.ocId }
+        guard !uploads.isEmpty else { return }
+
+        // Rotate the first lookup so a slow request cannot always consume the remaining budget.
+        let start = (state.pass - 1) % uploads.count
+        for offset in 0 ..< min(uploads.count, scanLimits.concurrentListings) {
+            guard !Task.isCancelled, !invalidation.isSet, ContinuousClock.now < state.deadline else { return }
+            let upload = uploads[(start + offset) % uploads.count]
+            guard !state.survivingOcIds.contains(upload.ocId),
+                  let destination = await searchDestination(for: upload),
+                  !Task.isCancelled,
+                  !invalidation.isSet,
+                  ContinuousClock.now < state.deadline,
+                  dbManager.itemMetadata(ocId: upload.ocId) == upload
+            else { continue }
+
+            // Follow paths from DAV listings. SEARCH only suggests which unopened directory to list.
+            let reached = state.reachedDirectories.filter { destination.isDescendant(of: $0.value.path) }
+            guard let (id, location) = reached.max(by: { $0.value.path.utf8.count < $1.value.path.utf8.count }),
+                  state.coverage[id] == nil,
+                  let directory = dbManager.directoryMetadata(ocId: id),
+                  !directory.deleted,
+                  directory.hasSameRemotePath(as: location.path)
+            else { continue }
+
+            state.pendingDestination = destination
+            _ = await listDirectory(
+                at: directory.remotePath(),
+                ocId: id,
+                metadata: directory,
+                remoteStateAsListed: location.remoteState,
+                ancestorOcIds: reached.keys.filter { $0 != id },
+                startsChainBelowParent: false,
+                readLimiter: readLimiter,
+                state: &state
+            )
+            state.pendingDestination = nil
+        }
+    }
+
+    private func searchDestination(for upload: SendableItemMetadata) async -> SendableItemMetadata? {
+        let cancellation = NetworkOperationCancellation(log: logger.log)
+        let search = await withTaskCancellationHandler {
+            try? await remoteInterface.searchForPendingEdit(fileId: upload.fileId, account: account, cancellation: cancellation)
+        } onCancel: {
+            cancellation.cancel()
+        }
+        guard let candidate = search?.file?.toItemMetadata(),
+              !candidate.directory,
+              candidate.account == account.ncKitAccount,
+              candidate.ocId == upload.ocId,
+              candidate.fileId == upload.fileId,
+              !candidate.fileName.isEmpty,
+              !candidate.fileName.contains("/"),
+              !candidate.hasSameLocation(as: upload),
+              !candidate.isAtHoldingPath,
+              !isLockFileName(candidate.fileName),
+              account.filesRootRelativePath(for: candidate.remotePath(), sourceMetadata: candidate) != nil
+        else { return nil }
+        return candidate
+    }
+
     ///
     /// List one directory, descend into the changed directories below it which hold something
     /// materialized, and remember the directory's state when everything below it succeeded.
@@ -376,6 +452,7 @@ extension Enumerator {
         state.listedCount += 1
 
         let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
+        let destination = state.pendingDestination
 
         // Another directory can take the path between the parent's listing and this one; its listing says nothing about this directory.
         func readListing() async -> RemoteReadResult {
@@ -386,7 +463,9 @@ extension Enumerator {
                 remoteInterface: remoteInterface,
                 dbManager: dbManager,
                 expectedDirectoryOcId: isRoot ? nil : ocId,
+                pendingDestination: destination,
                 depth: .targetAndDirectChildren,
+                isCancelled: { [invalidation] in Task.isCancelled || (destination != nil && invalidation.isSet) },
                 recordVisit: false,
                 storedParentChecks: 1,
                 log: logger.log
@@ -411,7 +490,16 @@ extension Enumerator {
             }
         }
 
-        if readResult.error?.errorCode == 404, !isRoot {
+        if !isRoot,
+           let error = readResult.error,
+           error.isNotFoundError || error == .invalidData
+        {
+            for upload in state.pendingUploads where upload.isDescendant(of: remotePath) {
+                state.unresolvedUploadIds.insert(upload.ocId)
+            }
+        }
+
+        if readResult.error?.isNotFoundError == true, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
             logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
             state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
@@ -484,6 +572,7 @@ extension Enumerator {
 
             // A pending edit can need a complete listing of its parent even if Finder last saw a paged result.
             let holdsPendingUpload = state.pendingUploads.contains { $0.isDescendant(of: childPath) }
+                || state.pendingDestination?.isDescendant(of: childPath) == true
             let decision = ScanDescentDecision(
                 child: child,
                 holdsMaterialisedItem: holdsPendingUpload || (dbManager.hasMaterialisedItem(below: childPath) ?? true),
