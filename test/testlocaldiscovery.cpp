@@ -486,6 +486,60 @@ private Q_SLOTS:
         QCOMPARE(completeSpy.findItem(livePhotoMov)->_direction, SyncFileItem::Direction::Down);
     }
 
+    void testFileEmptiedWithUnchangedMtime_data()
+    {
+        QTest::addColumn<bool>("keepModTime");
+        QTest::addColumn<bool>("remoteChanged");
+        QTest::addColumn<bool>("expectUpload");
+
+        QTest::newRow("emptied by a crash") << true << false << false;
+        QTest::newRow("emptied by a crash, changed on the server") << true << true << false;
+        QTest::newRow("emptied by an edit") << false << false << true;
+    }
+
+    void testFileEmptiedWithUnchangedMtime()
+    {
+        QFETCH(bool, keepModTime);
+        QFETCH(bool, remoteChanged);
+        QFETCH(bool, expectUpload);
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto fileName = u"A/a1"_s;
+        const auto localFilePath = fakeFolder.localPath() + fileName;
+        QCOMPARE_GT(fakeFolder.currentLocalState().find(fileName)->size, 0);
+
+        SyncJournalFileRecord syncedRecord;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord(fileName, &syncedRecord));
+        quint64 syncedInode = 0;
+        QVERIFY(FileSystem::getInode(localFilePath, &syncedInode));
+        QCOMPARE(syncedRecord._inode, syncedInode);
+
+        const auto syncedModTime = FileSystem::getModTime(localFilePath);
+        QVERIFY(QFile::resize(localFilePath, 0));
+        QVERIFY(FileSystem::setModTime(localFilePath, keepModTime ? syncedModTime : syncedModTime + 1));
+        quint64 emptiedInode = 0;
+        QVERIFY(FileSystem::getInode(localFilePath, &emptiedInode));
+        QCOMPARE(emptiedInode, syncedInode);
+
+        if (remoteChanged) {
+            fakeFolder.remoteModifier().appendByte(fileName);
+        }
+        const auto remoteSize = fakeFolder.currentRemoteState().find(fileName)->size;
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+
+        if (expectUpload) {
+            QCOMPARE(completeSpy.findItem(fileName)->_direction, SyncFileItem::Up);
+            QCOMPARE(fakeFolder.currentRemoteState().find(fileName)->size, 0);
+            return;
+        }
+
+        QCOMPARE(completeSpy.findItem(fileName)->_instruction, remoteChanged ? CSYNC_INSTRUCTION_CONFLICT : CSYNC_INSTRUCTION_SYNC);
+        QCOMPARE(fakeFolder.currentRemoteState().find(fileName)->size, remoteSize);
+        QCOMPARE(fakeFolder.currentLocalState().find(fileName)->size, remoteSize);
+    }
+
     void testCreateFileWithTrailingSpaces_localAndRemoteTrimmedDoNotExist_renameAndUploadFile()
     {
         FakeFolder fakeFolder{FileInfo{}};

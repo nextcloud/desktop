@@ -467,6 +467,41 @@ private Q_SLOTS:
         QVERIFY(!FileSystem::setModTime(FileSystem::toFilesystemPath(link), newModTime));
         QCOMPARE(FileSystem::getModTime(outside.path()), targetModTime);
     }
+
+    void testFlushFileToDisk()
+    {
+        QTemporaryDir root;
+        const auto fileName = root.filePath(u"file"_s);
+        const auto content = QByteArrayLiteral("content");
+        {
+            QFile file{fileName};
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(content), content.size());
+        }
+
+        QString errorString;
+        QVERIFY(FileSystem::flushFileToDisk(fileName, &errorString));
+        QVERIFY(errorString.isEmpty());
+        QFile file{fileName};
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), content);
+
+        QVERIFY(!FileSystem::flushFileToDisk(root.filePath(u"missing"_s), &errorString));
+        QVERIFY(!errorString.isEmpty());
+    }
+
+    void testFlushFolderToDisk()
+    {
+        QTemporaryDir root;
+        QString errorString;
+        QVERIFY(FileSystem::flushFolderToDisk(root.path(), &errorString));
+        QVERIFY(errorString.isEmpty());
+
+#ifndef Q_OS_WIN
+        QVERIFY(!FileSystem::flushFolderToDisk(root.filePath(u"missing"_s), &errorString));
+        QVERIFY(!errorString.isEmpty());
+#endif
+    }
 };
 
 QTEST_GUILESS_MAIN(TestFileSystem)
