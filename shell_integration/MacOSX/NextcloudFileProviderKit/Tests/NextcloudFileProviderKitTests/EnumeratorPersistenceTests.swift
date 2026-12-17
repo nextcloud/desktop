@@ -942,6 +942,7 @@ struct EnumeratorPersistenceTests {
         lockResponse(status: "HTTP/1.1 404 Not Found"),
         lockResponse(status: "HTTP/1.1 201 Created"),
         lockResponse(status: "invalid 200 Result"),
+        lockResponse().replacingOccurrences(of: "<n:lock>1</n:lock>", with: ""),
         lockResponse(id: ""),
         lockResponse(id: idProperty + idProperty),
         lockResponse(id: "<oc:id>replacement</oc:id>"),
@@ -964,26 +965,41 @@ struct EnumeratorPersistenceTests {
         try await verifyLockResponse(body, type: .user, succeeds: false)
     }
 
+    @Test func lockVerificationAcceptsNormalizedWebroot() async throws {
+        try await verifyLockResponse(Self.lockResponse(), type: .token, succeeds: true, webroot: "/instance/./nextcloud")
+    }
+
+    @Test func lockVerificationRejectsUnconfirmedETag() async throws {
+        try await verifyLockResponse(Self.lockResponse(etagStatus: "HTTP/1.1 201 Created"), type: .token, succeeds: false)
+    }
+
     private static func lockResponse(
         id: String = idProperty,
         ownerType: String = "<n:lock-owner-type>2</n:lock-owner-type>",
         token: String = tokenProperty,
-        status: String = "HTTP/1.1 200 OK"
+        status: String = "HTTP/1.1 200 OK",
+        etagStatus: String = "HTTP/1.1 200 OK"
     ) -> String {
         """
         <response>
             <href>/instance/nextcloud/remote.php/dav/files/user/folder/file.txt</href>
             <propstat><prop>
-                \(id)<getetag>"after-lock"</getetag>
+                \(id)
                 <n:lock>1</n:lock><n:lock-owner>user</n:lock-owner>\(ownerType)
             </prop><status>HTTP/1.1 200 OK</status></propstat>
+            <propstat><prop><getetag>"after-lock"</getetag></prop><status>\(etagStatus)</status></propstat>
             <propstat><prop>\(token)</prop><status>\(status)</status></propstat>
         </response>
         """
     }
 
-    private func verifyLockResponse(_ response: String, type: NKLockType, succeeds: Bool) async throws {
-        let base = "https://\(UUID().uuidString.lowercased()).example.invalid/instance/nextcloud"
+    private func verifyLockResponse(
+        _ response: String,
+        type: NKLockType,
+        succeeds: Bool,
+        webroot: String = "/instance/nextcloud"
+    ) async throws {
+        let base = "https://\(UUID().uuidString.lowercased()).example.invalid" + webroot
         let account = Account(user: "login", id: "user", serverUrl: base, password: "test")
         let fixture = EnumeratorPersistenceTests(account: account)
         fixture.remote.enumerateErrorBySuffix[fixture.file.remotePath] = .urlError
@@ -1002,6 +1018,13 @@ struct EnumeratorPersistenceTests {
         #expect((error == nil) == succeeds)
         #expect((fixture.replacement != nil) == succeeds)
         #expect(fixture.manager.itemMetadata(ocId: "file")?.deleted == succeeds)
+        if succeeds {
+            let stored = try #require(fixture.replacement)
+            #expect(stored.remotePath() == fixture.file.remotePath)
+            #expect(stored.lockToken == fixture.remote.lockUnlockResult?.token)
+        } else {
+            #expect(fixture.manager.itemMetadata(ocId: "lock")?.lockOwnerType == type.rawValue)
+        }
     }
 
     @Test func lockVerificationDiscardsResultAfterLockFileDeletion() async throws {
@@ -1036,6 +1059,19 @@ struct EnumeratorPersistenceTests {
         }
         #expect(remote.lockRequestCount == 1)
         #expect(replacement?.lockToken == remote.lockUnlockResult?.token)
+    }
+
+    @Test func lockVerificationRetiresAPendingLockWhenTheServerConfirmsUnlock() async throws {
+        remote.enumerateErrorBySuffix[file.remotePath] = .urlError
+        try await lockReplacement(succeeds: false)
+        remote.enumerateErrorBySuffix = [:]
+        file.locked = false
+        file.lockToken = nil
+        #expect(await createLockFile(in: manager) != nil)
+        #expect(remote.lockRequestCount == 1)
+        #expect(manager.itemMetadata(ocId: "lock")?.lockToken == nil)
+        #expect(await createLockFile(in: manager) == nil)
+        #expect(remote.lockRequestCount == 2)
     }
 
     @Test func lockVerificationRetryRejectsAnotherClientsToken() async throws {
