@@ -374,15 +374,15 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    private func lockReplacement(using remote: MockRemoteInterface, status: Status = .normal) async throws -> Error? {
+    private func lockReplacement(using remote: MockRemoteInterface, status: Status = .normal, type: NKLockType = .token) async throws -> Error? {
         remote.lockUnlockResult = NKLock(
             owner: Self.account.id,
             ownerEditor: "",
-            ownerType: .token,
+            ownerType: type,
             ownerDisplayName: Self.account.username,
             time: nil,
             timeOut: nil,
-            token: "files_lock/new-token",
+            token: type == .user ? nil : "files_lock/new-token",
             etag: "after-lock"
         )
         let folder = remoteFolder.toNKFile().toItemMetadata()
@@ -454,6 +454,18 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager
         )
         XCTAssertTrue(item.capabilities.contains(.allowsWriting))
+    }
+
+    func testLockVerificationAcceptsAUserLockWithoutGrantingTokenOwnership() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let error = try await lockReplacement(using: remote, type: .user)
+        XCTAssertNil(error)
+        let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+        XCTAssertTrue(stored.lock)
+        XCTAssertEqual(stored.lockOwner, Self.account.id)
+        XCTAssertEqual(stored.lockOwnerType, NKLockType.user.rawValue)
+        XCTAssertNil(stored.lockToken)
+        XCTAssertFalse(stored.downloaded)
     }
 
     func testLockVerificationRejectsMissingOrDifferentToken() async throws {
