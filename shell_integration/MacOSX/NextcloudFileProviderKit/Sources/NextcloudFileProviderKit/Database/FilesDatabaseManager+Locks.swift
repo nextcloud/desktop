@@ -16,17 +16,37 @@ extension FilesDatabaseManager {
         } ?? nil
     }
 
-    /// Associate a verified lock with its server ID unless the local item changed during the lookup.
+    /// Associate a verified lock with its server ID without overwriting a conflicting local change.
     @discardableResult
     func applyLock(_ lock: NKLock, to verified: SendableItemMetadata, readStartedAt: Date = Date()) throws -> Bool {
         try write(durability: .full) { db in
             guard var target = try uniqueLiveItem(at: verified, in: db),
                   target.account == verified.account,
-                  !target.directory,
-                  target.syncTime <= readStartedAt
+                  !target.directory
             else { return false }
 
-            if !target.ocId.utf8.elementsEqual(verified.ocId.utf8) {
+            let sameID = target.ocId.utf8.elementsEqual(verified.ocId.utf8)
+            if target.syncTime > readStartedAt {
+                // A listing can publish this lock before verification finishes. Only fill in the missing token.
+                let compatibleToken = target.lockToken == nil || target.lockToken == lock.token
+                guard sameID,
+                      target.etag.utf8.elementsEqual(verified.etag.utf8),
+                      target.lock,
+                      target.lockOwner == lock.owner,
+                      target.lockOwnerType == lock.ownerType.rawValue,
+                      target.lockTime == verified.lockTime,
+                      target.lockTimeOut == verified.lockTimeOut,
+                      compatibleToken
+                else { return false }
+
+                try target.updateChanges(db) {
+                    $0.lockToken = lock.token
+                    $0.syncTime = Date()
+                }
+                return true
+            }
+
+            if !sameID {
                 // A lock lookup cannot move an existing item or displace an unfinished transfer.
                 guard target.status == Status.normal.rawValue,
                       !hasActiveItemModification(ocId: target.ocId),
