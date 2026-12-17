@@ -38,8 +38,7 @@ extension Item {
     }
 
     ///
-    /// Create a lock file in the local file provider extension database which is not synchronized to the server, if the server supports file locking.
-    /// The lock file itself is not uploaded and no error is reported intentionally.
+    /// Keep the application's lock file local and verify the server lock on the guarded document.
     ///
     /// - Parameters:
     ///     - basedOn: Passed through as received from the file provider framework.
@@ -51,7 +50,7 @@ extension Item {
     ///     - remoteInterface: The server API abstraction to use for calls.
     ///     - dbManager: The database manager to use for managing metadata.
     ///
-    /// - Returns: Either the created `item` or an `error` but not both. In either case the other value is `nil`. To be passed to the completion handler provided by the file provider framework.
+    /// - Returns: The local lock file, if available, and any error acquiring or verifying the server lock.
     ///
     static func createLockFile(
         basedOn itemTemplate: NSFileProviderItem,
@@ -101,7 +100,7 @@ extension Item {
             mountType: "",
             ownerId: account.id,
             ownerDisplayName: "",
-            path: parentItemRemotePath + "/" + targetFileName,
+            path: targetFileRemotePath,
             serverUrl: parentItemRemotePath,
             size: 0,
             status: Status.normal.rawValue,
@@ -112,7 +111,11 @@ extension Item {
             userId: account.id
         )
 
-        dbManager.addItemMetadata(metadata)
+        guard dbManager.beginItemModification(ocId: metadata.ocId) else {
+            return (nil, NSFileProviderError(.cannotSynchronize))
+        }
+        defer { dbManager.endItemModification(ocId: metadata.ocId) }
+
         let lockItem = await Item(
             metadata: metadata,
             parentItemIdentifier: parentItemIdentifier,
@@ -135,14 +138,20 @@ extension Item {
         var errorToReturn: Error?
 
         do {
-            let lock = try await remoteInterface.lockUnlockFile(
-                serverUrlFileName: targetFileRemotePath,
-                type: .token,
-                shouldLock: true,
-                account: account,
-                options: .init(),
-                taskHandler: registerTask
-            )
+            var lock = try dbManager.prepareLockFile(metadata)
+            if lock == nil {
+                lock = try await remoteInterface.lockUnlockFile(
+                    serverUrlFileName: targetFileRemotePath,
+                    type: .token,
+                    shouldLock: true,
+                    account: account,
+                    options: .init(),
+                    taskHandler: registerTask
+                )
+                if let lock {
+                    try dbManager.recordPendingLock(lock, for: metadata)
+                }
+            }
 
             if let lock {
                 try await lockItem.storeVerifiedLock(lock, at: targetFileRemotePath, progress: progress, taskHandler: registerTask)
@@ -181,12 +190,18 @@ extension Item {
 
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
-            await readSourceFile(
-                at: path,
-                requestBody: tokenLock ? Self.lockVerificationBody : nil,
-                cancellation: cancellation,
-                taskHandler: taskHandler
-            )
+            func readLock() async -> (file: NKFile?, responseBody: Data?, error: NKError) {
+                await readSourceFile(
+                    at: path,
+                    requestBody: tokenLock ? Self.lockVerificationBody : nil,
+                    cancellation: cancellation,
+                    taskHandler: taskHandler
+                )
+            }
+
+            let first = await readLock()
+            guard first.error.isCouldntConnectError, !cancellation.isCancelled else { return first }
+            return await readLock()
         }
         guard source.error == .success else { throw source.error }
         guard let file = source.file,
@@ -211,7 +226,7 @@ extension Item {
                   listedToken.utf8.elementsEqual(token.utf8)
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
-        guard try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt) else {
+        guard try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt, from: metadata) else {
             throw NSFileProviderError(.cannotSynchronize)
         }
     }
