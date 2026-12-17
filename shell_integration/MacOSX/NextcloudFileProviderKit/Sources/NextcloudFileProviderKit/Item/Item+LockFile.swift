@@ -37,6 +37,24 @@ extension Item {
         return true
     }
 
+    private func requestLock(at path: String, acquire: Bool, domain: NSFileProviderDomain?) async throws -> NKLock? {
+        try await remoteInterface.lockUnlockFile(
+            serverUrlFileName: path,
+            type: .token,
+            shouldLock: acquire,
+            account: account,
+            options: .init(),
+            taskHandler: registerTask(in: domain)
+        )
+    }
+
+    private func registerTask(in domain: NSFileProviderDomain?) -> @Sendable (URLSessionTask) -> Void {
+        { [itemIdentifier] task in
+            guard let domain else { return }
+            NSFileProviderManager(for: domain)?.register(task, forItemWithIdentifier: itemIdentifier) { _ in }
+        }
+    }
+
     ///
     /// Keep the application's lock file local and verify the server lock on the guarded document.
     ///
@@ -126,73 +144,38 @@ extension Item {
             remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
             log: log
         )
-        let registerTask: @Sendable (URLSessionTask) -> Void = { task in
-            if let domain {
-                NSFileProviderManager(for: domain)?.register(
-                    task,
-                    forItemWithIdentifier: lockItem.itemIdentifier,
-                    completionHandler: { _ in }
-                )
-            }
-        }
-        var errorToReturn: Error?
-
+        defer { progress.completedUnitCount = 1 }
         do {
-            var lock = try dbManager.prepareLockFile(metadata)
-            if lock == nil {
-                lock = try await remoteInterface.lockUnlockFile(
-                    serverUrlFileName: targetFileRemotePath,
-                    type: .token,
-                    shouldLock: true,
-                    account: account,
-                    options: .init(),
-                    taskHandler: registerTask
-                )
-                if let lock {
-                    try dbManager.recordPendingLock(lock, for: metadata)
-                }
-            }
-
-            if let lock {
-                try await lockItem.storeVerifiedLock(lock, at: targetFileRemotePath, progress: progress, taskHandler: registerTask)
-                if let domain {
-                    FileProviderChangeNotificationInterface(domain: domain, log: log).notifyChange()
-                }
-            } else {
-                logger.info("Locked file but did not receive lock information.", [.name: targetFileName])
-            }
+            try await lockItem.acquireLock(progress: progress, domain: domain)
+            return (lockItem, nil)
         } catch {
             logger.error("Failed to acquire or verify a file lock.", [.name: targetFileName, .error: error])
-
-            if let nkError = error as? NKError {
-                // Attempt to map a possible NKError to an NSFileProviderError.
-                errorToReturn = nkError.fileProviderError
-            } else {
-                // Return the error as it is.
-                errorToReturn = error
-            }
+            return (lockItem, (error as? NKError)?.fileProviderError ?? error)
         }
-
-        progress.completedUnitCount = 1
-
-        return (lockItem, errorToReturn)
     }
 
-    private func storeVerifiedLock(
-        _ lock: NKLock,
-        at path: String,
-        progress: Progress,
-        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
-    ) async throws {
+    private func acquireLock(progress: Progress, domain: NSFileProviderDomain?) async throws {
+        let lock: NKLock
+        if let pending = try dbManager.prepareLockFile(metadata) {
+            lock = pending
+        } else {
+            guard let acquired = try await requestLock(at: metadata.path, acquire: true, domain: domain) else {
+                logger.info("Locked file but did not receive lock information.", [.url: metadata.path])
+                return
+            }
+            try dbManager.recordPendingLock(acquired, for: metadata)
+            lock = acquired
+        }
         // Servers without typed locks can grant a user lock without a token.
         let tokenLock = lock.ownerType == .token && lock.token?.isEmpty == false
         guard lock.owner == account.id, tokenLock || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
 
+        let taskHandler = registerTask(in: domain)
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             func readLock() async -> (file: NKFile?, responseBody: Data?, error: NKError) {
                 await readSourceFile(
-                    at: path,
+                    at: metadata.path,
                     requestBody: tokenLock ? Self.lockVerificationBody : nil,
                     cancellation: cancellation,
                     taskHandler: taskHandler
@@ -228,6 +211,9 @@ extension Item {
         }
         guard try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt, from: metadata) else {
             throw NSFileProviderError(.cannotSynchronize)
+        }
+        if let domain {
+            FileProviderChangeNotificationInterface(domain: domain, log: logger.log).notifyChange()
         }
     }
 
@@ -314,28 +300,7 @@ extension Item {
         let originalFileServerFileNameUrl = metadata.serverUrl + "/" + originalFileName
 
         do {
-            let lock = try await remoteInterface.lockUnlockFile(
-                serverUrlFileName: originalFileServerFileNameUrl,
-                type: .token,
-                shouldLock: false,
-                account: account,
-                options: .init(),
-                taskHandler: { task in
-                    if let domain {
-                        NSFileProviderManager(for: domain)?.register(
-                            task,
-                            forItemWithIdentifier: self.itemIdentifier,
-                            completionHandler: { _ in }
-                        )
-                    }
-                }
-            )
-
-            if let lock {
-                logger.info("Unlocked file and received lock.", [.name: originalFileName, .lock: lock])
-            } else {
-                logger.info("Unlocked file but did not receive lock information.", [.name: originalFileName])
-            }
+            _ = try await requestLock(at: originalFileServerFileNameUrl, acquire: false, domain: domain)
         } catch let error as NKError where error.isPreconditionFailedError {
             // files_lock returns 412 when UNLOCK finds no server-side lock. The requested state is
             // therefore already reached, so finish the local cleanup instead of reporting a sync error.

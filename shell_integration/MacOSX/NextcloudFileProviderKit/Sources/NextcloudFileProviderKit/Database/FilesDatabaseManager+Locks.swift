@@ -79,85 +79,64 @@ extension FilesDatabaseManager {
         from lockFile: SendableItemMetadata? = nil
     ) throws -> Bool {
         try write(durability: .full) { db in
-            let pending = try lockFile.map { file in
-                guard let marker = try localLockFile(file, in: db),
+            guard var target = try uniqueLiveItem(at: verified, in: db),
+                  target.account == verified.account,
+                  !target.directory
+            else { return false }
+
+            let sameID = target.ocId.utf8.elementsEqual(verified.ocId.utf8)
+            let token = lock.ownerType == .user ? nil : lock.token
+            if target.syncTime > readStartedAt {
+                // A concurrent listing may already have delivered this lock. Only supply the token.
+                let compatibleToken = target.lockToken == nil || target.lockToken == token
+                guard sameID,
+                      target.etag.utf8.elementsEqual(verified.etag.utf8),
+                      target.lock,
+                      target.lockOwner == lock.owner,
+                      target.lockOwnerType == lock.ownerType.rawValue,
+                      target.lockTime == verified.lockTime,
+                      target.lockTimeOut == verified.lockTimeOut,
+                      compatibleToken
+                else { return false }
+                try target.updateChanges(db) {
+                    $0.lockToken = token
+                    $0.syncTime = Date()
+                }
+            } else if sameID {
+                target.lock = true
+                Self.setLockFields(lock, on: &target)
+                if let etag = lock.etag {
+                    // LOCK changes the ETag without changing the file bytes.
+                    target.fileProviderContentVersion = target.fileProviderContentVersion ?? target.etag
+                    target.etag = etag
+                }
+                target.syncTime = Date()
+                try target.upsertRow(db)
+            } else {
+                guard target.status == Status.normal.rawValue,
+                      !hasActiveItemModification(ocId: target.ocId),
+                      try itemMetadata(ocId: verified.ocId, in: db) == nil,
+                      try !claimedConflictCopyOcIds(account: verified.account, in: db).contains(verified.ocId)
+                else { return false }
+                var replacement = verified
+                replacement.keepDownloaded = target.keepDownloaded
+                replacement.lockToken = token
+                try insertItemMetadata(replacement, in: db)
+            }
+
+            if let lockFile {
+                guard var marker = try localLockFile(lockFile, in: db),
                       marker.lockOwner == lock.owner,
                       marker.lockOwnerType == lock.ownerType.rawValue,
                       marker.etag == (lock.etag ?? ""),
-                      marker.lockToken == (lock.ownerType == .user ? nil : lock.token)
+                      marker.lockToken == token
                 else { throw NKError.staleRemoteRead }
-                return marker
-            }
-            guard try applyLock(lock, to: verified, readStartedAt: readStartedAt, in: db) else { return false }
-            if var marker = pending {
                 Self.setLockFields(nil, on: &marker)
                 marker.etag = ""
                 try marker.upsertRow(db)
             }
             return true
         }
-    }
-
-    private func applyLock(_ lock: NKLock, to verified: SendableItemMetadata, readStartedAt: Date, in db: Database) throws -> Bool {
-        guard var target = try uniqueLiveItem(at: verified, in: db),
-              target.account == verified.account,
-              !target.directory
-        else { return false }
-
-        let token = lock.ownerType == .user ? nil : lock.token
-        let sameID = target.ocId.utf8.elementsEqual(verified.ocId.utf8)
-        if target.syncTime > readStartedAt {
-            // A listing can publish this lock before verification finishes. Only fill in the missing token.
-            let compatibleToken = target.lockToken == nil || target.lockToken == token
-            guard sameID,
-                  target.etag.utf8.elementsEqual(verified.etag.utf8),
-                  target.lock,
-                  target.lockOwner == lock.owner,
-                  target.lockOwnerType == lock.ownerType.rawValue,
-                  target.lockTime == verified.lockTime,
-                  target.lockTimeOut == verified.lockTimeOut,
-                  compatibleToken
-            else { return false }
-
-            try target.updateChanges(db) {
-                $0.lockToken = token
-                $0.syncTime = Date()
-            }
-            return true
-        }
-
-        if !sameID {
-            // A lock lookup cannot move an existing item or displace an unfinished transfer.
-            guard target.status == Status.normal.rawValue,
-                  !hasActiveItemModification(ocId: target.ocId),
-                  try itemMetadata(ocId: verified.ocId, in: db) == nil,
-                  try !claimedConflictCopyOcIds(account: verified.account, in: db).contains(verified.ocId)
-            else { return false }
-
-            var replacement = verified
-            replacement.keepDownloaded = target.keepDownloaded
-            replacement.lockToken = token
-            try insertItemMetadata(replacement, in: db)
-            return true
-        }
-
-        target.lock = true
-        Self.setLockFields(lock, on: &target)
-
-        if let etag = lock.etag {
-            // LOCK changes server metadata, not file bytes. Keep the content version File Provider already knows while adopting the lock response's etag.
-            if target.fileProviderContentVersion == nil {
-                target.fileProviderContentVersion = target.etag
-            }
-
-            target.etag = etag
-        }
-
-        // Ensure token-dependent capabilities are published even if the etag is unchanged.
-        target.syncTime = Date()
-
-        try target.upsertRow(db)
-        return true
     }
 
     /// Remove every lock property from the item at the raw location.
