@@ -26,30 +26,15 @@ extension FilesDatabaseManager {
     }
 
     /// A local lock file holds the LOCK response until the document ID has been verified.
-    func prepareLockFile(_ file: SendableItemMetadata) throws -> NKLock? {
+    func prepareLockFile(_ file: SendableItemMetadata) throws -> SendableItemMetadata {
         try write(durability: .full) { db in
-            guard let stored = try localLockFile(file, in: db) else {
-                try insertItemMetadata(file, in: db)
-                return nil
-            }
-            guard let type = stored.lockOwnerType else { return nil }
-            guard let ownerType = NKLockType(rawValue: type), let owner = stored.lockOwner else {
-                throw NKError.invalidResponseError
-            }
-            return NKLock(
-                owner: owner,
-                ownerEditor: stored.lockOwnerEditor ?? "",
-                ownerType: ownerType,
-                ownerDisplayName: stored.lockOwnerDisplayName ?? "",
-                time: stored.lockTime,
-                timeOut: stored.lockTimeOut,
-                token: stored.lockToken,
-                etag: stored.etag.isEmpty ? nil : stored.etag
-            )
+            if let stored = try localLockFile(file, in: db) { return stored.metadata }
+            try insertItemMetadata(file, in: db)
+            return file
         }
     }
 
-    func recordPendingLock(_ lock: NKLock, for file: SendableItemMetadata) throws {
+    func recordPendingLock(_ lock: NKLock, for file: SendableItemMetadata) throws -> SendableItemMetadata {
         try write(durability: .full) { db in
             guard var marker = try localLockFile(file, in: db), marker.lockOwnerType == nil else {
                 throw NKError.staleRemoteRead
@@ -57,6 +42,7 @@ extension FilesDatabaseManager {
             Self.setLockFields(lock, on: &marker)
             marker.etag = lock.etag ?? ""
             try marker.upsertRow(db)
+            return marker.metadata
         }
     }
 
@@ -71,70 +57,65 @@ extension FilesDatabaseManager {
     }
 
     /// Publish the verified lock and clear the pending response in one transaction.
-    @discardableResult
-    func applyLock(
-        _ lock: NKLock,
-        to verified: SendableItemMetadata,
-        readStartedAt: Date = Date(),
-        from lockFile: SendableItemMetadata? = nil
-    ) throws -> Bool {
+    func applyLock(from pending: SendableItemMetadata, to verified: SendableItemMetadata, readStartedAt: Date) throws -> Bool {
         try write(durability: .full) { db in
-            guard var target = try uniqueLiveItem(at: verified, in: db),
+            guard var marker = try localLockFile(pending, in: db),
+                  marker.lockOwnerType != nil,
+                  marker.lockOwnerType == pending.lockOwnerType,
+                  marker.lockOwner == pending.lockOwner,
+                  marker.lockToken == pending.lockToken,
+                  marker.etag == pending.etag
+            else { throw NKError.staleRemoteRead }
+            guard let target = try uniqueLiveItem(at: verified, in: db),
                   target.account == verified.account,
                   !target.directory
             else { return false }
 
             let sameID = target.ocId.utf8.elementsEqual(verified.ocId.utf8)
-            let token = lock.ownerType == .user ? nil : lock.token
-            if target.syncTime > readStartedAt {
-                // A concurrent listing may already have delivered this lock. Only supply the token.
-                let compatibleToken = target.lockToken == nil || target.lockToken == token
+            let hasNewerListing = target.syncTime > readStartedAt
+            if hasNewerListing {
+                // Only supply the missing token if a concurrent listing delivered this lock.
+                let compatibleToken = target.lockToken == nil || target.lockToken == pending.lockToken
                 guard sameID,
                       target.etag.utf8.elementsEqual(verified.etag.utf8),
                       target.lock,
-                      target.lockOwner == lock.owner,
-                      target.lockOwnerType == lock.ownerType.rawValue,
+                      target.lockOwner == pending.lockOwner,
+                      target.lockOwnerType == pending.lockOwnerType,
                       target.lockTime == verified.lockTime,
                       target.lockTimeOut == verified.lockTimeOut,
                       compatibleToken
                 else { return false }
-                try target.updateChanges(db) {
-                    $0.lockToken = token
-                    $0.syncTime = Date()
-                }
-            } else if sameID {
-                target.lock = true
-                Self.setLockFields(lock, on: &target)
-                if let etag = lock.etag {
-                    // LOCK changes the ETag without changing the file bytes.
-                    target.fileProviderContentVersion = target.fileProviderContentVersion ?? target.etag
-                    target.etag = etag
-                }
-                target.syncTime = Date()
-                try target.upsertRow(db)
-            } else {
+            } else if !sameID {
                 guard target.status == Status.normal.rawValue,
                       !hasActiveItemModification(ocId: target.ocId),
                       try itemMetadata(ocId: verified.ocId, in: db) == nil,
                       try !claimedConflictCopyOcIds(account: verified.account, in: db).contains(verified.ocId)
                 else { return false }
-                var replacement = verified
-                replacement.keepDownloaded = target.keepDownloaded
-                replacement.lockToken = token
-                try insertItemMetadata(replacement, in: db)
             }
 
-            if let lockFile {
-                guard var marker = try localLockFile(lockFile, in: db),
-                      marker.lockOwner == lock.owner,
-                      marker.lockOwnerType == lock.ownerType.rawValue,
-                      marker.etag == (lock.etag ?? ""),
-                      marker.lockToken == token
-                else { throw NKError.staleRemoteRead }
-                Self.setLockFields(nil, on: &marker)
-                marker.etag = ""
-                try marker.upsertRow(db)
+            var document = sameID ? target.metadata : verified
+            document.keepDownloaded = target.keepDownloaded
+            if sameID, !hasNewerListing {
+                document.lock = true
+                document.lockOwner = pending.lockOwner
+                document.lockOwnerDisplayName = pending.lockOwnerDisplayName
+                document.lockOwnerEditor = pending.lockOwnerEditor
+                document.lockOwnerType = pending.lockOwnerType
+                document.lockTime = pending.lockTime
+                document.lockTimeOut = pending.lockTimeOut
+                if !pending.etag.isEmpty {
+                    // LOCK changes the ETag without changing the file bytes.
+                    document.fileProviderContentVersion = document.fileProviderContentVersion ?? document.etag
+                    document.etag = pending.etag
+                }
             }
+            document.lockToken = pending.lockToken
+            document.syncTime = Date()
+            try insertItemMetadata(document, in: db)
+
+            Self.setLockFields(nil, on: &marker)
+            marker.etag = ""
+            try marker.upsertRow(db)
             return true
         }
     }

@@ -6,6 +6,17 @@ import Foundation
 import NextcloudKit
 import Testing
 
+extension FilesDatabaseManager {
+    func applyLockForTesting(_ lock: NKLock, to document: SendableItemMetadata) throws -> Bool {
+        var file = DatabaseTestSuites.makeFile(ocId: UUID().uuidString, fileName: ".~lock.\(document.fileName)#", serverUrl: document.serverUrl)
+        file.isLockFileOfLocalOrigin = true
+        file.path = document.remotePath()
+        let marker = try prepareLockFile(file)
+        let pending = try recordPendingLock(lock, for: marker)
+        return try applyLock(from: pending, to: document, readStartedAt: Date())
+    }
+}
+
 extension DatabaseTestSuites {
     ///
     /// Coverage for the lock state and raw-location lookups of ``FilesDatabaseManager``.
@@ -40,7 +51,7 @@ extension DatabaseTestSuites {
         @Test func applyingALockStoresEveryLockFieldAndStampsTheSyncTime() throws {
             let row = seed()
 
-            #expect(try manager.applyLock(makeLock(), to: row))
+            #expect(try manager.applyLockForTesting(makeLock(), to: row))
 
             let stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.lock)
@@ -57,12 +68,12 @@ extension DatabaseTestSuites {
         @Test func applyingALockWithAnEtagKeepsTheKnownContentVersion() throws {
             let row = seed(etag: "etag-1")
 
-            #expect(try manager.applyLock(makeLock(etag: "etag-2"), to: row))
+            #expect(try manager.applyLockForTesting(makeLock(etag: "etag-2"), to: row))
             var stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.etag == "etag-2")
             #expect(stored.fileProviderContentVersion == "etag-1")
 
-            #expect(try manager.applyLock(makeLock(etag: "etag-3"), to: row))
+            #expect(try manager.applyLockForTesting(makeLock(etag: "etag-3"), to: row))
             stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.etag == "etag-3")
             #expect(stored.fileProviderContentVersion == "etag-1", "The content version File Provider already knows survives further lock responses.")
@@ -71,7 +82,7 @@ extension DatabaseTestSuites {
         @Test func applyingALockWithoutAnEtagLeavesTheEtagAlone() throws {
             let row = seed(etag: "etag-1")
 
-            #expect(try manager.applyLock(makeLock(), to: row))
+            #expect(try manager.applyLockForTesting(makeLock(), to: row))
 
             let stored = try #require(manager.itemMetadata(ocId: "doc"))
             #expect(stored.etag == "etag-1")
@@ -83,16 +94,16 @@ extension DatabaseTestSuites {
 
             var other = row
             other.fileName = "Other.docx"
-            #expect(try manager.applyLock(makeLock(), to: other) == false)
+            #expect(try manager.applyLockForTesting(makeLock(), to: other) == false)
             other = row
             other.serverUrl += "/Sub"
-            #expect(try manager.applyLock(makeLock(), to: other) == false)
+            #expect(try manager.applyLockForTesting(makeLock(), to: other) == false)
             #expect(manager.itemMetadata(ocId: "doc")?.lock == false)
         }
 
         @Test func clearingALockRemovesTheLockFieldsAndStampsTheSyncTime() throws {
             let row = seed()
-            #expect(try manager.applyLock(makeLock(), to: row))
+            #expect(try manager.applyLockForTesting(makeLock(), to: row))
             let locked = try #require(manager.itemMetadata(ocId: "doc"))
             manager.markReported([locked])
 

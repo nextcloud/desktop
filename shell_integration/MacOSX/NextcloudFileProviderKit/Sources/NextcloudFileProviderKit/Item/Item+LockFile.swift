@@ -155,20 +155,18 @@ extension Item {
     }
 
     private func acquireLock(progress: Progress, domain: NSFileProviderDomain?) async throws {
-        let lock: NKLock
-        if let pending = try dbManager.prepareLockFile(metadata) {
-            lock = pending
-        } else {
+        var pending = try dbManager.prepareLockFile(metadata)
+        if pending.lockOwnerType == nil {
             guard let acquired = try await requestLock(at: metadata.path, acquire: true, domain: domain) else {
                 logger.info("Locked file but did not receive lock information.", [.url: metadata.path])
                 return
             }
-            try dbManager.recordPendingLock(acquired, for: metadata)
-            lock = acquired
+            pending = try dbManager.recordPendingLock(acquired, for: pending)
         }
         // Servers without typed locks can grant a user lock without a token.
-        let tokenLock = lock.ownerType == .token && lock.token?.isEmpty == false
-        guard lock.owner == account.id, tokenLock || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
+        let tokenLock = pending.lockOwnerType == NKLockType.token.rawValue && pending.lockToken?.isEmpty == false
+        let userLock = pending.lockOwnerType == NKLockType.user.rawValue
+        guard pending.lockOwner == account.id, tokenLock || userLock else { throw NSFileProviderError(.cannotSynchronize) }
 
         let taskHandler = registerTask(in: domain)
         let readStartedAt = Date()
@@ -191,11 +189,11 @@ extension Item {
               !file.directory,
               file.account == account.ncKitAccount,
               file.lock,
-              file.lockOwner == lock.owner,
-              file.lockOwnerType == lock.ownerType.rawValue,
+              file.lockOwner == pending.lockOwner,
+              file.lockOwnerType == pending.lockOwnerType,
               let body = source.responseBody
         else { throw NSFileProviderError(.cannotSynchronize) }
-        if let etag = lock.etag, !file.etag.utf8.elementsEqual(etag.utf8) {
+        guard pending.etag.isEmpty || file.etag.utf8.elementsEqual(pending.etag.utf8) else {
             throw NSFileProviderError(.cannotSynchronize)
         }
 
@@ -205,11 +203,11 @@ extension Item {
             let tokens = properties.flatMap { $0.elements(forLocalName: "lock-token", uri: "http://nextcloud.org/ns") }
             guard tokens.count == 1,
                   let listedToken = tokens.first?.stringValue,
-                  let token = lock.token,
+                  let token = pending.lockToken,
                   listedToken.utf8.elementsEqual(token.utf8)
             else { throw NSFileProviderError(.cannotSynchronize) }
         }
-        guard try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt, from: metadata) else {
+        guard try dbManager.applyLock(from: pending, to: verified, readStartedAt: readStartedAt) else {
             throw NSFileProviderError(.cannotSynchronize)
         }
         if let domain {
