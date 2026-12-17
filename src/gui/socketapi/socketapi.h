@@ -158,7 +158,7 @@ private:
     void setFileLock(const QString &localFile, const SyncFileItem::LockStatus lockState) const;
 
     // Build the internal link and call targetFun.
-    void internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url)) const;
+    void internalLinkUrlHelper(const QString &localFile, const std::function<void(const QString &)> &targetFun);
 
     /** Sends translated/branded strings that may be useful to the integration */
     Q_INVOKABLE void command_GET_STRINGS(const QString &argument, OCC::SocketListener *listener);

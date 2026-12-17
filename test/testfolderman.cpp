@@ -95,14 +95,48 @@ private Q_SLOTS:
         QVERIFY(folder);
         folder->setSyncPaused(true);
 
+        auto fakeFileId = "42"_ba;
+
         SyncJournalFileRecord record;
         record._path = "file.txt"_ba;
-        record._fileId = "42oc123xyz987e"_ba;
+        record._fileId = fakeFileId + "oc123xyz987e"_ba;
         record._inode = 1;
         record._modtime = QDateTime::currentSecsSinceEpoch();
         record._type = ItemTypeFile;
         record._etag = "etag"_ba;
         QVERIFY(folder->journalDb()->setFileRecord(record));
+
+        // We need to provid a propfind reply
+        const auto fakeQnam = new FakeQNAM({});
+        const auto fakeQnamOverride = [this, &fakeFileId](const QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
+            Q_UNUSED(device)
+            QNetworkReply *reply = nullptr;
+
+            const auto reqVerb = req.attribute(QNetworkRequest::CustomVerbAttribute).toString();
+
+            const auto reqUrl = req.url();
+            const auto reqPath = reqUrl.path();
+
+            if (reqVerb == QStringLiteral("PROPFIND") && reqPath.endsWith(QStringLiteral("file.txt"))) {
+                const auto body = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n"
+                    "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\n"
+                    "  <d:response>\n"
+                    "    <d:href>" + reqPath.toUtf8() + "</d:href>\n"
+                    "    <d:propstat>\n"
+                    "      <d:prop>\n"
+                    "        <oc:fileid>" + fakeFileId + "</oc:fileid>\n"
+                    "      </d:prop>\n"
+                    "    </d:propstat>\n"
+                    "    <d:status>HTTP/1.1 200 OK</d:status>\n"
+                    "  </d:response>\n"
+                    "</d:multistatus>\n";
+                reply = new FakePropfindReply(body, op, req, this);
+            }
+
+            return reply;
+        };
+        fakeFolder.setServerOverride(fakeQnamOverride);
+        fakeQnam->setOverride(fakeQnamOverride);
 
         _openedInternalLinks.clear();
         QDesktopServices::setUrlHandler(u"https"_s, this, "captureInternalLink");
@@ -111,11 +145,16 @@ private Q_SLOTS:
         });
         const auto openLink = [this](const QString &path) {
             auto *listener = static_cast<OCC::SocketListener *>(nullptr);
-            return QMetaObject::invokeMethod(_fm->socketApi(),
-                                             "command_OPEN_PRIVATE_LINK",
-                                             Qt::DirectConnection,
-                                             QGenericArgument("QString", &path),
-                                             QGenericArgument("OCC::SocketListener*", &listener));
+            auto res = QMetaObject::invokeMethod(_fm->socketApi(),
+                                                 "command_OPEN_PRIVATE_LINK",
+                                                 Qt::DirectConnection,
+                                                 QGenericArgument("QString", &path),
+                                                 QGenericArgument("OCC::SocketListener*", &listener));
+            if (res) {
+                // This is async, we need to give a chance to the propfind to finish
+                QTest::qWait(200);
+            }
+            return res;
         };
         const auto localFile = fakeFolder.localPath() + u"file.txt"_s;
         account->setCapabilities({});
@@ -130,6 +169,7 @@ private Q_SLOTS:
         QVERIFY(openLink(configDir.path() + u"/outside.txt"_s));
         QVERIFY(openLink(fakeFolder.localPath() + u"missing.txt"_s));
         record._fileId.clear();
+        fakeFileId.clear();
         QVERIFY(folder->journalDb()->setFileRecord(record));
         QVERIFY(openLink(localFile));
         QCOMPARE(_openedInternalLinks.size(), 2);

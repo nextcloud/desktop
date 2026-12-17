@@ -69,7 +69,7 @@ void logHttp(const QByteArray &verb,
     if (contentLength > 0) {
         if (isTextBody(contentType)) {
             if (!device->isOpen()) {
-                Q_ASSERT(dynamic_cast<QBuffer *>(device));
+                Q_ASSERT(dynamic_cast<QBuffer *>(device) || dynamic_cast<QNetworkReply *>(device));
                 // should we close it again?
                 device->open(QIODevice::ReadOnly);
             }

@@ -9,24 +9,23 @@
 
 #include "conflictsolver.h"
 
-#include "config.h"
-#include "configfile.h"
-#include "deletejob.h"
-#include "folderman.h"
-#include "folder.h"
-#include "encryptfolderjob.h"
-#include "theme.h"
-#include "common/syncjournalfilerecord.h"
-#include "syncengine.h"
-#include "syncfileitem.h"
-#include "filesystem.h"
-#include "version.h"
-#include "account.h"
-#include "accountstate.h"
 #include "account.h"
 #include "accountmanager.h"
-#include "capabilities.h"
+#include "accountstate.h"
 #include "application.h"
+#include "capabilities.h"
+#include "common/syncjournalfilerecord.h"
+#include "config.h"
+#include "configfile.h"
+#include "encryptfolderjob.h"
+#include "filesystem.h"
+#include "folder.h"
+#include "folderman.h"
+#include "networkjobs.h"
+#include "syncengine.h"
+#include "syncfileitem.h"
+#include "theme.h"
+#include "version.h"
 #if defined(Q_OS_MACOS)
 #include "macOS/findersyncxpc.h"
 #endif
@@ -1081,7 +1080,7 @@ public:
 #endif
 
 // Builds the internal link from the journal file ID and calls the target.
-void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url)) const
+void SocketApi::internalLinkUrlHelper(const QString &localFile, const std::function<void(const QString &)> &targetFun)
 {
     auto fileData = FileData::get(localFile);
     if (!fileData.folder) {
@@ -1089,15 +1088,25 @@ void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun
         return;
     }
 
-    auto record = fileData.journalRecord();
-    if (!record.isValid()) {
+    if (!fileData.journalRecord().isValid()) {
         return;
     }
 
-    const auto url = fileData.folder->accountState()->account()->internalLinkUrl(record.numericFileId());
-    if (!url.isEmpty()) {
-        targetFun(url.toString(QUrl::FullyEncoded));
-    }
+    const auto job = new PropfindJob(fileData.folder->accountState()->account(), fileData.serverRelativePath, this);
+    job->setProperties(QList<QByteArray>() << "http://owncloud.org/ns:fileid");
+    job->setTimeout(10 * 1000);
+    connect(job, &PropfindJob::result, this, [fileData, targetFun](const QVariantMap &result) {
+        const auto fileId = result["fileid"].toByteArray();
+        if (fileId.isEmpty()) {
+            return;
+        }
+
+        const auto url = fileData.folder->accountState()->account()->internalLinkUrl(fileId);
+        if (!url.isEmpty()) {
+            targetFun(url.toString(QUrl::FullyEncoded));
+        }
+    });
+    job->start();
 }
 
 void SocketApi::command_COPY_PRIVATE_LINK(const QString &localFile, SocketListener *)
@@ -1962,5 +1971,5 @@ void SocketApiJobV2::setWarning(const QString &warning)
 
 } // namespace OCC
 
-#include "socketapi.moc"
 #include "moc_socketapi_p.cpp"
+#include "socketapi.moc"
