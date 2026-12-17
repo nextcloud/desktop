@@ -1700,6 +1700,60 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(proxy.captured.map(\.fileName), ["Vendor.framework"])
     }
 
+    /// A package which the system hands over with contents but with the type of a plain folder is transferred as one unit, because its name declares a package.
+    func testCreatePackageHandedOverWithFolderTypeUploadsContents() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let bundleUrl = try LocalBundleFixture.make(named: "Notes.rtfd")
+
+        let (item, error) = await createBundle(bundleTemplate(named: "Notes.rtfd", contentType: .folder, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+
+        XCTAssertNil(error)
+        let createdItem = try XCTUnwrap(item)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "Notes.rtfd" })
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("image".utf8))
+        XCTAssertEqual(Set(Self.dbManager.bundleSyncBase(ocId: createdItem.itemIdentifier.rawValue)?.keys ?? [:].keys), ["", "Index.zip", "Data", "Data/image.png"])
+        XCTAssertTrue(proxy.captured.isEmpty)
+    }
+
+    /// Such a package with a symbolic link is excluded before anything reaches the server, so no empty folder is left there.
+    func testCreatePackageHandedOverWithFolderTypeAndSymbolicLinkIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let bundleUrl = try LocalBundleFixture.make(named: "Notes.rtfd", withSymbolicLink: true)
+
+        let (_, error) = await createBundle(bundleTemplate(named: "Notes.rtfd", contentType: .folder, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertTrue(rootItem.children.isEmpty)
+        XCTAssertEqual(proxy.captured.map(\.fileName), ["Notes.rtfd"])
+    }
+
+    /// A folder with a package name which the system hands over without contents stays a folder whose items the system synchronizes one by one.
+    func testCreateFolderWithPackageNameWithoutContentsIsAFolder() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+
+        let (item, error) = await Item.create(
+            basedOn: bundleTemplate(named: "Notes.rtfd", contentType: .folder, remoteInterface: remoteInterface),
+            contents: nil,
+            domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-bundle"), displayName: "test"),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            progress: Progress(),
+            dbManager: Self.dbManager,
+            appProxy: proxy,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertNil(error)
+        let createdItem = try XCTUnwrap(item)
+        XCTAssertEqual(rootItem.children.map(\.name), ["Notes.rtfd"])
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: createdItem.itemIdentifier.rawValue)?.isEmpty, true)
+        XCTAssertTrue(proxy.captured.isEmpty)
+    }
+
     /// The row of an interrupted create whose folder was deleted on the server is retired when the create starts over, so no later retry resumes into it.
     func testCreateBundleRetiresRowOfDeletedPartialFolder() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)

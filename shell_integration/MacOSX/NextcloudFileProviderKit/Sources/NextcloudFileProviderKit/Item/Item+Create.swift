@@ -474,7 +474,8 @@ public extension Item {
             return await Item.createIgnored(basedOn: itemTemplate, parentItemRemotePath: parentItemRemotePath, contents: url, account: account, remoteInterface: remoteInterface, progress: progress, dbManager: dbManager, log: log)
         }
 
-        if itemTemplateIsFolder, itemTemplate.isBundleOrPackage, let url {
+        // The system can hand over a package with the type of a plain folder, so the type its name declares decides as well, as in a modification.
+        if itemTemplateIsFolder, itemTemplate.isBundleOrPackage || Self.isBundleOrPackage(contentType: Self.directoryContentType(named: itemTemplate.filename), filename: itemTemplate.filename), let url {
             let listing: (entries: [BundleEntry], unsupportedEntry: String?)
 
             do {
