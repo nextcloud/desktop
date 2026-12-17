@@ -2,8 +2,10 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudKit
+import os
 import Testing
 
 extension DatabaseTestSuites {
@@ -150,6 +152,30 @@ extension DatabaseTestSuites {
             _ = seed(ocId: "gone", fileName: "Old.docx", deleted: true)
 
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: "Old.docx")?.deleted == true)
+        }
+
+        @Test func applyingALockUsesTheLocationIndex() throws {
+            _ = seed()
+            let lookupSQL = OSAllocatedUnfairLock<String?>(initialState: nil)
+            manager.writer.writeWithoutTransaction { db in
+                db.trace { event in
+                    if case let .statement(statement) = event, statement.sql.hasPrefix(#"SELECT * FROM "itemMetadata" WHERE"#) {
+                        let sql = statement.expandedSQL
+                        lookupSQL.withLock { $0 = sql }
+                    }
+                }
+            }
+            defer { manager.writer.writeWithoutTransaction { $0.trace(options: []) } }
+
+            try #require(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            let sql = try #require(lookupSQL.withLock { $0 })
+            let plan = try manager.writer.read { db in
+                try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql)
+                    .map { $0["detail"] as String }
+                    .joined(separator: " | ")
+            }
+            #expect(plan.contains("itemMetadata_on_location"), "Plan: \(plan)")
+            #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
         }
     }
 }
