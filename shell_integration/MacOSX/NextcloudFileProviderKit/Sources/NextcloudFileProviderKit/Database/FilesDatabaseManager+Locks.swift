@@ -8,7 +8,7 @@ import NextcloudKit
 ///
 /// Lock state of items addressed by the raw location an application's lock file names.
 ///
-/// These lookups compare the stored `serverUrl` and `fileName` columns as they are, without Unicode normalization and without excluding deleted items, because lock file handling matches the name an application wrote byte for byte.
+/// These lookups narrow candidates through the normalized location index. They require a byte-exact match on the stored `serverUrl` and `fileName` because lock files name items by their raw server spelling. Deleted items remain eligible.
 ///
 extension FilesDatabaseManager {
     /// The item stored at exactly this raw location, deleted or not. A live row wins over a deleted one.
@@ -84,6 +84,7 @@ extension FilesDatabaseManager {
 
     private func rawLocationMatch(serverUrl: String, fileName: String, in db: Database) throws -> ItemMetadataRecord? {
         try ItemMetadataRecord
+            .filter(ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName))
             .filter(ItemMetadataRecord.Columns.serverUrl == serverUrl && ItemMetadataRecord.Columns.fileName == fileName)
             .order(ItemMetadataRecord.Columns.deleted, ItemMetadataRecord.Columns.ocId)
             .fetchRecord(db, logger: logger)
