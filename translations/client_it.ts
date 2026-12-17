@@ -57,7 +57,7 @@
         <translation>Configura più tardi</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Avanzate</translation>
     </message>

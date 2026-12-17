@@ -57,7 +57,7 @@
         <translation>Configurar mais tarde</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Avançado</translation>
     </message>
@@ -2883,7 +2883,7 @@ Isso pode ser um problema com suas bibliotecas OpenSSL.</translation>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Por favor, faça login como %1 para reconectar esta conta.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3180,7 +3180,7 @@ Como alternativa, você pode restaurar todos os arquivos excluídos baixando-os 
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Tem certeza de que deseja deixar o compartilhamento %1?</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
@@ -3739,7 +3739,7 @@ Para usuários avançados: este problema pode estar relacionado a vários arquiv
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Saiba mais</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>

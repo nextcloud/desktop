@@ -57,7 +57,7 @@
         <translation>Seadista hiljem</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Täiendavad seadistused</translation>
     </message>
@@ -3016,7 +3016,7 @@ See võib olla seotud kasutatavate OpenSSl-i teekidega.</translation>
     <message>
         <location filename="../src/gui/folder.cpp" line="576"/>
         <source>Sync Activity</source>
-        <translation>Sünkroniseerimise tegevus</translation>
+        <translation>Sünkroonimistegevus</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1211"/>
@@ -3734,12 +3734,12 @@ Lisateave asjatundjatele: see olukord võib olla ka seotud asjaoluga, et ühes k
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Siiski võib „%1“ kuuluda sinu süsteemi poolt automaatselt käivitamisele näiteks D-Busi põhise aktiveerimise või systemd kasutajakohase teenuse alusel.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Vaata lisateavet</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>

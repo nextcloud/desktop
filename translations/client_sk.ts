@@ -57,7 +57,7 @@
         <translation>Nastaviť neskôr</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Rozšírené</translation>
     </message>
@@ -3734,12 +3734,12 @@ Pre pokročilých používateľov: tento problém môže súvisieť s viacerými
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Váš systém môže naďalej spúšťať %1 automaticky, napríklad prostredníctvom aktivácie cez D-Bus alebo používateľskej služby systemd.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Dozvedieť sa viac</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>

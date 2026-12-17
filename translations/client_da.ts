@@ -57,7 +57,7 @@
         <translation>Konfigurer senere</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Avanceret</translation>
     </message>
@@ -2883,7 +2883,7 @@ Det kan skyldes et problem med dine OpenSSL-biblioteker.</translation>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Log ind som %1 for at genoprette forbindelsen til denne konto.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3734,12 +3734,12 @@ For avancerede brugere: Problemet kan skyldes, at der findes flere synkroniserin
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Dit system kan stadig starte %1 automatisk, f.eks. via D-Bus-aktivering eller en systemd-brugertjeneste.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Lær mere</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
