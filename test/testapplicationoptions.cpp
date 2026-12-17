@@ -117,7 +117,7 @@ private Q_SLOTS:
         QVERIFY(QFile::link(profile, root.filePath(u"alias"_s)));
         setupEnvironment(temporaryDir);
         const auto executable = QString::fromLatin1(APPLICATION_EXECUTABLE);
-        auto primary = OCC::LinuxSingleApplication(executable, executable, OCC::SocketApi::runtimeSocketPath());
+        auto primary = OCC::LinuxSingleApplication(executable, executable, OCC::SocketApi::runtimeSocketPath(), profile);
         QVERIFY(primary.isPrimaryInstance());
         auto messages = QSignalSpy(&primary, &OCC::LinuxSingleApplication::messageReceived);
 

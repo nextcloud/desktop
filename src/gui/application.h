@@ -76,6 +76,7 @@ public:
     void showVersion();
 
     [[nodiscard]] bool isRunning() const;
+    [[nodiscard]] QStringList argumentsForPrimaryInstance() const;
 
     bool sendMessage(const QString &message);
 
@@ -116,7 +117,7 @@ protected:
         Startup,
         Forwarded,
     };
-    void parseOptions(const QStringList &options, OptionSource source);
+    QString parseOptions(const QStringList &options, OptionSource source);
     void setupTranslations();
     void setupLogging();
 
@@ -147,6 +148,7 @@ private:
     Application(int &argc, char **argv, StartupMode startupMode);
 
     void setHelp();
+    void setupConfigDirectory(const QString &directory);
     void setupLogOutput(bool temporaryFolder);
     [[nodiscard]] QStringList summarizeCommandLineOptions() const;
 

@@ -248,12 +248,7 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
     , _gui(nullptr)
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(KDBusService::StartupOption::Unique) : nullptr)
-#elif defined(Q_OS_LINUX)
-    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(QLatin1String(APPLICATION_EXECUTABLE),
-                                                                                                           QFileInfo(applicationFilePath()).fileName(),
-                                                                                                           SocketApi::runtimeSocketPath())
-                                                                 : nullptr)
-#else
+#elif !defined(Q_OS_LINUX)
     , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>() : nullptr)
 #endif
     , _theme(Theme::instance())
@@ -295,7 +290,18 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
     setApplicationName(_theme->appName());
     setWindowIcon(_theme->applicationIcon());
 
-    parseOptions(arguments(), OptionSource::Startup);
+    const auto configDirectory = parseOptions(arguments(), OptionSource::Startup);
+#if defined(Q_OS_LINUX) && !KF6DBusAddons_FOUND
+    if (startupMode == StartupMode::Desktop) {
+        const auto profile = configDirectory.isNull() ? ConfigFile().configPath() : configDirectory;
+        setApplicationName(_theme->appName());
+        _singleInstanceService = std::make_unique<SingleInstanceService>(QLatin1String(APPLICATION_EXECUTABLE),
+                                                                         QFileInfo(applicationFilePath()).fileName(),
+                                                                         SocketApi::runtimeSocketPath(),
+                                                                         profile);
+    }
+#endif
+    setupConfigDirectory(configDirectory);
     _startupCommandLineOptions = summarizeCommandLineOptions();
     //no need to waste time;
     if (_helpOnly || _versionOnly || startupMode == StartupMode::OptionsOnly) {
@@ -1074,7 +1080,7 @@ void Application::slotActivateRequestedMessage(const QStringList &arguments, con
     }
 }
 
-void Application::parseOptions(const QStringList &options, OptionSource source)
+QString Application::parseOptions(const QStringList &options, OptionSource source)
 {
     // Accept both "--option value" and "--option=value" for every option below.
     const auto expandedOptions = Utility::expandCommandLineOptionValues(options);
@@ -1086,7 +1092,7 @@ void Application::parseOptions(const QStringList &options, OptionSource source)
     }
 
     bool shouldExit = false;
-    auto rejectConfigDirectory = false;
+    auto configDirectory = QString();
 
     //parse options; if help or bad option exit
     while (it.hasNext()) {
@@ -1130,16 +1136,7 @@ void Application::parseOptions(const QStringList &options, OptionSource source)
             if (confDir.isNull()) {
                 showHint("Path for confdir not specified");
             }
-#if defined(Q_OS_LINUX) && !KF6DBusAddons_FOUND
-            // Reject the secondary launch before creating a directory or forwarding any commands.
-            if (isRunning()) {
-                rejectConfigDirectory = true;
-                continue;
-            }
-#endif
-            if (!ConfigFile::setConfDir(confDir)) {
-                showHint("Invalid path passed to --confdir");
-            }
+            configDirectory = confDir;
         } else if (option == QLatin1String("--debug")) {
             _logDebug = true;
             _debugMode = true;
@@ -1204,17 +1201,31 @@ void Application::parseOptions(const QStringList &options, OptionSource source)
             if (!AccountSetupCommandLineManager::instance()->parseCommandlineOption(option, it, errorMessage)) {
                 if (!errorMessage.isEmpty()) {
                     showHint(errorMessage.toStdString());
-                    return;
+                    return {};
                 }
                 showHint("Unrecognized option '" + option.toStdString() + "'");
             }
         }
     }
-    if (rejectConfigDirectory && !_helpOnly && !_versionOnly) {
-        showHint("Quit the running desktop client before using --confdir");
-    }
     if (shouldExit) {
         std::exit(0);
+    }
+    return configDirectory;
+}
+
+void Application::setupConfigDirectory(const QString &directory)
+{
+#if defined(Q_OS_LINUX) && !KF6DBusAddons_FOUND
+    if (isRunning() && !directory.isNull()) {
+        // A secondary must never create or change a profile.
+        if (!QFileInfo(directory).isDir() && !_helpOnly && !_versionOnly) {
+            showHint("Quit the running desktop client before using --confdir");
+        }
+        return;
+    }
+#endif
+    if (!directory.isNull() && !ConfigFile::setConfDir(directory)) {
+        showHint("Invalid path passed to --confdir");
     }
 }
 
@@ -1292,6 +1303,22 @@ bool Application::isRunning() const
     return false;
 #else
     return _singleInstanceService && !_singleInstanceService->isPrimaryInstance();
+#endif
+}
+
+QStringList Application::argumentsForPrimaryInstance() const
+{
+#if defined(Q_OS_LINUX) && !KF6DBusAddons_FOUND
+    // Both flags only affect startup. A configuration path can also contain the message delimiter.
+    auto options = Utility::expandCommandLineOptionValues(arguments());
+    options.removeAll("--background"_L1);
+    constexpr auto optionAndValue = 2;
+    for (auto index = options.indexOf("--confdir"_L1); index >= 0; index = options.indexOf("--confdir"_L1, index)) {
+        options.remove(index, optionAndValue);
+    }
+    return options;
+#else
+    return arguments();
 #endif
 }
 

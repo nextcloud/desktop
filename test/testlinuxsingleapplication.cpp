@@ -285,7 +285,7 @@ int main(int argc, char **argv)
             return runChild(application, guard, arguments.at(3));
         }
         const auto runtime = QDir(qEnvironmentVariable("XDG_RUNTIME_DIR"));
-        auto guard = OCC::LinuxSingleApplication(name, name, runtime.filePath(u"socket"_s));
+        auto guard = OCC::LinuxSingleApplication(name, name, runtime.filePath(u"socket"_s), QDir::tempPath());
         return runChild(application, guard, arguments.at(3));
     }
 
