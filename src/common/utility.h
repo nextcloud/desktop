@@ -330,6 +330,12 @@ namespace Utility {
      */
     OCSYNC_EXPORT QString getCurrentUserName();
 
+    /**
+     * @brief Returns the localized text for opening the file manager depending on the OS
+     * (e.g. "Show in Finder", "Show in Explorer", or "Open in File Manager")
+     */
+    OCSYNC_EXPORT QString fileManagerText();
+
 #ifdef Q_OS_LINUX
     OCSYNC_EXPORT QString appImageLocation();
     OCSYNC_EXPORT bool runningInAppImage();
