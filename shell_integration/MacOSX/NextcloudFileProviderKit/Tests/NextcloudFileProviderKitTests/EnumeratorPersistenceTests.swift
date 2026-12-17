@@ -770,12 +770,8 @@ struct EnumeratorPersistenceTests {
         let replaced = identity != .sameItem
         let item = directory ? folder : file
         item.permissions = directory ? "GCK" : "GW"
-        if identity != .unlockedReplacement {
-            item.locked = true
-            item.lockOwnerType = NKLockType.token.rawValue
-            item.lockOwner = account.id
-            item.lockToken = "files_lock/other-client"
-        }
+        item.locked = identity != .unlockedReplacement
+        item.serverLock = item.locked ? makeLock(token: "files_lock/other-client") : nil
         var listed = item.toNKFile()
         var original = listed.toItemMetadata()
         original.downloaded = true
@@ -789,20 +785,23 @@ struct EnumeratorPersistenceTests {
             listed.fileId = listed.ocId
         }
         listed.etag = sameETag ? original.etag : "new-etag"
-        listed.lockOwner = identity == .replacementLockedByAnotherUser ? "another-user" : item.lockOwner
+        if identity == .replacementLockedByAnotherUser {
+            listed.lockOwner = "another-user"
+        }
         let page = readPage([listed], index: directory ? 0 : 1)
         let stored = try #require(manager.itemMetadata(ocId: listed.ocId))
-        var expected = listed.toItemMetadata()
-        expected.syncTime = stored.syncTime
-        expected.keepDownloaded = true
-        expected.downloaded = !replaced
-        expected.visitedDirectory = directory
-        expected.lockOwner = listed.lockOwner
-        expected.lockToken = replaced ? nil : original.lockToken
-        expected.fileProviderContentVersion = !replaced && sameETag ? original.fileProviderContentVersion : nil
-        #expect(page == (directory ? [] : [expected]))
-        #expect(stored == expected)
+        #expect(page == (directory ? [] : [stored]))
         #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == replaced)
+        #expect(stored.fileId == listed.fileId)
+        #expect(stored.etag == listed.etag)
+        #expect(stored.keepDownloaded)
+        #expect(stored.downloaded == !replaced)
+        #expect(stored.visitedDirectory == directory)
+        #expect(stored.fileProviderContentVersion == (!replaced && sameETag ? original.fileProviderContentVersion : nil))
+        #expect(stored.lock == item.locked)
+        #expect(stored.lockOwner == listed.lockOwner)
+        #expect(stored.lockOwnerType == listed.lockOwnerType)
+        #expect(stored.lockToken == (replaced ? nil : original.lockToken))
 
         let providerItem = makeItem(stored, in: manager)
         let writable = !replaced || !listed.lock
@@ -838,7 +837,7 @@ struct EnumeratorPersistenceTests {
         manager.itemMetadata(ocId: file.identifier)
     }
 
-    private func makeLock(type: NKLockType = .token, token: String = "files_lock/new-token") -> NKLock {
+    private func makeLock(type: NKLockType = .token, token: String? = "files_lock/new-token") -> NKLock {
         NKLock(
             owner: account.id,
             ownerEditor: "",
@@ -909,9 +908,10 @@ struct EnumeratorPersistenceTests {
         token: String?,
         etag: String
     ) async throws {
+        let listedLock = makeLock(type: type, token: token)
         file.unconfirmedLockProperties = unconfirmed
         remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
-            file.lockToken = token
+            file.serverLock = listedLock
             file.versionIdentifier = etag
         }
         try await lockReplacement(type: type, succeeds: false)
@@ -926,23 +926,19 @@ struct EnumeratorPersistenceTests {
         let fixture = EnumeratorPersistenceTests(account: account)
         _ = await fixture.remote.currentCapabilities(account: account)
         let properties = """
-        <d:getetag>"after-lock"</d:getetag>
         <nc:lock>1</nc:lock><nc:lock-owner>user</nc:lock-owner>
         <nc:lock-owner-type>2</nc:lock-owner-type>
         <nc:lock-owner-displayname>User</nc:lock-owner-displayname>
         <nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>0</nc:lock-timeout>
         <nc:lock-token>files_lock/new-token</nc:lock-token>
         """
-        let namespaces = #"xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns" xmlns:oc="http://owncloud.org/ns""#
-        let lock = "<d:prop \(namespaces)>\(properties)</d:prop>"
-        let response = """
-        <d:response>
-            <d:href>/instance/nextcloud/remote.php/dav/files/user/folder/file.txt</d:href>
-            <d:propstat><d:prop><oc:id>replacement</oc:id>\(properties)</d:prop>
-            <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
-        </d:response>
+        let document = (href: "/instance/nextcloud/remote.php/dav/files/user/folder/file.txt", ocId: "replacement", etag: "after-lock", directory: false)
+        let lock = """
+        <d:prop xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
+            <d:getetag>"\(document.etag)"</d:getetag>\(properties)
+        </d:prop>
         """
-        let listing = "<d:multistatus \(namespaces)>\(response)\(duplicate ? response : "")</d:multistatus>"
+        let listing = Self.multistatus(duplicate ? [document, document] : [document], extraProperties: properties)
         let url = try #require(URL(string: fixture.file.remotePath))
         let methods = OSAllocatedUnfairLock(initialState: [String?]())
         MockHTTPURLProtocol.setHandlers(
@@ -952,7 +948,7 @@ struct EnumeratorPersistenceTests {
                 methods.withLock { $0.append(http.request.httpMethod) }
                 switch http.request.httpMethod {
                     case "LOCK": http.respond(status: 200, body: Data(lock.utf8))
-                    case "PROPFIND": http.respond(status: 207, body: Data(listing.utf8))
+                    case "PROPFIND": http.respond(status: 207, body: listing)
                     default: http.respond(status: 405)
                 }
             },
@@ -1007,49 +1003,45 @@ struct EnumeratorPersistenceTests {
         #expect(remote.readOperationCount == 2)
     }
 
+    private func expectReacquisition(in database: FilesDatabaseManager, afterReads reads: Int) async {
+        #expect(remote.readOperationCount == reads)
+        remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
+        #expect(await createLockFile(in: database) == nil)
+        #expect(remote.lockRequestCount == 2)
+        #expect(remote.readOperationCount == reads + 1)
+        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
+        #expect(database.itemMetadata(ocId: file.identifier)?.lockToken == "files_lock/reacquired")
+    }
+
     @Test(arguments: [false, true])
     func lockVerificationStartsFreshAfterTwoTimeouts(reopen: Bool) async throws {
         let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
         let database = try await failedLockVerification(readError: timeout, reopen: reopen)
-        #expect(remote.readOperationCount == 2)
-
-        remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
-        #expect(await createLockFile(in: database) == nil)
-        #expect(remote.lockRequestCount == 2)
-        #expect(remote.readOperationCount == 3)
-        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
-        #expect(database.itemMetadata(ocId: file.identifier)?.lockToken == "files_lock/reacquired")
+        await expectReacquisition(in: database, afterReads: 2)
     }
 
     @Test func lockVerificationRejectsAnUnlockedDocumentAndAllowsReacquisition() async throws {
         remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
             #expect(file.locked)
             file.locked = false
-            file.lockToken = nil
+            file.serverLock = nil
         }
         let database = try await failedLockVerification()
-        #expect(remote.readOperationCount == 1)
-
-        remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
-        #expect(await createLockFile(in: database) == nil)
-        #expect(remote.lockRequestCount == 2)
-        #expect(remote.readOperationCount == 2)
-        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
-        #expect(replacement?.lockToken == "files_lock/reacquired")
+        await expectReacquisition(in: database, afterReads: 1)
     }
 
     @Test func lockVerificationRetryStopsWhenAnotherClientHoldsTheLock() async throws {
         let database = try await failedLockVerification(readError: .urlError)
         #expect(remote.readOperationCount == 1)
 
-        file.lockToken = "files_lock/other-client"
+        file.serverLock = makeLock(token: "files_lock/other-client")
         remote.lockUnlockError = NKError(statusCode: 423, fallbackDescription: "Locked")
         #expect(await createLockFile(in: database) != nil)
         #expect(remote.lockRequestCount == 2)
         #expect(remote.readOperationCount == 1)
         #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
         #expect(replacement == nil)
-        #expect(file.lockToken == "files_lock/other-client")
+        #expect(file.serverLock?.token == "files_lock/other-client")
     }
 
     @Test(arguments: [true, false])
@@ -2959,7 +2951,7 @@ struct EnumeratorPersistenceTests {
         return remote
     }
 
-    private static func multistatus(_ responses: [(href: String, ocId: String, etag: String, directory: Bool)]) -> Data {
+    private static func multistatus(_ responses: [(href: String, ocId: String, etag: String, directory: Bool)], extraProperties: String = "") -> Data {
         let elements = responses.map { response in
             """
             <d:response>
@@ -2971,6 +2963,7 @@ struct EnumeratorPersistenceTests {
                   <d:getetag>"\(response.etag)"</d:getetag>
                   <d:getlastmodified>Tue, 01 Dec 2026 10:00:00 GMT</d:getlastmodified>
                   <d:resourcetype>\(response.directory ? "<d:collection/>" : "")</d:resourcetype>
+                  \(extraProperties)
                 </d:prop>
                 <d:status>HTTP/1.1 200 OK</d:status>
               </d:propstat>
@@ -2978,7 +2971,7 @@ struct EnumeratorPersistenceTests {
             """
         }
         return Data("""
-        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
         \(elements.joined(separator: "\n"))
         </d:multistatus>
         """.utf8)

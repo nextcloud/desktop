@@ -23,8 +23,7 @@ public class MockRemoteItem: Equatable {
     public var data: Data?
     public var locked: Bool
     public var lockOwner: String
-    public var lockOwnerType: Int?
-    public var lockToken: String?
+    public var serverLock: NKLock?
     public var unconfirmedLockProperties: Set<NKProperties> = []
     public var lockTimeOut: Date?
     /// The permissions the item's own listing reports.
@@ -60,8 +59,7 @@ public class MockRemoteItem: Equatable {
             lhs.directory == rhs.directory &&
             lhs.locked == rhs.locked &&
             lhs.lockOwner == rhs.lockOwner &&
-            lhs.lockOwnerType == rhs.lockOwnerType &&
-            lhs.lockToken == rhs.lockToken &&
+            lhs.serverLock == rhs.serverLock &&
             lhs.lockTimeOut == rhs.lockTimeOut &&
             lhs.data == rhs.data &&
             lhs.size == rhs.size &&
@@ -214,15 +212,15 @@ public class MockRemoteItem: Equatable {
         file.userId = userId
         file.urlBase = serverUrl
         file.lock = locked
-        file.lockOwner = lockOwner
-        file.lockToken = lockToken
+        file.lockOwner = serverLock?.owner ?? lockOwner
+        file.lockToken = serverLock?.token
         file.explicitLockProperties = [.id, .getetag, .lock, .lockowner]
-        if lockToken != nil {
-            file.explicitLockProperties.insert(.lockToken)
-        }
-        if let lockOwnerType {
+        if let serverLock {
+            file.lockOwnerType = serverLock.ownerType.rawValue
             file.explicitLockProperties.insert(.lockownertype)
-            file.lockOwnerType = lockOwnerType
+            if serverLock.token != nil {
+                file.explicitLockProperties.insert(.lockToken)
+            }
         }
         file.explicitLockProperties.subtract(unconfirmedLockProperties)
         file.lockTimeOut = lockTimeOut
@@ -247,6 +245,7 @@ public class MockRemoteItem: Equatable {
     }
 
     public func toItemMetadata(account: Account) -> SendableItemMetadata {
+        let lockOwner = serverLock?.owner ?? lockOwner
         let originalFileName = trashbinOriginalLocation?.split(separator: "/").last?.toString()
         let fileName = originalFileName ?? name
         let serverUrlTrimCount = name.count
@@ -281,7 +280,7 @@ public class MockRemoteItem: Equatable {
             ownerDisplayName: "", // Placeholder as not set in original code
             lock: locked,
             lockOwner: lockOwner,
-            lockOwnerType: lockOwner.isEmpty ? 0 : 1,
+            lockOwnerType: serverLock?.ownerType.rawValue ?? (lockOwner.isEmpty ? 0 : 1),
             lockOwnerDisplayName: lockOwner == account.username ? account.username : "other user",
             lockTime: nil, // Default as not set in original code
             lockTimeOut: lockTimeOut,

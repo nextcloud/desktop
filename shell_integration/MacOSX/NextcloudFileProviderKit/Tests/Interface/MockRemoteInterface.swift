@@ -1678,11 +1678,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
 
         item.locked = shouldLock
-        let lock = shouldLock ? lockUnlockResult : nil
-        item.lockOwner = lock?.owner ?? ""
-        item.lockOwnerType = lock?.ownerType.rawValue
-        item.lockToken = lock?.token
-        if let etag = lock?.etag {
+        item.lockOwner = ""
+        item.serverLock = shouldLock ? lockUnlockResult : nil
+        if let etag = item.serverLock?.etag {
             item.versionIdentifier = etag
         }
 
