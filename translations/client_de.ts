@@ -57,7 +57,7 @@
         <translation>Später einrichten</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Erweitert</translation>
     </message>
@@ -3734,12 +3734,12 @@ Für fortgeschrittene Benutzer: Dieses Problem kann damit zusammenhängen, dass 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Ihr System kann %1 trotzdem automatisch starten, z. B. über D-Bus-Aktivierung oder einen systemd-Benutzerdienst.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Mehr erfahren</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>

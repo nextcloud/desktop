@@ -57,7 +57,7 @@
         <translation>Set up later</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="273"/>
+        <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="308"/>
         <source>Advanced</source>
         <translation>Advanced</translation>
     </message>
@@ -2883,7 +2883,7 @@ This can be an issue with your OpenSSL libraries.</translation>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Please sign in as %1 to reconnect this account.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="251"/>
@@ -3734,12 +3734,12 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Learn more</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="181"/>
