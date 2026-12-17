@@ -896,7 +896,7 @@ struct EnumeratorPersistenceTests {
             #expect(depth == .target)
             #expect(options.customHeader?["Cache-Control"] == "no-cache")
             #expect(body == nil)
-            #expect(options.includeLockToken)
+            #expect(options.createProperties == NKProperties.defaultProperties + [.lockToken])
         }
         try await lockReplacement(type: type)
         let stored = try #require(replacement)

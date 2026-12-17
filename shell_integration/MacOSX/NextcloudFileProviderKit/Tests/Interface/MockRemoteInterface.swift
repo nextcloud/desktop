@@ -1611,7 +1611,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 """.utf8)
                 let responseData = generateResponse(itemCount: 1, finalPage: true, body: body)
                 var file = item.toNKFile()
-                if options.includeLockToken { file.lockToken = item.lockToken }
+                if options.createProperties?.contains(.lockToken) == true, !options.removeProperties.contains(.lockToken) {
+                    file.lockToken = item.lockToken
+                }
                 return (account.ncKitAccount, [file], responseData, .success)
             case .targetAndDirectChildren:
                 let files = [item.toNKFile()] + item.children.map { $0.toNKFile(asListedByParent: true) }

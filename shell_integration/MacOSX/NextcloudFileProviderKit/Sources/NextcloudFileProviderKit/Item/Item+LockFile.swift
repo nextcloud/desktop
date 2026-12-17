@@ -165,7 +165,12 @@ extension Item {
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             let readLock = { [self] in
-                await readSourceFile(at: metadata.path, includeLockToken: true, cancellation: cancellation, taskHandler: taskHandler)
+                await readSourceFile(
+                    at: metadata.path,
+                    createProperties: NKProperties.defaultProperties + [.lockToken],
+                    cancellation: cancellation,
+                    taskHandler: taskHandler
+                )
             }
 
             let first = await readLock()
