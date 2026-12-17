@@ -175,17 +175,15 @@ extension Item {
         progress: Progress,
         taskHandler: @escaping @Sendable (URLSessionTask) -> Void
     ) async throws {
-        guard lock.ownerType == .token,
-              lock.owner == account.id,
-              let token = lock.token,
-              !token.isEmpty
-        else { throw NSFileProviderError(.cannotSynchronize) }
+        // Servers without typed locks can grant a user lock without a token.
+        let tokenLock = lock.ownerType == .token && lock.token?.isEmpty == false
+        guard lock.owner == account.id, tokenLock || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
 
         let readStartedAt = Date()
         let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             await readSourceFile(
                 at: path,
-                requestBody: Self.lockVerificationBody,
+                requestBody: tokenLock ? Self.lockVerificationBody : nil,
                 cancellation: cancellation,
                 taskHandler: taskHandler
             )
@@ -204,12 +202,18 @@ extension Item {
         }
 
         let verified = file.toItemMetadata()
-        let tokens = verified.davProperties(in: body)?.flatMap { $0.elements(forLocalName: "lock-token", uri: "http://nextcloud.org/ns") }
-        guard tokens?.count == 1,
-              let listedToken = tokens?.first?.stringValue,
-              listedToken.utf8.elementsEqual(token.utf8),
-              try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt)
-        else { throw NSFileProviderError(.cannotSynchronize) }
+        guard let properties = verified.davProperties(in: body) else { throw NSFileProviderError(.cannotSynchronize) }
+        if tokenLock {
+            let tokens = properties.flatMap { $0.elements(forLocalName: "lock-token", uri: "http://nextcloud.org/ns") }
+            guard tokens.count == 1,
+                  let listedToken = tokens.first?.stringValue,
+                  let token = lock.token,
+                  listedToken.utf8.elementsEqual(token.utf8)
+            else { throw NSFileProviderError(.cannotSynchronize) }
+        }
+        guard try dbManager.applyLock(lock, to: verified, readStartedAt: readStartedAt) else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
     }
 
     func modifyLockFile(

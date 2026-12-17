@@ -25,10 +25,11 @@ extension FilesDatabaseManager {
                   !target.directory
             else { return false }
 
+            let token = lock.ownerType == .user ? nil : lock.token
             let sameID = target.ocId.utf8.elementsEqual(verified.ocId.utf8)
             if target.syncTime > readStartedAt {
                 // A listing can publish this lock before verification finishes. Only fill in the missing token.
-                let compatibleToken = target.lockToken == nil || target.lockToken == lock.token
+                let compatibleToken = target.lockToken == nil || target.lockToken == token
                 guard sameID,
                       target.etag.utf8.elementsEqual(verified.etag.utf8),
                       target.lock,
@@ -40,7 +41,7 @@ extension FilesDatabaseManager {
                 else { return false }
 
                 try target.updateChanges(db) {
-                    $0.lockToken = lock.token
+                    $0.lockToken = token
                     $0.syncTime = Date()
                 }
                 return true
@@ -56,7 +57,7 @@ extension FilesDatabaseManager {
 
                 var replacement = verified
                 replacement.keepDownloaded = target.keepDownloaded
-                replacement.lockToken = lock.token
+                replacement.lockToken = token
                 try insertItemMetadata(replacement, in: db)
                 return true
             }
@@ -78,7 +79,7 @@ extension FilesDatabaseManager {
                 target.etag = etag
             }
 
-            target.lockToken = lock.token
+            target.lockToken = token
             // Ensure token-dependent capabilities are published even if the etag is unchanged.
             target.syncTime = Date()
 
