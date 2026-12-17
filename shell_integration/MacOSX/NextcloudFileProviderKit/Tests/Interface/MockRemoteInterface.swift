@@ -725,6 +725,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public private(set) var lastChunkUploadChecksumHeader: String?
     public private(set) var lastChunkAssemblyChecksum: String?
 
+    public private(set) var lockRequestCount = 0
+
     /// Lock information returned by lock and unlock requests.
     public var lockUnlockResult: NKLock?
 
@@ -1677,6 +1679,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             throw NKError.urlError
         }
 
+        if shouldLock {
+            lockRequestCount += 1
+        }
         if let lockUnlockError {
             throw lockUnlockError
         }

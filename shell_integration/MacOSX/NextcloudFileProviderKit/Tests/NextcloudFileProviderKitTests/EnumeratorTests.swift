@@ -395,12 +395,19 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         old.status = status.rawValue
         try Self.dbManager.insertForTesting(old)
 
+        let error = await createLockFile(using: remote, manager: Self.dbManager)
+        XCTAssertTrue(remoteItemA.locked)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: old.ocId)?.lockToken)
+        return error
+    }
+
+    private func createLockFile(using remote: MockRemoteInterface, manager: FilesDatabaseManager) async -> Error? {
         let template = Item(
-            metadata: SendableItemMetadata(ocId: "lock", fileName: ".~lock.\(old.fileName)#", account: Self.account),
-            parentItemIdentifier: NSFileProviderItemIdentifier(folder.ocId),
+            metadata: SendableItemMetadata(ocId: "lock", fileName: ".~lock.\(remoteItemA.name)#", account: Self.account),
+            parentItemIdentifier: NSFileProviderItemIdentifier(remoteFolder.identifier),
             account: Self.account,
             remoteInterface: remote,
-            dbManager: Self.dbManager
+            dbManager: manager
         )
         let (_, error) = await Item.create(
             basedOn: template,
@@ -408,11 +415,9 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             account: Self.account,
             remoteInterface: remote,
             progress: Progress(),
-            dbManager: Self.dbManager,
+            dbManager: manager,
             log: FileProviderLogMock()
         )
-        XCTAssertTrue(remoteItemA.locked)
-        XCTAssertNil(Self.dbManager.itemMetadata(ocId: old.ocId)?.lockToken)
         return error
     }
 
@@ -491,6 +496,77 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         let error = try await lockReplacement(using: remote)
         XCTAssertNotNil(error)
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: target.identifier))
+    }
+
+    func testLockVerificationRetriesATransientReadWithoutRelocking() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.enumerateCallHandler = { [weak remote] path, _, _, _, _, _, _, _ in
+            guard let remote else { return }
+            remote.enumerateErrorBySuffix[path] = remote.readOperationCount == 1
+                ? NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+                : nil
+        }
+
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNil(error)
+        XCTAssertEqual(remote.lockRequestCount, 1)
+        XCTAssertEqual(remote.readOperationCount, 2)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier)?.lockToken, remote.lockUnlockResult?.token)
+    }
+
+    func testLockVerificationResumesAfterReopeningTheDatabase() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.enumerateErrorBySuffix[remoteItemA.remotePath] = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNotNil(error)
+        XCTAssertEqual(remote.readOperationCount, 2)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+
+        let url = try XCTUnwrap(Self.dbManager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: Self.account,
+            databaseDirectory: url.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(url.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock()
+        )
+        remote.enumerateErrorBySuffix = [:]
+        remote.lockUnlockError = .invalidResponseError
+        let retryError = await createLockFile(using: remote, manager: reopened)
+        XCTAssertNil(retryError)
+        XCTAssertEqual(remote.lockRequestCount, 1)
+        XCTAssertEqual(remote.readOperationCount, 3)
+        let stored = try XCTUnwrap(reopened.itemMetadata(ocId: remoteItemA.identifier))
+        XCTAssertEqual(stored.lockToken, remote.lockUnlockResult?.token)
+        XCTAssertNil(reopened.itemMetadata(ocId: "old-id")?.lockToken)
+        XCTAssertNil(reopened.itemMetadata(ocId: "lock")?.lockToken)
+    }
+
+    func testLockVerificationRetryRejectsAnotherClientsToken() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.enumerateErrorBySuffix[remoteItemA.remotePath] = .urlError
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNotNil(error)
+
+        remote.enumerateErrorBySuffix = [:]
+        remoteItemA.lockToken = "files_lock/other-client"
+        let retryError = await createLockFile(using: remote, manager: Self.dbManager)
+        XCTAssertNotNil(retryError)
+        XCTAssertEqual(remote.lockRequestCount, 1)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier)?.lockToken)
+        XCTAssertEqual(remoteItemA.lockToken, "files_lock/other-client")
+    }
+
+    func testLockVerificationDiscardsTheResultAfterLockFileDeletion() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+            XCTAssertTrue(Self.dbManager.deleteItemMetadata(ocId: "lock"))
+        }
+
+        let error = try await lockReplacement(using: remote)
+        XCTAssertNotNil(error)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: "lock")?.deleted, true)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: "old-id")?.deleted, false)
     }
 
     func testLockVerificationReadFailureDoesNotAssignTokenByPath() async throws {
