@@ -4,6 +4,7 @@
  */
 
 #include <QDeadlineTimer>
+#include <QLocalServer>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSocketNotifier>
@@ -28,7 +29,7 @@ class TestLinuxSingleApplication : public QObject
     std::unique_ptr<QTemporaryDir> _directory;
     std::vector<std::unique_ptr<QProcess>> _processes;
 
-    QProcess *startChild(const QString &name, const QString &session = {}, const QString &message = {})
+    QProcess *startChild(const QString &name, const QString &session, const QString &message = {}, bool legacy = false)
     {
         auto environment = QProcessEnvironment::systemEnvironment();
         environment.insert(u"TMPDIR"_s, _directory->path());
@@ -39,7 +40,8 @@ class TestLinuxSingleApplication : public QObject
         }
         auto process = std::make_unique<QProcess>();
         process->setProcessEnvironment(environment);
-        process->start(QCoreApplication::applicationFilePath(), {u"--child"_s, name, message});
+        const auto mode = legacy ? u"--legacy"_s : u"--child"_s;
+        process->start(QCoreApplication::applicationFilePath(), {mode, name, message});
         _processes.push_back(std::move(process));
         return _processes.back().get();
     }
@@ -112,6 +114,40 @@ private Q_SLOTS:
         QCOMPARE(primary->state(), QProcess::Running);
     }
 
+    void upgrade_data()
+    {
+        QTest::addColumn<bool>("legacyFirst");
+        QTest::newRow("old-then-new") << true;
+        QTest::newRow("new-then-old") << false;
+    }
+
+    void upgrade()
+    {
+        QFETCH(bool, legacyFirst);
+        const auto identity = u"nextcloud-upgrade"_s;
+        const auto session = u"session-1"_s;
+        auto primary = startChild(identity, session, {}, legacyFirst);
+        QCOMPARE(readLine(primary), QByteArray("PRIMARY"));
+        const auto message = u"MSG_SHOWMAINDIALOG"_s;
+        auto secondary = startChild(identity, session, message, !legacyFirst);
+        QCOMPARE(readLine(secondary), QByteArray("SECONDARY"));
+        QCOMPARE(readLine(primary), QByteArray("MESSAGE ") + message.toUtf8().toHex());
+        stopChild(primary);
+        QCOMPARE(readLine(startChild(identity, session)), QByteArray("PRIMARY"));
+    }
+
+    void runningClientWithDifferentGuard()
+    {
+        const auto identity = u"nextcloud-upgrade"_s;
+        auto shell = QLocalServer();
+        QVERIFY(shell.listen(_directory->filePath(u"socket"_s)));
+        auto secondary = startChild(identity, {});
+        QCOMPARE(readLine(secondary), QByteArray("SECONDARY"));
+        QVERIFY(secondary->state() == QProcess::NotRunning || secondary->waitForFinished(processTimeoutMs));
+        shell.close();
+        QCOMPARE(readLine(startChild(identity, {})), QByteArray("PRIMARY"));
+    }
+
     void takeoverAfterExit()
     {
         const auto identity = u"nextcloud-takeover-test"_s;
@@ -138,13 +174,14 @@ int main(int argc, char **argv)
 {
     auto application = QCoreApplication(argc, argv);
     const auto arguments = application.arguments();
-    if (arguments.size() == 4 && arguments.at(1) == u"--child") {
+    if (arguments.size() == 4 && (arguments.at(1) == u"--child" || arguments.at(1) == u"--legacy")) {
         constexpr auto messageTimeoutMs = 1000;
         constexpr auto childLifetimeMs = 15000;
-        auto guard = OCC::Utility::makeLinuxSingleApplication(arguments.at(2));
+        auto guard =
+            arguments.at(1) == u"--legacy" ? std::make_unique<KDSingleApplication>(arguments.at(2)) : OCC::Utility::makeLinuxSingleApplication(arguments.at(2));
         auto output = QTextStream(stdout);
         if (!guard->isPrimaryInstance()) {
-            if (!guard->sendMessageWithTimeout(arguments.at(3).toUtf8(), messageTimeoutMs)) {
+            if (!arguments.at(3).isEmpty() && !guard->sendMessageWithTimeout(arguments.at(3).toUtf8(), messageTimeoutMs)) {
                 return 2;
             }
             output << u"SECONDARY\n"_s << Qt::flush;
