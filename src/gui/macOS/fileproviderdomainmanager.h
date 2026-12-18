@@ -126,7 +126,6 @@ public Q_SLOTS:
 
 private Q_SLOTS:
     void disconnectFileProviderDomainForAccount(const OCC::AccountState * const accountState, const QString &reason);
-    void reconnectFileProviderDomainForAccount(const OCC::AccountState * const accountState);
     void slotAccountStateChanged(const OCC::AccountState * const accountState);
 
 private:
