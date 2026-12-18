@@ -83,8 +83,13 @@ extension FilesDatabaseManager {
     }
 
     private func rawLocationMatch(serverUrl: String, fileName: String, in db: Database) throws -> ItemMetadataRecord? {
+        // Rows matching the raw columns match their normalized keys too, which lets the location index serve the lookup.
         try ItemMetadataRecord
-            .filter(ItemMetadataRecord.Columns.serverUrl == serverUrl && ItemMetadataRecord.Columns.fileName == fileName)
+            .filter(
+                ItemMetadataRecord.hasLocation(serverUrl: serverUrl, fileName: fileName)
+                    && ItemMetadataRecord.Columns.serverUrl == serverUrl
+                    && ItemMetadataRecord.Columns.fileName == fileName
+            )
             .order(ItemMetadataRecord.Columns.deleted, ItemMetadataRecord.Columns.ocId)
             .fetchRecord(db, logger: logger)
     }
