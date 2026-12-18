@@ -10,7 +10,6 @@ import QuickLookThumbnailing
 
 class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
     let shareDataSource: ShareTableViewDataSource
-    let itemIdentifiers: [NSFileProviderItemIdentifier]
     let log: any FileProviderLogging
     let logger: FileProviderLogger
     let serviceResolver: ServiceResolver
@@ -30,22 +29,21 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
     @IBOutlet weak var errorDismissButton: NSButton!
     @IBOutlet weak var noSharesLabel: NSTextField!
 
-    public override var nibName: NSNib.Name? {
-        return NSNib.Name(self.className)
-    }
-
     var actionViewController: DocumentActionViewController! {
         return parent as? DocumentActionViewController
     }
 
-    init(_ itemIdentifiers: [NSFileProviderItemIdentifier], serviceResolver: ServiceResolver, log: any FileProviderLogging) {
-        self.itemIdentifiers = itemIdentifiers
+    init(serviceResolver: ServiceResolver, log: any FileProviderLogging) {
         self.log = log
         self.logger = FileProviderLogger(category: "ShareViewController", log: log)
         self.shareDataSource = ShareTableViewDataSource(serviceResolver: serviceResolver, log: log)
         self.serviceResolver = serviceResolver
 
-        super.init(nibName: nil, bundle: nil)
+        super.init(nibName: "ShareViewController", bundle: Bundle(for: ShareViewController.self))
+    }
+
+    convenience init(_ itemIdentifiers: [NSFileProviderItemIdentifier], serviceResolver: ServiceResolver, log: any FileProviderLogging) {
+        self.init(serviceResolver: serviceResolver, log: log)
 
         guard let firstItem = itemIdentifiers.first else {
             logger.error("called without items")
@@ -68,6 +66,7 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
         errorDismissButton.title = String(localized: "Dismiss")
         dismissError(self)
         hideOptions(self)
+        optionsView.dataSource = shareDataSource
         optionsView.applyLocalizedStrings()
     }
 
@@ -91,7 +90,6 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
             shareDataSource.uiDelegate = self
             shareDataSource.sharesTableView = tableView
             shareDataSource.loadItem(url: itemUrl)
-            optionsView.dataSource = shareDataSource
             itemUrl.stopAccessingSecurityScopedResource()
         } catch let error {
             let errorString = "Error processing item: \(error)"
