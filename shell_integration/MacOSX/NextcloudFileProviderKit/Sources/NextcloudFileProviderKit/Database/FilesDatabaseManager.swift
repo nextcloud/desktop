@@ -2025,6 +2025,23 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// Make the pending edit a conflict copy under its own name while holding the item reservation, so that its next upload creates a new server file. The row must still match `expected` and wait for a listing.
+    ///
+    /// - Returns: Whether the row became a conflict copy.
+    func keepPendingUploadAsNewFileWhileModifying(_ expected: SendableItemMetadata) -> Bool {
+        write("Could not keep the pending edit as a new file.", [.item: expected.ocId]) { db in
+            guard var item = try itemMetadata(ocId: expected.ocId, in: db),
+                  item.requiresUploadListing,
+                  item.metadata == expected
+            else { return false }
+            let name = item.fileName
+            try item.updateChanges(db) {
+                Self.makeConflictCopy(&$0, named: name, at: Date())
+            }
+            return true
+        } ?? false
+    }
+
     /// Persist `metadata`, evicting any other live row at its logical address first.
     ///
     /// - Parameter durability: ``WriteDurability/full`` unless the row only mirrors the server.
