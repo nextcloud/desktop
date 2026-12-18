@@ -3,11 +3,15 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QAbstractButton>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
@@ -36,6 +40,7 @@
 #include "pushnotificationstestutils.h"
 #include "testfileprovideritem.h"
 
+#import <AppKit/AppKit.h>
 #import <FileProvider/FileProvider.h>
 #import <objc/runtime.h>
 
@@ -79,6 +84,7 @@ NSMutableArray<NSString *> *addedDomainIdentifiers = nil;
 NSURL *preservedDataUrl = nil;
 auto domainRemovalCount = 0;
 std::atomic<NSFileProviderDomainRemovalMode> lastRemovalMode{NSFileProviderDomainRemovalModeRemoveAll};
+QStringList revealedPaths;
 
 class OfflineNetworkAccessManager : public OCC::AccessManager
 {
@@ -454,6 +460,21 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 
 @end
 
+@interface TestWorkspace : NSObject
+- (void)activateFileViewerSelectingURLs:(NSArray<NSURL *> *)fileURLs;
+@end
+
+@implementation TestWorkspace
+
+- (void)activateFileViewerSelectingURLs:(NSArray<NSURL *> *)fileURLs
+{
+    for (NSURL *const url in fileURLs) {
+        revealedPaths.append(QString::fromNSString(url.path));
+    }
+}
+
+@end
+
 /** Let the manager hand out a connection to a new extension, as fileproviderd does after it restarted the extension. */
 static TestClientCommunicationService *serveExtension(TestFileProviderManager *manager, NSString *domainIdentifier = @"registered-domain")
 {
@@ -471,12 +492,6 @@ static TestClientCommunicationService *serveExtension(TestFileProviderManager *m
 class TestFileProviderXPCUtils : public QObject
 {
     Q_OBJECT
-
-public:
-    static void initMain()
-    {
-        qputenv("QT_EVENT_DISPATCHER_CORE_FOUNDATION", "1");
-    }
 
 private:
     bool domainLookupMocksInstalled = false;
@@ -594,6 +609,11 @@ private Q_SLOTS:
         deferDomainRemoval = false;
         domainRemovalCount = 0;
         lastRemovalMode = NSFileProviderDomainRemovalModeRemoveAll;
+        revealedPaths.clear();
+        // Deleting emits no finished signal, so a dialog left open by a failed test reveals nothing.
+        while (const auto dialog = QApplication::activeModalWidget()) {
+            delete dialog;
+        }
     }
 
     void domainEnumerationDistinguishesEmptySuccessFromFailure_data()
@@ -1301,6 +1321,57 @@ private Q_SLOTS:
         QCOMPARE(addedDomainIdentifiers.count, 0);
         QCOMPARE(changed.count(), 0);
         OCC::ConfigFile().setMacFileProviderModeEnabled(false);
+    }
+
+    void settingsResetFinishesWhilePreservedDataDialogIsOpen()
+    {
+        if (!OCC::Mac::FileProvider::available()) {
+            QSKIP("File Provider is unavailable on this macOS version.");
+        }
+        installDomainLookupMocks();
+        const auto exchangeFileViewer = [] {
+            method_exchangeImplementations(class_getInstanceMethod(NSWorkspace.class, @selector(activateFileViewerSelectingURLs:)),
+                                           class_getInstanceMethod(TestWorkspace.class, @selector(activateFileViewerSelectingURLs:)));
+        };
+        exchangeFileViewer();
+        const auto restoreFileViewer = qScopeGuard(exchangeFileViewer);
+        // A modal loop in a main-queue block would block this test, Qt's timers included; a run loop timer can still end it.
+        const auto abortModalLoop = [NSTimer timerWithTimeInterval:setupTimeoutUpperBoundMs / 1000.0 repeats:YES block:^(NSTimer *) { [NSApp abortModal]; }];
+        [NSRunLoop.mainRunLoop addTimer:abortModalLoop forMode:NSRunLoopCommonModes];
+        const auto stopAbortingModalLoops = qScopeGuard([abortModalLoop] {
+            [abortModalLoop invalidate];
+        });
+        OCC::ConfigFile().setFileProviderDomainsAppSandboxMigrationCompleted(true);
+        const auto domainIdentifier = u"registered-domain"_s;
+        const auto account = addTestAccount(domainIdentifier)->account();
+        installRegisteredDomain(domainIdentifier);
+        const auto controller = OCC::Mac::FileProviderSettingsController::instance();
+        OCC::ConfigFile().setMacFileProviderModeEnabled(true);
+        const auto disableMode = qScopeGuard([] {
+            OCC::ConfigFile().setMacFileProviderModeEnabled(false);
+        });
+        preservedDataUrl = [NSURL fileURLWithPath:@"/tmp/preserved-file-provider-data"];
+        addedDomainIdentifiers = NSMutableArray.array;
+        deferDomainAddition = true;
+
+        controller->resetVfsForAccount(domainIdentifier);
+        QTRY_VERIFY_WITH_TIMEOUT(pendingDomainAddition != nil, setupTimeoutUpperBoundMs);
+        const auto replacement = addedDomainIdentifiers.firstObject;
+        const auto manager = installRegisteredDomain(QString::fromNSString(replacement));
+        manager.synchronousServiceReply = YES;
+        const auto extension = serveExtension(manager, replacement);
+        pendingDomainAddition(nil);
+
+        QTRY_VERIFY_WITH_TIMEOUT(!controller->isOperationInProgress(), setupTimeoutUpperBoundMs);
+        const QPointer dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        QCOMPARE(account->fileProviderDomainIdentifier(), QString::fromNSString(replacement));
+        QCOMPARE(extension.configurationRequestCount, NSUInteger{1});
+        QVERIFY(revealedPaths.isEmpty());
+
+        dialog->button(QMessageBox::Ok)->click();
+        QCOMPARE(revealedPaths, QStringList{QString::fromNSString(preservedDataUrl.path)});
+        QTRY_VERIFY(!dialog);
     }
 
     void changedBindingKeepsOriginalDomainAfterFailedRemoval()
@@ -2461,5 +2532,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(TestFileProviderXPCUtils)
+QTEST_MAIN(TestFileProviderXPCUtils)
 #include "testfileproviderxpcutils.moc"
