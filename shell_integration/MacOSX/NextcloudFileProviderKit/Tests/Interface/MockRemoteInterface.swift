@@ -588,6 +588,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var downloadTask: URLSessionTask?
     public var downloadError: NKError?
     public var conditionalDownloadStatusCode = 200
+    /// The `ETag` header of answers to downloads with `If-Match`, which otherwise repeats the `If-Match` value.
+    public var conditionalDownloadETag: String?
     public private(set) var downloadOperationCount = 0
     public private(set) var downloadDestinationURL: URL?
     public private(set) var lastDownloadIfMatchHeader: String?
@@ -1429,7 +1431,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 url: requestURL,
                 statusCode: conditionalDownloadStatusCode,
                 httpVersion: "HTTP/1.1",
-                headerFields: ["ETag": ifMatch]
+                headerFields: ["ETag": conditionalDownloadETag ?? ifMatch]
             )
             let download = AFDownloadResponse<URL?>(
                 request: nil,
