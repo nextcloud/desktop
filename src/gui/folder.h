@@ -608,6 +608,10 @@ private:
     QScopedPointer<SyncRunFileLog> _fileLog;
 
     QTimer _scheduleSelfTimer;
+#ifdef Q_OS_WIN
+    QTimer _excelRetryTimer;
+    QSet<QString> _deferredExcelUploads;
+#endif
 
     /**
      * When the same local path is synced to multiple accounts, only one

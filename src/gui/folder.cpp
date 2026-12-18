@@ -117,6 +117,24 @@ Folder::Folder(const FolderDefinition &definition,
 
     connect(_engine.data(), &SyncEngine::addErrorToGui, this, &Folder::slotAddErrorToGui);
 
+#ifdef Q_OS_WIN
+    _excelRetryTimer.setSingleShot(true);
+    _excelRetryTimer.setTimerType(Qt::PreciseTimer);
+    connect(_engine.data(), &SyncEngine::excelUploadDeferred, this, [this](const QString &relativePath, int retrySeconds) {
+        _deferredExcelUploads.insert(relativePath);
+        const auto delay = std::chrono::seconds(retrySeconds);
+        if (!_excelRetryTimer.isActive() || _excelRetryTimer.remainingTimeAsDuration() > delay) {
+            _excelRetryTimer.start(delay);
+        }
+    });
+    connect(&_excelRetryTimer, &QTimer::timeout, this, [this] {
+        for (const auto &file : std::as_const(_deferredExcelUploads)) {
+            schedulePathForLocalDiscovery(file);
+        }
+        _deferredExcelUploads.clear();
+        scheduleThisFolderSoon();
+    });
+#endif
     _scheduleSelfTimer.setSingleShot(true);
     _scheduleSelfTimer.setInterval(SyncEngine::minimumFileAgeForUpload);
     connect(&_scheduleSelfTimer, &QTimer::timeout,
@@ -1779,6 +1797,24 @@ void Folder::registerFolderWatcher()
     _folderWatcher.reset(new FolderWatcher(this));
     connect(_folderWatcher.data(), &FolderWatcher::pathChanged,
         this, [this](const QString &path) { slotWatchedPathChanged(path, Folder::ChangeReason::Other); });
+#ifdef Q_OS_WIN
+    connect(_folderWatcher.data(), &FolderWatcher::excelLockRemoved, this, [this](const QString &lockPath) {
+        const auto directory = QFileInfo(lockPath).path();
+        const auto removed = _deferredExcelUploads.removeIf([&](const QString &file) {
+            if (!Utility::fileNamesEqual(QFileInfo(path() + file).path(), directory)) {
+                return false;
+            }
+            schedulePathForLocalDiscovery(file);
+            return true;
+        });
+        if (removed) {
+            scheduleThisFolderSoon();
+        }
+        if (_deferredExcelUploads.isEmpty()) {
+            _excelRetryTimer.stop();
+        }
+    });
+#endif
     connect(_folderWatcher.data(), &FolderWatcher::lostChanges,
         this, &Folder::slotNextSyncFullLocalDiscovery);
     connect(_folderWatcher.data(), &FolderWatcher::becameUnreliable,

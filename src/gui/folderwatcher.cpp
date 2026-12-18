@@ -231,6 +231,15 @@ void FolderWatcher::changeDetected(const QString &path)
 
 void FolderWatcher::changeDetected(const QStringList &paths)
 {
+#ifdef Q_OS_WIN
+    // A quick open and close can produce the same path twice within the debounce interval.
+    for (const auto &path : paths) {
+        if (FileSystem::isExcelLockFile(QFileInfo(path).fileName()) && !QFileInfo::exists(path)) {
+            Q_EMIT excelLockRemoved(path);
+        }
+    }
+#endif
+
     // TODO: this shortcut doesn't look very reliable:
     //   - why is the timeout only 1 second?
     //   - what if there is more than one file being updated frequently?

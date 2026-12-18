@@ -349,6 +349,7 @@ Q_SIGNALS:
 
     /** Emitted when propagation would have problems with a locked file. */
     void seenLockedFile(const QString &fileName);
+    void excelUploadDeferred(const QString &relativePath, int retrySeconds);
 private Q_SLOTS:
     void slotItemDiscovered(const OCC::SyncFileItemPtr &item);
 };

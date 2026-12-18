@@ -266,6 +266,9 @@ private:
     // Holds entries that resulted from a NormalQuery
     QVector<RemoteInfo> _serverNormalQueryEntries;
     QVector<LocalInfo> _localNormalQueryEntries;
+#ifdef Q_OS_WIN
+    bool _hasExcelLock = false;
+#endif
 
     // Whether the local/remote directory item queries are done. Will be set
     // even even for do-nothing (!= NormalQuery) queries.

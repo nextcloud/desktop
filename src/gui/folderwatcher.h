@@ -90,6 +90,7 @@ Q_SIGNALS:
     /** Emitted when one of the watched directories or one
      *  of the contained files is changed. */
     void pathChanged(const QString &path);
+    void excelLockRemoved(const QString &path);
 
     /*
      * Emitted when lock files were removed

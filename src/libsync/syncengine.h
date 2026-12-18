@@ -195,6 +195,7 @@ Q_SIGNALS:
      * Forwarded from OwncloudPropagator::seenLockedFile.
      */
     void seenLockedFile(const QString &fileName);
+    void excelUploadDeferred(const QString &relativePath, int retrySeconds);
 
     void lockFileDetected(const QString &lockFile);
 
