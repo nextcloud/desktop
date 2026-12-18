@@ -233,7 +233,11 @@ are kept with the domain's database manager, so an enumerator which
 replaces another, as the framework may do between batches, goes on where
 that one stopped. They live in memory: after a restart of the extension the
 rest waits for the next signal from the app, and the next pass walks in
-listing order.
+listing order. An item a cut pass found missing may have moved into a
+directory whose listing failed, so a pass with a failed listing keeps the
+record, without the candidates it met alive. Such a pass still reports
+deleted what it finds missing in a directory it listed, but the tombstones
+the record holds keep their rows until a later pass decides.
 
 ## Batches
 
