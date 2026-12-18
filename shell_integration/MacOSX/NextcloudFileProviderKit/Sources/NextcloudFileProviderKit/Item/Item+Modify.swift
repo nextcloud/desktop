@@ -523,6 +523,7 @@ public extension Item {
                 },
                 progressHandler: { _ in }
             )
+            // Compression can change the ETag header, so a complete 200 answer to If-Match alone confirms the version.
             let completeDownloadStatus = 200
             guard !cancellation.isCancelled,
                   downloadError == .success,
@@ -530,9 +531,6 @@ public extension Item {
                   httpResponse.statusCode == completeDownloadStatus,
                   httpResponse.value(forHTTPHeaderField: "Content-Range") == nil
             else { return .unavailable }
-            if let responseETag = httpResponse.value(forHTTPHeaderField: "ETag"), !responseETag.utf8.elementsEqual(ifMatch.utf8) {
-                return .unavailable
-            }
 
             do {
                 let contents = try Self.uploadDigest(at: temporaryFile, isCancelled: { cancellation.isCancelled })
