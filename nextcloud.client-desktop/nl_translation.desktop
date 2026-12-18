@@ -6,6 +6,7 @@ Name=@APPLICATION_NAME@ Desktop
 Comment=@APPLICATION_NAME@ desktop synchronization client
 GenericName=Folder Sync
 Icon=@APPLICATION_ICON_NAME@
+StartupWMClass=@APPLICATION_SHORTNAME@
 Keywords=@APPLICATION_NAME@;syncing;file;sharing;
 X-GNOME-Autostart-Delay=3
 MimeType=application/vnd.@APPLICATION_EXECUTABLE@;x-scheme-handler/@APPLICATION_URI_HANDLER_SCHEME@;
@@ -24,5 +25,5 @@ Icon=@APPLICATION_EXECUTABLE@
 # Translations
 Name[nl]=@APPLICATION_NAME@ Desktop
 Comment[nl]=@APPLICATION_NAME@ desktopsynchronisatieclient
-GenericName[nl]=Map synchronisatie
+GenericName[nl]=Mapsynchronisatie
 Icon[nl]=@APPLICATION_ICON_NAME@

@@ -7,12 +7,13 @@
 #ifndef SYNCJOURNALDB_H
 #define SYNCJOURNALDB_H
 
-#include <QObject>
 #include <QDateTime>
 #include <QHash>
 #include <QMutex>
+#include <QObject>
 #include <QVariant>
 #include <functional>
+#include <optional>
 
 #include "common/utility.h"
 #include "common/ownsql.h"
@@ -76,7 +77,8 @@ public:
     [[nodiscard]] bool updateLocalMetadata(const QString &filename,
         qint64 modtime, qint64 size, quint64 inode, const SyncJournalFileLockInfo &lockInfo);
 
-    [[nodiscard]] bool hasFileIds(const QList<qint64> &fileIds);
+    [[nodiscard]] static QByteArray formatDavFileIdPrefix(qint64 fileId);
+    [[nodiscard]] bool hasFileIds(const QList<qint64> &fileIds, const QByteArray &instanceId);
 
     /// Return value for hasHydratedOrDehydratedFiles()
     struct HasHydratedDehydrated
@@ -146,7 +148,12 @@ public:
     SyncJournalErrorBlacklistRecord errorBlacklistEntry(const QString &);
     [[nodiscard]] bool deleteStaleErrorBlacklistEntries(const QSet<QString> &keep);
 
-    /// Delete flags table entries that have no metadata correspondent
+    /**
+     * Delete flags table entries that have no metadata correspondent
+     *
+     * Does nothing when no row was changed since the previous cleanup on the same
+     * connection, because no entry can have become stale then.
+     */
     void deleteStaleFlagsEntries();
 
     void avoidRenamesOnNextSync(const QString &path) { avoidRenamesOnNextSync(path.toUtf8()); }
@@ -238,6 +245,8 @@ public:
 
     /**
      * The data-fingerprint used to detect backup
+     *
+     * Setting the fingerprint that is already stored does not write to the database.
      */
     void setDataFingerprint(const QByteArray &dataFingerprint);
     QByteArray dataFingerprint();
@@ -415,9 +424,10 @@ private:
     void commitTransaction();
     QVector<QByteArray> tableColumns(const QByteArray &table);
     bool checkConnect();
+    [[nodiscard]] std::optional<QByteArray> readDataFingerprint();
 
     // Same as forceRemoteDiscoveryNextSync but without acquiring the lock
-    void forceRemoteDiscoveryNextSyncLocked();
+    [[nodiscard]] bool forceRemoteDiscoveryNextSyncLocked();
 
     // Returns the integer id of the checksum type
     //
@@ -430,6 +440,9 @@ private:
     QMap<QByteArray, int> _checksymTypeCache;
     int _transaction = 0;
     bool _metadataTableIsEmpty = false;
+
+    // sqlite3_total_changes() of the connection right after the last stale flags cleanup
+    std::optional<int> _totalChangesAfterStaleFlagsCleanup;
 
     /* Storing etags to these folders, or their parent folders, is filtered out.
      *

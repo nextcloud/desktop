@@ -8,17 +8,55 @@
  * any purpose.
  */
 
-#include <qglobal.h>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <qglobal.h>
 
 #include "account.h"
 #include "accountstate.h"
+#include "httplogger.h"
 #include "logger.h"
 #include "syncenginetestutils.h"
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
+
+namespace
+{
+
+class ApprovingSslErrorHandler : public AbstractSslErrorHandler
+{
+public:
+    bool handleErrors(QList<QSslError> errors, const QSslConfiguration &, QList<QSslCertificate> *certs, AccountPtr) override
+    {
+        for (const auto &error : std::as_const(errors)) {
+            certs->append(error.certificate());
+        }
+        return true;
+    }
+};
+
+QSslCertificate loadTestCertificate()
+{
+    QFile certificateFile(QFINDTESTDATA("e2etestsfakecert.pem"));
+    if (!certificateFile.open(QFile::ReadOnly)) {
+        return QSslCertificate{};
+    }
+    return QSslCertificate{certificateFile.readAll(), QSsl::Pem};
+}
+
+void verifyCertificateTrustedOnlyBy(const QSslCertificate &certificate, const AccountPtr &trustingAccount)
+{
+    QVERIFY(trustingAccount->approvedCerts().contains(certificate));
+    QVERIFY(!QSslConfiguration::defaultConfiguration().caCertificates().contains(certificate));
+
+    const auto otherAccount = Account::create();
+    QVERIFY(!otherAccount->approvedCerts().contains(certificate));
+    QVERIFY(!otherAccount->getOrCreateSslConfig().caCertificates().contains(certificate));
+}
+
+}
 
 class TestAccount: public QObject
 {
@@ -138,6 +176,85 @@ private Q_SLOTS:
         // changing it to LegacyGlobalLimit (-2) should fall back to NoLimit
         setLimitSettings(LimitSetting::LegacyGlobalLimit);
         verifyLimitSettings(LimitSetting::NoLimit);
+    }
+
+    void testAccount_approveCertificateOnSslError_staysPerAccount()
+    {
+        const auto certificate = loadTestCertificate();
+        QVERIFY(!certificate.isNull());
+        QVERIFY(!QSslConfiguration::defaultConfiguration().caCertificates().contains(certificate));
+
+        const auto account = Account::create();
+        account->setUrl(QUrl{u"https://example.com"_s});
+        account->setSslErrorHandler(new ApprovingSslErrorHandler);
+
+        FakeHangingReply reply{QNetworkAccessManager::GetOperation, QNetworkRequest{account->url()}, nullptr};
+        account->slotHandleSslErrors(&reply, {QSslError{QSslError::SelfSignedCertificate, certificate}});
+
+        verifyCertificateTrustedOnlyBy(certificate, account);
+    }
+
+    void testAccount_sslErrorLogContext_data()
+    {
+        QTest::addColumn<bool>("metadataOnly");
+        QTest::newRow("ordinary request") << false;
+        QTest::newRow("metadata-only request") << true;
+    }
+
+    void testAccount_sslErrorLogContext()
+    {
+        QFETCH(bool, metadataOnly);
+
+        const auto certificate = loadTestCertificate();
+        QVERIFY(!certificate.isNull());
+
+        const auto account = Account::create();
+        account->setUrl(QUrl{u"https://account.invalid/s/fixture-tls-account-token"_s});
+
+        const auto sharePath = u"/ocs/v2.php/apps/files_sharing/api/v1/shares"_s;
+        auto request = QNetworkRequest{QUrl{u"https://fixture-tls-user:fixture-tls-password@tls-test.invalid"_s + sharePath + u"?query=fixture-tls-query"_s}};
+        const auto requestId = "fixture-tls-request-id"_ba;
+        request.setRawHeader("X-Request-ID"_ba, requestId);
+        request.setAttribute(HttpLogger::MetadataOnlyAttribute, metadataOnly);
+        auto reply = FakeHangingReply{QNetworkAccessManager::GetOperation, request, nullptr};
+
+        static thread_local QStringList logs;
+        logs.clear();
+        const auto previousHandler = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &context, const QString &message) {
+            if (QByteArrayView{context.category} == "nextcloud.sync.account"_ba) {
+                logs.append(message);
+            }
+        });
+        const auto restoreHandler = qScopeGuard([previousHandler] {
+            qInstallMessageHandler(previousHandler);
+        });
+
+        account->slotHandleSslErrors(&reply, {QSslError{QSslError::SelfSignedCertificate, certificate}});
+
+        const auto messages = logs.join(u'\n');
+        QVERIFY(!messages.contains(u"fixture-tls-user"_s));
+        QVERIFY(!messages.contains(u"fixture-tls-password"_s));
+        QVERIFY(!messages.contains(u"fixture-tls-account-token"_s));
+        if (metadataOnly) {
+            QVERIFY(messages.contains(QLatin1StringView{requestId}));
+            QVERIFY(!messages.contains(u"tls-test.invalid"_s));
+            QVERIFY(!messages.contains(u"account.invalid"_s));
+            QVERIFY(!messages.contains(u"fixture-tls-query"_s));
+        } else {
+            QVERIFY(messages.contains(u"https://tls-test.invalid"_s + sharePath));
+        }
+    }
+
+    void testAccount_setApprovedCerts_staysPerAccount()
+    {
+        const auto certificate = loadTestCertificate();
+        QVERIFY(!certificate.isNull());
+        QVERIFY(!QSslConfiguration::defaultConfiguration().caCertificates().contains(certificate));
+
+        const auto account = Account::create();
+        account->setApprovedCerts({certificate});
+
+        verifyCertificateTrustedOnlyBy(certificate, account);
     }
 
     void testAccount_listRemoteFolder_data()

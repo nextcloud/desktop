@@ -457,10 +457,11 @@ void Folder::etagRetrievedFromSyncEngine(const QByteArray &etag, const QDateTime
     _lastEtag = etag;
 }
 
-void Folder::rootFileIdReceivedFromSyncEngine(const qint64 fileId)
+void Folder::rootFileIdReceivedFromSyncEngine(qint64 fileId, const QByteArray &instanceId)
 {
     qCDebug(lcFolder).nospace() << "retrieved root fileId=" << fileId;
     _rootFileId = fileId;
+    _rootFileIdInstanceId = instanceId;
 }
 
 void Folder::showSyncResultPopup()
@@ -681,7 +682,7 @@ void Folder::slotWatchedPathChanged(const QStringView &path, const ChangeReason 
     if (_vfs) {
         if (pathIsIgnored(path.toString())) {
             const auto pinState = _vfs->pinState(relativePath.toString());
-            if ((!pinState || *pinState != PinState::Excluded) && FileSystem::fileExists(relativePath.toString())) {
+            if ((!pinState || *pinState != PinState::Excluded) && FileSystem::fileExists(path.toString())) {
                 if (!_vfs->setPinState(relativePath.toString(), PinState::Excluded)) {
                     qCWarning(lcFolder) << "Could not set pin state of" << relativePath << "to excluded";
                 }
@@ -1007,16 +1008,18 @@ void Folder::saveToSettings() const
 
 void Folder::removeFromSettings() const
 {
-    auto settings = _accountState->settings();
-    settings->beginGroup(QLatin1String("Folders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
-    settings->beginGroup(QLatin1String("Multifolders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
-    settings->beginGroup(QLatin1String("FoldersWithPlaceholders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
+    removeFromSettings(_accountState.data(), alias());
+}
+
+void Folder::removeFromSettings(AccountState *accountState, const QString &alias)
+{
+    auto settings = accountState->settings();
+    const auto key = FolderMan::escapeAlias(alias);
+    for (const auto group : {"Folders", "Multifolders", "FoldersWithPlaceholders"}) {
+        settings->beginGroup(QLatin1StringView(group));
+        settings->remove(key);
+        settings->endGroup();
+    }
 }
 
 bool Folder::pathIsIgnored(const QString &path) const
@@ -1082,9 +1085,15 @@ void Folder::migrateBlackListPath(const QString &legacyPath)
     }
 }
 
-bool Folder::hasFileIds(const QList<qint64>& fileIds) const
+bool Folder::hasFileIds(const QList<qint64> &fileIds) const
 {
-    return fileIds.contains(_rootFileId) || journalDb()->hasFileIds(fileIds);
+    if (fileIds.isEmpty()) {
+        return false;
+    }
+    if (_rootFileId != 0 && fileIds.contains(_rootFileId)) {
+        return true;
+    }
+    return !_rootFileIdInstanceId.isNull() && journalDb()->hasFileIds(fileIds, _rootFileIdInstanceId);
 }
 
 QString Folder::filePath(const QString& fileName)
@@ -1989,6 +1998,17 @@ QString FolderDefinition::prepareLocalPath(const QString &path)
 {
     const auto normalisedPath = QDir::fromNativeSeparators(path);
     return Utility::trailingSlashPath(normalisedPath);
+}
+
+bool FolderDefinition::localPathsMatch(const QString &expectedPath, const QString &selectedPath)
+{
+    const auto expected = prepareLocalPath(expectedPath);
+    const auto selected = prepareLocalPath(selectedPath);
+#ifdef Q_OS_MACOS
+    return expected.normalized(QString::NormalizationForm_C) == selected.normalized(QString::NormalizationForm_C);
+#else
+    return expected == selected;
+#endif
 }
 
 QString FolderDefinition::prepareTargetPath(const QString &path)

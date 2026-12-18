@@ -133,6 +133,30 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
+    void testSyncWithoutChangesDoesNotWriteJournal()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto journalFilesContent = [dbPath = fakeFolder.syncJournal().databaseFilePath()] {
+            QByteArrayList contents;
+            for (const auto &suffix : {u""_s, u"-wal"_s, u"-journal"_s}) {
+                QFile file(dbPath + suffix);
+                contents.append(file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{});
+            }
+            return contents;
+        };
+
+        const auto contentAfterInitialSync = journalFilesContent();
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(journalFilesContent(), contentAfterInitialSync);
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(journalFilesContent(), contentAfterInitialSync);
+
+        fakeFolder.remoteModifier().appendByte(u"A/a1"_s);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(journalFilesContent() != contentAfterInitialSync);
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
     void testDirDownload() {
         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
         ItemCompletedSpy completeSpy(fakeFolder);
@@ -1922,9 +1946,11 @@ private Q_SLOTS:
         conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), 0);
 
-        // remove the other file
+        const auto untrackedCopy = u"report (case clash from 2025-01-02 123456).txt"_s;
+        fakeFolder.localModifier().insert(untrackedCopy);
         fakeFolder.remoteModifier().remove(testUpperCaseFile);
         QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.localModifier().find(untrackedCopy).exists());
     }
 
     void testServer_caseClash_createDiverseConflictsInsideOneFolderAndSolveThem()
@@ -1949,7 +1975,9 @@ private Q_SLOTS:
         constexpr auto testLowerCaseFolder = "testfolder";
         constexpr auto testUpperCaseFolder = "TESTFOLDER";
 
-        constexpr auto testInvalidCharFolder = "Really?";
+        constexpr auto maxSyncNameLength = 254;
+        const auto invalidFolderName = QString(maxSyncNameLength + 1, u'a');
+        const auto invalidFolderPath = diverseConflictsFolderPath + u"/"_s + invalidFolderName;
 
         fakeFolder.remoteModifier().insert(diverseConflictsFolderPath + "/" + testLowerCaseFile);
         fakeFolder.remoteModifier().insert(diverseConflictsFolderPath + "/" + testUpperCaseFile);
@@ -1957,7 +1985,7 @@ private Q_SLOTS:
         fakeFolder.remoteModifier().mkdir(diverseConflictsFolderPath + "/" + testLowerCaseFolder);
         fakeFolder.remoteModifier().mkdir(diverseConflictsFolderPath + "/" + testUpperCaseFolder);
 
-        fakeFolder.remoteModifier().mkdir(diverseConflictsFolderPath + "/" + testInvalidCharFolder);
+        fakeFolder.remoteModifier().mkdir(invalidFolderPath);
 
 #if defined Q_OS_LINUX
         constexpr auto shouldHaveCaseClashConflict = false;
@@ -2026,7 +2054,7 @@ private Q_SLOTS:
                 auto item = (*it).first().value<OCC::SyncFileItemPtr>();
                 item = nullptr;
             }
-            auto invalidFilenameConflictFolderItem = completeSpy.findItem(diverseConflictsFolderPath + "/" + testInvalidCharFolder);
+            auto invalidFilenameConflictFolderItem = completeSpy.findItem(invalidFolderPath);
             QVERIFY(invalidFilenameConflictFolderItem);
             QVERIFY(invalidFilenameConflictFolderItem->_status == SyncFileItem::FileNameInvalid);
 
@@ -2056,7 +2084,7 @@ private Q_SLOTS:
             QVERIFY(fakeFolder.syncOnce());
 
             // veriy invalid filename conflict folder item is still present
-            invalidFilenameConflictFolderItem = completeSpy.findItem(diverseConflictsFolderPath + "/" + testInvalidCharFolder);
+            invalidFilenameConflictFolderItem = completeSpy.findItem(invalidFolderPath);
             completeSpy.clear();
             QVERIFY(invalidFilenameConflictFolderItem);
             QVERIFY(invalidFilenameConflictFolderItem->_status == SyncFileItem::FileNameInvalid);

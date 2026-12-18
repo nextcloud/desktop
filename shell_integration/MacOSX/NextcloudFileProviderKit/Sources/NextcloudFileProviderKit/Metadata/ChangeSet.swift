@@ -6,8 +6,8 @@ import Foundation
 ///
 /// A set of item changes derived by comparing a fresh server listing against the local database.
 ///
-/// Produced by the change-deriving database read (``FilesDatabaseManager/depth1ReadUpdateItemMetadatas(account:serverUrl:updatedMetadatas:keepExistingDownloadState:)``)
-/// and carried through the enumerator to the file-provider change observer. Replaces the three
+/// Produced when the database reconciles a directory listing and carried through the enumerator
+/// to the file-provider change observer. Replaces the three
 /// parallel `newMetadatas` / `updatedMetadatas` / `deletedMetadatas` arrays that used to be passed
 /// around as a positional tuple.
 ///
@@ -27,14 +27,27 @@ public struct ChangeSet: Sendable {
     ///
     public var deleted: [SendableItemMetadata]
 
+    ///
+    /// The identifiers of the ``deleted`` items whose rows were tombstones before the listing: their deletion was concluded earlier and is reported again until a delivered batch acknowledges it.
+    ///
+    public var alreadyDeletedOcIds: Set<String>
+
+    /// Moves that must be reported before a related pending upload can take a vacated name.
+    var pendingMovePredecessors: [String: Set<String>] = [:]
+
+    /// This listing could not apply all listed changes while an upload was pending.
+    var hasDeferredRemoteChanges = false
+
     public init(
         created: [SendableItemMetadata] = [],
         updated: [SendableItemMetadata] = [],
-        deleted: [SendableItemMetadata] = []
+        deleted: [SendableItemMetadata] = [],
+        alreadyDeletedOcIds: Set<String> = []
     ) {
         self.created = created
         self.updated = updated
         self.deleted = deleted
+        self.alreadyDeletedOcIds = alreadyDeletedOcIds
     }
 
     ///

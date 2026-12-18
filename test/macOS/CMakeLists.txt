@@ -8,11 +8,40 @@ nextcloud_add_test(FinderSyncBrokerIdentity)
 nextcloud_add_test(FinderSyncPathNormalization)
 nextcloud_add_test(SystraySyncControlMacOS)
 nextcloud_add_test(MacSandboxUtility)
+# This test compares the login home directory with Qt's home path.
+set_property(TARGET MacSandboxUtilityTest PROPERTY TEST_LAUNCHER "")
 
 nextcloud_add_test(CocoaInitializerMacOS)
+nextcloud_add_test(MacQuitRequest)
 nextcloud_add_test(FinderSyncServiceBranding)
 nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
+
+if(TARGET nextcloud AND BUILD_OWNCLOUD_OSX_BUNDLE)
+    add_test(NAME CommandLineClientInBundleTest
+        COMMAND ${CMAKE_COMMAND}
+            "-DAPP_EXECUTABLE=$<TARGET_FILE:nextcloud>"
+            "-DCOMMAND_LINE_CLIENT=$<TARGET_FILE_DIR:nextcloud>/${APPLICATION_EXECUTABLE}cmd"
+            "-DEXPECT_COMMAND_LINE_CLIENT=${BUILD_COMMAND_LINE_CLIENT}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/checkcommandlineclient.cmake"
+    )
+
+    add_test(NAME SparkleInfoPlistKeysTest
+        COMMAND ${CMAKE_COMMAND}
+            "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"
+            "-DEXPECT_SPARKLE_KEYS=${BUILD_UPDATER}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/checksparklekeys.cmake"
+    )
+
+    if(BUILD_UPDATER)
+        add_test(NAME SparklePublicKeyTest
+            COMMAND ${CMAKE_COMMAND}
+                "-DINFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Info.plist"
+                "-DEXPECTED_PUBLIC_KEY=${APPLICATION_SPARKLE_PUBLIC_ED_KEY}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/checksparklepublickey.cmake"
+        )
+    endif()
+endif()
 
 if(SPARKLE_FOUND AND BUILD_UPDATER)
     nextcloud_add_test(SparkleUpdaterMacOS)
@@ -22,6 +51,7 @@ endif()
 
 set_source_files_properties(
     testcocoainitializermacos.cpp
+    testmacquitrequest.cpp
     testfindersyncservicebranding.cpp
     testlocalnetworkpermissionmacos.cpp
     testsparkleupdatermacos.cpp
@@ -68,7 +98,7 @@ target_sources(MacUtilityTest PRIVATE macutilitymock.h macutilitymock.mm)
 foreach(native_test IN ITEMS MacSandboxSecurityScopedAccess MacSandboxPersistentAccess)
     target_sources(${native_test}Test PRIVATE securityscopedaccessmock.h securityscopedaccessmock.mm)
 endforeach()
-foreach(native_test IN ITEMS MacTrayPopupViewUtils MacTrayAccountRow MacTrayRows)
+foreach(native_test IN ITEMS MacTrayPopupViewUtils MacTrayHoverView MacTrayAccountRow MacTrayRows)
     target_sources(${native_test}Test PRIVATE traypopupviewtestutils.h traypopupviewtestutils.mm)
 endforeach()
 target_sources(MacTrayAccountRowTest PRIVATE ncaccountrowdelegatemock.h ncaccountrowdelegatemock.mm)

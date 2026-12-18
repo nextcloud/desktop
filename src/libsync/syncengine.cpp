@@ -104,9 +104,6 @@ SyncEngine::SyncEngine(AccountPtr account,
     _clearTouchedFilesTimer.setSingleShot(true);
     _clearTouchedFilesTimer.setInterval(30 * 1000);
     connect(&_clearTouchedFilesTimer, &QTimer::timeout, this, &SyncEngine::slotClearTouchedFiles);
-    connect(this, &SyncEngine::finished, [this](bool /* finished */) {
-        _journal->keyValueStoreSet("last_sync", QDateTime::currentSecsSinceEpoch());
-    });
 }
 
 SyncEngine::~SyncEngine()
@@ -209,7 +206,7 @@ void SyncEngine::deleteStaleDownloadInfos(const SyncFileItemVector &syncItems)
     QSet<QString> download_file_paths;
     for (const SyncFileItemPtr &it : syncItems) {
         if (it->_direction == SyncFileItem::Down
-            && it->_type == ItemTypeFile
+            && (it->_type == ItemTypeFile || it->_type == ItemTypeVirtualFileDownload)
             && isFileTransferInstruction(it->_instruction)) {
             download_file_paths.insert(it->_file);
         }
@@ -619,7 +616,7 @@ void SyncEngine::startSync()
         qCInfo(lcEngine) << (usingSelectiveSync ? "Using Selective Sync" : "NOT Using Selective Sync");
     } else {
         qCWarning(lcEngine) << "Could not retrieve selective sync list from DB";
-        Q_EMIT syncError(tr("Unable to read the blacklist from the local database"), ErrorCategory::GenericError);
+        Q_EMIT syncError(tr("Unable to read the \"Choose what to sync\" settings from the local database"), ErrorCategory::GenericError);
         finalize(false);
         return;
     }
@@ -756,18 +753,16 @@ void SyncEngine::startSync()
             singleItemDiscoveryOptions().discoveryDirItem,
             {},
             localQueryMode,
-            _journal->keyValueStoreGetInt("last_sync", 0),
             _discoveryPhase.get()
         );
     } else {
         discoveryJob = new ProcessDirectoryJob(
             _discoveryPhase.get(),
             PinState::AlwaysLocal,
-            _journal->keyValueStoreGetInt("last_sync", 0),
             _discoveryPhase.get()
         );
     }
-    
+
     _discoveryPhase->startJob(discoveryJob);
     connect(discoveryJob, &ProcessDirectoryJob::etag, this, &SyncEngine::slotRootEtagReceived);
     connect(discoveryJob, &ProcessDirectoryJob::updatedRootFolderQuota, account().data(), &Account::rootFolderQuotaChanged);
@@ -803,14 +798,13 @@ void SyncEngine::slotRootEtagReceived(const QByteArray &e, const QDateTime &time
     }
 }
 
-void SyncEngine::slotRootFileIdReceived(const qint64 fileId)
+void SyncEngine::slotRootFileIdReceived(qint64 fileId, const QByteArray &instanceId)
 {
-    if (_rootFileIdReceived) {
+    if (_rootFileIdReceived || fileId <= 0) {
         return;
     }
-    _rootFileId = fileId;
     _rootFileIdReceived = true;
-    Q_EMIT rootFileIdReceived(fileId);
+    Q_EMIT rootFileIdReceived(fileId, instanceId);
 }
 
 void SyncEngine::slotNewItem(const SyncFileItemPtr &item)

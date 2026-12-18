@@ -10,7 +10,7 @@ string(SUBSTRING ${GIT_SHA1} 0 7 GIT_REVISION)
 
 set(VERSION "${MIRALL_VERSION_MAJOR}.${MIRALL_VERSION_MINOR}.${MIRALL_VERSION_PATCH}.${MIRALL_VERSION_BUILD}")
 
-if (NOT DEFINED MIRALL_VERSION_SUFFIX OR MIRALL_VERSION_SUFFIX MATCHES "git")
+if (NOT DEFINED MIRALL_VERSION_SUFFIX OR MIRALL_VERSION_SUFFIX STREQUAL "" OR MIRALL_VERSION_SUFFIX MATCHES "git")
     set(VERSION_SUFFIX "")
 else()
     set(VERSION_SUFFIX "-${MIRALL_VERSION_SUFFIX}")
@@ -32,6 +32,12 @@ install(FILES
         Nextcloud.wxs
         ${CMAKE_CURRENT_BINARY_DIR}/RegistryCleanup.vbs
         RegistryCleanupCustomAction.wxs
+        InstallScopeDlg.wxs
+        InstallScopeDlg_en-us.wxl
+        InstallScopeDlg_de-de.wxl
+        InstallScopeDlg_fr-fr.wxl
+        InstallScopeDlg_it-it.wxl
+        InstallScopeDlg_es-es.wxl
         gui/banner.bmp
         gui/dialog.bmp
     DESTINATION msi/)

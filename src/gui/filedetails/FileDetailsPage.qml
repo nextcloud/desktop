@@ -214,6 +214,7 @@ Page {
             background: null
 
             NCTabButton {
+                objectName: "fileDetailsActivityTab"
                 svgCustomColorSource: "image://svgimage-custom-color/activity.svg"
                 //: Name of the Activity feature.
                 text: qsTr("Activity")

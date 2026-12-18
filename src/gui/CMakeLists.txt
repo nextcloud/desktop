@@ -126,6 +126,8 @@ set(client_SRCS
     lockwatcher.cpp
     logbrowser.h
     logbrowser.cpp
+    networkinformation.h
+    networkinformation.cpp
     networksettings.h
     networksettings.cpp
     ocsnavigationappsjob.h
@@ -170,6 +172,8 @@ set(client_SRCS
     userinfo.cpp
     vfsdownloaderrordialog.h
     vfsdownloaderrordialog.cpp
+    windowshortcutfilter.h
+    windowshortcutfilter.cpp
     accountstate.h
     accountstate.cpp
     authenticationdialog.h
@@ -304,8 +308,14 @@ IF( APPLE )
         macOS/localnetworkpermission.mm
         macOS/lowpowergpu_mac.h
         macOS/lowpowergpu_mac.mm
+        macOS/quitrequest_mac.h
+        macOS/quitrequest_mac.mm
+        macOS/macsandboxfilepicker.h
+        macOS/macsandboxfilepicker.mm
         macOS/macsandboxfolderpicker.h
         macOS/macsandboxfolderpicker.mm
+        macOS/macsandboxpanelutils.h
+        macOS/macsandboxpanelutils.mm
         # macOS tray account popup: one type per header/implementation pair.
         # Shared foundation first, then the base hover view, rows, popups and the
         # public entry point (OCC::showMacOSTrayPopup / hideMacOSTrayPopup).
@@ -318,6 +328,8 @@ IF( APPLE )
         macOS/trayaccountpopup/trayaccountpopupviewutils.mm
         macOS/trayaccountpopup/nchoverview.h
         macOS/trayaccountpopup/nchoverview.mm
+        macOS/trayaccountpopup/nchighlightview.h
+        macOS/trayaccountpopup/nchighlightview.mm
         macOS/trayaccountpopup/ncaccountrow.h
         macOS/trayaccountpopup/ncaccountrow.mm
         macOS/trayaccountpopup/ncactionrow.h
@@ -370,13 +382,17 @@ IF( APPLE )
         macOS/trayaccountpopup/trayaccountpopupimageutils.mm
         macOS/trayaccountpopup/trayaccountpopupviewutils.mm
         macOS/trayaccountpopup/nchoverview.mm
+        macOS/trayaccountpopup/nchighlightview.mm
         macOS/trayaccountpopup/ncaccountrow.mm
         macOS/trayaccountpopup/ncstaticinforow.mm
         macOS/trayaccountpopup/ncsectionheaderrow.mm
         systray_mac_common.mm
         notificationsoundplayer_mac.mm
         macOS/lowpowergpu_mac.mm
+        macOS/quitrequest_mac.mm
+        macOS/macsandboxfilepicker.mm
         macOS/macsandboxfolderpicker.mm
+        macOS/macsandboxpanelutils.mm
         macOS/trayaccountpopup/ncactionrow.mm
         macOS/trayaccountpopup/ncpointinghandbutton.mm
         macOS/trayaccountpopup/ncalertboxrow.mm
@@ -460,21 +476,12 @@ IF( WIN32 )
         ${client_SRCS}
         folderwatcher_win.cpp
         notificationsoundplayer_win.cpp
+        navigationpaneentrypolicy.h
         navigationpanehelper.h
         navigationpanehelper.cpp
         shellextensionsserver.cpp
         ${CMAKE_SOURCE_DIR}/src/common/shellextensionutils.cpp)
 ENDIF()
-
-set(3rdparty_SRC
-    ../3rdparty/kmessagewidget/kmessagewidget.h
-    ../3rdparty/kmessagewidget/kmessagewidget.cpp
-    ../3rdparty/kirigami/wheelhandler.h
-    ../3rdparty/kirigami/wheelhandler.cpp
-   )
-
-set_property(SOURCE ../3rdparty/kmessagewidget/kmessagewidget.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
-set_property(SOURCE ../3rdparty/kirigami/wheelhandler.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 
 find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} COMPONENTS LinguistTools)
 if(Qt${QT_MAJOR_VERSION}LinguistTools_FOUND)
@@ -482,6 +489,7 @@ if(Qt${QT_MAJOR_VERSION}LinguistTools_FOUND)
 endif()
 
 IF( WIN32 )
+    set(NC_VERSION_FILETYPE VFT_APP)
     configure_file(
       ${CMAKE_CURRENT_SOURCE_DIR}/version.rc.in
       ${CMAKE_CURRENT_BINARY_DIR}/version.rc
@@ -497,7 +505,6 @@ set( final_src
     ${client_UI_SRCS}
     ${guiMoc}
     ${client_I18N}
-    ${3rdparty_SRC}
     ${3rdparty_MOC}
 )
 
@@ -518,19 +525,21 @@ if(NOT DEFINED APPLICATION_FOLDER_ICON_INDEX)
     set(APPLICATION_FOLDER_ICON_INDEX 0)
 endif()
 
+add_subdirectory("${CMAKE_SOURCE_DIR}/cmake/svgtopng" svgtopng)
+ecm_mark_nongui_executable(svgtopng)
+
 set(STATE_ICONS_COLORS colored black white)
+set(STATE_ICONS_NAMES state-error state-ok state-pause state-sync state-offline state-warning)
+set(STATE_ICONS_PNG)
 
+# The build renders the state icons into the build directory and embeds them under the names the client looks up.
 foreach(state_icons_color ${STATE_ICONS_COLORS})
-    set(STATE_ICONS_PATH "${theme_dir}/${state_icons_color}/")
-
-    message("Generating state icons from SVG in path: ${STATE_ICONS_PATH}")
-
-    file(GLOB_RECURSE STATE_ICONS_SVG "${STATE_ICONS_PATH}/state-*.svg")
-
-    foreach(state_icon_svg ${STATE_ICONS_SVG})
-        get_filename_component(status_icon_name_wle ${state_icon_svg} NAME_WLE)
+    foreach(state_icon_name ${STATE_ICONS_NAMES})
         foreach(size IN ITEMS 16;32;64;128;256)
-            generate_sized_png_from_svg(${state_icon_svg} ${size} OUTPUT_ICON_FULL_NAME_WLE "${status_icon_name_wle}-${size}")
+            set(state_icon_png "${state_icons_color}/${state_icon_name}-${size}.png")
+            add_png_from_svg("${theme_dir}/${state_icons_color}/${STATE_SUBDIR}${state_icon_name}.svg" ${size} "${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}")
+            set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}" PROPERTIES QT_RESOURCE_ALIAS "theme/${state_icon_png}")
+            list(APPEND STATE_ICONS_PNG "${CMAKE_CURRENT_BINARY_DIR}/theme/${state_icon_png}")
         endforeach()
     endforeach()
 endforeach()
@@ -543,10 +552,16 @@ if ((APPLICATION_ICON_SET MATCHES "PNG")
   file(TOUCH "${theme_dir}/colored/${APPLICATION_ICON_NAME}-icon.svg")
 endif()
 
+set(APP_ICONS_DIR "${CMAKE_CURRENT_BINARY_DIR}/theme/colored")
+
 if(WIN32)
   set(STARTMENU_ICON_SVG "${theme_dir}/colored/${APPLICATION_ICON_NAME}-w10startmenu.svg")
-  generate_sized_png_from_svg(${STARTMENU_ICON_SVG} 70)
-  generate_sized_png_from_svg(${STARTMENU_ICON_SVG} 150)
+  set(STARTMENU_ICONS)
+  foreach(size IN ITEMS 70;150)
+    add_png_from_svg("${STARTMENU_ICON_SVG}" ${size} "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-w10startmenu.png")
+    list(APPEND STARTMENU_ICONS "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-w10startmenu.png")
+  endforeach()
+  add_custom_target(startmenu_icons ALL DEPENDS ${STARTMENU_ICONS})
 endif()
 
 set(APP_ICON_SVG "${theme_dir}/colored/${APPLICATION_ICON_NAME}-icon.svg")
@@ -555,42 +570,46 @@ set(APP_ICON_SVG "${theme_dir}/colored/${APPLICATION_ICON_NAME}-icon.svg")
 set(APP_SECONDARY_ICONS "${theme_dir}/colored/icons")
 set(APP_ICON_WIN_FOLDER_SVG "${APP_SECONDARY_ICONS}/${APPLICATION_ICON_NAME}-icon-win-folder.svg")
 
-# generate primary icon from SVG (due to Win .ico vs .rc dependency issues, primary icon must always be generated last)--------------------------------------
-if(WIN32)
-    foreach(size IN ITEMS 16;20;24;32;40;48;64;128;256;512;1024)
-        generate_sized_png_from_svg(${APP_ICON_SVG} ${size})
-    endforeach()
-else()
-    foreach(size IN ITEMS 16;24;32;48;64;128;256;512;1024)
-        generate_sized_png_from_svg(${APP_ICON_SVG} ${size})
-    endforeach()
-endif()
+# generate primary icon from SVG --------------------------------------
+set(APP_ICON_SIZES 16;24;32;48;64;128;256;512;1024)
 
-file(GLOB OWNCLOUD_ICONS "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon*")
+set(OWNCLOUD_ICONS)
+
+foreach(size IN LISTS APP_ICON_SIZES)
+    set(app_icon_png "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-icon.png")
+    add_png_from_svg("${APP_ICON_SVG}" ${size} "${app_icon_png}")
+    set_source_files_properties("${app_icon_png}" PROPERTIES QT_RESOURCE_ALIAS "theme/colored/${APPLICATION_ICON_NAME}-icon-${size}.png")
+    list(APPEND OWNCLOUD_ICONS "${app_icon_png}")
+endforeach()
 
 if(APPLE AND MACOS_USE_ICON_COMPOSER)
     include(CompileAppleIconComposer)
     compile_apple_icon_composer(
         "${CMAKE_SOURCE_DIR}/theme/colored/AppIcon.icon"
         "${CMAKE_CURRENT_BINARY_DIR}/AppIconCompiled"
-        APP_ICON)
+        APP_ICON
+        # Adds the file provider extension's logo symbol for MACOSX_BUNDLE_SYMBOL_NAME.
+        "${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/FileProviderExt/Assets.xcassets")
 else()
     ecm_add_app_icon(APP_ICON ICONS "${OWNCLOUD_ICONS}" OUTFILE_BASENAME "${APPLICATION_ICON_NAME}")
 endif()
 
 if(WIN32 AND EXISTS ${APP_ICON_WIN_FOLDER_SVG})
     get_filename_component(output_icon_name_win ${APP_ICON_WIN_FOLDER_SVG} NAME_WLE)
+    set(OWNCLOUD_ICONS_WIN_FOLDER)
+
     # Product icon (for smallest size)
     foreach(size IN ITEMS 16;20)
-        generate_sized_png_from_svg(${APP_ICON_SVG} ${size} OUTPUT_ICON_NAME ${output_icon_name_win} OUTPUT_ICON_PATH "${APP_SECONDARY_ICONS}/")
+        add_png_from_svg("${APP_ICON_SVG}" ${size} "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png" "${APP_SECONDARY_ICONS}")
+        list(APPEND OWNCLOUD_ICONS_WIN_FOLDER "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png")
     endforeach()
 
     # Product icon with Windows folder (for sizes larger than 20)
     foreach(size IN ITEMS 24;32;40;48;64;128;256;512;1024)
-        generate_sized_png_from_svg(${APP_ICON_WIN_FOLDER_SVG} ${size} OUTPUT_ICON_NAME ${output_icon_name_win} OUTPUT_ICON_PATH "${APP_SECONDARY_ICONS}/")
+        add_png_from_svg("${APP_ICON_WIN_FOLDER_SVG}" ${size} "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png")
+        list(APPEND OWNCLOUD_ICONS_WIN_FOLDER "${APP_ICONS_DIR}/icons/${size}-${output_icon_name_win}.png")
     endforeach()
 
-    file(GLOB OWNCLOUD_ICONS_WIN_FOLDER "${APP_SECONDARY_ICONS}/*-${APPLICATION_ICON_NAME}-icon*")
     set(APP_ICON_WIN_FOLDER_ICO_NAME "${APPLICATION_ICON_NAME}-win-folder")
     ecm_add_app_icon(APP_ICON ICONS ${OWNCLOUD_ICONS_WIN_FOLDER} OUTFILE_BASENAME "${APP_ICON_WIN_FOLDER_ICO_NAME}")
 
@@ -616,6 +635,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
 endif()
 
 add_library(nextcloudCore STATIC ${final_src})
+qt_add_resources(nextcloudCore "generatedicons" PREFIX "/client" FILES ${STATE_ICONS_PNG} ${OWNCLOUD_ICONS})
 add_qml_window_close_shortcut_check("${CMAKE_CURRENT_SOURCE_DIR}" nextcloudCore)
 
 target_link_libraries(nextcloudCore
@@ -666,24 +686,28 @@ set_target_properties(nextcloudCore
 
 target_include_directories(nextcloudCore
   PUBLIC
-  ${CMAKE_SOURCE_DIR}/src/3rdparty/kirigami
-  ${CMAKE_SOURCE_DIR}/src/3rdparty/kmessagewidget
   ${CMAKE_CURRENT_BINARY_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 if(NOT BUILD_OWNCLOUD_OSX_BUNDLE)
     if(NOT WIN32)
-        file(GLOB _icons "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon.png")
-        foreach(_file ${_icons})
-            string(REPLACE "${theme_dir}/colored/" "" _res ${_file})
-            string(REPLACE "-${APPLICATION_ICON_NAME}-icon.png" "" _res ${_res})
-            install(FILES ${_file} RENAME ${APPLICATION_ICON_NAME}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_res}x${_res}/apps)
+        foreach(size IN LISTS APP_ICON_SIZES)
+            install(FILES "${APP_ICONS_DIR}/${size}-${APPLICATION_ICON_NAME}-icon.png" RENAME ${APPLICATION_ICON_NAME}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
+        endforeach()
+
+        # A brand may provide further sizes, such as 22 pixels.
+        file(GLOB provided_app_icons "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon.png")
+        foreach(provided_app_icon ${provided_app_icons})
+            get_filename_component(provided_app_icon_name "${provided_app_icon}" NAME)
+            string(REPLACE "-${APPLICATION_ICON_NAME}-icon.png" "" size "${provided_app_icon_name}")
+            if(NOT size IN_LIST APP_ICON_SIZES)
+                install(FILES "${provided_app_icon}" RENAME ${APPLICATION_ICON_NAME}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
+            endif()
         endforeach()
         install(FILES ${client_I18N} DESTINATION ${CMAKE_INSTALL_DATADIR}/${APPLICATION_EXECUTABLE}/i18n)
     else()
-        file(GLOB_RECURSE VISUAL_ELEMENTS "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-w10startmenu*")
-        install(FILES ${VISUAL_ELEMENTS} DESTINATION bin/visualelements)
+        install(FILES ${STARTMENU_ICONS} DESTINATION bin/visualelements)
         install(FILES "${theme_dir}/${APPLICATION_EXECUTABLE}.VisualElementsManifest.xml" DESTINATION bin)
         install(FILES ${client_I18N} DESTINATION i18n)
     endif()
@@ -700,9 +724,30 @@ else()
         # Modern Icon Composer path also publishes CFBundleIconName so Finder
         # finds the asset in the bundle's Assets.car.
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "<key>CFBundleIconName</key>\n    <string>AppIcon</string>")
+        # Finder shows this symbol instead of the app icon for classic sync folders in its
+        # sidebar, because the FinderSync extension is part of this app.
+        set(MACOSX_BUNDLE_SYMBOL_NAME "FileProviderDomainSymbol")
     else()
         set(MACOSX_BUNDLE_ICON_FILE "${APPLICATION_ICON_NAME}.icns")
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "")
+        # Without an asset catalog, only system symbols are available.
+        set(MACOSX_BUNDLE_SYMBOL_NAME "cloud")
+    endif()
+
+    # Only Sparkle reads these keys.
+    if(BUILD_UPDATER)
+        set(MACOSX_BUNDLE_SPARKLE_BLOCK
+            "<key>SUShowReleaseNotes</key>\n"
+            "    <false/>\n"
+            "    <key>SUPublicDSAKeyFile</key>\n"
+            "    <string>dsa_pub.pem</string>\n"
+            "    <key>SUPublicEDKey</key>\n"
+            "    <string>${APPLICATION_SPARKLE_PUBLIC_ED_KEY}</string>\n"
+            "    <key>SUEnableInstallerLauncherService</key>\n"
+            "    <true/>")
+        string(JOIN "" MACOSX_BUNDLE_SPARKLE_BLOCK ${MACOSX_BUNDLE_SPARKLE_BLOCK})
+    else()
+        set(MACOSX_BUNDLE_SPARKLE_BLOCK "")
     endif()
 
     # we must add MACOSX_BUNDLE only if building a bundle
@@ -811,7 +856,7 @@ if (APPLE)
     else()
         target_link_libraries(nextcloudCore PUBLIC "-framework UserNotifications")
     endif()
-    target_link_libraries(nextcloudCore PRIVATE "-framework AVFoundation" "-framework AppKit" "-framework Foundation" "-framework Metal" "-framework Network")
+    target_link_libraries(nextcloudCore PRIVATE "-framework AVFoundation" "-framework AppKit" "-framework Foundation" "-framework Metal" "-framework Network" "-framework UniformTypeIdentifiers")
     # ServiceManagement for SMAppService, used to register the FinderSync broker login item.
     # src/csync links it too, for utility_mac.mm, but PRIVATE — so it does not propagate here.
     target_link_libraries(nextcloudCore PRIVATE "-framework ServiceManagement")
@@ -866,18 +911,27 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         set(NO_STRIP "")
     endif()
 
+    if(BUILD_COMMAND_LINE_CLIENT)
+        set(DEPLOY_CMD_EXECUTABLE "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}")
+    else()
+        set(DEPLOY_CMD_EXECUTABLE "")
+        # The bundle of an incremental build may still contain it from an earlier configuration.
+        file(REMOVE "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS/${cmd_NAME}")
+    endif()
+
     add_custom_command(TARGET nextcloud POST_BUILD
         COMMAND "${MACDEPLOYQT_EXECUTABLE}"
         "$<TARGET_FILE_DIR:nextcloud>/../.."
-        -qmldir=${CMAKE_SOURCE_DIR}/src/gui
+        "-qmldir=${CMAKE_SOURCE_DIR}/src/gui"
         -always-overwrite
-        -executable="$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}"
-        -libpath=${MACDEPLOYQT_LIB_DIR}
-        -libpath=${BIN_OUTPUT_DIRECTORY}
+        ${DEPLOY_CMD_EXECUTABLE}
+        "-libpath=${MACDEPLOYQT_LIB_DIR}"
+        "-libpath=${BIN_OUTPUT_DIRECTORY}"
         ${NO_STRIP}
         COMMAND "${CMAKE_COMMAND}"
         -E rm -rf "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/PlugIns/bearer"
         COMMENT "Running macdeployqt..."
+        VERBATIM
     )
 endif()
 

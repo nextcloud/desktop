@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QObject>
+#include <functional>
 #include <optional>
 
 #include "accountstate.h"
@@ -36,6 +37,7 @@ public:
      * @return The raw identifier of the added domain as a string.
      */
     QString addDomainForAccount(const OCC::AccountState * const accountState);
+    QString addReplacementDomain(const QString &previousIdentifier, const QString &displayName);
 
     /**
      * @brief Remove all file provider domains managed by this application.
@@ -70,6 +72,12 @@ public:
      * @return The preserved-data path, empty for no data, or nullopt on error or timeout.
      */
     std::optional<QString> removeDomainByAccount(const OCC::AccountState *const accountState);
+
+    [[nodiscard]] bool wipeDomainForAccount(const OCC::AccountState *accountState);
+
+    /// The system may report preserved files even after the synchronous wait times out.
+    using PreservedDataHandler = std::function<void(QString)>;
+    [[nodiscard]] bool removeDomainByIdentifier(const QString &domainIdentifier, PreservedDataHandler onPreservedData = {});
 
     void start();
 
@@ -122,6 +130,7 @@ private Q_SLOTS:
     void slotAccountStateChanged(const OCC::AccountState * const accountState);
 
 private:
+    std::optional<QString> removeAccountDomain(const QString &domainIdentifier, bool wipe, PreservedDataHandler onPreservedData = {});
     class MacImplementation;
     std::unique_ptr<MacImplementation> d;
 };

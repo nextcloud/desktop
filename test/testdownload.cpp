@@ -14,6 +14,7 @@
 #include <owncloudpropagator.h>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 static constexpr qint64 stopAfter = 3'123'668;
 
@@ -55,6 +56,37 @@ SyncFileItemPtr getItem(const QSignalSpy &spy, const QString &path)
     return {};
 }
 
+// SHA1 content checksum of a FakeFolder file filled with 'C'
+constexpr auto contentCSha1Checksum = "SHA1:56900fb1d337cf7237ff766276b9c1e8ce507427";
+constexpr auto syncTimeout = std::chrono::seconds(10);
+
+/* Turns "A/a1" into a conflict whose local content matches the server checksum but whose
+ * server mtime differs, so propagation only applies the server mtime to the local file. */
+void makeA1ConflictWithMatchingChecksum(FakeFolder &fakeFolder)
+{
+    const auto serverMtime = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch());
+    fakeFolder.localModifier().setContents("A/a1", 'C');
+    fakeFolder.localModifier().setModTime("A/a1", serverMtime.addDays(-1));
+    fakeFolder.remoteModifier().setContents("A/a1", 'C');
+    fakeFolder.remoteModifier().setModTime("A/a1", serverMtime);
+    fakeFolder.remoteModifier().find("A/a1")->checksums = contentCSha1Checksum;
+}
+
+/* Runs one sync and aborts it if it has not finished within syncTimeout.
+ * Returns whether the sync finished on its own. */
+bool syncFinishesInTime(FakeFolder &fakeFolder)
+{
+    bool timedOut = false;
+    QTimer watchdog;
+    watchdog.setSingleShot(true);
+    QObject::connect(&watchdog, &QTimer::timeout, &fakeFolder.syncEngine(), [&] {
+        timedOut = true;
+        fakeFolder.syncEngine().abort();
+    });
+    watchdog.start(syncTimeout);
+    fakeFolder.syncOnce();
+    return !timedOut;
+}
 
 class TestDownload : public QObject
 {
@@ -255,6 +287,68 @@ private Q_SLOTS:
         QCOMPARE(resendActual, 4); // the 4th fails because it only resends 3 times
         QCOMPARE(getItem(completeSpy, "A/resendme")->_status, SyncFileItem::NormalError);
         QVERIFY(getItem(completeSpy, "A/resendme")->_errorString.contains(serverMessage));
+    }
+
+    void testConflictChecksumMatchWithVanishedLocalFile()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        makeA1ConflictWithMatchingChecksum(fakeFolder);
+        const auto expectedServerState = fakeFolder.currentRemoteState();
+
+        // Remove the local file right after the server mtime was applied to it,
+        // so its mtime cannot be read back.
+        const auto removeA1WhenTouched = connect(&fakeFolder.syncEngine(), &SyncEngine::started, this, [&fakeFolder] {
+            connect(fakeFolder.syncEngine().getPropagator().data(), &OwncloudPropagator::touchedFile, [](const QString &fileName) {
+                if (fileName.endsWith(QStringLiteral("/A/a1"))) {
+                    QVERIFY(QFile::remove(fileName));
+                }
+            });
+        });
+
+        QSignalSpy completeSpy(&fakeFolder.syncEngine(), &SyncEngine::itemCompleted);
+        QVERIFY(syncFinishesInTime(fakeFolder));
+        disconnect(removeA1WhenTouched);
+        const auto a1Item = getItem(completeSpy, "A/a1");
+        QVERIFY(a1Item);
+        QCOMPARE(a1Item->_status, SyncFileItem::SoftError);
+        QVERIFY(fakeFolder.syncEngine().isAnotherSyncNeeded());
+
+        // The next sync downloads the vanished file again
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.currentRemoteState(), expectedServerState);
+        QCOMPARE(fakeFolder.currentLocalState(), expectedServerState);
+    }
+
+    void testConflictChecksumMatchWithInvalidServerModtime()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        makeA1ConflictWithMatchingChecksum(fakeFolder);
+
+        auto fileDownloadRequested = false;
+        fakeFolder.setServerOverride(
+            [&fileDownloadRequested](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+                if (operation == QNetworkAccessManager::GetOperation && getFilePathFromUrl(request.url()) == "A/a1"_L1) {
+                    fileDownloadRequested = true;
+                }
+                return nullptr;
+            });
+
+        // Discovery already rejects invalid server mtimes, so invalidate it right before propagation
+        connect(&fakeFolder.syncEngine(), &SyncEngine::aboutToPropagate, [](SyncFileItemVector &items) {
+            for (const auto &item : items) {
+                if (item->_file == QStringLiteral("A/a1")) {
+                    item->_modtime = 0;
+                }
+            }
+        });
+
+        QSignalSpy completeSpy(&fakeFolder.syncEngine(), &SyncEngine::itemCompleted);
+        QVERIFY(syncFinishesInTime(fakeFolder));
+        const auto a1Item = getItem(completeSpy, "A/a1");
+        QVERIFY(a1Item);
+        QCOMPARE(a1Item->_status, SyncFileItem::NormalError);
+        QVERIFY(a1Item->_errorString.contains("invalid modified time"));
+        QVERIFY(!fileDownloadRequested);
     }
 };
 

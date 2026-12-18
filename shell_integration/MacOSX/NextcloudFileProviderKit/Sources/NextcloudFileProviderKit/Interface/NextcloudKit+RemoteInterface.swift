@@ -79,7 +79,17 @@ extension NextcloudKit: RemoteInterface {
             ) { account, response, nkError in
                 let allHeaderFields = response?.response?.allHeaderFields
                 let ocId = self.nkCommonInstance.findHeader("oc-fileid", allHeaderFields: allHeaderFields)
-                let etag = self.nkCommonInstance.normalizedETag(self.nkCommonInstance.findHeader("oc-etag", allHeaderFields: allHeaderFields))
+                let ocETag = self.nkCommonInstance.findHeader("oc-etag", allHeaderFields: allHeaderFields)
+                let httpETag = self.nkCommonInstance.findHeader("etag", allHeaderFields: allHeaderFields)
+                // The next edit can use this tag in If-Match, which requires a strong ETag.
+                let etag = [ocETag, httpETag].compactMap { header -> String? in
+                    guard let header,
+                          !header.hasPrefix("W/"),
+                          let normalized = self.nkCommonInstance.normalizedETag(header),
+                          !normalized.isEmpty
+                    else { return nil }
+                    return normalized
+                }.first
                 let date = self.nkCommonInstance.findHeader("date", allHeaderFields: allHeaderFields)?.parsedDate(using: "EEE, dd MMM y HH:mm:ss zzz")
 
                 // The size the server stored equals the bytes we sent, i.e. the local file's size.
@@ -114,6 +124,8 @@ extension NextcloudKit: RemoteInterface {
         remainingChunks: [RemoteFileChunk],
         creationDate: Date? = nil,
         modificationDate: Date? = nil,
+        overwrite: Bool = true,
+        destinationEtag: String? = nil,
         account: Account,
         options: NKRequestOptions = .init(),
         currentNumChunksUpdateHandler _: @escaping (_ num: Int) -> Void = { _ in },
@@ -123,12 +135,67 @@ extension NextcloudKit: RemoteInterface {
         requestHandler _: @escaping (_ request: UploadRequest) -> Void = { _ in },
         taskHandler: @escaping (_ task: URLSessionTask) -> Void = { _ in },
         progressHandler: @escaping (Progress) -> Void = { _ in },
+        assemblyChecksum: @escaping () throws -> String? = { nil },
         chunkUploadCompleteHandler: @escaping (_ fileChunk: RemoteFileChunk) -> Void = { _ in }
-    ) async -> (account: String, file: NKFile?, chunksDirectory: URL?, nkError: NKError) {
+    ) async -> (
+        account: String,
+        file: NKFile?,
+        chunksDirectory: URL?,
+        failure: UploadFailure?
+    ) {
         let logger = FileProviderLogger(category: "NextcloudKit+RemoteInterface", log: log)
 
         guard let remotePathComponents = chunkedUploadRemotePathComponents(from: remotePath) else {
-            return ("", nil, nil, .urlError)
+            return ("", nil, nil, .other(.urlError))
+        }
+        let uploadOptions: NKRequestOptions
+        let assemblyEtag: String?
+        if let destinationEtag {
+            let invalidEtagCharacters = CharacterSet(charactersIn: "\"]").union(.controlCharacters).union(.whitespacesAndNewlines)
+            guard !destinationEtag.isEmpty,
+                  destinationEtag.unicodeScalars.allSatisfy(\.isASCII),
+                  destinationEtag.rangeOfCharacter(from: invalidEtagCharacters) == nil,
+                  let destination = remotePath.urlEncoded,
+                  let session = nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)
+            else {
+                return ("", nil, nil, .other(.urlError))
+            }
+
+            // NextcloudKit builds the MOVE destination by stripping the configured DAV root from the parent URL.
+            let davHome = NKDav.homeURLStringNoSlash(urlBase: session.urlBase, userId: session.userId)
+            let parentPath = remotePathComponents.serverUrl.utf8
+            guard parentPath.elementsEqual(davHome.utf8) || parentPath.starts(with: (davHome + "/").utf8) else {
+                return ("", nil, nil, .other(.urlError))
+            }
+
+            var headers = options.customHeader ?? [:]
+            let matchHeaders = ["if-match", "if-none-match"]
+            guard !headers.keys.contains(where: { matchHeaders.contains($0.lowercased()) }) else {
+                return ("", nil, nil, .other(.urlError))
+            }
+            if let lockHeader = headers.keys.first(where: { $0.caseInsensitiveCompare("If") == .orderedSame }),
+               let lockCondition = headers.removeValue(forKey: lockHeader)
+            {
+                // The SDK accepts a single ETag or an existing DAV If header.
+                let taggedPrefix = "<\(destination)> ("
+                let match = "[\"\(destinationEtag)\"]"
+                let expectedPrefixes = [taggedPrefix, "<\(remotePath)> ("]
+                guard let prefix = expectedPrefixes.first(where: lockCondition.hasPrefix),
+                      lockCondition.hasSuffix(")")
+                else {
+                    return ("", nil, nil, .other(.urlError))
+                }
+                let lock = lockCondition.dropFirst(prefix.count).dropLast()
+                headers["If"] = "\(taggedPrefix)\(lock) \(match))"
+                uploadOptions = options.withUploadHeaders(headers)
+                assemblyEtag = nil
+            } else {
+                uploadOptions = options
+                assemblyEtag = destinationEtag
+            }
+        } else {
+            uploadOptions = options
+            assemblyEtag = nil
         }
         let localUrl = URL(fileURLWithPath: localPath)
 
@@ -143,7 +210,7 @@ extension NextcloudKit: RemoteInterface {
                 Could not create temporary directory for chunked files: \(error)
                 """
             )
-            return ("", nil, nil, .urlError)
+            return ("", nil, nil, .other(.urlError))
         }
 
         var directory = localUrl.deletingLastPathComponent().path
@@ -172,6 +239,8 @@ extension NextcloudKit: RemoteInterface {
             """
         )
 
+        // A chunk PUT can return 412 before the destination is checked by the final MOVE.
+        var assembling = false
         do {
             let (account, file) = try await uploadChunkAsync(
                 directory: directory,
@@ -184,8 +253,11 @@ extension NextcloudKit: RemoteInterface {
                 chunkFolder: remoteChunkStoreFolderName,
                 filesChunk: fileChunks,
                 chunkSize: chunkSize,
+                assemblyChecksum: assemblyChecksum,
                 account: account.ncKitAccount,
-                options: options,
+                options: uploadOptions,
+                ifMatch: assemblyEtag,
+                overwrite: overwrite,
                 uploadStart: { processedChunks in
                     let chunks = RemoteFileChunk.fromNcKitChunks(processedChunks, remoteChunkStoreFolderName: remoteChunkStoreFolderName)
                     chunkUploadStartHandler(chunks)
@@ -199,14 +271,36 @@ extension NextcloudKit: RemoteInterface {
                 uploaded: { uploadedChunk in
                     let chunk = RemoteFileChunk(ncKitChunk: uploadedChunk, remoteChunkStoreFolderName: remoteChunkStoreFolderName)
                     chunkUploadCompleteHandler(chunk)
-                }
+                },
+                assembling: { assembling = true }
             )
 
-            return (account, file, chunksOutputDirectoryUrl, .success)
-        } catch let nkError as NKError {
-            return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, nkError)
+            return (account, file, chunksOutputDirectoryUrl, nil)
+        } catch is CancellationError {
+            return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(NKError(error: URLError(.cancelled))))
+        } catch let error as NKError {
+            if error == .errorChunkCreateFolder,
+               let condition = uploadOptions.customHeader?["If"],
+               !Task.isCancelled
+            {
+                // The SDK can mask a destination precondition failure during staging.
+                let probe = await readFileOrFolderAsync(
+                    serverUrlFileName: remotePath,
+                    depth: "0",
+                    account: account.ncKitAccount,
+                    options: options.withUploadHeaders(["If": condition]),
+                    taskHandler: taskHandler
+                )
+                if probe.error.isPreconditionFailedError || probe.error.isLockedError || probe.error.isNotFoundError || probe.error.isCancelledError {
+                    return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(probe.error))
+                }
+            }
+            let failure: UploadFailure = (!overwrite || destinationEtag != nil) && assembling && error.isPreconditionFailedError
+                ? .destinationCollision(error)
+                : .other(error)
+            return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, failure)
         } catch {
-            return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, NKError.urlError)
+            return (account.ncKitAccount, nil, chunksOutputDirectoryUrl, .other(.urlError))
         }
     }
 
@@ -271,15 +365,21 @@ extension NextcloudKit: RemoteInterface {
         }
     }
 
+    /// - Parameters:
+    ///   - options: Request options, including any precondition for deleting the server item.
+    ///   - taskHandler: Receives the delete request's URL session task so the caller can cancel it.
     public func delete(
         remotePath: String,
         account: Account,
-        options _: NKRequestOptions = .init(),
-        taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
+        options: NKRequestOptions = .init(),
+        taskHandler: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, response: HTTPURLResponse?, error: NKError) {
         await withCheckedContinuation { continuation in
             deleteFileOrFolder(
-                serverUrlFileName: remotePath, account: account.ncKitAccount
+                serverUrlFileName: remotePath,
+                account: account.ncKitAccount,
+                options: options,
+                taskHandler: taskHandler
             ) { account, response, error in
                 continuation.resume(returning: (account, response?.response, error))
             }
@@ -329,28 +429,12 @@ extension NextcloudKit: RemoteInterface {
         options: NKRequestOptions = .init(),
         taskHandler: @escaping (_ task: URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, capabilities: Capabilities?, data: Data?, error: NKError) {
-        let ncKitAccount = account.ncKitAccount
-        await RetrievedCapabilitiesActor.shared.setOngoingFetch(
-            forAccount: ncKitAccount, ongoing: true
-        )
-        let result = await withCheckedContinuation { continuation in
-            getCapabilities(account: account.ncKitAccount, options: options, taskHandler: taskHandler) { account, capabilities, responseData, error in
-                let capabilities: Capabilities? = {
-                    guard let realData = responseData?.data else { return nil }
-                    return Capabilities(data: realData)
-                }()
+        await withCheckedContinuation { continuation in
+            getCapabilities(account: account.ncKitAccount, options: options, taskHandler: taskHandler) { account, _, responseData, error in
+                let capabilities = responseData?.data.flatMap { Capabilities(data: $0) }
                 continuation.resume(returning: (account, capabilities, responseData?.data, error))
             }
         }
-        await RetrievedCapabilitiesActor.shared.setOngoingFetch(
-            forAccount: ncKitAccount, ongoing: false
-        )
-        if let capabilities = result.1 {
-            await RetrievedCapabilitiesActor.shared.setCapabilities(
-                forAccount: account.ncKitAccount, capabilities: capabilities
-            )
-        }
-        return result
     }
 
     public func tryAuthenticationAttempt(
@@ -358,20 +442,42 @@ extension NextcloudKit: RemoteInterface {
         options _: NKRequestOptions = .init(),
         taskHandler _: @escaping (_ task: URLSessionTask) -> Void = { _ in }
     ) async -> AuthenticationAttemptResultState {
-        // Test by trying to fetch user profile
-        let (_, _, _, error) =
-            await enumerate(remotePath: account.davFilesUrl + "/", depth: .target, account: account)
+        await tryAuthenticationAttempt(account: account, sessionKey: account.ncKitAccount)
+    }
 
-        if error != .success {
+    func tryAuthenticationAttempt(
+        account: Account,
+        sessionKey: String,
+        options: NKRequestOptions = .init()
+    ) async -> AuthenticationAttemptResultState {
+        let (_, files, response, error) = await readFileOrFolderAsync(
+            serverUrlFileName: account.davFilesUrl + "/",
+            depth: EnumerateDepth.target.rawValue,
+            account: sessionKey,
+            options: options
+        )
+
+        guard error == .success else {
             nkLog(error: "Error in auth check: \(error.errorDescription)")
+            return error.isCouldntConnectError ? .connectionError : .authenticationError
         }
 
-        if error == .success {
-            return .success
-        } else if error.isCouldntConnectError {
-            return .connectionError
-        } else {
+        let multiStatusCode = 207
+        guard response?.response?.statusCode == multiStatusCode,
+              files?.count == 1,
+              let root = files?.first,
+              root.directory
+        else {
             return .authenticationError
         }
+
+        // NextcloudKit puts the full URL in serverUrl when it recognizes the files root.
+        let rootURL = if root.fileName == nkCommonInstance.rootFileName, root.serverUrl.hasSuffix(root.path + account.id) {
+            root.serverUrl
+        } else {
+            root.serverUrl + "/" + root.fileName
+        }
+        let expectedRoots = account.davResponseForms(of: account.davFilesUrl)
+        return expectedRoots.contains { $0.utf8.elementsEqual(rootURL.utf8) } ? .success : .authenticationError
     }
 }

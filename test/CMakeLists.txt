@@ -10,7 +10,7 @@ set(CMAKE_AUTOMOC TRUE)
 
 find_package(Qt${QT_VERSION_MAJOR}Core5Compat ${REQUIRED_QT_VERSION} CONFIG QUIET)
 find_package(Qt${QT_VERSION_MAJOR} OPTIONAL_COMPONENTS HttpServer CONFIG QUIET)
-find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS QuickTest)
+find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS QuickTest Svg)
 
 add_library(testutils
   STATIC
@@ -47,18 +47,21 @@ endif()
 nextcloud_add_test(NetrcParser)
 nextcloud_add_test(OwnSql)
 nextcloud_add_test(SyncJournalDB)
+target_link_libraries(SyncJournalDBTest PRIVATE SQLite::SQLite3)
 nextcloud_add_test(SyncFileItem)
+nextcloud_add_test(ProgressDispatcher)
 nextcloud_add_test(ConcatUrl)
 nextcloud_add_test(Cookies)
 nextcloud_add_test(XmlParse)
 nextcloud_add_test(ChecksumValidator)
+nextcloud_add_test(LoggerDebug)
+# Qt's environment rules override the logging rules exercised by these tests.
+set_tests_properties(LoggerDebugTest PROPERTIES ENVIRONMENT "QT_LOGGING_RULES=;QT_LOGGING_CONF=;QT_QPA_PLATFORM=offscreen")
 
 nextcloud_add_test(ClientSideEncryption)
 nextcloud_add_test(ClientSideEncryptionV2)
 
-if (NOT APPLE)
-    nextcloud_add_test(ExcludedFiles)
-endif()
+nextcloud_add_test(ExcludedFiles)
 
 nextcloud_add_test(Utility)
 
@@ -66,10 +69,9 @@ if (APPLE)
     add_subdirectory(macOS)
 endif()
 
-if (NOT APPLE)
-    nextcloud_add_test(SyncEngine)
-    nextcloud_add_test(SyncVirtualFiles)
-endif()
+nextcloud_add_test(SyncEngine)
+nextcloud_add_test(SyncVirtualFiles)
+add_dependencies(SyncVirtualFilesTest nextcloudsync_vfs_suffix)
 
 nextcloud_add_test(SyncMove)
 nextcloud_add_test(SyncDelete)
@@ -106,30 +108,57 @@ nextcloud_add_test(RecipientModel)
 target_link_libraries(RecipientModelTest PRIVATE nextcloudGuiSharing)
 nextcloud_add_test(SharingDialog)
 target_link_libraries(SharingDialogTest PRIVATE nextcloudGuiSharing nextcloudGuiSharingplugin)
+nextcloud_add_test(SystrayFileDetails)
+target_link_libraries(SystrayFileDetailsTest PRIVATE nextcloudGuiSharing nextcloudGuiSharingplugin)
+set_tests_properties(SystrayFileDetailsTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(PushNotifications)
 nextcloud_add_test(Theme)
 nextcloud_add_test(SettingsDialog)
+nextcloud_add_test(WindowShortcutFilter)
+nextcloud_add_test(WindowGeometry)
+nextcloud_add_test(AdvancedSettings)
 nextcloud_add_test(IconUtils)
 nextcloud_add_test(CustomStateIcons)
 target_compile_definitions(CustomStateIconsTest PRIVATE NEXTCLOUD_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(CustomStateIconsTest PRIVATE Qt::Gui)
+nextcloud_add_test(IconRasterization)
+target_compile_definitions(IconRasterizationTest PRIVATE NEXTCLOUD_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(IconRasterizationTest PRIVATE Qt::Gui Qt::Svg)
+nextcloud_add_test(SvgToPng)
+target_compile_definitions(SvgToPngTest PRIVATE SVGTOPNG_EXECUTABLE="$<TARGET_FILE:svgtopng>")
+add_dependencies(SvgToPngTest svgtopng)
+add_test(NAME AddPngFromSvgTest
+    COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/addpngfromsvg" "${CMAKE_CURRENT_BINARY_DIR}/addpngfromsvg"
+        --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options "-DNEXTCLOUD_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 nextcloud_add_test(NotificationSoundPlayer)
 nextcloud_add_test(SetUserStatusDialog)
 nextcloud_add_test(TrayAccountMenuPolicy)
 if(NOT APPLE)
     nextcloud_add_test(TrayAccountMenuQt)
+    # The offscreen platform defaults to an 800x800 screen, too narrow for the wide-style menus on some fonts.
+    # The path is relative to the working directory because the platform options are separated by colons.
+    configure_file(trayaccountmenuqt-offscreen.json "${CMAKE_BINARY_DIR}/bin/trayaccountmenuqt-offscreen.json" COPYONLY)
     set_tests_properties(TrayAccountMenuQtTest PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
+        "QT_QPA_PLATFORM=offscreen:configfile=trayaccountmenuqt-offscreen.json;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
         file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" tray_menu_font_dir)
         set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${tray_menu_font_dir}")
     endif()
 endif()
 nextcloud_add_test(TrayActivationPolicy)
+
+if(WIN32)
+    nextcloud_add_test(NavigationPaneEntryPolicy)
+endif()
+
 nextcloud_add_test(TrayAccountPopupPresentation)
+nextcloud_add_test(UserModel)
 if(NOT APPLE)
     nextcloud_add_test(SystraySyncControlQt)
 endif()
+nextcloud_add_test(SystrayActivitiesWindow)
+set_tests_properties(SystrayActivitiesWindowTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(UnifiedSearchListmodel)
 nextcloud_add_test(AssistantController)
 target_sources(AssistantControllerTest PRIVATE assistant/fakeassistantclient.cpp)
@@ -188,6 +217,13 @@ add_test(NAME ActivitiesWindowQmlTest
         -import "${CMAKE_SOURCE_DIR}/theme"
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activitieswindow/tst_activitieswindow.qml"
 )
+if(APPLE)
+    # Native window activation uses the runner's shared desktop.
+    set_tests_properties(ActivitiesWindowQmlTest PROPERTIES RUN_SERIAL TRUE)
+    if(TEST WindowShortcutFilterTest)
+        set_tests_properties(WindowShortcutFilterTest PROPERTIES RUN_SERIAL TRUE)
+    endif()
+endif()
 add_test(NAME ActivityFileMenuQmlTest
     COMMAND Qt6::qmltestrunner
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/activityfilemenu/testactivityfilemenu.qml"
@@ -199,6 +235,11 @@ add_test(NAME AccountWizardWindowQmlTest
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/accountwizard/tst_accountwizardwindow.qml"
 )
 set_tests_properties(AccountWizardWindowQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    # Without a font directory, the offscreen platform on Windows draws every glyph as a box as wide as the font size.
+    file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" account_wizard_font_dir)
+    set_property(TEST AccountWizardWindowQmlTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${account_wizard_font_dir}")
+endif()
 add_executable(SearchQmlTest qml/search/searchqmltestrunner.cpp)
 target_link_libraries(SearchQmlTest PRIVATE nextcloudCore nextcloudGuiSearch nextcloudGuiSearchplugin Qt::QuickTest)
 target_compile_definitions(SearchQmlTest PRIVATE
@@ -221,6 +262,7 @@ nextcloud_add_test(SortedShareModel)
 nextcloud_add_test(SecureFileDrop)
 nextcloud_add_test(FileTagModel)
 nextcloud_add_test(SyncConflictsModel)
+set_tests_properties(SyncConflictsModelTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(DateFieldBackend)
 nextcloud_add_test(ClientStatusReporting)
 
@@ -228,7 +270,7 @@ nextcloud_add_test(FileSystem)
 
 nextcloud_add_test(FolderStatusModel)
 
-if(NOT BUILD_LIBRARIES_ONLY AND NOT APPLE)
+if(NOT BUILD_LIBRARIES_ONLY AND BUILD_COMMAND_LINE_CLIENT AND NOT APPLE)
     nextcloud_add_test(NextcloudCmdProvisioning)
     add_dependencies(NextcloudCmdProvisioningTest nextcloudcmd)
 endif()
@@ -274,10 +316,16 @@ nextcloud_add_test(Account)
 nextcloud_add_test(AccountManager)
 nextcloud_add_test(AccountState)
 nextcloud_add_test(AccountWizardController)
+nextcloud_add_test(Application)
 nextcloud_add_test(BrowserReAuthController)
 nextcloud_add_test(ConnectionValidator)
 nextcloud_add_test(Folder)
 nextcloud_add_test(FolderMan)
+nextcloud_add_test(LeaveShare)
+set_tests_properties(LeaveShareTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    nextcloud_add_test(SocketApi)
+endif()
 nextcloud_add_test(FolderWizard)
 # folderwizard.h includes the ui_*.h headers generated for nextcloudCore.
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")
@@ -292,6 +340,7 @@ if(NOT BUILD_FILE_PROVIDER_MODULE)
     nextcloud_add_test(AccountSettings)
 endif()
 
+nextcloud_add_test(NetworkInformation)
 nextcloud_add_test(NetworkSettings)
 nextcloud_add_test(UpdateChannel)
 nextcloud_add_test(FileActionsModel)

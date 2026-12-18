@@ -337,6 +337,29 @@ bool Utility::registryKeyExists(HKEY hRootKey, const QString &subKey)
     return result != ERROR_FILE_NOT_FOUND;
 }
 
+QString Utility::registryGetStringValue(HKEY hRootKey, const QString &subKey, const QString &valueName, LONG *result)
+{
+    constexpr DWORD flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND | RRF_SUBKEY_WOW6464KEY;
+    const auto subKeyW = reinterpret_cast<LPCWSTR>(subKey.utf16());
+    const auto valueNameW = reinterpret_cast<LPCWSTR>(valueName.utf16());
+
+    LONG ignoredResult = ERROR_SUCCESS;
+    auto &status = result ? *result : ignoredResult;
+
+    DWORD sizeInBytes = 0;
+    status = RegGetValueW(hRootKey, subKeyW, valueNameW, flags, nullptr, nullptr, &sizeInBytes);
+    if (status != ERROR_SUCCESS) {
+        return {};
+    }
+    QString value(static_cast<qsizetype>(sizeInBytes / sizeof(wchar_t)), Qt::Uninitialized);
+    status = RegGetValueW(hRootKey, subKeyW, valueNameW, flags, nullptr, value.data(), &sizeInBytes);
+    if (status != ERROR_SUCCESS) {
+        return {};
+    }
+    value.resize(static_cast<qsizetype>(sizeInBytes / sizeof(wchar_t)) - 1);
+    return value;
+}
+
 QVariant Utility::registryGetKeyValue(HKEY hRootKey, const QString &subKey, const QString &valueName)
 {
     QVariant value;
@@ -373,8 +396,9 @@ QVariant Utility::registryGetKeyValue(HKEY hRootKey, const QString &subKey, cons
                 // If the data has the REG_SZ, REG_MULTI_SZ or REG_EXPAND_SZ type, the string may not have been stored with
                 // the proper terminating null characters. Therefore, even if the function returns ERROR_SUCCESS,
                 // the application should ensure that the string is properly terminated before using it; otherwise, it may overwrite a buffer.
-                if (string.at(newCharSize - 1) == QLatin1Char('\0'))
+                if (newCharSize > 0 && string.at(newCharSize - 1) == QLatin1Char('\0')) {
                     string.resize(newCharSize - 1);
+                }
                 value = string;
             }
             break;
@@ -383,13 +407,13 @@ QVariant Utility::registryGetKeyValue(HKEY hRootKey, const QString &subKey, cons
             QByteArray buffer;
             buffer.resize(sizeInBytes);
             result = RegQueryValueEx(hKey, reinterpret_cast<LPCWSTR>(valueName.utf16()), 0, &type, reinterpret_cast<LPBYTE>(buffer.data()), &sizeInBytes);
-            if (result == ERROR_SUCCESS) {
+            if (result == ERROR_SUCCESS && buffer.size() > 12) {
                 value = buffer.at(12);
             }
             break;
         }
         default:
-            Q_UNREACHABLE();
+            break;
         }
     }
     ASSERT(result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND);

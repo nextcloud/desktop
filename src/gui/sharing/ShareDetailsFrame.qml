@@ -26,6 +26,7 @@ WizardDialogFrame {
     property string activationError: ""
 
     signal closeRequested
+    signal copyRequested(string value)
     signal cancelRequested
     signal deleteRequested(Share share)
     signal saveRequested
@@ -71,6 +72,8 @@ WizardDialogFrame {
                             account: root.account
                             sharingController: root.sharingController
                             share: root.share
+
+                            onCopyRequested: value => root.copyRequested(value)
                         }
                     }
 

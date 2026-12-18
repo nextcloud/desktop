@@ -83,7 +83,7 @@ class FPUIExtensionServiceSource: NSObject, NSFileProviderServiceSource, NSXPCLi
             logger.error("Could not get db manager for \(account)")
             return nil
         }
-        guard let item = dbManager.itemMetadata(identifier) else {
+        guard let item = dbManager.itemMetadataForRemoteAction(identifier) else {
             logger.error("No item \(rawIdentifier) in db, no shares.")
             return nil
         }
@@ -99,7 +99,7 @@ class FPUIExtensionServiceSource: NSObject, NSFileProviderServiceSource, NSXPCLi
         }
 
         guard let dbManager = fpExtension.dbManager,
-              let metadata = dbManager.itemMetadata(identifier),
+              let metadata = dbManager.itemMetadataForRemoteAction(identifier),
               !metadata.fileId.isEmpty
         else {
             logger.error("Could not present unified sharing because the item metadata or numeric file id is unavailable.", [.item: identifier])
@@ -122,11 +122,13 @@ class FPUIExtensionServiceSource: NSObject, NSFileProviderServiceSource, NSXPCLi
             return false
         }
 
+        guard let current = dbManager.itemMetadataForRemoteAction(identifier), !current.fileId.isEmpty else { return false }
+
         let domainIdentifier = fpExtension.domain.identifier.rawValue
         app.presentUnifiedSharing(
-            forItem: metadata.fileId,
+            forItem: current.fileId,
             localPath: localPath as String,
-            remoteItemPath: metadata.path,
+            remoteItemPath: current.path,
             forDomainIdentifier: domainIdentifier
         )
         logger.info("Asked the main app to present unified sharing.", [.item: identifier, .domain: fpExtension.domain.identifier])

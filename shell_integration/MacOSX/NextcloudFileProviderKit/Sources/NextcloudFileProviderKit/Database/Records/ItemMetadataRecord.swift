@@ -11,6 +11,8 @@ import GRDB
 ///
 /// Rows are read and written by the explicit conversion in `ItemMetadataRecord+Row.swift`: dates as seconds since the reference date, arrays as JSON text.
 ///
+/// The table's `revision`, `reportedRevision` and `scannedRemoteState` columns are deliberately absent here. The upsert assigns every column of this type on conflict, and all three must survive every rewrite of a row: a trigger raises `revision` on every write of a column of this type, `reportedRevision` is written only by `FilesDatabaseManager.markReported(_:unless:)` and the carry of the mark across an unchanged rewrite, and `scannedRemoteState` only by the working-set scan.
+///
 struct ItemMetadataRecord: ItemMetadata, Equatable, Sendable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "itemMetadata"
 

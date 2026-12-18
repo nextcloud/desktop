@@ -30,6 +30,9 @@
 #include <QElapsedTimer>
 #include <QNetworkInformation>
 
+#include <memory>
+#include <optional>
+
 class QMessageBox;
 class QSystemTrayIcon;
 class QSocket;
@@ -66,6 +69,7 @@ public:
     void showHint(std::string errorHint);
     bool debugMode();
     [[nodiscard]] bool backgroundMode() const;
+    [[nodiscard]] const QStringList &diagnosticCommandLineOptions() const;
     bool versionOnly(); // only display the version?
     void showVersion();
 
@@ -75,6 +79,8 @@ public:
 
     void showMainDialog();
     bool handleUriSchemeRequest(const QUrl &url);
+    [[nodiscard]] bool hasLogOutputOverride() const;
+    void setTemporaryFolderLoggingEnabled(bool enabled);
 
     [[nodiscard]] ownCloudGui *gui() const;
 
@@ -83,6 +89,12 @@ public:
 #endif
 
     bool event(QEvent *event) override;
+
+    /**
+     * Returns the paused state of all sync folders that a command-line option
+     * asks for: true for --pause, false for --resume, no value for any other option.
+     */
+    [[nodiscard]] static std::optional<bool> requestedSyncPausedForOption(const QString &option);
 
 public Q_SLOTS:
     // TODO: this should not be public
@@ -107,6 +119,7 @@ Q_SIGNALS:
     void folderStateChanged(OCC::Folder *);
     void isShowingSettingsDialog();
     void systemPaletteChanged();
+    void logOutputChanged();
 
 protected Q_SLOTS:
     void slotParseMessage(const QByteArray &msg);
@@ -115,11 +128,21 @@ protected Q_SLOTS:
     void slotCleanup();
     void slotAccountStateAdded(OCC::AccountState *accountState);
     void slotAccountStateRemoved(OCC::AccountState *accountState);
-    void slotSystemOnlineConfigurationChanged();
+    void slotSystemOnlineConfigurationChanged(QNetworkInformation::Reachability reachability);
     void slotGuiIsShowingSettings();
 
 private:
+    friend class ApplicationTestAccess;
+
+    enum class StartupMode {
+        Desktop,
+        OptionsOnly,
+    };
+    Application(int &argc, char **argv, StartupMode startupMode);
+
     void setHelp();
+    void setupLogOutput(bool temporaryFolder);
+    [[nodiscard]] QStringList summarizeCommandLineOptions() const;
 
     void handleUriFromOptions();
 
@@ -129,6 +152,7 @@ private:
 
     void showMainDialogRemoteCommand();
     void parseOptionsRemoteCommand(const QStringList &options);
+    void applyRequestedSyncPaused();
 
     /**
      * Maybe a newer version of the client was used with this config file:
@@ -139,12 +163,13 @@ private:
     QPointer<ownCloudGui> _gui;
 
 #ifdef Q_OS_MACOS
-    OCC::SingleInstanceManager _singleApp;
+    using SingleInstanceService = OCC::SingleInstanceManager;
 #elif defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    KDBusService _dbusService;
+    using SingleInstanceService = KDBusService;
 #else
-    KDSingleApplication _singleApp;
+    using SingleInstanceService = KDSingleApplication;
 #endif
+    std::unique_ptr<SingleInstanceService> _singleInstanceService;
 
     Theme *_theme;
 
@@ -154,8 +179,10 @@ private:
     QElapsedTimer _startedAt;
 
     // options from command line:
+    QStringList _startupCommandLineOptions;
     bool _showLogWindow = false;
     bool _quitInstance = false;
+    std::optional<bool> _requestedSyncPaused;
     QString _logFile;
     QString _logDir;
     int _logExpire = 0;

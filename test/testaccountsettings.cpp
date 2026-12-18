@@ -10,13 +10,19 @@
 #include <QApplication>
 #include <QDialog>
 #include <QTextBlock>
+#include <QTextCursor>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QTextEdit>
 #include <QTextLayout>
 #include <QtTest>
 
+#include <QDialogButtonBox>
+#include <QFile>
 #include <QFrame>
+#include <QLabel>
 #include <QPushButton>
+#include <QTemporaryDir>
 #include <QVBoxLayout>
 
 #include "account.h"
@@ -27,8 +33,11 @@
 #include "theme.h"
 
 #include "accountsettings.h"
+#include "ignorelisteditor.h"
+#include "ignorelisttablewidget.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestAccountSettings : public QObject
 {
@@ -70,6 +79,46 @@ class TestAccountSettings : public QObject
         account->setUrl(QUrl(QStringLiteral("https://example.invalid")));
         account->setCredentials(new FakeCredentials{fakeNetworkAccessManager});
         return account;
+    }
+
+    struct MnemonicRendering {
+        QColor background;
+        QColor strongestForeground;
+    };
+
+    /** @brief Returns a palette whose window and text-editor roles use the given colours in every group. */
+    static QPalette paletteWithColors(const QColor &base, const QColor &text)
+    {
+        auto palette = QPalette{};
+        const auto windowTextValue = qGray(text.rgb());
+        const auto windowText = QColor::fromRgb(windowTextValue, windowTextValue, windowTextValue);
+        for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+            palette.setColor(group, QPalette::Window, base);
+            palette.setColor(group, QPalette::Base, base);
+            palette.setColor(group, QPalette::WindowText, windowText);
+            palette.setColor(group, QPalette::Text, text);
+        }
+        return palette;
+    }
+
+    /** @brief Renders the text edit and returns its background and the pixel that differs most from it. */
+    static MnemonicRendering renderMnemonic(QTextEdit *textEdit)
+    {
+        textEdit->setTextCursor(QTextCursor(textEdit->document()));
+        const auto image = textEdit->viewport()->grab().toImage();
+        auto rendering = MnemonicRendering{image.pixelColor(0, 0), {}};
+        auto strongestDifference = -1;
+        for (auto y = 0; y < image.height(); ++y) {
+            for (auto x = 0; x < image.width(); ++x) {
+                const auto pixel = image.pixelColor(x, y);
+                const auto difference = qAbs(qGray(pixel.rgb()) - qGray(rendering.background.rgb()));
+                if (difference > strongestDifference) {
+                    strongestDifference = difference;
+                    rendering.strongestForeground = pixel;
+                }
+            }
+        }
+        return rendering;
     }
 
 private Q_SLOTS:
@@ -349,6 +398,132 @@ private Q_SLOTS:
         QVERIFY(resizedDialogWidth < initialDialogWidth);
         QVERIFY(resizedTextEditWidth < initialTextEditWidth);
         QVERIFY(visualLineCount > 1);
+    }
+
+    void test_mnemonicDialog_followsPaletteAtRuntime()
+    {
+        using namespace Qt::StringLiterals;
+
+        auto account = Account::create();
+        auto accountState = new FakeAccountState(account);
+        accountState->setStateForTesting(AccountState::SignedOut);
+        AccountSettings accountSettings(accountState);
+
+        const auto originalPalette = QApplication::palette();
+        const auto darkPalette = paletteWithColors(QColor(0x1e1e1e), QColor(0x70f0f0));
+        const auto lightPalette = paletteWithColors(QColor(0xffffff), QColor(0x701070));
+        QApplication::setPalette(darkPalette);
+
+        auto textEditFound = false;
+        auto darkRendering = MnemonicRendering{};
+        auto lightRendering = MnemonicRendering{};
+
+        QMetaObject::invokeMethod(
+            this,
+            [&] {
+                const auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!dialog) {
+                    QApplication::closeAllWindows();
+                    return;
+                }
+
+                const auto mnemonicTextEdit = dialog->findChild<QTextEdit *>(u"mnemonicTextEdit"_s);
+                if (mnemonicTextEdit) {
+                    textEditFound = true;
+                    darkRendering = renderMnemonic(mnemonicTextEdit);
+                    QApplication::setPalette(lightPalette);
+                    QCoreApplication::processEvents();
+                    lightRendering = renderMnemonic(mnemonicTextEdit);
+                }
+                dialog->accept();
+            },
+            Qt::QueuedConnection);
+
+        QMetaObject::invokeMethod(&accountSettings, "displayMnemonic", Qt::DirectConnection, Q_ARG(QString, u"squirrel purchase favorite document"_s));
+        QApplication::setPalette(originalPalette);
+
+        QVERIFY(textEditFound);
+        // Glyph antialiasing blends the Text colour with the neutral background.
+        constexpr auto hueToleranceDegrees = 15;
+        QCOMPARE(darkRendering.background, darkPalette.color(QPalette::Base));
+        QVERIFY(!Theme::isDarkColor(darkRendering.strongestForeground));
+        QVERIFY(qAbs(darkRendering.strongestForeground.hsvHue() - darkPalette.color(QPalette::Text).hsvHue()) <= hueToleranceDegrees);
+        QCOMPARE(lightRendering.background, lightPalette.color(QPalette::Base));
+        QVERIFY(Theme::isDarkColor(lightRendering.strongestForeground));
+        QVERIFY(qAbs(lightRendering.strongestForeground.hsvHue() - lightPalette.color(QPalette::Text).hsvHue()) <= hueToleranceDegrees);
+    }
+
+    void test_globalIgnoreList_hasScopeDescription()
+    {
+        IgnoreListEditor editor;
+
+        const auto descriptionLabel = editor.findChild<QLabel *>(QStringLiteral("ignorePatternsDescription"));
+
+        const auto controls = editor.findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
+        QVERIFY(controls && controls->isVisibleTo(&editor));
+        const auto buttons = editor.findChild<QDialogButtonBox *>();
+        QVERIFY(buttons && buttons->standardButtons().testFlag(QDialogButtonBox::RestoreDefaults));
+        QVERIFY(descriptionLabel);
+        QCOMPARE(descriptionLabel->text(), QStringLiteral("Global exclusion list for all accounts and synchronized folders"));
+    }
+
+    void test_specificIgnoreList_hasScopeDescription()
+    {
+        QTemporaryDir temporaryFolder(QDir(QDir::tempPath()).filePath(u"Folder & Name-XXXXXX"_s));
+        QVERIFY(temporaryFolder.isValid());
+        IgnoreListEditor editor(nullptr, temporaryFolder.path());
+        const auto firstPanel = editor.findChild<QFrame *>(u"globalIgnoreSettingsPanel"_s);
+        QVERIFY(firstPanel);
+        const auto descriptionLabel = firstPanel->findChild<QLabel *>(u"ignorePatternsDescription"_s);
+        QVERIFY(descriptionLabel && descriptionLabel->isVisibleTo(&editor));
+        QVERIFY(descriptionLabel->text().contains(QFileInfo(temporaryFolder.path()).fileName().toHtmlEscaped()));
+        const auto controls = firstPanel->findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
+        QVERIFY(controls && controls->isHidden());
+        const auto buttons = editor.findChild<QDialogButtonBox *>();
+        QVERIFY(buttons);
+        QCOMPARE(buttons->standardButtons(), QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        const auto patternsPanel = editor.findChild<QFrame *>(u"ignoredPatternsPanel"_s);
+        QVERIFY(patternsPanel && patternsPanel->findChild<IgnoreListTableWidget *>());
+        QVERIFY(descriptionLabel->text().contains(u"href=\"global-ignore-list\""_s));
+
+        QCOMPARE(descriptionLabel->textFormat(), Qt::RichText);
+        QVERIFY(descriptionLabel->wordWrap());
+        QVERIFY(!descriptionLabel->openExternalLinks());
+    }
+
+    void test_folderIgnoreList_displaysNativeRootPath()
+    {
+        const auto root = QDir::rootPath();
+        IgnoreListEditor editor(nullptr, root);
+        const auto description = editor.findChild<QLabel *>(u"ignorePatternsDescription"_s);
+        QVERIFY(description);
+        const auto text = QTextDocumentFragment::fromHtml(description->text()).toPlainText();
+        QVERIFY(text.contains(QDir::toNativeSeparators(root)));
+    }
+
+    void test_folderIgnoreList_savesOnlyOnAccept()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QFile file(folder.filePath(u".sync-exclude.lst"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("*.bak\n"), 6);
+        file.close();
+
+        for (const auto accept : {false, true}) {
+            IgnoreListEditor editor(nullptr, folder.path());
+            const auto table = editor.findChild<IgnoreListTableWidget *>();
+            QVERIFY(table);
+            table->addPattern(u"*.tmp"_s, false, false);
+            if (accept) {
+                editor.accept();
+            } else {
+                editor.reject();
+            }
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), accept ? "*.bak\n*.tmp\n"_ba : "*.bak\n"_ba);
+            file.close();
+        }
     }
 };
 

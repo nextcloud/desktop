@@ -21,6 +21,7 @@
 #include <vector>
 
 class QWidget;
+class QWindow;
 class QHeaderView;
 class ExcludedFiles;
 
@@ -204,6 +205,17 @@ public:
 
     void saveGeometry(QWidget *w);
     void restoreGeometry(QWidget *w);
+
+    /** @brief Stores the size and position of @p window in the group named after its objectName(). */
+    void saveGeometry(QWindow *window);
+    /**
+     * @brief Restores the size and position that saveGeometry(QWindow *) stored for @p window.
+     *
+     * The size stays within the window's minimum and maximum size. The position is only restored
+     * when its top-left corner lies on an available screen area, so the window never opens off-screen
+     * after a display was disconnected.
+     */
+    void restoreGeometry(QWindow *window);
 
     // how often the check about new versions runs
     [[nodiscard]] std::chrono::milliseconds updateCheckInterval(const QString &connectionGroupName = QString()) const;

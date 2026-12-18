@@ -10,6 +10,7 @@
 #include "application.h"
 #include "capabilities.h"
 #include "common/utility.h"
+#include "common/vfs.h"
 #include "configfile.h"
 #include "folderman.h"
 #include "folder.h"
@@ -25,32 +26,35 @@
 #endif
 
 #ifdef Q_OS_MACOS
-#include "common/utility_mac_sandbox.h"
+#include "macOS/macsandboxfilepicker.h"
 #endif
 
 #include <KZip>
 
+#include <QAbstractButton>
+#include <QDebug>
 #include <QDir>
 #include <QDirIterator>
-#include <QAbstractButton>
-#include <QCoreApplication>
-#include <QDebug>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QLoggingCategory>
 #include <QLabel>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QOperatingSystemVersion>
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStringList>
+#include <QStyle>
 #include <QVector>
 
 #include <algorithm>
 #include <chrono>
 
 Q_LOGGING_CATEGORY(lcAdvancedSettings, "nextcloud.settings.advanced")
+
+using namespace Qt::StringLiterals;
 
 namespace {
 struct ZipEntry {
@@ -66,11 +70,12 @@ ZipEntry fileInfoToZipEntry(const QFileInfo &info)
     };
 }
 
-ZipEntry fileInfoToLogZipEntry(const QFileInfo &info)
+void appendLogDirectory(QVector<ZipEntry> &list, const QString &path, const QString &archivePrefix, const QStringList &nameFilters = {})
 {
-    auto entry = fileInfoToZipEntry(info);
-    entry.zipFilename.prepend(QStringLiteral("logs/"));
-    return entry;
+    const auto files = QDir(path).entryInfoList(nameFilters, QDir::Files);
+    for (const auto &file : files) {
+        list.append({file.absoluteFilePath(), archivePrefix + file.fileName()});
+    }
 }
 
 QVector<ZipEntry> syncFolderToDatabaseZipEntry(OCC::Folder *f)
@@ -101,15 +106,17 @@ QVector<ZipEntry> createDebugArchiveFileList()
     list.append(fileInfoToZipEntry(QFileInfo(cfg.configFile())));
 
     const auto logger = OCC::Logger::instance();
+    const auto logDir = logger->logDir();
 
-    if (!logger->logDir().isEmpty()) {
-        QDir dir(logger->logDir());
-        const auto infoList = dir.entryInfoList(QDir::Files);
-        std::transform(std::cbegin(infoList), std::cend(infoList),
-                       std::back_inserter(list),
-                       fileInfoToLogZipEntry);
+    if (!logDir.isEmpty()) {
+        appendLogDirectory(list, logDir, u"logs/"_s);
     } else if (!logger->logFile().isEmpty()) {
         list.append(fileInfoToZipEntry(QFileInfo(logger->logFile())));
+    }
+
+    const auto temporaryLogDir = logger->lastTemporaryLogDir();
+    if (!temporaryLogDir.isEmpty() && (logDir.isEmpty() || QDir(temporaryLogDir) != QDir(logDir))) {
+        appendLogDirectory(list, temporaryLogDir, u"temporary-logs/"_s, {u"*_nextcloud.log.*"_s, u"*_permanent_delete.log.*"_s});
     }
 
     const auto folders = OCC::FolderMan::instance()->map().values();
@@ -124,18 +131,20 @@ QVector<ZipEntry> createDebugArchiveFileList()
 
 bool createDebugArchive(const QString &filename)
 {
-    const auto entries = createDebugArchiveFileList();
+    auto entries = createDebugArchiveFileList();
+    // An archive which overwrites a file in the log folder would otherwise read itself while it is written.
+    const auto destination = QFileInfo(filename).canonicalFilePath();
+    entries.removeIf([&destination](const ZipEntry &entry) {
+        return !destination.isEmpty() && QFileInfo(entry.localFilename).canonicalFilePath() == destination;
+    });
 
-    const auto tempDir = QDir::temp();
-    const auto tempFilePath = tempDir.filePath(QStringLiteral("nextcloud-debug-archive-temp.zip"));
-
-    KZip zip(tempFilePath);
+    // Write into the chosen file itself: the macOS sandbox grants access to that path only, so neither a temporary
+    // file next to it (KZip with a file name) nor a copy across volumes (QFile::rename()) can be created.
+    QFile archiveFile(filename);
+    KZip zip(&archiveFile);
 
     if (!zip.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to open debug archive for writing:"
-                 << tempFilePath
-                 << "because of error:"
-                 << zip.errorString();
+        qWarning() << "Failed to open debug archive for writing:" << filename << "because of error:" << zip.errorString();
 
         QMessageBox::critical(
             nullptr,
@@ -174,51 +183,26 @@ bool createDebugArchive(const QString &filename)
     }
 #endif
 
-    const auto clientParameters = QCoreApplication::arguments().join(' ').toUtf8();
-    zip.prepareWriting("_client_parameters.txt", {}, {}, clientParameters.size());
-    zip.writeData(clientParameters, clientParameters.size());
-    zip.finishWriting(clientParameters.size());
+    if (const auto *application = qobject_cast<OCC::Application *>(qApp)) {
+        const auto parameters = application->diagnosticCommandLineOptions().join(u' ').toUtf8();
+        if (!zip.writeFile(u"_client_parameters.txt"_s, parameters)) {
+            qCWarning(lcAdvancedSettings) << "Failed to write command-line options to debug archive.";
+        }
+    }
 
     const auto buildInfo = QString(OCC::Theme::instance()->aboutInfo() + "\n\n" + OCC::Theme::instance()->aboutDetails()).toUtf8();
     zip.prepareWriting("_client_buildinfo.txt", {}, {}, buildInfo.size());
     zip.writeData(buildInfo, buildInfo.size());
     zip.finishWriting(buildInfo.size());
 
-    zip.close();
-
-    QFile tempFile(tempFilePath);
-    if (!tempFile.exists()) {
-        qWarning() << "Temporary debug archive file does not exist:" << tempFilePath;
-        QMessageBox::critical(
-            nullptr,
-            QObject::tr("Failed to create debug archive"),
-            QObject::tr("Could not create debug archive in temporary location!"),
-            QMessageBox::Ok
-        );
-        return false;
-    }
-
-    if (QFile::exists(filename) && !QFile::remove(filename)) {
-        qWarning() << "Failed to remove existing file at destination:" << filename;
-        tempFile.remove();
-        QMessageBox::critical(
-            nullptr,
-            QObject::tr("Failed to create debug archive"),
-            QObject::tr("Could not remove existing file at destination!"),
-            QMessageBox::Ok
-        );
-        return false;
-    }
-
-    if (!tempFile.rename(filename)) {
-        qWarning() << "Failed to move debug archive from" << tempFilePath << "to" << filename;
-        tempFile.remove();
-        QMessageBox::critical(
-            nullptr,
-            QObject::tr("Failed to create debug archive"),
-            QObject::tr("Could not move debug archive to selected location!"),
-            QMessageBox::Ok
-        );
+    // KArchive ignores errors from closing a device it does not own, which flushes the last part of the archive.
+    if (!zip.close() || archiveFile.error() != QFileDevice::NoError) {
+        qWarning() << "Failed to write debug archive:" << filename << "because of error:" << zip.errorString() << archiveFile.errorString();
+        archiveFile.remove();
+        QMessageBox::critical(nullptr,
+                              QObject::tr("Failed to create debug archive"),
+                              QObject::tr("Could not create debug archive in selected location!"),
+                              QMessageBox::Ok);
         return false;
     }
 
@@ -232,6 +216,9 @@ namespace OCC {
 AdvancedSettings::AdvancedSettings(QWidget *parent)
     : QWidget(parent)
     , _ui(new Ui::AdvancedSettings)
+    , _debugArchiveLocationPicker([this](std::function<void(const QString &)> completion) {
+        pickDebugArchiveLocation(std::move(completion));
+    })
 {
     _ui->setupUi(this);
 
@@ -262,6 +249,8 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     connect(_ui->stopExistingFolderNowBigSyncCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->newExternalStorage, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
+    connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
+    connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
     connect(_ui->remotePollIntervalSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::slotRemotePollIntervalChanged);
     connect(_ui->ignoredFilesButton, &QAbstractButton::clicked, this, &AdvancedSettings::slotIgnoreFilesEditor);
@@ -318,6 +307,7 @@ void AdvancedSettings::loadMiscSettings()
 
     _ui->newExternalStorage->setChecked(cfgFile.confirmExternalStorage());
     _ui->moveFilesToTrashCheckBox->setChecked(cfgFile.moveToTrash());
+    updateMoveFilesToTrashVfsWarningVisibility();
     _ui->showInExplorerNavigationPaneCheckBox->setChecked(cfgFile.showInExplorerNavigationPane());
 
     auto newFolderLimit = cfgFile.newBigFolderSizeLimit();
@@ -425,47 +415,38 @@ void AdvancedSettings::slotShowInExplorerNavigationPane(bool checked)
 void AdvancedSettings::slotIgnoreFilesEditor()
 {
     if (_ignoreEditor.isNull()) {
-        _ignoreEditor = new IgnoreListEditor(this);
-        _ignoreEditor->setAttribute(Qt::WA_DeleteOnClose, true);
-        _ignoreEditor->open();
+        _ignoreEditor = IgnoreListEditor::openEditor(this);
     } else {
         ownCloudGui::raiseDialog(_ignoreEditor);
     }
 }
 
-void AdvancedSettings::slotCreateDebugArchive()
+void AdvancedSettings::pickDebugArchiveLocation(std::function<void(const QString &)> completion)
 {
-    const auto destination = QFileDialog::getSaveFileUrl(
-        this,
-        tr("Create Debug Archive"),
-        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
-        tr("Zip Archives") + " (*.zip)"
-    );
-
-    if (!destination.isLocalFile() || destination.toLocalFile().isEmpty()) {
-        return;
-    }
+    const auto caption = tr("Create Debug Archive");
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 
 #ifdef Q_OS_MACOS
-    auto scopedAccess = Utility::MacSandboxSecurityScopedAccess::create(destination);
-
-    if (!scopedAccess->isValid()) {
-        QMessageBox::critical(
-            this,
-            tr("Failed to Access File"),
-            tr("Could not access the selected location. Please try again or choose a different location.")
-        );
-        return;
-    }
+    // QFileDialog gives up the sandbox access to the chosen file before returning, so only the
+    // native panel can keep it while the archive is written.
+    Mac::SandboxFilePicker::selectFileToSave(window()->windowHandle(), caption, directory, u"zip"_s, std::move(completion));
+#else
+    completion(QFileDialog::getSaveFileName(this, caption, directory, tr("Zip Archives") + u" (*.zip)"_s));
 #endif
+}
 
-    if (createDebugArchive(destination.toLocalFile())) {
-        QMessageBox::information(
-            this,
-            tr("Debug Archive Created"),
-            tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination.toLocalFile())
-        );
-    }
+void AdvancedSettings::slotCreateDebugArchive()
+{
+    const QPointer<AdvancedSettings> settings(this);
+    _debugArchiveLocationPicker([settings](const QString &destination) {
+        if (!settings || destination.isEmpty() || !createDebugArchive(destination)) {
+            return;
+        }
+
+        QMessageBox::information(settings,
+                                 tr("Debug Archive Created"),
+                                 tr("Redact information deemed sensitive before sharing! Debug archive created at %1").arg(destination));
+    });
 }
 
 void AdvancedSettings::slotRemotePollIntervalChanged(int seconds)
@@ -497,6 +478,30 @@ void AdvancedSettings::updatePollIntervalVisibility()
     _ui->remotePollIntervalSeparator->setVisible(!pushAvailable);
 }
 
+void AdvancedSettings::updateMoveFilesToTrashVfsWarningIcon()
+{
+    using namespace Qt::StringLiterals;
+    const auto iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
+    const auto warningIcon = Theme::createColorAwareIcon(u":/client/theme/black/warning.svg"_s);
+    _ui->moveFilesToTrashVfsWarningIcon->setPixmap(warningIcon.pixmap(iconSize, iconSize));
+}
+
+void AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility()
+{
+    const auto usesAffectedVfsMode = [](const auto *folder) {
+        if (!folder->virtualFilesEnabled()) {
+            return false;
+        }
+        const auto mode = folder->vfs().mode();
+        return mode == Vfs::WindowsCfApi || mode == Vfs::OpenVFS;
+    };
+    const auto showWarning = _ui->moveFilesToTrashCheckBox->isChecked() && std::ranges::any_of(FolderMan::instance()->map(), usesAffectedVfsMode);
+    _ui->moveFilesToTrashVfsWarningBanner->setVisible(showWarning);
+    if (showWarning) {
+        updateMoveFilesToTrashVfsWarningIcon();
+    }
+}
+
 void AdvancedSettings::slotStyleChanged()
 {
     customizeStyle();
@@ -505,6 +510,10 @@ void AdvancedSettings::slotStyleChanged()
 void AdvancedSettings::customizeStyle()
 {
     SettingsPanelStyle::apply(this);
+
+    if (!_ui->moveFilesToTrashVfsWarningBanner->isHidden()) {
+        updateMoveFilesToTrashVfsWarningIcon();
+    }
 }
 
 } // namespace OCC

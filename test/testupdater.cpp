@@ -123,6 +123,50 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(msiLog));
     }
 
+    void testMsiInstallerArguments_data()
+    {
+        QTest::addColumn<QString>("msiFile");
+        QTest::addColumn<QString>("logFile");
+
+        QTest::newRow("plain") << u"C:\\Users\\alice\\AppData\\Local\\Nextcloud\\Nextcloud-3.16.0-x64.msi"_s
+                               << u"C:\\Users\\alice\\AppData\\Local\\Nextcloud\\msi.log"_s;
+        QTest::newRow("spaces") << u"C:\\Users\\Alice Smith\\App Data\\Nextcloud-3.16.0-x64.msi"_s << u"C:\\Users\\Alice Smith\\App Data\\msi.log"_s;
+        QTest::newRow("apostrophe") << u"C:\\Users\\O'Brien\\AppData\\Nextcloud-3.16.0-x64.msi"_s << u"C:\\Users\\O'Brien\\AppData\\msi.log"_s;
+        // typographic single quotes (U+2018..U+201B), which PowerShell parses like '
+        QTest::newRow("typographic quote") << u"C:\\Users\\O\u2019Brien\\AppData\\Nextcloud-3.16.0-x64.msi"_s
+                                           << u"C:\\Users\\O\u2018Brien\u201B\\AppData\\msi.log"_s;
+        QTest::newRow("non-ASCII") << u"C:\\Users\\J\u00FCrgen \u5C71\u7530\\AppData\\Nextcloud-3.16.0-x64.msi"_s
+                                   << u"C:\\Users\\\u0421\u0435\u0440\u0433\u0435\u0439\\AppData\\msi.log"_s;
+        QTest::newRow("shell metacharacters") << u"C:\\Users\\a&b;$(calc)`%TEMP%\\Nextcloud-3.16.0-x64.msi"_s << u"C:\\Users\\a&b;$(calc)`%TEMP%\\msi.log"_s;
+    }
+
+    void testMsiInstallerArguments()
+    {
+        QFETCH(QString, msiFile);
+        QFETCH(QString, logFile);
+
+        const auto arguments = OCUpdater::msiInstallerArguments(msiFile, logFile);
+
+        // every path stays a single, unmodified argument: QProcess quotes it for CreateProcess
+        const auto expected = QStringList{u"/i"_s, msiFile, u"/L*V"_s, logFile, u"NC_RELAUNCH_ON_FAILURE=1"_s};
+        QCOMPARE(arguments, expected);
+    }
+
+    void testMsiInstallerArgumentsUseNativeSeparators()
+    {
+        const auto msiFile = u"C:/Users/Alice Smith/AppData/Local/Nextcloud/Nextcloud-3.16.0-x64.msi"_s;
+        const auto logFile = u"C:/Users/Alice Smith/AppData/Local/Nextcloud/msi.log"_s;
+
+        const auto arguments = OCUpdater::msiInstallerArguments(msiFile, logFile);
+
+        QCOMPARE(arguments.size(), 5);
+        QCOMPARE(arguments.at(1), QDir::toNativeSeparators(msiFile));
+        QCOMPARE(arguments.at(3), QDir::toNativeSeparators(logFile));
+#ifdef Q_OS_WIN
+        QCOMPARE(arguments.at(1), u"C:\\Users\\Alice Smith\\AppData\\Local\\Nextcloud\\Nextcloud-3.16.0-x64.msi"_s);
+#endif
+    }
+
 #ifdef HAVE_QHTTPSERVER
     void testUpdaterDownloadRedirect()
     {
@@ -179,7 +223,7 @@ private Q_SLOTS:
         QSettings settings(cfg.configFile(), QSettings::IniFormat);
         const auto downloadedUpdateFilePath = settings.value("Updater/updateAvailable"_L1).toString(); // anonymous const in ocupdater.cpp
         const auto expectedUpdateFilePath = FileSystem::joinPath(cfg.configPath(), "Nextcloud.msi");
-        QCOMPARE(downloadedUpdateFilePath, expectedUpdateFilePath);
+        QCOMPARE(QDir::fromNativeSeparators(downloadedUpdateFilePath), QDir::fromNativeSeparators(expectedUpdateFilePath));
         QFile updateFile(expectedUpdateFilePath);
         QVERIFY(updateFile.open(QIODevice::ReadOnly));
         const auto updateContents = updateFile.readAll();

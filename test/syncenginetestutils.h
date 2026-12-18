@@ -34,6 +34,8 @@
 
 class QJsonDocument;
 
+[[nodiscard]] bool hasCorrelatedHttpTrace(const QStringList &messages, const QString &requestId, QStringView method, int statusCode);
+
 /*
  * TODO: In theory we should use QVERIFY instead of Q_ASSERT for testing, but this
  * only works when directly called from a QTest :-(

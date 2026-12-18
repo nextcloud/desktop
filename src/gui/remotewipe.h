@@ -8,6 +8,8 @@
 
 #include "accountmanager.h"
 #include <QNetworkAccessManager>
+#include <QTimer>
+#include <functional>
 
 class QJsonDocument;
 class TestRemoteWipe;
@@ -30,6 +32,8 @@ Q_SIGNALS:
      * Notify if user only needs to login again
      */
     void askUserCredentials();
+
+    void acknowledgementFinished(bool accepted);
 
 public Q_SLOTS:
     /**
@@ -59,6 +63,17 @@ private Q_SLOTS:
 
 
 private:
+    QNetworkReply *postToken(const QString &path);
+    void finishCleanup(bool credentialsRemoved);
+    void cleanupFailed();
+    static bool awaitingAuthentication(const AccountState *state);
+    static bool wipeFileProvider(AccountState *state);
+    std::function<bool(AccountState *)> _wipeFileProvider = wipeFileProvider;
+    QTimer _cleanupTimer;
+    QTimer _retryTimer;
+    quint64 _generation = 0;
+    int _attempt = 0;
+    bool _wiping = false;
     AccountPtr _account;
     QString _appPassword;
     bool _canWipeLocalFiles = false;

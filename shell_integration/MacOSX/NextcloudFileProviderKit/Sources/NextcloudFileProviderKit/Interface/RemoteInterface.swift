@@ -51,6 +51,8 @@ public protocol RemoteInterface: Sendable {
         remainingChunks: [RemoteFileChunk],
         creationDate: Date?,
         modificationDate: Date?,
+        overwrite: Bool,
+        destinationEtag: String?,
         account: Account,
         options: NKRequestOptions,
         currentNumChunksUpdateHandler: @escaping (_ num: Int) -> Void,
@@ -60,12 +62,13 @@ public protocol RemoteInterface: Sendable {
         requestHandler: @escaping (_ request: UploadRequest) -> Void,
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void,
         progressHandler: @escaping (Progress) -> Void,
+        assemblyChecksum: @escaping () throws -> String?,
         chunkUploadCompleteHandler: @escaping (_ fileChunk: RemoteFileChunk) -> Void
     ) async -> (
         account: String,
         file: NKFile?,
         chunksDirectory: URL?,
-        nkError: NKError
+        failure: UploadFailure?
     )
 
     func removeLocalChunks(remoteChunkStoreFolderName: String) throws
@@ -164,33 +167,61 @@ public protocol RemoteInterface: Sendable {
     ) async -> AuthenticationAttemptResultState
 }
 
-public extension RemoteInterface {
-    func currentCapabilities(
+extension RemoteInterface {
+    /// Read the destination without recording it in the metadata database.
+    func uploadDestination(
+        at remotePath: String,
         account: Account,
-        options: NKRequestOptions = .init(),
-        taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void = { _ in }
-    ) async -> (account: String, capabilities: Capabilities?, data: Data?, error: NKError) {
-        let ncKitAccount = account.ncKitAccount
-        await RetrievedCapabilitiesActor.shared.awaitFetchCompletion(forAccount: ncKitAccount)
-
-        guard let lastRetrieval = await RetrievedCapabilitiesActor.shared.getCapabilities(for: ncKitAccount), lastRetrieval.retrievedAt.timeIntervalSince(Date()) > -CapabilitiesFetchInterval
+        sourceMetadata: SendableItemMetadata? = nil,
+        taskHandler: @Sendable @escaping (URLSessionTask) -> Void
+    ) async -> Result<(metadata: SendableItemMetadata, responseBody: Data?)?, NKError> {
+        guard !remotePath.contains(FilesDatabaseManager.holdingNameSeparator),
+              let relativePath = account.filesRootRelativePath(for: remotePath, sourceMetadata: sourceMetadata)
         else {
-            return await fetchCapabilities(account: account, options: options, taskHandler: taskHandler)
+            return .failure(.urlError)
         }
 
-        return (account.ncKitAccount, lastRetrieval.capabilities, nil, .success)
+        let (_, files, response, error) = await enumerate(
+            remotePath: remotePath,
+            depth: .target,
+            showHiddenFiles: true,
+            includeHiddenFiles: [],
+            requestBody: nil,
+            account: account,
+            options: .init(),
+            taskHandler: taskHandler
+        )
+        guard error == .success else {
+            return error.isNotFoundError ? .success(nil) : .failure(error)
+        }
+        guard let metadata = files.first?.toItemMetadata(),
+              !metadata.ocId.isEmpty,
+              metadata.account == account.ncKitAccount,
+              let responsePath = account.filesRootRelativePath(for: metadata.remotePath(), sourceMetadata: metadata),
+              responsePath.utf8.elementsEqual(relativePath.utf8)
+        else {
+            return .failure(.invalidResponseError)
+        }
+        return .success((metadata, response?.data))
+    }
+}
+
+public extension RemoteInterface {
+    /// Callers share one capabilities request per account.
+    /// Cancelling a caller stops its wait. The request continues only while other callers still need it.
+    func currentCapabilities(
+        account: Account
+    ) async -> (account: String, capabilities: Capabilities?, data: Data?, error: NKError) {
+        await RetrievedCapabilitiesActor.shared.currentCapabilities(forAccount: account.ncKitAccount) { sharedTaskHandler in
+            // Keep file-specific preconditions such as If-Match from affecting other callers.
+            await fetchCapabilities(account: account, options: .init(), taskHandler: sharedTaskHandler)
+        }
     }
 
-    func supportsTrash(
-        account: Account,
-        options _: NKRequestOptions = .init(),
-        taskHandler _: @Sendable @escaping (_ task: URLSessionTask) -> Void = { _ in }
-    ) async -> Bool {
+    func supportsTrash(account: Account) async -> Bool {
         var remoteSupportsTrash = false
 
-        let (_, capabilities, _, _) = await currentCapabilities(
-            account: account, options: .init(), taskHandler: { _ in }
-        )
+        let (_, capabilities, _, _) = await currentCapabilities(account: account)
 
         if let filesCapabilities = capabilities?.files {
             remoteSupportsTrash = filesCapabilities.undelete

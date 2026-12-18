@@ -7,9 +7,10 @@
 #include "guiutility.h"
 
 #include "config.h"
+#include "configfile.h"
 
-#include <QClipboard>
 #include <QApplication>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QLabel>
@@ -19,6 +20,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QUrlQuery>
+#include <QWindow>
 
 #include "common/asserts.h"
 #include "common/vfs.h"
@@ -102,12 +104,22 @@ QString Utility::vfsCurrentAvailabilityText(VfsItemAvailability availability)
 
 QString Utility::vfsPinActionText()
 {
+    // Title case on macOS and Linux, sentence case on Windows (nextcloud/desktop#10525).
+#if defined(Q_OS_WIN)
     return QCoreApplication::translate("utility", "Make always available locally");
+#else
+    return QCoreApplication::translate("utility", "Make Always Available Locally");
+#endif
 }
 
 QString Utility::vfsFreeSpaceActionText()
 {
+    // Title case on macOS and Linux, sentence case on Windows (nextcloud/desktop#10525).
+#if defined(Q_OS_WIN)
     return QCoreApplication::translate("utility", "Free up local space");
+#else
+    return QCoreApplication::translate("utility", "Free Up Local Space");
+#endif
 }
 
 void Utility::askExperimentalVirtualFilesFeature(QWidget *receiver, const std::function<void(bool enable)> &callback)
@@ -189,4 +201,15 @@ void Utility::customizeHintLabel(QLabel *label)
     textColor.setAlpha(128);
     palette.setColor(QPalette::Text, textColor);
     label->setPalette(palette);
+}
+
+void Utility::rememberWindowGeometry(QWindow *window, const QString &name)
+{
+    window->setObjectName(name);
+    ConfigFile().restoreGeometry(window);
+    QObject::connect(window, &QWindow::visibleChanged, window, [window](const bool visible) {
+        if (!visible) {
+            ConfigFile().saveGeometry(window);
+        }
+    });
 }

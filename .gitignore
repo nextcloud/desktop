@@ -10,7 +10,6 @@ CMakeLists.txt.user*
 doc/_build/*
 *.kate-swp
 *.kdev4
-admin/win/nsi/l10n/pofiles/*.po
 *.swp
 *.swo
 *~$

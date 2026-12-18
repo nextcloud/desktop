@@ -6,11 +6,12 @@
 #ifndef WEBFLOWCREDENTIALS_H
 #define WEBFLOWCREDENTIALS_H
 
+#include <QNetworkRequest>
+#include <QPointer>
+#include <QQueue>
 #include <QSslCertificate>
 #include <QSslKey>
-#include <QNetworkRequest>
-#include <QQueue>
-#include <QPointer>
+#include <functional>
 
 #include "creds/abstractcredentials.h"
 
@@ -58,6 +59,7 @@ public:
     void persist() override;
     void invalidateToken() override;
     void forgetSensitiveData() override;
+    void wipeSensitiveData(std::function<void(bool)> completion);
 
     // To fetch the user name as early as possible
     void setAccount(Account *account) override;

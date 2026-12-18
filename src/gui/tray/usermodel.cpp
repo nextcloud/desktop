@@ -66,21 +66,6 @@ enum class SyncIssueKind {
     Error,
 };
 
-OCC::SyncResult::Status determineSyncStatus(const OCC::SyncResult &syncResult)
-{
-    const auto status = syncResult.status();
-
-    if (status == OCC::SyncResult::Success || status == OCC::SyncResult::Problem) {
-        if (syncResult.hasUnresolvedConflicts()) {
-            return OCC::SyncResult::Problem;
-        }
-        return OCC::SyncResult::Success;
-    } else if (status == OCC::SyncResult::SyncPrepare || status == OCC::SyncResult::Undefined) {
-        return OCC::SyncResult::SyncRunning;
-    }
-    return status;
-}
-
 SyncStatusInfo syncStatusForAccount(const OCC::AccountStatePtr &accountState)
 {
     if (!accountState || !accountState->isConnected()) {
@@ -98,7 +83,7 @@ SyncStatusInfo syncStatusForAccount(const OCC::AccountStatePtr &accountState)
         }
 
         hasConfiguredSyncSource = true;
-        const auto state = determineSyncStatus(folder->syncResult());
+        const auto state = OCC::SyncResult::determineSyncStatus(folder->syncResult());
 
         switch (state) {
         case OCC::SyncResult::Error:
@@ -214,7 +199,6 @@ SyncIssueKind syncIssueKindForSyncFileItem(const OCC::SyncFileItem::Status statu
         break;
     case OCC::SyncFileItem::SoftError:
     case OCC::SyncFileItem::Conflict:
-    case OCC::SyncFileItem::FileIgnored:
     case OCC::SyncFileItem::Restoration:
     case OCC::SyncFileItem::FileLocked:
     case OCC::SyncFileItem::FileNameInvalid:
@@ -224,6 +208,8 @@ SyncIssueKind syncIssueKindForSyncFileItem(const OCC::SyncFileItem::Status statu
         break;
     case OCC::SyncFileItem::NoStatus:
     case OCC::SyncFileItem::Success:
+    // ignored files are excluded on purpose, not a sync issue
+    case OCC::SyncFileItem::FileIgnored:
         result = SyncIssueKind::None;
         break;
     }
@@ -291,7 +277,7 @@ SyncIssueKind syncIssueKindForAccount(const OCC::AccountStatePtr &accountState)
         if (folder->accountState() != accountState.data()) {
             continue;
         }
-        result = strongestSyncIssueKind(result, syncIssueKindForSyncResult(determineSyncStatus(folder->syncResult())));
+        result = strongestSyncIssueKind(result, syncIssueKindForSyncResult(OCC::SyncResult::determineSyncStatus(folder->syncResult())));
         if (result == SyncIssueKind::Error) {
             return result;
         }
@@ -1464,10 +1450,10 @@ void User::processCompletedSyncItem(const Folder *folder, const SyncFileItemPtr 
                 activity._links = {buttonActivityLink};
             }
             _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
-        } else if (!item->_errorString.isEmpty()) {
-            // The item was ignored for a concrete reason (e.g. it lives in a read-only
-            // folder and cannot be uploaded). Surface it passively in the Not-synced list
-            // so the user can see why it did not sync.
+        } else if (item->_isUploadForbiddenItemKept) {
+            // The item could not be uploaded (it lives in a read-only folder) and its
+            // local-only data was kept on disk. Unlike other ignored items this is shown
+            // in the Not-synced list so the user can see why it never syncs.
             _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
         }
     }

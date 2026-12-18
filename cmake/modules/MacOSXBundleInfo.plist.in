@@ -25,6 +25,14 @@
     <key>CFBundleIconFile</key>
     <string>@MACOSX_BUNDLE_ICON_FILE@</string>
     @MACOSX_BUNDLE_ICON_NAME_BLOCK@
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleSymbolName</key>
+            <string>@MACOSX_BUNDLE_SYMBOL_NAME@</string>
+        </dict>
+    </dict>
     <key>CFBundleIdentifier</key>
     <string>@APPLICATION_REV_DOMAIN@</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -47,14 +55,7 @@
     <false/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Nextcloud needs access to your local network to connect to Nextcloud servers hosted there.</string>
-    <key>SUShowReleaseNotes</key>
-    <false/>
-    <key>SUPublicDSAKeyFile</key>
-    <string>dsa_pub.pem</string>
-    <key>SUPublicEDKey</key>
-    <string>c3RcfDWDayvsYSZW8FhZN1UOJhvPVN30zleb4zOqbtU=</string>
-    <key>SUEnableInstallerLauncherService</key>
-    <true/>
+    @MACOSX_BUNDLE_SPARKLE_BLOCK@
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>

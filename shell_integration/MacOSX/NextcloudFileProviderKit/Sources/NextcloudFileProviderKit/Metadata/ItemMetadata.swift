@@ -17,6 +17,8 @@ public enum Status: Int {
     case inUpload = 2
     case uploading = 3
     case uploadError = 4
+    case uploadAwaitingReconciliation = 5
+    case uploadConflictCopy = 6
 }
 
 ///
@@ -125,8 +127,7 @@ public extension ItemMetadata {
     }
 
     var isDownloadUpload: Bool {
-        status == Status.inDownload.rawValue || status == Status.downloading.rawValue
-            || status == Status.inUpload.rawValue || status == Status.uploading.rawValue
+        isDownload || isUpload
     }
 
     var isDownload: Bool {
@@ -134,7 +135,58 @@ public extension ItemMetadata {
     }
 
     var isUpload: Bool {
-        status == Status.inUpload.rawValue || status == Status.uploading.rawValue
+        status == Status.inUpload.rawValue
+            || status == Status.uploading.rawValue
+            || (isPendingConflictCopy && session?.isEmpty == false)
+    }
+
+    internal var isPendingConflictCopy: Bool {
+        status == Status.uploadConflictCopy.rawValue
+    }
+
+    internal var allowsRemoteActions: Bool {
+        !deleted && !isPendingConflictCopy
+    }
+
+    internal var hasPendingUpload: Bool {
+        !deleted && (isUpload || (!uploaded && hasUploadError))
+    }
+
+    /// A listing can refresh the server version while a rejected edit still needs reconciliation.
+    internal var retainsLocalUpload: Bool {
+        hasPendingUpload || (!deleted && status == Status.uploadError.rawValue)
+    }
+
+    internal var requiresSourceVerificationForMutation: Bool {
+        retainsLocalUpload || uploadRecovery != nil
+    }
+
+    internal var hasUploadError: Bool {
+        status == Status.uploadError.rawValue
+            || status == Status.uploadAwaitingReconciliation.rawValue
+            || (isPendingConflictCopy && !isUpload)
+    }
+
+    var awaitsUploadVerification: Bool {
+        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt != nil : uploadRecovery?.editReceipt != nil
+    }
+
+    /// A receipt allows a targeted readback while a rejected edit needs a fresh listing.
+    internal var requiresUploadListing: Bool {
+        status == Status.uploadAwaitingReconciliation.rawValue && !awaitsUploadVerification
+    }
+
+    var requiresExplicitConflictCopyRecovery: Bool {
+        guard isPendingConflictCopy, let receipt = uploadRecovery?.conflictCopyReceipt else { return false }
+        return receipt.digest == nil
+    }
+
+    var acceptedUploadDigest: String? {
+        isPendingConflictCopy ? uploadRecovery?.conflictCopyReceipt?.digest : nil
+    }
+
+    internal var uploadRecovery: UploadRecovery? {
+        UploadRecovery(session: session)
     }
 
     var isTrashed: Bool {
@@ -147,6 +199,13 @@ public extension ItemMetadata {
         name = fileName
     }
 
+    /// Keep the permissions the parent's listing stored for a folder other than the root, because a mount point's own read returns its storage's permissions instead.
+    mutating func keepPermissionsListedByParent(from existing: any ItemMetadata) {
+        guard directory, ocId != NSFileProviderItemIdentifier.rootContainer.rawValue else { return }
+
+        permissions = existing.permissions
+    }
+
     mutating func apply(account: Account) {
         self.account = account.ncKitAccount
         user = account.username
@@ -157,7 +216,7 @@ public extension ItemMetadata {
     func isInSameDatabaseStoreableRemoteState(_ comparingMetadata: any ItemMetadata)
         -> Bool
     {
-        comparingMetadata.etag == etag
+        comparingMetadata.etag.utf8.elementsEqual(etag.utf8)
             && comparingMetadata.fileNameView == fileNameView
             && comparingMetadata.date == date
             && comparingMetadata.permissions == permissions
@@ -189,6 +248,26 @@ public extension ItemMetadata {
                 .init(name: "y", value: "\(size.height)"),
                 .init(name: "a", value: "true")
             ])
+    }
+
+    /// Whether the row is a parked directory or below one, so its path exists only in the database.
+    var isAtHoldingPath: Bool {
+        remotePath().contains(FilesDatabaseManager.holdingNameSeparator)
+    }
+
+    /// The name a parked directory had before it was parked, or the name of any other row.
+    var fileNameBeforeParking: String {
+        let separator = FilesDatabaseManager.holdingNameSeparator
+        guard fileName.hasSuffix(separator + ocId) else {
+            return fileName
+        }
+
+        // A directory parked while deleted carries the separator twice.
+        var name = fileName.dropLast((separator + ocId).count)
+        if name.hasSuffix(separator) {
+            name = name.dropLast(separator.count)
+        }
+        return String(name)
     }
 
     func remotePath() -> String {

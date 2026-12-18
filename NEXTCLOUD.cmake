@@ -20,6 +20,7 @@ set( APPLICATION_CONFIG_NAME "${APPLICATION_EXECUTABLE}" )
 set( APPLICATION_DOMAIN     "nextcloud.com" )
 set( APPLICATION_VENDOR     "Nextcloud GmbH" )
 set( APPLICATION_UPDATE_URL "https://updates.nextcloud.org/client/" CACHE STRING "URL for updater" )
+set(APPLICATION_SPARKLE_PUBLIC_ED_KEY "c3RcfDWDayvsYSZW8FhZN1UOJhvPVN30zleb4zOqbtU=" CACHE STRING "Base64-encoded Sparkle EdDSA public key for macOS updates")
 set( APPLICATION_HELP_URL   "" CACHE STRING "URL for the help menu" )
 
 # Default macOS builds (Nextcloud + NextcloudDev) use the Icon Composer (.icon)
@@ -28,7 +29,7 @@ set( APPLICATION_HELP_URL   "" CACHE STRING "URL for the help menu" )
 # provides the matching SDK), so we gate the modern pipeline on the build
 # environment. Older environments — and branded customer builds, which use a
 # different APPLICATION_NAME and ship their own colourful icon SVG — fall back
-# to the historical Inkscape + ECM (ecm_add_app_icon) .icns pipeline instead.
+# to the historical ECM (ecm_add_app_icon) .icns pipeline instead.
 #
 # The Xcode/actool version is the real capability gate; the macOS check is a
 # coarse secondary guard. Detection runs every configure and is intentionally
@@ -138,6 +139,9 @@ if(WIN32)
 
     # MSI Upgrade Code (without brackets)
     set( WIN_MSI_UPGRADE_CODE                "FD2FCCA9-BB8F-4485-8F70-A0621B84A7F4" )
+
+    # UpgradeCode (without brackets) of a legacy MSI product to replace set via brander
+    set( WIN_MSI_LEGACY_UPGRADE_CODE         "" )
 
     # Windows build options
     option( BUILD_WIN_MSI "Build MSI scripts and helper DLL" OFF )

@@ -4,14 +4,22 @@
  */
 
 #include <QMetaMethod>
+#include <QNetworkProxy>
+#include <QPointer>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <vector>
 
+#include "creds/webflowcredentials.h"
 #include "gui/sharing/addrecipientjob.h"
 #include "gui/sharing/addsourcejob.h"
 #include "gui/sharing/createsharejob.h"
@@ -39,6 +47,7 @@
 #include "gui/sharing/unifiedsharelistmodel.h"
 #include "gui/sharing/unifiedsharingrequest.h"
 #include "gui/sharing/updatesharejob.h"
+#include "httplogger.h"
 #include "syncenginetestutils.h"
 
 using namespace OCC;
@@ -400,7 +409,17 @@ class TestUnifiedSharing : public QObject
     void requestsAreConfiguredBeforeTheyStart()
     {
         FakeFolder fakeFolder{{}, {}, {}, false};
+        static thread_local auto traceLines = QStringList{};
+        const auto previousHandler = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &context, const QString &message) {
+            if (qstrcmp(context.category, "sync.httplogger") == 0) {
+                traceLines.append(message);
+            }
+        });
+        const auto restoreLogHandler = qScopeGuard([previousHandler] {
+            qInstallMessageHandler(previousHandler);
+        });
         auto requestCount = 0;
+        auto requestId = QByteArray{};
         auto requestPath = QString{};
         auto requestVerb = QByteArray{};
         auto requestQuery = QList<QPair<QString, QString>>{};
@@ -409,6 +428,7 @@ class TestUnifiedSharing : public QObject
 
         fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *outgoingData) {
             ++requestCount;
+            requestId = request.rawHeader("X-Request-ID");
             requestPath = request.url().path();
             requestQuery = QUrlQuery{request.url()}.queryItems();
             requestQuery.removeAll({"format"_L1, "json"_L1});
@@ -457,7 +477,7 @@ class TestUnifiedSharing : public QObject
                         "message": "OK"
                     },
                     "data": {
-                        "id": "share-1"
+                        "id": "fixture-share-result"
                     }
                 }
             })json"}
@@ -466,6 +486,7 @@ class TestUnifiedSharing : public QObject
             return new FakePayloadReply{operation, request, response, this};
         });
 
+        const auto secretMarker = "fixture-share-secret"_L1;
         const auto account = fakeFolder.account();
         auto share = Share::fromJson(QJsonDocument::fromJson(R"json({"ocs":{"data":{"id":"share-1"}}})json"), fakeFolder.account());
 
@@ -474,6 +495,7 @@ class TestUnifiedSharing : public QObject
                                        const QString &expectedPath,
                                        QList<QPair<QString, QString>> expectedQuery = {},
                                        const QJsonObject &expectedBody = {}) {
+            traceLines.clear();
             QSignalSpy finishedSpy{job, &UnifiedSharingRequest::jobFinished};
             job->start();
             QVERIFY(finishedSpy.wait());
@@ -485,6 +507,14 @@ class TestUnifiedSharing : public QObject
             if (!expectedBody.isEmpty()) {
                 QCOMPARE(requestContentType, "application/json");
             }
+
+            QVERIFY(!requestId.isEmpty());
+            const auto traceId = QString::fromUtf8(requestId);
+            for (const auto &line : traceLines) {
+                QVERIFY(!line.contains("fixture-"_L1));
+                QVERIFY(!line.contains(expectedPath));
+            }
+            QVERIFY(hasCorrelatedHttpTrace(traceLines, traceId, QString::fromUtf8(expectedVerb), 200));
         };
 
         verifyRequest(new SearchRecipientsJob{account, "ali"_L1, 10, 20, {"user-class"_L1, "group-class"_L1}, "share-1"_L1},
@@ -521,11 +551,11 @@ class TestUnifiedSharing : public QObject
                       "DELETE",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1/recipient",
                       {{"class"_L1, "recipient-class"_L1}, {"value"_L1, "alice"_L1}, {"instance"_L1, "https%3A%2F%2Fexample.com"_L1}});
-        verifyRequest(new SetRecipientSecretJob{account, share->id(), "recipient-class"_L1, "alice"_L1, "secret"_L1, "https://example.com"_L1},
+        verifyRequest(new SetRecipientSecretJob{account, share->id(), "recipient-class"_L1, "alice"_L1, secretMarker, "https://example.com"_L1},
                       "PUT",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1/recipient/secret",
                       {},
-                      {{"class"_L1, "recipient-class"_L1}, {"value"_L1, "alice"_L1}, {"secret"_L1, "secret"_L1}, {"instance"_L1, "https://example.com"_L1}});
+                      {{"class"_L1, "recipient-class"_L1}, {"value"_L1, "alice"_L1}, {"secret"_L1, secretMarker}, {"instance"_L1, "https://example.com"_L1}});
         verifyRequest(new SetPropertyJob{account, share->id(), "property-class"_L1, std::nullopt},
                       "PUT",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1/property",
@@ -557,11 +587,11 @@ class TestUnifiedSharing : public QObject
                       {},
                       {{"permissionPresetClass"_L1, "preset-class"_L1}});
         verifyRequest(new DeleteShareJob{account, "share-1"_L1}, "DELETE", "/ocs/v2.php/apps/sharing/api/v1/share/share-1");
-        verifyRequest(new GetShareJob{account, "share-1"_L1, "secret"_L1, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}},
+        verifyRequest(new GetShareJob{account, "share-1"_L1, secretMarker, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}},
                       "POST",
                       "/ocs/v2.php/apps/sharing/api/v1/share/share-1",
                       {},
-                      {{"secret"_L1, "secret"_L1}, {"arguments"_L1, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}}});
+                      {{"secret"_L1, secretMarker}, {"arguments"_L1, QJsonObject{{"argument-class"_L1, QJsonObject{{"key"_L1, "value"_L1}}}}}});
         verifyRequest(
             new GetSharesJob{account, "source-class"_L1, "42"_L1, "share-0"_L1, 50},
             "GET",
@@ -2210,6 +2240,142 @@ class TestUnifiedSharing : public QObject
             QCOMPARE(share->state(), Share::State::Draft);
         }
 
+    }
+
+    void requestLogContextOmitsUrlUserInfo()
+    {
+        const auto request = QNetworkRequest{QUrl{u"https://fixture-user:fixture-value@example.invalid/status.php"_s}};
+        const auto reply = FakeErrorReply{QNetworkAccessManager::GetOperation, request, nullptr, 500};
+        QCOMPARE(HttpLogger::requestLogContext(reply), u"https://example.invalid/status.php"_s);
+    }
+
+    void transportLogsOnlyShareRequestMetadata_data()
+    {
+        QTest::addColumn<int>("httpStatus");
+        QTest::addColumn<QByteArray>("ocsData");
+
+        QTest::newRow("success") << 200 << R"json({"ocs":{"meta":{"statuscode":200},"data":[{"id":"fixture-share-result"}]}})json"_ba;
+        QTest::newRow("failure") << 400 << R"json({"ocs":{"meta":{"statuscode":400,"message":"fixture-server-message"}}})json"_ba;
+    }
+
+    void transportLogsOnlyShareRequestMetadata()
+    {
+        QFETCH(int, httpStatus);
+        QFETCH(QByteArray, ocsData);
+
+        auto server = QTcpServer{};
+        QVERIFY2(server.listen(QHostAddress::LocalHost), qPrintable(server.errorString()));
+        const auto response = QByteArray{"HTTP/1.1 "_ba + QByteArray::number(httpStatus) + " fixture-http-reason\r\n"
+            "Content-Type: application/json\r\n"
+            "X-Fixture: fixture-response-header\r\n"
+            "Connection: close\r\n"
+            "Content-Length: " + QByteArray::number(ocsData.size()) + "\r\n\r\n" + ocsData};
+        auto request = QByteArray{};
+        const auto acceptConnection = [&] {
+            const auto socket = server.nextPendingConnection();
+            const auto readRequest = [&, socket] {
+                const auto alreadyComplete = request.contains("\r\n\r\n"_ba);
+                request += socket->readAll();
+                if (!alreadyComplete && request.contains("\r\n\r\n"_ba)) {
+                    socket->write(response);
+                    socket->disconnectFromHost();
+                }
+            };
+            connect(socket, &QTcpSocket::readyRead, socket, readRequest);
+        };
+        connect(&server, &QTcpServer::pendingConnectionAvailable, &server, acceptConnection);
+
+        auto account = Account::create();
+        account->setCredentials(new WebFlowCredentials);
+        const auto manager = account->networkAccessManager();
+        account->setUrl(QUrl{u"http://127.0.0.1:%1"_s.arg(server.serverPort())});
+        manager->setProxy(QNetworkProxy{QNetworkProxy::NoProxy});
+
+        const auto logger = Logger::instance();
+        const auto logRules = QSet<QString>{u"sync.httplogger.info=true"_s, u"nextcloud.gui.sharing.share.debug=true"_s};
+        logger->addLogRule(logRules);
+        const auto restoreLogRules = qScopeGuard([&] {
+            logger->removeLogRule(logRules);
+        });
+        static thread_local auto messages = QList<QPair<QByteArray, QString>>{};
+        messages.clear();
+        const auto previousHandler = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &context, const QString &message) {
+            static constexpr auto categories = std::array{
+                QByteArrayView{"sync.httplogger"},
+                QByteArrayView{"nextcloud.sync.accessmanager"},
+                QByteArrayView{"nextcloud.sync.networkjob"},
+                QByteArrayView{"nextcloud.gui.sharing.ocs"},
+                QByteArrayView{"nextcloud.gui.sharing.share"},
+                QByteArrayView{"nextcloud.sync.credentials.webflow"},
+            };
+            const auto category = QByteArrayView{context.category};
+            if (std::ranges::find(categories, category) != categories.end()) {
+                messages.emplaceBack(category.toByteArray(), message);
+            }
+        });
+        const auto restoreLogHandler = qScopeGuard([previousHandler] {
+            qInstallMessageHandler(previousHandler);
+        });
+
+        const auto job = new GetSharesJob{account, u"example-type"_s, u"fixture-source-value"_s};
+        const auto cleanupJob = qScopeGuard([job = QPointer{job}] {
+            delete job.data();
+        });
+        QSignalSpy sharesFetched{job, &GetSharesJob::sharesFetched};
+        QSignalSpy networkError{job, &GetSharesJob::networkError};
+        QSignalSpy ocsError{job, &GetSharesJob::ocsError};
+        job->start();
+        const auto requestId = job->requestId();
+        QVERIFY(!requestId.isEmpty());
+        QTRY_COMPARE(sharesFetched.size() + ocsError.size(), 1);
+        QVERIFY(request.startsWith("GET /ocs/v2.php/apps/sharing/api/v1/shares?"_ba));
+        QVERIFY(request.contains("filterSourceTypeValue=fixture-source-value"_ba));
+        const auto requestIdHeader = QByteArray{"x-request-id: "_ba + requestId.toLower()};
+        QVERIFY(request.toLower().contains(requestIdHeader));
+
+        if (httpStatus == 200) {
+            QVERIFY(ocsError.isEmpty());
+            QVERIFY(networkError.isEmpty());
+            const auto document = sharesFetched.constFirst().constFirst().value<QJsonDocument>();
+            const auto shares = document.object().value("ocs"_L1).toObject().value("data"_L1).toArray();
+            QCOMPARE(shares.size(), 1);
+            const auto shareData = QJsonObject{{"data"_L1, shares.at(0)}};
+            const auto share = Share::fromJson(QJsonDocument{QJsonObject{{"ocs"_L1, shareData}}}, account);
+            QCOMPARE(share->id(), "fixture-share-result"_L1);
+        } else {
+            QVERIFY(sharesFetched.isEmpty());
+            QCOMPARE(networkError.size(), 1);
+            const auto error = ocsError.constFirst();
+            QCOMPARE(error.at(0).toInt(), httpStatus);
+            QCOMPARE(error.at(1).toString(), "fixture-server-message"_L1);
+        }
+
+        const auto traceId = QString::fromLatin1(requestId);
+        const auto status = QRegularExpression{uR"(\b%1\b)"_s.arg(httpStatus)};
+        const auto hasStatus = [&](QString metadata) {
+            metadata.remove(traceId);
+            return metadata.contains(status);
+        };
+        const auto logged = [&](QByteArrayView category, bool requireStatus = false) {
+            return std::ranges::any_of(messages, [&](const auto &entry) {
+                return entry.first == category && entry.second.contains(traceId) && (!requireStatus || hasStatus(entry.second));
+            });
+        };
+
+        auto httpTrace = QStringList{};
+        for (const auto &[category, message] : messages) {
+            QVERIFY2(!message.contains("fixture-"_L1), qPrintable(message));
+            if (category == "sync.httplogger"_ba) {
+                httpTrace.append(message);
+            }
+        }
+        QVERIFY(hasCorrelatedHttpTrace(httpTrace, traceId, u"GET", httpStatus));
+        QVERIFY(logged("nextcloud.sync.accessmanager"));
+        QVERIFY(logged("nextcloud.sync.networkjob"));
+        if (httpStatus != 200) {
+            QVERIFY(logged("nextcloud.sync.networkjob", true));
+            QVERIFY(logged("nextcloud.gui.sharing.ocs", true));
+        }
     }
 
     void networkErrorsAreSeparateFromSuccessfulResults()

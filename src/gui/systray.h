@@ -70,7 +70,7 @@ class Systray : public QSystemTrayIcon
 
 public:
     static Systray *instance();
-    ~Systray() override = default;
+    ~Systray() override;
 
     enum class TaskBarPosition { Bottom, Left, Top, Right };
     Q_ENUM(TaskBarPosition);
@@ -92,6 +92,14 @@ public:
 
     enum class FileDetailsPage { Activity, Sharing };
     Q_ENUM(FileDetailsPage);
+
+    /**
+     * @brief Whether a file details request opens the unified sharing dialog instead of the file details window.
+     * @param page The page that was requested; only the sharing page is offered by the unified sharing dialog.
+     * @param unifiedSharingAvailable Whether the server announces the unified sharing capability.
+     * @param fileId The numeric server file id of the item, or empty if it is unknown.
+     */
+    [[nodiscard]] static bool opensUnifiedSharingDialog(FileDetailsPage page, bool unifiedSharingAvailable, const QString &fileId);
 
     [[nodiscard]] QString windowTitle() const;
     [[nodiscard]] bool useNormalWindow() const;
@@ -153,6 +161,7 @@ public Q_SLOTS:
     void showTrayPopup(OCC::Systray::WindowPosition position = OCC::Systray::WindowPosition::Default);
     void hideWindow();
     void showActivitiesWindow(int userIndex = -1);
+    void toggleActivitiesWindow();
     void showAssistantWindow(int userIndex = -1);
     void showSearchWindow(int userIndex = -1);
     void showUserStatusWindow(int userIndex);
@@ -187,15 +196,14 @@ private Q_SLOTS:
     void slotPauseAllFolders();
 
 private:
-    // Argument allows user to specify a specific dialog to be raised
-    bool raiseFileDetailDialogs(const QString &localPath = {});
-    void setPauseOnAllFoldersHelper(bool pause);
+    // Raises the dialogs from the given list, optionally only those for a specific local path
+    bool raiseFileDetailDialogs(QVector<QQuickWindow *> &dialogs, const QString &localPath = {});
 
     static Systray *_instance;
     Systray();
 
     void setupContextMenu();
-    void createFileDetailsDialog(const QString &localPath, const QString &fileId = {});
+    void createFileDetailsDialog(const QString &localPath, FileDetailsPage page, const QString &fileId = {});
 
     /**
      * @brief Creates the unified sharing QML dialog with already-resolved item and account data.
@@ -239,6 +247,7 @@ private:
     QPointer<QObject> _editFileLocallyLoadingDialog;
     QPointer<QObject> _encryptionTokenDiscoveryDialog;
     QVector<QQuickWindow *> _fileDetailDialogs;
+    QVector<QQuickWindow *> _unifiedSharingDialogs;
 };
 
 #ifndef Q_OS_MACOS

@@ -19,10 +19,30 @@ enum DatabaseTestSuites {
     )
 
     ///
-    /// The defaults suite the managers made here record their store version in, kept out of the standard defaults of the test host.
+    /// Reopened databases need their version markers until the test process exits.
     ///
+    private static let defaultsSuiteName: String = {
+        let name = "com.nextcloud.NextcloudFileProviderKitTests.DatabaseTestSuites.\(UUID().uuidString)"
+        let result = atexit_b {
+            UserDefaults.standard.removePersistentDomain(forName: name)
+        }
+        precondition(result == 0, "Could not register database test preferences cleanup.")
+        return name
+    }()
+
     static var defaults: UserDefaults {
-        UserDefaults(suiteName: "com.nextcloud.NextcloudFileProviderKitTests.DatabaseTestSuites")!
+        UserDefaults(suiteName: defaultsSuiteName)!
+    }
+
+    ///
+    /// An account of its own, for a suite which changes what the server can do.
+    ///
+    /// Capabilities are cached per account for the whole process, so a suite which patches them while it
+    /// shares an account decides for every other suite on that account which server they are all talking
+    /// to, depending on which one ran first.
+    ///
+    static func isolatedAccount() -> Account {
+        Account(user: "testUser-\(UUID().uuidString)", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd")
     }
 
     ///

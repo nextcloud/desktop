@@ -20,11 +20,22 @@
 
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QPointer>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <openssl/pem.h>
+#include <openssl/pkcs12.h>
+
+#include <memory>
+#include <utility>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -55,6 +66,14 @@ public:
     static void chooseSyncModeAfterCapabilities(AccountWizardController &controller)
     {
         controller.chooseSyncModeAfterCapabilities();
+    }
+
+    static void startAuthenticatedSetup(AccountWizardController &controller, FakeQNAM *network)
+    {
+        setAccountUrl(controller, QUrl(u"https://cloud.example/owncloud"_s));
+        controller._account->setCredentials(new FakeCredentials(network));
+        controller.setCurrentStep(AccountWizardController::BasicAuthStep);
+        controller.completeAuthentication();
     }
 
     static void setLocalSyncFolderPicker(AccountWizardController &controller, AccountWizardController::LocalSyncFolderPicker picker)
@@ -91,7 +110,46 @@ public:
     {
         controller.initialiseLocalSyncFolder();
     }
+
+    static void loadClientCertificateFile(AccountWizardController &controller, const QString &path)
+    {
+        controller.loadClientCertificateFile(QUrl::fromLocalFile(path));
+    }
+
+    static void setClientCertificatePicker(AccountWizardController &controller, AccountWizardController::ClientCertificatePicker picker)
+    {
+        controller._clientCertificatePicker = std::move(picker);
+    }
 };
+
+}
+
+namespace {
+
+// Qt cannot write PKCS#12, so build one from the e2e test certificate and key.
+bool writeTestPkcs12(const QString &path, const char *password)
+{
+    QFile certFile(u"e2etestsfakecert.pem"_s);
+    QFile keyFile(u"e2etestsfakecertprivatekey.pem"_s);
+    if (!certFile.open(QFile::ReadOnly) || !keyFile.open(QFile::ReadOnly)) {
+        return false;
+    }
+    const auto certPem = certFile.readAll();
+    const auto keyPem = keyFile.readAll();
+    const std::unique_ptr<BIO, decltype(&BIO_free)> certBio(BIO_new_mem_buf(certPem.constData(), static_cast<int>(certPem.size())), BIO_free);
+    const std::unique_ptr<BIO, decltype(&BIO_free)> keyBio(BIO_new_mem_buf(keyPem.constData(), static_cast<int>(keyPem.size())), BIO_free);
+    const std::unique_ptr<X509, decltype(&X509_free)> cert(PEM_read_bio_X509(certBio.get(), nullptr, nullptr, nullptr), X509_free);
+    const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(PEM_read_bio_PrivateKey(keyBio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
+    const std::unique_ptr<PKCS12, decltype(&PKCS12_free)> pkcs12(
+        PKCS12_create(password, "test", key.get(), cert.get(), nullptr, NID_aes_256_cbc, NID_aes_256_cbc, 0, 0, 0), PKCS12_free);
+    unsigned char *der = nullptr;
+    const auto length = pkcs12 ? i2d_PKCS12(pkcs12.get(), &der) : 0;
+    const QByteArray data(reinterpret_cast<const char *>(der), qMax(length, 0));
+    OPENSSL_free(der);
+
+    QFile file(path);
+    return !data.isEmpty() && file.open(QFile::WriteOnly) && file.write(data) == data.size();
+}
 
 }
 
@@ -124,6 +182,86 @@ private:
         });
     }
 
+    enum class SetupPolicy {
+        VirtualFiles,
+        LockedFolder,
+        LockedFolderWithVirtualFiles,
+    };
+
+    QTemporaryDir _setupConfig;
+    QPointer<FakeJsonReply> _capabilitiesReply;
+    QStringList _folderChecks;
+
+    [[nodiscard]] auto configureSetup(const QString &folder, SetupPolicy policy)
+    {
+        const auto previousConfigPath = ConfigFile().configPath();
+        const auto previousVfsEnabled = Theme::instance()->isVfsEnabled();
+        const auto previousHome = qgetenv("HOME");
+        const auto previousWorkingDirectory = QDir::currentPath();
+        auto restoreEnvironment = qScopeGuard([previousConfigPath, previousVfsEnabled, previousHome, previousWorkingDirectory] {
+            Theme::instance()->setVfsEnabled(previousVfsEnabled);
+            ConfigFile::setConfDir(previousConfigPath);
+            QDir::setCurrent(previousWorkingDirectory);
+            if (previousHome.isNull()) {
+                qunsetenv("HOME");
+            } else {
+                qputenv("HOME", previousHome);
+            }
+        });
+        // The wizard creates desktop shortcuts in the working directory on Windows and GTK bookmarks under HOME on Linux.
+        QDir::setCurrent(_setupConfig.path());
+        qputenv("HOME", _setupConfig.path().toLocal8Bit());
+        ConfigFile::setConfDir(_setupConfig.path());
+        QSettings(ConfigFile().configFile(), QSettings::IniFormat).setValue(u"showExperimentalOptions"_s, true);
+        auto restoreConfiguration = restoreOverrideState();
+        const auto locked = policy != SetupPolicy::VirtualFiles;
+        Theme::instance()->setForceOverrideServerUrl(locked);
+        ConfigFile::setDeviceSourcesFactory([folder, policy, locked] {
+            auto values = QVariantMap{{u"virtualFilesMode"_s, Vfs::modeToString(policy == SetupPolicy::LockedFolder ? Vfs::Off : bestAvailableVfsMode())}};
+            std::vector<std::unique_ptr<SettingSource>> sources;
+            if (locked) {
+                values.insert(u"overrideServerUrl"_s, u"https://cloud.example/owncloud"_s);
+                values.insert(u"overrideLocalDir"_s, folder);
+            } else {
+                sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformDefault,
+                                                              EnforcementState::NotEnforced,
+                                                              20,
+                                                              QVariantMap{{u"overrideLocalDir"_s, folder}}));
+            }
+            sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformPolicy, EnforcementState::Enforced, 200, values));
+            return sources;
+        });
+        return std::pair{std::move(restoreEnvironment), std::move(restoreConfiguration)};
+    }
+
+    void startSetup(AccountWizardController &controller, bool failFolderCheck)
+    {
+        _capabilitiesReply.clear();
+        _folderChecks.clear();
+        auto *network = new FakeQNAM({});
+        network->setOverride([this, network, failFolderCheck](auto operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (operation == QNetworkAccessManager::GetOperation && request.url().path() == u"/owncloud/ocs/v1.php/cloud/capabilities"_s) {
+                const auto json = QJsonDocument::fromJson(R"({"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{}}}})"_ba);
+                _capabilitiesReply = new FakeJsonReply(operation, request, network, 200, json);
+                return _capabilitiesReply;
+            }
+            if (operation == QNetworkAccessManager::HeadOperation) {
+                _folderChecks.append(request.url().path());
+                if (failFolderCheck) {
+                    auto *reply = new FakeErrorReply(operation, request, network, 500);
+                    reply->setRawHeader("OC-ErrorString"_ba, "Folder check failed"_ba);
+                    return reply;
+                }
+                // FakeHangingReply simulates an immediate timeout when a transfer timeout is set.
+                auto pendingRequest = request;
+                pendingRequest.setTransferTimeout(0);
+                return new FakeHangingReply(operation, pendingRequest, network);
+            }
+            return nullptr;
+        });
+        AccountWizardControllerTestAccess::startAuthenticatedSetup(controller, network);
+    }
+
     static void setManagedOverrideServerUrl(SettingSourceType type, EnforcementState enforcement, int priority)
     {
         ConfigFile::setDeviceSourcesFactory([type, enforcement, priority] {
@@ -137,6 +275,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(_setupConfig.isValid());
     }
 
     // Keeps tests off the device policy of the machine running them.
@@ -298,6 +437,170 @@ private Q_SLOTS:
         QVERIFY(controller.syncMode() != AccountWizardController::VirtualFiles);
         QVERIFY(controller.needsSyncOptions());
         QVERIFY(controller.localSyncFolderRequired());
+    }
+
+    void skipsSyncOptionsWhenVirtualFilesAreEnforced()
+    {
+#ifdef Q_OS_MACOS
+        QSKIP("Finishing a local sync folder would add it to the real Finder sidebar.");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restoreConfiguration = configureSetup(dir.path(), SetupPolicy::VirtualFiles);
+        AccountWizardController controller;
+        if (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired()) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        QVERIFY(!controller.canUseClassicSync());
+        QVERIFY(controller.serverUrlEditable());
+        QSignalSpy added(AccountManager::instance(), &AccountManager::accountAdded);
+        QSignalSpy finished(&controller, &AccountWizardController::finished);
+        auto steps = QList<AccountWizardController::Step>{};
+        connect(&controller, &AccountWizardController::currentStepChanged, &controller, [&] {
+            steps.append(controller.currentStep());
+        });
+
+        startSetup(controller, false);
+        QTRY_COMPARE(_folderChecks, QStringList{sRootUrl2.path()});
+        QCOMPARE(controller.syncMode(), AccountWizardController::VirtualFiles);
+        QVERIFY(!steps.contains(AccountWizardController::SyncOptionsStep));
+        QVERIFY(controller.busy());
+        QVERIFY(finished.isEmpty());
+        QVERIFY(added.isEmpty());
+    }
+
+    void defaultFolderBecomesInvalid_data()
+    {
+        QTest::addColumn<bool>("enforceVirtualFiles");
+        QTest::newRow("invalid before virtual files selection") << true;
+        QTest::newRow("locked folder invalid before queued finish") << false;
+    }
+
+    void defaultFolderBecomesInvalid()
+    {
+        QFETCH(bool, enforceVirtualFiles);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(u"sync"_s);
+        QVERIFY(QDir().mkdir(path));
+        const auto restoreConfiguration = configureSetup(path, enforceVirtualFiles ? SetupPolicy::LockedFolderWithVirtualFiles : SetupPolicy::LockedFolder);
+        AccountWizardController controller;
+        if (enforceVirtualFiles && (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired())) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        startSetup(controller, false);
+        QCOMPARE(controller.localSyncFolder(), path);
+        QVERIFY(controller.canFinish());
+        QVERIFY(_capabilitiesReply);
+        if (!enforceVirtualFiles) {
+            _capabilitiesReply->slotSetFinished();
+        }
+        QVERIFY(QDir().rmdir(path));
+        auto file = QFile(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        if (enforceVirtualFiles) {
+            _capabilitiesReply->slotSetFinished();
+        }
+        QCoreApplication::sendPostedEvents(&controller, QEvent::MetaCall);
+        QCOMPARE(controller.currentStep(), enforceVirtualFiles ? AccountWizardController::SyncOptionsStep : AccountWizardController::BasicAuthStep);
+        QVERIFY(!controller.localSyncFolderError().isEmpty());
+        QVERIFY(!controller.canFinish());
+        QVERIFY(!controller.busy());
+        QVERIFY(_folderChecks.isEmpty());
+    }
+
+    void remoteFolderCheckFails_data()
+    {
+        QTest::addColumn<bool>("enforceVirtualFiles");
+        QTest::newRow("locked folder") << false;
+        QTest::newRow("virtual files only") << true;
+    }
+
+    void remoteFolderCheckFails()
+    {
+#ifdef Q_OS_MACOS
+        QSKIP("Finishing a local sync folder would add it to the real Finder sidebar.");
+#endif
+        QFETCH(bool, enforceVirtualFiles);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restoreConfiguration = configureSetup(dir.path(), enforceVirtualFiles ? SetupPolicy::VirtualFiles : SetupPolicy::LockedFolder);
+        AccountWizardController controller;
+        if (enforceVirtualFiles && (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired())) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        QSignalSpy finished(&controller, &AccountWizardController::finished);
+        startSetup(controller, true);
+
+        QTRY_VERIFY(controller.errorText().contains(u"Folder check failed"_s));
+        QCOMPARE(_folderChecks, QStringList{sRootUrl2.path()});
+        QCOMPARE(controller.currentStep(), enforceVirtualFiles ? AccountWizardController::SyncOptionsStep : AccountWizardController::BasicAuthStep);
+        QCOMPARE(controller.localSyncFolder(), dir.path());
+        QVERIFY(!controller.busy());
+        QVERIFY(finished.isEmpty());
+    }
+
+    void interruptsAutomaticSetup_data()
+    {
+        QTest::addColumn<bool>("cancel");
+        QTest::addColumn<bool>("finishQueued");
+        QTest::addColumn<bool>("enforceVirtualFiles");
+        QTest::newRow("back before capabilities") << false << false << false;
+        QTest::newRow("back after capabilities") << false << true << false;
+        QTest::newRow("cancel before capabilities") << true << false << false;
+        QTest::newRow("cancel after capabilities") << true << true << false;
+        QTest::newRow("back before virtual files finish") << false << true << true;
+        QTest::newRow("cancel before virtual files finish") << true << true << true;
+    }
+
+    void interruptsAutomaticSetup()
+    {
+        QFETCH(bool, cancel);
+        QFETCH(bool, finishQueued);
+        QFETCH(bool, enforceVirtualFiles);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restoreConfiguration = configureSetup(dir.path(), enforceVirtualFiles ? SetupPolicy::VirtualFiles : SetupPolicy::LockedFolder);
+        AccountWizardController controller;
+        if (enforceVirtualFiles && (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired())) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        QSignalSpy finished(&controller, &AccountWizardController::finished);
+        QSignalSpy added(AccountManager::instance(), &AccountManager::accountAdded);
+        startSetup(controller, true);
+        QVERIFY(_capabilitiesReply);
+        QVERIFY(controller.canFinish());
+        if (finishQueued) {
+            _capabilitiesReply->slotSetFinished();
+            QVERIFY(controller.needsSyncOptions());
+            QCOMPARE(controller.currentStep(), AccountWizardController::BasicAuthStep);
+        }
+
+        if (cancel) {
+            controller.cancel();
+        } else {
+            controller.goBack();
+        }
+        if (!finishQueued) {
+            if (_capabilitiesReply) {
+                _capabilitiesReply->slotSetFinished();
+            }
+            QVERIFY(!controller.needsSyncOptions());
+        }
+        QCoreApplication::sendPostedEvents(&controller, QEvent::MetaCall);
+
+        QVERIFY(_folderChecks.isEmpty());
+        QVERIFY(!controller.busy());
+        QVERIFY(added.isEmpty());
+        if (cancel) {
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), QDialog::Rejected);
+        } else {
+            QCOMPARE(controller.currentStep(), AccountWizardController::ServerStep);
+            QVERIFY(finished.isEmpty());
+        }
     }
 
     void normalizesCommonServerUrlSuffixes()
@@ -740,6 +1043,118 @@ private Q_SLOTS:
             QSKIP("This build chooses no sync options, so the wizard always finishes.");
         }
         QCOMPARE(controller.currentStep() == AccountWizardController::SyncOptionsStep, showsSyncOptions);
+    }
+
+    void unusableClientCertificateFileIsRejectedWhenChosen()
+    {
+        QFETCH(bool, createEmptyFile);
+        QFETCH(QString, error);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"client.p12"_s);
+        if (createEmptyFile) {
+            QFile file(path);
+            QVERIFY(file.open(QFile::WriteOnly));
+        }
+        AccountWizardController controller;
+
+        AccountWizardControllerTestAccess::loadClientCertificateFile(controller, path);
+
+        QCOMPARE(controller.clientCertificateError(), error);
+        QVERIFY(!controller.clientCertificateValid());
+    }
+
+    void unusableClientCertificateFileIsRejectedWhenChosen_data()
+    {
+        QTest::addColumn<bool>("createEmptyFile");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("missing") << false << u"Could not access the selected certificate file."_s;
+        QTest::newRow("empty") << true << u"The selected certificate file is empty."_s;
+    }
+
+    // Regression: the bundle is read when chosen, so submitting must not need the file again.
+    void submittingClientCertificateDoesNotReopenTheFile()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"client.p12"_s);
+        QVERIFY(writeTestPkcs12(path, "secret"));
+        AccountWizardController controller;
+        AccountWizardControllerTestAccess::setAccountUrl(controller, QUrl(u"https://cloud.example"_s));
+        AccountWizardControllerTestAccess::loadClientCertificateFile(controller, path);
+        QVERIFY(QFile::remove(path));
+
+        controller.setClientCertificatePassword(u"secret"_s);
+
+        QVERIFY(controller.submitClientCertificate());
+        QVERIFY(controller.clientCertificateError().isEmpty());
+    }
+
+    void submittingClientCertificateWithWrongPasswordKeepsTheSelection()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"client.p12"_s);
+        QVERIFY(writeTestPkcs12(path, "secret"));
+        AccountWizardController controller;
+        AccountWizardControllerTestAccess::setAccountUrl(controller, QUrl(u"https://cloud.example"_s));
+        AccountWizardControllerTestAccess::loadClientCertificateFile(controller, path);
+
+        controller.setClientCertificatePassword(u"wrong"_s);
+
+        QVERIFY(!controller.submitClientCertificate());
+        QCOMPARE(controller.clientCertificateError(), u"Could not load certificate. Maybe wrong password?"_s);
+        QVERIFY(controller.clientCertificateValid());
+    }
+
+    void chosenClientCertificateIsLoaded()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"client.p12"_s);
+        QVERIFY(writeTestPkcs12(path, "secret"));
+        AccountWizardController controller;
+        AccountWizardControllerTestAccess::setClientCertificatePicker(controller, [&path](const auto &completion) {
+            completion(path);
+        });
+
+        controller.chooseClientCertificate();
+
+        QCOMPARE(controller.clientCertificatePath(), path);
+        QVERIFY(controller.clientCertificateValid());
+        QVERIFY(controller.clientCertificateError().isEmpty());
+    }
+
+    void cancellingClientCertificatePickerKeepsTheSelection()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"client.p12"_s);
+        QVERIFY(writeTestPkcs12(path, "secret"));
+        AccountWizardController controller;
+        AccountWizardControllerTestAccess::loadClientCertificateFile(controller, path);
+        AccountWizardControllerTestAccess::setClientCertificatePicker(controller, [](const auto &completion) {
+            completion({});
+        });
+
+        controller.chooseClientCertificate();
+
+        QCOMPARE(controller.clientCertificatePath(), path);
+        QVERIFY(controller.clientCertificateValid());
+    }
+
+    void clientCertificateCompletionAfterControllerIsGoneIsIgnored()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"client.p12"_s);
+        QVERIFY(writeTestPkcs12(path, "secret"));
+        std::function<void(const QString &)> pendingCompletion;
+
+        {
+            AccountWizardController controller;
+            AccountWizardControllerTestAccess::setClientCertificatePicker(controller, [&pendingCompletion](auto completion) {
+                pendingCompletion = std::move(completion);
+            });
+            controller.chooseClientCertificate();
+        }
+
+        QVERIFY(pendingCompletion);
+        pendingCompletion(path);
     }
 
 #ifdef Q_OS_LINUX

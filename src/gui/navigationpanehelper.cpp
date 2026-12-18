@@ -8,9 +8,11 @@
 #include "accountmanager.h"
 #include "configfile.h"
 #include "folderman.h"
+#include "navigationpaneentrypolicy.h"
 
-#include <QDir>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 
 namespace OCC {
 
@@ -64,17 +66,35 @@ void NavigationPaneHelper::updateCloudStorageRegistry()
 #ifdef Q_OS_WIN
     const auto nameSpaceKey = QStringLiteral(R"(Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace)");
     if (Utility::registryKeyExists(HKEY_CURRENT_USER, nameSpaceKey)) {
-        Utility::registryWalkSubKeys(HKEY_CURRENT_USER, nameSpaceKey,
-            [&entriesToRemove, &currentAppName](HKEY key, const QString &subKey) {
-                const auto appName = Utility::registryGetKeyValue(key, subKey, QStringLiteral("ApplicationName"));
-                qCDebug(lcNavPane) << "Searching for user with subKey:" << subKey << "for appName:" << appName.toString();
-                if (appName.toString() == currentAppName || appName.toString() == unbrandedApplicationName) {
-                    QUuid clsid{ subKey };
-                    Q_ASSERT(!clsid.isNull());
-                    entriesToRemove.append(clsid);
-                    qCDebug(lcNavPane) << "Going to remove:" << subKey;
+        QStringList folderPaths;
+        for (const auto &folder : std::as_const(_folderMan->map())) {
+            folderPaths.append(folder->cleanPath());
+        }
+
+        const auto executableFileName = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+
+        Utility::registryWalkSubKeys(HKEY_CURRENT_USER, nameSpaceKey, [&](HKEY key, const QString &subKey) {
+            const QUuid clsid{subKey};
+            if (clsid.isNull() || clsid.toString().compare(subKey, Qt::CaseInsensitive) != 0) {
+                return;
+            }
+            LONG appNameResult = ERROR_SUCCESS;
+            const auto appName = Utility::registryGetStringValue(key, subKey, QStringLiteral("ApplicationName"), &appNameResult);
+            qCDebug(lcNavPane) << "Searching for user with subKey:" << subKey << "for appName:" << appName << "result:" << appNameResult;
+            if (appNameResult == ERROR_FILE_NOT_FOUND) {
+                const QString clsidPath = QString() % R"(Software\Classes\CLSID\)" % subKey;
+                const auto targetFolderPath =
+                    Utility::registryGetStringValue(HKEY_CURRENT_USER, clsidPath % R"(\Instance\InitPropertyBag)", QStringLiteral("TargetFolderPath"));
+                const auto iconPath = Utility::registryGetStringValue(HKEY_CURRENT_USER, clsidPath % R"(\DefaultIcon)", QString());
+                if (!NavigationPaneEntryPolicy::isLegacyEntryOfFolder(targetFolderPath, iconPath, executableFileName, folderPaths)) {
+                    return;
                 }
-            });
+            } else if (appNameResult != ERROR_SUCCESS || (appName != currentAppName && appName != unbrandedApplicationName)) {
+                return;
+            }
+            entriesToRemove.append(clsid);
+            qCDebug(lcNavPane) << "Going to remove:" << subKey;
+        });
     }
 #endif
 

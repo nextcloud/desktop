@@ -23,7 +23,7 @@ endif()
 # Compile an Icon Composer `.icon` bundle into the modern macOS asset catalog
 # format (`Assets.car`) plus a loose `<app-icon-name>.icns` fallback.
 #
-#   compile_apple_icon_composer(<icon_source> <out_dir> <out_var>)
+#   compile_apple_icon_composer(<icon_source> <out_dir> <out_var> [<xcassets>...])
 #
 # Arguments:
 #   icon_source  Absolute path to the source `.icon` directory.
@@ -33,6 +33,9 @@ endif()
 #                generated source files to attach to the macOS bundle target.
 #                Outputs are tagged with MACOSX_PACKAGE_LOCATION=Resources so
 #                they land in `<app>.app/Contents/Resources/` automatically.
+#   xcassets     Optional absolute paths to `.xcassets` directories whose
+#                assets, such as custom symbols, are compiled into the same
+#                `Assets.car`.
 #
 # actool requires its input argument to be a *parent directory* containing the
 # `.icon`, not the `.icon` itself, so we stage the icon into a build-side
@@ -45,6 +48,13 @@ function(compile_apple_icon_composer icon_source out_dir out_var)
     set(_app_icns "${out_dir}/${_icon_name}.icns")
     set(_partial_plist "${out_dir}/${_icon_name}.partial.plist")
 
+    set(_xcassets ${ARGN})
+    set(_xcassets_files "")
+    foreach(_catalog IN LISTS _xcassets)
+        file(GLOB_RECURSE _files CONFIGURE_DEPENDS "${_catalog}/*")
+        list(APPEND _xcassets_files ${_files})
+    endforeach()
+
     file(MAKE_DIRECTORY "${out_dir}" "${_staging_dir}")
 
     add_custom_command(
@@ -53,6 +63,7 @@ function(compile_apple_icon_composer icon_source out_dir out_var)
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${icon_source}" "${_staged_icon}"
         COMMAND "${ACTOOL_EXECUTABLE}"
                 "${_staged_icon}"
+                ${_xcassets}
                 --platform macosx
                 --minimum-deployment-target "${CMAKE_OSX_DEPLOYMENT_TARGET}"
                 --target-device mac
@@ -62,7 +73,7 @@ function(compile_apple_icon_composer icon_source out_dir out_var)
                 --output-partial-info-plist "${_partial_plist}"
                 --errors --warnings
                 --output-format human-readable-text
-        DEPENDS "${icon_source}/icon.json"
+        DEPENDS "${icon_source}/icon.json" ${_xcassets_files}
         WORKING_DIRECTORY "${out_dir}"
         COMMENT "Compiling Icon Composer bundle ${_icon_name}.icon with actool"
         VERBATIM)

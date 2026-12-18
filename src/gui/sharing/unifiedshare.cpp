@@ -9,16 +9,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLoggingCategory>
 
 #include <algorithm>
 #include <utility>
 
 #include "property.h"
 #include "sharingconstants.h"
-
-
-Q_LOGGING_CATEGORY(lcSharingShare, "nextcloud.gui.sharing.share", QtInfoMsg)
 
 using namespace Qt::StringLiterals;
 
@@ -33,7 +29,6 @@ std::unique_ptr<Share> Share::fromJson(const QJsonDocument &json, const AccountP
 
 void Share::updateFromJson(const QJsonDocument &json)
 {
-    qCDebug(lcSharingShare) << "updating share from json" << json;
     const auto data = json.object().value("ocs"_L1).toObject().value("data"_L1).toObject();
     if (data.contains("id"_L1)) {
         setId(data.value("id"_L1).toString());

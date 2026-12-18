@@ -260,7 +260,7 @@ GMenuModel* CloudProviderWrapper::getMenuModel() {
     g_clear_object (&section);
 
     section = g_menu_new();
-    item = addMenuItem(tr("Open in browser"), "cloudprovider.openwebsite");
+    item = addMenuItem(tr("Open in Browser"), "cloudprovider.openwebsite");
     g_menu_append_item(section, item);
     g_clear_object (&item);
     g_menu_append_section(_mainMenu, nullptr, G_MENU_MODEL(section));
@@ -339,6 +339,7 @@ activate_action_open (GSimpleAction *action, GVariant *parameter, gpointer user_
     }
 
     if(g_str_equal(name, "quit")) {
+        qCInfo(lcNextcloudCloudProviderIntegration) << "Quitting because the user chose to quit from the cloud provider menu";
         qApp->quit();
     }
 }

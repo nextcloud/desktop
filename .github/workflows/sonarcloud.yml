@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2021 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: SonarCloud analysis
+name: SonarCloud
 on:
   push:
     branches:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft && !startsWith(github.event.pull_request.head.ref, 'backport/')) }}
-    name: SonarCloud analysis
+    name: Analysis
     runs-on: [ubuntu-latest, self-hosted]
     container: ghcr.io/nextcloud/continuous-integration-client-qt6:client-sid-6.10.2-2
     env:

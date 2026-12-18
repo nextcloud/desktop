@@ -50,6 +50,36 @@ final class NKFileExtensionsTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(metadata.ocId, NSFileProviderItemIdentifier.rootContainer.rawValue, "The ocId for the root should be mapped to a file provider root container.")
     }
 
+    func testToItemMetadataRecognizesTheFilesRootAtTheParsedWebroot() {
+        let configuredBase = "https://mock.nc.com/instance//nextcloud"
+        let parsedFilesParent = "https://mock.nc.com/instance/nextcloud/remote.php/dav/files"
+        let parsedFilesRoot = parsedFilesParent + "/" + Self.account.id
+        let rootFileName = NextcloudKit.shared.nkCommonInstance.rootFileName
+
+        for (fileName, serverUrl) in [
+            (rootFileName, parsedFilesRoot),
+            (Self.account.id, parsedFilesParent)
+        ] {
+            let file = createNKFile(
+                serverUrl: serverUrl,
+                fileName: fileName,
+                urlBase: configuredBase
+            )
+            let metadata = file.toItemMetadata()
+
+            XCTAssertEqual(metadata.ocId, NSFileProviderItemIdentifier.rootContainer.rawValue)
+            XCTAssertEqual(metadata.remotePath(), parsedFilesRoot)
+            XCTAssertTrue(metadata.directory)
+        }
+
+        let otherFile = createNKFile(
+            serverUrl: parsedFilesRoot + "-backup",
+            fileName: rootFileName,
+            urlBase: configuredBase
+        )
+        XCTAssertEqual(otherFile.toItemMetadata().ocId, otherFile.ocId)
+    }
+
     func testToItemMetadataHandlesStandardFileCorrectly() {
         // 1. Arrange: Create a standard NKFile for a regular file.
         let standardNKFile = createNKFile(

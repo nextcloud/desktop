@@ -19,7 +19,7 @@ extension FilesDatabaseManager {
         hardRemoveDeleted: Bool
     )
 
-    /// Create a durable change-delivery session and store the complete ordered change snapshot.
+    /// Create a durable change-delivery session and store the complete ordered change snapshot. Each deletion keeps the revision its row has now, which acknowledging the deletion requires to remove the row.
     func createChangeDeliverySession(
         sessionId: String,
         containerKey: String,
@@ -33,11 +33,11 @@ extension FilesDatabaseManager {
         let encoder = JSONEncoder()
         let allChanges: [(metadata: SendableItemMetadata, deleted: Bool)] =
             updated.map { (metadata: $0, deleted: false) } + deleted.map { (metadata: $0, deleted: true) }
-        let encodedChanges: [(data: Data, deleted: Bool)] = allChanges.compactMap { change in
+        let encodedChanges: [(data: Data, ocId: String, deleted: Bool)] = allChanges.compactMap { change in
             guard let metadataData = try? encoder.encode(change.metadata) else {
                 return nil
             }
-            return (data: metadataData, deleted: change.deleted)
+            return (data: metadataData, ocId: change.metadata.ocId, deleted: change.deleted)
         }
 
         guard encodedChanges.count == allChanges.count else {
@@ -61,7 +61,8 @@ extension FilesDatabaseManager {
                     sessionId: sessionId,
                     sequence: index,
                     metadataData: change.data,
-                    deleted: change.deleted
+                    deleted: change.deleted,
+                    revision: change.deleted ? revision(ocId: change.ocId, in: db) : nil
                 ).upsert(db)
             }
 
@@ -113,7 +114,7 @@ extension FilesDatabaseManager {
         limit: Int
     ) -> [(sequence: Int, metadataData: Data, deleted: Bool)]? {
         read("Could not fetch change-delivery items.") { db in
-            try changeDeliveryItems(sessionId: sessionId, fromSequence: sequence, limit: limit, in: db)
+            try changeDeliveryItems(sessionId: sessionId, fromSequence: sequence, limit: limit, in: db).map { ($0.sequence, $0.metadataData, $0.deleted) }
         }
     }
 
@@ -179,22 +180,39 @@ extension FilesDatabaseManager {
             }
 
             let decoder = JSONDecoder()
-            let deletedOcIds = try changeDeliveryItems(
+            let deletions = try changeDeliveryItems(
                 sessionId: sessionId,
                 fromSequence: session.nextSequence,
                 limit: endSequence - session.nextSequence,
                 in: db
-            ).compactMap { item in
-                item.deleted ? try? decoder.decode(SendableItemMetadata.self, from: item.metadataData).ocId : nil
+            ).compactMap { item -> (ocId: String, revision: Int64?)? in
+                guard item.deleted, let metadata = try? decoder.decode(SendableItemMetadata.self, from: item.metadataData) else {
+                    return nil
+                }
+                return (ocId: metadata.ocId, revision: item.revision)
             }
 
-            for chunk in deletedOcIds.chunked(into: Self.inClauseChunkSize) {
-                let deletedItems = ItemMetadataRecord.filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+            if session.hardRemoveDeleted {
+                // Only the row state the batch captured is removed. A row written since, alive again or deleted anew, stays for the batch which carries that state, and so does the tombstone of a working-set deletion candidate, for the pass which decides it.
+                let standingTombstones = workingSetScanProgress.unrevived
+                for deletion in deletions {
+                    guard let revision = deletion.revision, !standingTombstones.contains(deletion.ocId) else {
+                        continue
+                    }
 
-                if session.hardRemoveDeleted {
-                    try deletedItems.deleteAll(db)
-                } else {
-                    try deletedItems.updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true))
+                    let stillDeleted = ItemMetadataRecord
+                        .filter(key: deletion.ocId)
+                        .filter(ItemMetadataRecord.Columns.deleted == true && ItemMetadataRecord.revisionColumn == revision)
+                    for directory in try stillDeleted.filter(ItemMetadataRecord.Columns.directory == true).fetchRecords(db, logger: logger) {
+                        try removeRowsBelow(deletedDirectory: directory, in: db)
+                    }
+                    try stillDeleted.deleteAll(db)
+                }
+            } else {
+                for chunk in deletions.map(\.ocId).chunked(into: Self.inClauseChunkSize) {
+                    try ItemMetadataRecord
+                        .filter(chunk.contains(ItemMetadataRecord.Columns.ocId))
+                        .updateAll(db, ItemMetadataRecord.Columns.deleted.set(to: true))
                 }
             }
 
@@ -253,12 +271,36 @@ extension FilesDatabaseManager {
         return session
     }
 
+    ///
+    /// Remove the rows below a deleted directory whose deletion the system accepted, as the system removes the contents of a deleted container itself.
+    ///
+    /// The rows the recursive tombstone keeps live are kept: uploads in transit, lock files of local origin and rows at a holding path. Nothing is removed below a parked directory or a location a live directory took since, as what is there belongs to the placement to come or to that directory.
+    ///
+    private func removeRowsBelow(deletedDirectory directory: ItemMetadataRecord, in db: Database) throws {
+        guard !directory.isAtHoldingPath, try !isRecreated(directory, in: db) else {
+            return
+        }
+
+        let removable = try ItemMetadataRecord
+            .filter(ItemMetadataRecord.Columns.account == directory.account)
+            .filter(ItemMetadataRecord.hasServerUrl(equalTo: directory.remotePath(), includingDescendants: true))
+            .filter(ItemMetadataRecord.Columns.status < Status.inUpload.rawValue)
+            .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
+            .fetchRecords(db, logger: logger)
+            .filter { !$0.isAtHoldingPath }
+            .map(\.ocId)
+
+        for chunk in removable.chunked(into: Self.inClauseChunkSize) {
+            try ItemMetadataRecord.filter(chunk.contains(ItemMetadataRecord.Columns.ocId)).deleteAll(db)
+        }
+    }
+
     private func changeDeliveryItems(
         sessionId: String,
         fromSequence sequence: Int,
         limit: Int,
         in db: Database
-    ) throws -> [(sequence: Int, metadataData: Data, deleted: Bool)] {
+    ) throws -> [ChangeDeliveryItemRecord] {
         try ChangeDeliveryItemRecord
             .filter(
                 ChangeDeliveryItemRecord.Columns.sessionId == sessionId
@@ -267,6 +309,5 @@ extension FilesDatabaseManager {
             .order(ChangeDeliveryItemRecord.Columns.sequence)
             .limit(limit)
             .fetchAll(db)
-            .map { ($0.sequence, $0.metadataData, $0.deleted) }
     }
 }

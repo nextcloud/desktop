@@ -72,7 +72,7 @@ void DateFieldBackend::setDateMsecs(const qint64 dateMsecs)
         return;
     }
 
-    const auto dt = QDateTime::fromMSecsSinceEpoch(dateMsecs).toUTC();
+    const auto dt = QDateTime::fromMSecsSinceEpoch(dateMsecs, QTimeZone::utc());
     setDate(dt.date());
 }
 
@@ -121,7 +121,7 @@ void DateFieldBackend::setMinimumDateMsecs(const qint64 minimumDateMsecs)
         return;
     }
 
-    const auto dt = QDateTime::fromMSecsSinceEpoch(minimumDateMsecs);
+    const auto dt = QDateTime::fromMSecsSinceEpoch(minimumDateMsecs, QTimeZone::utc());
     setMinimumDate(dt.date());
 }
 
@@ -153,7 +153,7 @@ void DateFieldBackend::setMaximumDateMsecs(const qint64 maximumDateMsecs)
         return;
     }
 
-    const auto dt = QDateTime::fromMSecsSinceEpoch(maximumDateMsecs);
+    const auto dt = QDateTime::fromMSecsSinceEpoch(maximumDateMsecs, QTimeZone::utc());
     setMaximumDate(dt.date());
 }
 

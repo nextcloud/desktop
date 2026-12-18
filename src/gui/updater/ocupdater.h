@@ -106,6 +106,9 @@ public:
     [[nodiscard]] int downloadState() const;
     void setDownloadState(DownloadState state);
 
+    /** Arguments for msiexec.exe that install @p msiFile and write a verbose log to @p logFile. */
+    [[nodiscard]] static QStringList msiInstallerArguments(const QString &msiFile, const QString &logFile);
+
 Q_SIGNALS:
     void downloadStateChanged();
     void newUpdateAvailable(const QString &header, const QString &message, const QUrl &webUrl);

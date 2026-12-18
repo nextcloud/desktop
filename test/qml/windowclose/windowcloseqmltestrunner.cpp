@@ -15,7 +15,6 @@
 #include "gui/systray.h"
 #include "gui/tray/usermodel.h"
 #include "theme.h"
-#include "wheelhandler.h"
 
 #include <QApplication>
 #include <QKeySequence>
@@ -39,14 +38,24 @@ public:
 
     Q_INVOKABLE bool closeShortcut(QQuickWindow *window)
     {
-        const auto closeShortcuts = QKeySequence::keyBindings(QKeySequence::Close);
-        if (closeShortcuts.isEmpty()) {
+        return pressStandardKey(window, QKeySequence::Close);
+    }
+
+    Q_INVOKABLE bool cancelShortcut(QQuickWindow *window)
+    {
+        return pressStandardKey(window, QKeySequence::Cancel);
+    }
+
+private:
+    static bool pressStandardKey(QQuickWindow *window, const QKeySequence::StandardKey standardKey)
+    {
+        const auto shortcuts = QKeySequence::keyBindings(standardKey);
+        if (shortcuts.isEmpty()) {
             return false;
         }
 
-        const auto closeShortcut = closeShortcuts.constFirst();
-        const auto closeKey = closeShortcut[0];
-        QTest::keyClick(window, closeKey.key(), closeKey.keyboardModifiers());
+        const auto key = shortcuts.constFirst()[0];
+        QTest::keyClick(window, key.key(), key.keyboardModifiers());
         return true;
     }
 };
@@ -69,7 +78,6 @@ public Q_SLOTS:
         qmlRegisterType<OCC::SortedShareModel>("com.nextcloud.desktopclient", 1, 0, "SortedShareModel");
         qmlRegisterType<OCC::SortedActivityListModel>("com.nextcloud.desktopclient", 1, 0, "SortedActivityListModel");
         qmlRegisterType<OCC::SyncStatusSummary>("com.nextcloud.desktopclient", 1, 0, "SyncStatusSummary");
-        qmlRegisterType<WheelHandler>("com.nextcloud.desktopclient", 1, 0, "WheelHandler");
 
         OCC::FolderMan::instance();
         qmlRegisterSingletonInstance("com.nextcloud.desktopclient", 1, 0, "UserModel", OCC::UserModel::instance());

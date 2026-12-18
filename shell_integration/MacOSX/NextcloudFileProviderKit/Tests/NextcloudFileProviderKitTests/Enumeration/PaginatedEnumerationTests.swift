@@ -1,0 +1,591 @@
+//  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+//  SPDX-License-Identifier: GPL-2.0-or-later
+
+@preconcurrency import FileProvider
+import Foundation
+@testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
+import Testing
+import TestInterface
+
+///
+/// What a paginated folder enumeration (Nextcloud 31 and later) does to stored children the server no longer returns.
+///
+/// Every test has its own database and mock server with pagination on and three files per page.
+///
+@Suite("Paginated enumeration")
+struct PaginatedEnumerationTests {
+    let account = DatabaseTestSuites.isolatedAccount()
+    let manager: FilesDatabaseManager
+    let rootItem: MockRemoteItem
+    let remoteInterface: MockRemoteInterface
+    let folder: MockRemoteItem
+    let old = Date(timeIntervalSinceNow: -600)
+    static let pageSize = 3
+
+    init() {
+        manager = DatabaseTestSuites.makeManager(account: account)
+        rootItem = MockRemoteItem.rootItem(account: account)
+        remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
+        // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""major": 28"##, with: ##""major": 31"##)
+            .replacingOccurrences(of: ##""micro": 4"##, with: ##""micro": 11"##)
+        folder = MockRemoteItem(
+            identifier: "folder", versionIdentifier: "folder-v1", name: "folder", remotePath: rootItem.remotePath + "/folder", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        rootItem.addChild(folder)
+        for index in 0 ..< 7 {
+            let file = MockRemoteItem(
+                identifier: "f\(index)", name: "f\(index).txt", remotePath: folder.remotePath + "/f\(index).txt", data: Data([UInt8(index)]),
+                account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+            )
+            folder.addChild(file)
+        }
+    }
+
+    /// Store a row as the server once confirmed it, with a `syncTime` before any listing of this test.
+    private func seed(_ metadata: SendableItemMetadata) {
+        var row = metadata
+        row.uploaded = true
+        row.syncTime = old
+        manager.addItemMetadata(row)
+    }
+
+    private func seedStaleChildren() -> (gone: SendableItemMetadata, goneDirectory: SendableItemMetadata, deep: SendableItemMetadata) {
+        var folderRow = folder.toItemMetadata(account: account)
+        folderRow.visitedDirectory = true
+        seed(folderRow)
+        var gone = DatabaseTestSuites.makeFile(ocId: "gone", fileName: "gone.txt", serverUrl: folder.remotePath, account: account)
+        gone.downloaded = true
+        seed(gone)
+        var goneDirectory = DatabaseTestSuites.makeFile(ocId: "goneDir", fileName: "GoneDir", serverUrl: folder.remotePath, account: account)
+        goneDirectory.directory = true
+        goneDirectory.visitedDirectory = true
+        seed(goneDirectory)
+        var deep = DatabaseTestSuites.makeFile(ocId: "deep", fileName: "deep.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
+        deep.downloaded = true
+        seed(deep)
+        return (gone, goneDirectory, deep)
+    }
+
+    private func makeEnumerator() throws -> Enumerator {
+        try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: manager, pageSize: Self.pageSize, log: FileProviderLogMock()
+        )
+    }
+
+    /// Store the deletions as one working-set delivery and report them, without acknowledging them yet.
+    private func reportDeletions(_ deleted: [SendableItemMetadata]) throws -> Int {
+        #expect(manager.createChangeDeliverySession(sessionId: "s", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: [], deleted: deleted, incomplete: false, hardRemoveDeleted: true))
+        return try #require(manager.prepareChangeDeliveryBatch(sessionId: "s", maxItems: 10) { "a\($0)" }).endSequence
+    }
+
+    @Test func theLastPageTombstonesTheChildrenNoPageReturned() async throws {
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.count == 7)
+        #expect(observer.observedPages.count == 3, "Seven files at three per page.")
+        for ocId in ["gone", "goneDir"] {
+            let row = try #require(manager.itemMetadata(ocId: ocId))
+            #expect(row.deleted, "\(ocId) was in no page.")
+            #expect(row.syncTime > old)
+        }
+        #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "A folder is tombstoned alone, so its contents can move with it should it turn up elsewhere.")
+        for index in 0 ..< 7 {
+            #expect(manager.itemMetadata(ocId: "f\(index)")?.deleted == false)
+        }
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        #expect(Set(pending.deleted.map(\.ocId)).isSuperset(of: ["gone", "goneDir"]), "The working set learns of the deletions by date.")
+    }
+
+    @Test func aDeletionIsListedAgainUntilItsDeliveryIsAcknowledged() async throws {
+        _ = seedStaleChildren()
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let tombstone = try #require(manager.itemMetadata(ocId: "gone"))
+        #expect(tombstone.deleted)
+
+        // No batch carrying the deletion is stored, as when the extension stops right after the listing.
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+
+        let relisted = try #require(manager.itemMetadata(ocId: "gone"))
+        #expect(relisted.deleted)
+        #expect(relisted.syncTime > tombstone.syncTime, "The listing stamps the deletion again.")
+        let pending = try #require(manager.pendingWorkingSetChanges(since: tombstone.syncTime))
+        #expect(pending.deleted.map(\.ocId).contains("gone"), "A deletion no delivered batch acknowledged is reported again.")
+
+        #expect(manager.createChangeDeliverySession(sessionId: "s", containerKey: "c", anchorKey: "a0", finalAnchorRawValue: Data(), updated: [], deleted: [relisted], incomplete: false, hardRemoveDeleted: true))
+        let batch = try #require(manager.prepareChangeDeliveryBatch(sessionId: "s", maxItems: 10) { "a\($0)" })
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: batch.endSequence))
+        #expect(manager.itemMetadata(ocId: "gone") == nil)
+        let acknowledgedAt = Date()
+
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+
+        let afterAcknowledgement = try #require(manager.pendingWorkingSetChanges(since: acknowledgedAt))
+        #expect(!afterAcknowledgement.deleted.map(\.ocId).contains("gone"), "An acknowledged deletion is not reported again.")
+        #expect(manager.itemMetadata(ocId: "gone") == nil)
+    }
+
+    @Test func anAcknowledgedFolderDeletionRemovesItsContents() async throws {
+        _ = seedStaleChildren()
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "The folder was tombstoned alone.")
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        #expect(!pending.deleted.map(\.ocId).contains("deep"))
+
+        let endSequence = try reportDeletions(pending.deleted)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        for ocId in ["goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId) == nil, "The system removed \(ocId) with the folder.")
+        }
+        let workingSet = try MockEnumerationObserver(enumerator: Enumerator(
+            enumeratedItemIdentifier: .workingSet, account: account, remoteInterface: remoteInterface, dbManager: manager, log: FileProviderLogMock()
+        ))
+        try await workingSet.enumerateItems()
+        #expect(workingSet.items.map(\.itemIdentifier.rawValue).contains(folder.identifier), "No row is left without its parent, so the working set lists again.")
+    }
+
+    @Test func anAcknowledgedFolderDeletionKeepsAnUploadBelowIt() async throws {
+        _ = seedStaleChildren()
+        var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
+        uploading.status = Status.uploading.rawValue
+        seed(uploading)
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+
+        let endSequence = try reportDeletions(pending.deleted)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        #expect(manager.itemMetadata(ocId: "deep") == nil)
+        #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "An upload in transit outlives the folder, as the recursive tombstone keeps it.")
+    }
+
+    @Test func aFolderListedAgainBeforeTheAcknowledgementKeepsItsContents() async throws {
+        _ = seedStaleChildren()
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        let endSequence = try reportDeletions(pending.deleted)
+
+        folder.addChild(MockRemoteItem(
+            identifier: "goneDir", name: "GoneDir", remotePath: folder.remotePath + "/GoneDir", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        ))
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "goneDir")?.deleted == false)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        #expect(manager.itemMetadata(ocId: "goneDir")?.deleted == false, "A folder which came back keeps its row.")
+        #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "The contents of a folder which came back stay with it.")
+    }
+
+    @Test func nothingIsTombstonedBeforeTheLastPage() async throws {
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        #expect(observer.items.count < 7)
+        #expect(observer.page != nil, "More pages follow.")
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "\(ocId) may still be on a later page.")
+        }
+    }
+
+    @Test func aTruncatedListingTombstonesNothing() async throws {
+        // The listing ends with a second page which carries no pagination headers, although the server's own total counts seven children.
+        remoteInterface.paginationPageLimit = 2
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await observer.enumerateItems() }
+
+        #expect(observer.page != nil, "The listing does not end, so the system drops none of the children it was not given.")
+        #expect(observer.observedPages.count == 1, "The second of the three pages ended the listing with an error.")
+        #expect(observer.items.count == 2, "Only the first page reached the system.")
+        for ocId in ["f5", "f6"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "\(ocId) was on the page never received, so it is no deletion.")
+        }
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A listing which cannot show it reached the end concludes no deletion at all.")
+        }
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        #expect(
+            Set(pending.deleted.map(\.ocId)).isDisjoint(with: ["gone", "goneDir", "deep", "f5", "f6"]),
+            "The working set is told of no deletion."
+        )
+    }
+
+    @Test func anAnswerWithoutAnyEntryTombstonesNothing() async throws {
+        // A proxy's login page answers the first request with status 200, which reads as a listing without even the folder.
+        remoteInterface.answersWithoutEntriesFromPage = 0
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await observer.enumerateItems() }
+
+        #expect(observer.page != nil, "The listing does not end, so the system drops none of the children it was not given.")
+        #expect(observer.items.isEmpty)
+        for ocId in ["f0", "f6", "gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "An answer without the folder itself is no listing of it.")
+        }
+    }
+
+    @Test func anEmptyPageShortOfTheReportedTotalTombstonesNothing() async throws {
+        // The folder and nine children make ten entries. The first two pages carry six, and the third answers without any entry.
+        for index in 7 ..< 9 {
+            folder.addChild(MockRemoteItem(
+                identifier: "f\(index)", name: "f\(index).txt", remotePath: folder.remotePath + "/f\(index).txt", data: Data([UInt8(index)]),
+                account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+            ))
+        }
+        remoteInterface.answersWithoutEntriesFromPage = 2
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) { try await observer.enumerateItems() }
+
+        #expect(observer.page != nil, "The listing does not end, so the system drops none of the children it was not given.")
+        #expect(observer.observedPages.count == 2, "The third page ended the listing with an error.")
+        #expect(observer.items.count == 5, "The folder and five children came before the empty page.")
+        for ocId in ["f5", "f6", "f7", "f8", "gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "Six of the ten entries the server counted do not show that \(ocId) is gone.")
+        }
+    }
+
+    @Test func aTruncatedPageWithASecondMountConcludesNothing() async throws {
+        // The listing ends with a first page which carries no pagination headers. One of its entries is a second mount of a folder stored at the root, which the read leaves out, so the page holds fewer items than the server sent.
+        remoteInterface.paginationPageLimit = 1
+        let mountedHere = MockRemoteItem(
+            identifier: "shared", name: "shared", remotePath: folder.remotePath + "/shared", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        mountedHere.parent = folder
+        folder.children.insert(mountedHere, at: 0)
+        let mountedAtRoot = MockRemoteItem(
+            identifier: "shared", name: "shared", remotePath: rootItem.remotePath + "/shared", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        rootItem.addChild(mountedAtRoot)
+        var storedMount = mountedAtRoot.toItemMetadata(account: account)
+        storedMount.visitedDirectory = true
+        seed(storedMount)
+        _ = seedStaleChildren()
+        for child in folder.children where child.identifier != "shared" {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.observedPages.count == 1)
+        for ocId in ["f1", "f2", "f3", "f4", "f5", "f6", "gone"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A full page cut without headers concludes no deletion, whatever the read left out of it.")
+        }
+        #expect(manager.itemMetadata(ocId: "shared")?.serverUrl == rootItem.remotePath, "The second mount stays where it is stored.")
+    }
+
+    @Test func aListingWhoseCachedPagesOmitTheTokenReachesTheEnd() async throws {
+        // The server answers follow-up pages from its pagination cache without a token or total header.
+        remoteInterface.omitsTokenOnFollowUpPages = true
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.count == 7, "Every child is listed.")
+        #expect(remoteInterface.readOperationCount == 3, "Seven files and the folder at three per page.")
+        for ocId in ["gone", "goneDir"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == true, "The listing reached its end, so \(ocId) is known to be gone.")
+        }
+    }
+
+    @Test func aFirstPageFilledExactlyConcludesNothing() async throws {
+        // The folder and two children fill the first page of three, and no next page follows.
+        for child in Array(folder.children.dropFirst(2)) {
+            folder.removeChild(child)
+        }
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        #expect(observer.items.count == 2)
+        #expect(observer.observedPages.count == 1)
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A full first page could have lost its pagination headers, so it concludes no deletion.")
+        }
+    }
+
+    @Test(arguments: [4, 7])
+    func aListingTheServerListedAgainBetweenPagesTombstonesNothing(childCount: Int) async throws {
+        // A server whose pagination cache misses lists the folder again for every follow-up page and issues a new token.
+        remoteInterface.omitsTokenOnFollowUpPages = false
+        for child in Array(folder.children.dropFirst(childCount)) {
+            folder.removeChild(child)
+        }
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // The first page held the folder, f0 and f1. With f0 gone, the next listing starts at f3, so f2 is on no page.
+        try folder.removeChild(#require(folder.children.first { $0.identifier == "f0" }))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(!observer.items.map(\.itemIdentifier.rawValue).contains("f2"), "The listing shifted between the pages.")
+        #expect(manager.itemMetadata(ocId: "f2")?.deleted == false, "f2 is still on the server.")
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A listing made of two listings concludes no deletion.")
+        }
+    }
+
+    @Test(arguments: [4, 7])
+    func aListingWhoseFollowUpPagesGoWithoutTheTokenTombstonesNothing(childCount: Int) async throws {
+        // A release whose cached pages lose their folders' mark gets every follow-up page requested without the token, which the server lists afresh.
+        remoteInterface.capabilities = remoteInterface.capabilities.replacingOccurrences(of: ##""micro": 11"##, with: ##""micro": 4"##)
+        for child in Array(folder.children.dropFirst(childCount)) {
+            folder.removeChild(child)
+        }
+        _ = seedStaleChildren()
+        for child in folder.children {
+            seed(child.toItemMetadata(account: account))
+        }
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // The first page held the folder, f0 and f1. With f0 gone and a child added, the next listing has the total of the first and starts at f3, so f2 is on no page.
+        try folder.removeChild(#require(folder.children.first { $0.identifier == "f0" }))
+        folder.addChild(MockRemoteItem(
+            identifier: "added", name: "added.txt", remotePath: folder.remotePath + "/added.txt", data: Data([UInt8(childCount)]),
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        ))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(remoteInterface.paginatedReadTokens.allSatisfy { $0 == nil }, "No page went out with the token.")
+        #expect(!observer.items.map(\.itemIdentifier.rawValue).contains("f2"), "The listing shifted between the pages.")
+        #expect(manager.itemMetadata(ocId: "f2")?.deleted == false, "f2 is still on the server.")
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A listing made of two listings concludes no deletion.")
+        }
+    }
+
+    @Test func aContinuationWithoutAListingStartTombstonesNothing() async throws {
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let handedPage = try #require(observer.page)
+        var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
+        token.removeValue(forKey: "startedAt")
+        let continuation = try NSFileProviderPage(JSONSerialization.data(withJSONObject: token))
+
+        // A build which did not record the start handed over this token; the rows of its first page cannot be told apart from stale ones.
+        try await observer.enumerateItemsPage(page: continuation)
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(observer.isComplete)
+        for ocId in ["gone", "goneDir", "deep"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false)
+        }
+    }
+
+    @Test func aClockSetBackDuringTheListingKeepsTheListedChildren() async throws {
+        _ = seedStaleChildren()
+        seed(folder.children[2].toItemMetadata(account: account))
+        // One entry per page, so the first page holds the folder alone and every child is written after the clock was set back.
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: manager, pageSize: 1, log: FileProviderLogMock()
+        )
+        let observer = try MockEnumerationObserver(enumerator: enumerator)
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let handedPage = try #require(observer.page)
+        var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
+        // The first page was requested before the clock was set back.
+        let clockSetBack: TimeInterval = 600
+        token["startedAt"] = Date(timeIntervalSinceNow: clockSetBack).timeIntervalSinceReferenceDate
+
+        try await observer.enumerateItemsPage(page: NSFileProviderPage(JSONSerialization.data(withJSONObject: token)))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(observer.isComplete)
+        for index in 0 ..< 7 {
+            #expect(manager.itemMetadata(ocId: "f\(index)")?.deleted == false, "f\(index) was listed.")
+        }
+        for ocId in ["gone", "goneDir"] {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == true, "\(ocId) was in no page.")
+        }
+    }
+
+    @Test func aDownloadFinishingDuringTheListingDoesNotLoseTheRow() async throws {
+        _ = seedStaleChildren()
+        // The third file sits on the second of three pages; its row predates the listing like the stale ones.
+        let before = folder.children[3].toItemMetadata(account: account)
+        seed(before)
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        // A download which started before the page rewrote the row stores the row it fetched, downloaded now.
+        var finished = before
+        finished.downloaded = true
+        finished.uploaded = true
+        manager.addItemMetadata(finished)
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        let row = try #require(manager.itemMetadata(ocId: "f3"))
+        #expect(!row.deleted, "The row's stamp never goes backwards, so the drop still sees the page's write.")
+        #expect(row.downloaded)
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == true)
+    }
+
+    @Test func anItemMovedIntoTheFolderDuringTheListingIsKept() async throws {
+        _ = seedStaleChildren()
+        var elsewhere = DatabaseTestSuites.makeFile(ocId: "moved", fileName: "moved.txt", serverUrl: rootItem.remotePath + "/elsewhere", account: account)
+        elsewhere.downloaded = true
+        seed(elsewhere)
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        manager.renameItemMetadata(ocId: "moved", newServerUrl: folder.remotePath, newFileName: "moved.txt")
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        let row = try #require(manager.itemMetadata(ocId: "moved"))
+        #expect(!row.deleted, "A move stamps the row, so a listing started before it does not take it for a stale one.")
+        #expect(row.serverUrl == folder.remotePath)
+    }
+
+    @Test func anItemWhoseMoveIsReconciledDuringTheListingIsKept() async throws {
+        _ = seedStaleChildren()
+        var elsewhere = DatabaseTestSuites.makeFile(ocId: "moved", fileName: "moved.txt", serverUrl: rootItem.remotePath + "/elsewhere", account: account)
+        elsewhere.downloaded = true
+        seed(elsewhere)
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        _ = try await manager.reconcileCompletedMove(
+            ocId: "moved", sourcePath: elsewhere.remotePath(), newServerUrl: folder.remotePath, newFileName: "moved.txt", isCancelled: { false }
+        )
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        let row = try #require(manager.itemMetadata(ocId: "moved"))
+        #expect(!row.deleted, "A move recovered after the server already made it stamps the row like a rename.")
+        #expect(row.serverUrl == folder.remotePath)
+    }
+
+    @Test func aContinuationWithoutAListingStartReconcilesNothingEither() async throws {
+        var folderRow = folder.toItemMetadata(account: account)
+        folderRow.visitedDirectory = true
+        seed(folderRow)
+        var gone = DatabaseTestSuites.makeFile(ocId: "gone", fileName: "gone.txt", serverUrl: folder.remotePath, account: account)
+        gone.downloaded = true
+        seed(gone)
+        let rootEnumerator = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer, account: account, remoteInterface: remoteInterface, dbManager: manager, log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: rootEnumerator).enumerateItems()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let handedPage = try #require(observer.page)
+        var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
+        token.removeValue(forKey: "startedAt")
+
+        try await observer.enumerateItemsPage(page: NSFileProviderPage(JSONSerialization.data(withJSONObject: token)))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == false)
+        #expect(manager.scannedRemoteStateForTesting(ocId: folder.identifier) == nil, "Nothing compared the stale file with the server; the scan has to.")
+    }
+
+    @Test func aFolderMovedToAParentListedLaterKeepsItsContents() async throws {
+        let destination = MockRemoteItem(
+            identifier: "destination", name: "destination", remotePath: rootItem.remotePath + "/destination", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        rootItem.addChild(destination)
+        let moving = MockRemoteItem(
+            identifier: "moving", name: "moving", remotePath: folder.remotePath + "/moving", directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        folder.addChild(moving)
+        let inside = MockRemoteItem(
+            identifier: "inside", name: "inside.txt", remotePath: moving.remotePath + "/inside.txt", data: Data([1]),
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        )
+        moving.addChild(inside)
+        var folderRow = folder.toItemMetadata(account: account)
+        folderRow.visitedDirectory = true
+        seed(folderRow)
+        seed(destination.toItemMetadata(account: account))
+        var movingRow = moving.toItemMetadata(account: account)
+        movingRow.visitedDirectory = true
+        seed(movingRow)
+        var insideRow = inside.toItemMetadata(account: account)
+        insideRow.downloaded = true
+        seed(insideRow)
+        _ = await remoteInterface.move(remotePathSource: moving.remotePath, remotePathDestination: destination.remotePath + "/moving", account: account)
+
+        // The old parent is listed before the new one.
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "moving")?.deleted == true, "The old parent no longer lists the folder.")
+        let destinationEnumerator = try Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(destination.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: manager, pageSize: Self.pageSize, log: FileProviderLogMock()
+        )
+        try await MockEnumerationObserver(enumerator: destinationEnumerator).enumerateItems()
+
+        #expect(manager.itemMetadata(ocId: "moving")?.deleted == false)
+        let row = try #require(manager.itemMetadata(ocId: "inside"))
+        #expect(!row.deleted, "The file moved with its folder.")
+        #expect(row.serverUrl == destination.remotePath + "/moving")
+        #expect(row.downloaded)
+    }
+
+    @Test func aChildWhichArrivesOnALaterPageIsKept() async throws {
+        _ = seedStaleChildren()
+        // The seventh file sits alone on the last page; its row predates the listing like the stale ones.
+        var lastFile = folder.children[6].toItemMetadata(account: account)
+        lastFile.downloaded = true
+        seed(lastFile)
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+
+        try await observer.enumerateItems()
+
+        let row = try #require(manager.itemMetadata(ocId: "f6"))
+        #expect(!row.deleted)
+        #expect(row.downloaded, "The page rewrote the row and kept its local state.")
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == true)
+    }
+}

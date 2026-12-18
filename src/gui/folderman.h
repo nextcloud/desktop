@@ -226,6 +226,12 @@ public:
     /** Queues all folders for syncing. */
     void scheduleAllFolders();
 
+    /**
+     * Pauses or resumes every folder that belongs to a configured account.
+     * Pausing also terminates the running syncs of these folders.
+     */
+    void setSyncPausedForAllFolders(bool paused);
+
     void setDirtyProxy();
     void setDirtyNetworkLimits();
     void setDirtyNetworkLimits(const AccountPtr &account) const;
@@ -336,8 +342,6 @@ private Q_SLOTS:
     void slotProcessFileIdsPushNotification(OCC::Account *account, const QList<qint64> &fileIds);
     void slotConnectToPushNotifications(const OCC::AccountPtr &account);
 
-    void slotLeaveShare(const QString &localFile, const QByteArray &folderToken = {});
-
 private:
     /** Adds a new folder, does not add it to the account settings and
      *  does not set an account on the new folder.
@@ -375,6 +379,15 @@ private:
 
     QSet<Folder *> _disabledFolders;
     Folder::Map _folderMap;
+    struct PendingFolderWipe {
+        AccountState *accountState;
+        QString path;
+        quint64 inode;
+#ifdef Q_OS_MACOS
+        QByteArray bookmark = {};
+#endif
+    };
+    QMap<QString, PendingFolderWipe> _foldersPendingWipe;
     QString _folderConfigPath;
     Folder *_currentSyncFolder = nullptr;
     QPointer<Folder> _lastSyncFolder;

@@ -21,20 +21,14 @@ files with interrupted uploads.
 
 ## Upload identity
 
-A chunked upload identifier is scoped to the item and the version of its
-contents. When a modification date is available, `chunkUploadIdentifier()`
-derives it from:
+`chunkUploadIdentifier()` combines the File Provider item identifier, file
+size and modification date rounded to seconds. The item identifier forms
+a prefix that lets cleanup find earlier attempts for the same item.
 
-- the File Provider item identifier;
-- the local file size; and
-- the modification date, rounded to seconds.
-
-The item identifier forms a prefix shared by all upload attempts for that
-item. Repeating an upload with the same size and modification date produces
-the same identifier and can resume the existing attempt. A changed size or
-modification date produces a different identifier, so chunks from an older
-version are not reused for new contents. The File Provider model is expected
-to provide a changed content modification date when contents change.
+Creates, edits and conflict copies include a hash of the destination and
+whole-file checksum. The server remembers the destination of the upload
+folder. A new destination therefore needs a fresh folder. The checksum
+keeps two equal-size edits made in the same second from sharing chunks.
 
 If no modification date is available, the upload uses a unique identifier.
 That attempt cannot be resumed by deriving the same identifier later, but it
@@ -65,11 +59,11 @@ its own storage layout.
 
 Before a chunked transfer starts, `upload()` performs these steps:
 
-1. Derive the identifier for the current file version.
+1. Derive the identifier for the current file version and, for creates, its destination.
 2. Find uploads associated with the same item, including legacy bookkeeping
    found through the per-item identifier prefix.
-3. Delete every matching upload except the current identifier. These are
-   stale attempts for older contents.
+3. Delete every matching local upload except the current identifier. These are
+   stale attempts for older contents or earlier create destinations.
 4. Store the current identifier on existing item metadata.
 5. Load only `RemoteFileChunk` rows with the current identifier and pass them
    to `RemoteInterface.chunkedUpload()` as the remaining chunks.

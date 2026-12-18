@@ -140,12 +140,6 @@ SettingsDialog::SettingsDialog(ownCloudGui *gui, QWidget *parent)
 
     setupUi();
 
-    // People perceive this as a Window, so also make Ctrl+W work
-    auto *closeWindowAction = new QAction(this);
-    closeWindowAction->setShortcut(QKeySequence("Ctrl+W"));
-    connect(closeWindowAction, &QAction::triggered, this, &SettingsDialog::close);
-    addAction(closeWindowAction);
-
     setObjectName("Settings"); // required as group for saveGeometry call
 
     //: This name refers to the application name e.g Nextcloud

@@ -307,8 +307,8 @@ Result<void, QString> OpenVfsPluginFactory::prepare(const QString &path, const Q
 #endif
     const auto fsPath = FileSystem::toFilesystemPath(path);
     if (!FileSystem::Xattr::supportsxattr(fsPath)) {
-        qCDebug(lcOpenVFS) << path << "does not support xattributes";
-        return tr("The filesystem for %1 does not support xattributes.").arg(path);
+        qCDebug(lcOpenVFS) << path << "does not support extended attributes";
+        return tr("The filesystem for %1 does not support extended attributes.").arg(path);
     }
     if (const auto info = ::OpenVFS::Registration::fromAttributes(fsPath); info && info.owner() != xattrOwnerString(accountUuid).toStdString()) {
         return tr("The sync path is already claimed by %1").arg(info.owner());
@@ -385,6 +385,7 @@ OCC::Result<OCC::Vfs::ConvertToPlaceholderResult, QString> OpenVFS::updateMetada
             Q_UNREACHABLE();
             break;
         case CSyncEnums::ItemTypeSkip:
+        case CSyncEnums::ItemTypeSkipError:
             Q_UNREACHABLE();
             break;
         }

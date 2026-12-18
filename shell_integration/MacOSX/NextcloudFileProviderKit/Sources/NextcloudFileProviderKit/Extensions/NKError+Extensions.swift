@@ -13,10 +13,35 @@ extension NKError {
     /// The metadata database could not be read, so the operation must not proceed on a guess. Unlisted below, so it maps to `cannotSynchronize`.
     static let metadataDatabaseUnreadable = NKError(errorCode: -2000, errorDescription: "The metadata database could not be read.")
 
+    /// A read of a parked folder's holding path, which exists only in the database, and unlisted below, so it maps to `cannotSynchronize`.
+    static let parkedFolderPath = NKError(errorCode: -2001, errorDescription: "The path belongs to a parked folder.")
+
+    /// Local persistence failed. Maps to `cannotSynchronize`, not a server or quota error.
+    static let metadataDatabaseWriteFailed = NKError(errorCode: NSFileProviderError.cannotSynchronize.rawValue, errorDescription: "The metadata database could not be updated.")
+
+    /// A newer local write made the remote snapshot unsafe to apply. Maps to `cannotSynchronize` so the caller can retry.
+    static let staleRemoteRead = NKError(errorCode: NSFileProviderError.cannotSynchronize.rawValue, errorDescription: "The item changed while its remote metadata was being read.")
+
+    var isCancelledError: Bool {
+        errorCode == NSURLErrorCancelled
+    }
+
+    var isChunkingCancellationError: Bool {
+        // NextcloudKit uses -5 in the Cocoa domain for cancelled preparation and in the chunkedFile domain for empty chunks.
+        errorCode == -5 && (error as NSError).domain == NSCocoaErrorDomain
+    }
+
     var isCouldntConnectError: Bool {
-        errorCode == -9999 || errorCode == -1001 || errorCode == -1004 || errorCode == -1005
-            || errorCode == -1009 || errorCode == -1012 || errorCode == -1200 || errorCode == -1202
-            || errorCode == 500 || errorCode == 503 || errorCode == 200
+        switch errorCode {
+            case NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorNotConnectedToInternet:
+                true
+            case NSURLErrorUserCancelledAuthentication, NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted:
+                true
+            case -9999, 200, 500, 502, 503, 504:
+                true
+            default:
+                false
+        }
     }
 
     var isUnauthenticatedError: Bool {
@@ -31,8 +56,24 @@ extension NKError {
         errorCode == 404
     }
 
+    var isInternalServerError: Bool {
+        errorCode == 500
+    }
+
     var isPreconditionFailedError: Bool {
         errorCode == 412
+    }
+
+    var isAmbiguousCreateResponse: Bool {
+        switch errorCode {
+            case NKError.errorChunkMoveFile.errorCode:
+                // NextcloudKit could not read back the file after the MOVE succeeded.
+                true
+            case NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCancelled, 408, 500, 502, 503, 504, 520, 524:
+                true
+            default:
+                false
+        }
     }
 
     var isLockedError: Bool {
@@ -75,6 +116,9 @@ extension NKError {
     func fileProviderError(
         handlingNoSuchItemErrorUsingItemIdentifier identifier: NSFileProviderItemIdentifier
     ) -> Error? {
+        if isCancelledError {
+            return CocoaError(.userCancelled)
+        }
         guard fileProviderError?.code == .noSuchItem else {
             return fileProviderError as Error?
         }
@@ -87,20 +131,14 @@ extension NKError {
         remoteInterface: RemoteInterface,
         log: any FileProviderLogging
     ) async -> Error? {
-        guard fileProviderError?.code == .filenameCollision else {
-            return fileProviderError as Error?
+        if isCancelledError {
+            return CocoaError(.userCancelled)
         }
-        guard let collidingItemMetadata = dbManager.itemMetadata(
-            account: dbManager.account.ncKitAccount, locatedAtRemoteUrl: problemRemotePath
-        ), let collidingItem = await Item.storedItem(
-            identifier: .init(collidingItemMetadata.ocId),
-            account: dbManager.account,
-            remoteInterface: remoteInterface,
+        return await fileProviderError?.handlingCollisionAgainstItemInRemotePath(
+            problemRemotePath,
             dbManager: dbManager,
+            remoteInterface: remoteInterface,
             log: log
-        ) else {
-            return NSFileProviderError(.filenameCollision)
-        }
-        return NSError.fileProviderErrorForCollision(with: collidingItem)
+        )
     }
 }

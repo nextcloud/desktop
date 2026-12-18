@@ -23,7 +23,7 @@ endif()
 
 # Sparkle needs a Mach lookup exception, but only when it is actually built in.
 #
-# MacOSXBundleInfo.plist.in sets SUEnableInstallerLauncherService, which makes Sparkle run its
+# src/gui/CMakeLists.txt sets SUEnableInstallerLauncherService, which makes Sparkle run its
 # installation through the Installer XPC service in Sparkle.framework/XPCServices. A sandboxed
 # app can only reach that service's <bundle id>-spki / -spks Mach names via a temporary
 # exception, so with BUILD_UPDATER on these entitlements are load-bearing: dropping them breaks

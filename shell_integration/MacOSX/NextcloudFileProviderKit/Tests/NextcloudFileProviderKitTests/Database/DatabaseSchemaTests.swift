@@ -1,10 +1,12 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+import CryptoKit
 import Foundation
 import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+import os
 import Testing
 
 extension DatabaseTestSuites {
@@ -21,7 +23,46 @@ extension DatabaseTestSuites {
             }
 
             #expect(!tables.contains(false))
-            #expect(DatabaseSchema.tableNames.count == 7)
+            #expect(DatabaseSchema.tableNames.count == 8)
+        }
+
+        @Test func theSchemaIsPinned() throws {
+            let schema = try manager.writer.read { db in
+                var lines: [String] = []
+
+                for table in try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name") {
+                    for column in try db.columns(in: table) {
+                        lines.append("\(table).\(column.name) \(column.type) notNull=\(column.isNotNull) default=\(column.defaultValueSQL ?? "-") primaryKey=\(column.primaryKeyIndex)")
+                    }
+
+                    for index in try db.indexes(on: table).sorted(by: { $0.name < $1.name }) {
+                        lines.append("\(table) index \(index.name) on \(index.columns) unique=\(index.isUnique)")
+                    }
+                }
+
+                for trigger in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name") {
+                    lines.append("trigger \(trigger["name"] as String): \(trigger["sql"] as String)")
+                }
+
+                return lines.joined(separator: "\n")
+            }
+            let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
+
+            // A change of the schema changes this digest; update the expectation with it.
+            #expect(digest == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
+        }
+
+        @Test func databaseVersionsStayInTheTestProcess() async throws {
+            let url = try #require(manager.databaseURL)
+            let domain = url.deletingPathExtension().lastPathComponent
+            let settings = FileProviderDomainDefaults(identifier: .init(domain), log: FileProviderLogMock(), defaults: DatabaseTestSuites.defaults)
+            try #require(settings.latestSeenDatabaseVersion == StoreVersion.current)
+
+            await #expect(processExitsWith: .success) { [domain = domain as String] in
+                if DatabaseTestSuites.defaults.object(forKey: domain) != nil {
+                    exit(EXIT_FAILURE)
+                }
+            }
         }
 
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
@@ -33,13 +74,205 @@ extension DatabaseTestSuites {
                 account: DatabaseTestSuites.account,
                 databaseDirectory: directory,
                 fileProviderDomainIdentifier: .init(domain),
-                log: FileProviderLogMock()
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
             )
+            #expect(UserDefaults.standard.object(forKey: domain) == nil)
 
             #expect(reopened.itemMetadata(ocId: "kept")?.fileName == "kept.txt")
             #expect(reopened.storeIdentity == manager.storeIdentity)
             let version = try reopened.writer.read { db in try Int.fetchOne(db, sql: "PRAGMA user_version") }
             #expect(version == StoreVersion.current)
+        }
+
+        @Test func oldPendingCreateUploadSurvivesReopeningAndRejectsStaleChanges() throws {
+            let account = DatabaseTestSuites.account
+            let attempt = PendingCreateUploadRecord(
+                account: account.ncKitAccount,
+                itemIdentifier: "template-id",
+                remotePath: account.davFilesUrl + "/file.txt",
+                checksum: "SHA256:" + String(repeating: "a", count: 64)
+            )
+            try #require(manager.recordPendingCreateUpload(attempt))
+            try markCreateAttemptAsOld(attempt)
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+            let unrelatedAttempt = makePendingCreateAttempt(for: "other-item")
+            try #require(manager.recordPendingCreateUpload(unrelatedAttempt))
+
+            let databaseURL = try #require(manager.databaseURL)
+            let reopened = try FilesDatabaseManager(
+                account: account,
+                databaseDirectory: databaseURL.deletingLastPathComponent(),
+                fileProviderDomainIdentifier: .init(databaseURL.deletingPathExtension().lastPathComponent),
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
+            )
+            let persisted = try #require(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier))
+            #expect(persisted.attemptIdentifier == attempt.attemptIdentifier)
+            #expect(persisted.remotePath == attempt.remotePath)
+            #expect(persisted.checksum == attempt.checksum)
+            #expect(reopened.pendingCreateUpload(itemIdentifier: unrelatedAttempt.itemIdentifier)?.attemptIdentifier == unrelatedAttempt.attemptIdentifier)
+            #expect(reopened.itemMetadata(ocId: attempt.itemIdentifier) == nil)
+
+            let newer = PendingCreateUploadRecord(
+                account: account.ncKitAccount,
+                itemIdentifier: attempt.itemIdentifier,
+                remotePath: account.davFilesUrl + "/renamed.txt",
+                checksum: "SHA256:" + String(repeating: "b", count: 64),
+                baseOcId: "original",
+                baseEtag: "original-etag"
+            )
+            #expect(!reopened.recordPendingCreateUpload(newer))
+            try #require(reopened.recordPendingCreateUpload(newer, replacing: attempt))
+            let newerPersisted = try #require(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier))
+            #expect(newerPersisted.checksum == newer.checksum)
+            #expect(newerPersisted.baseOcId == "original")
+            #expect(newerPersisted.baseEtag == "original-etag")
+            #expect(!manager.recordPendingCreateUpload(newer, replacing: attempt))
+            try #require(manager.recordPendingCreateUpload(attempt, replacing: newer))
+            #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+            try #require(reopened.recordPendingCreateUpload(newer, replacing: attempt))
+            manager.discardPendingCreateUpload(attempt)
+            #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == newer.attemptIdentifier)
+
+            let originalFile = DatabaseTestSuites.makeFile(ocId: "original", fileName: "file.txt")
+            #expect(!manager.saveCreatedFile(originalFile, attempt: attempt))
+            #expect(manager.itemMetadata(ocId: originalFile.ocId) == nil)
+            #expect(reopened.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == newer.attemptIdentifier)
+
+            let renamedFile = DatabaseTestSuites.makeFile(ocId: "renamed", fileName: "renamed.txt")
+            #expect(reopened.saveCreatedFile(renamedFile, attempt: newer))
+            #expect(manager.itemMetadata(ocId: renamedFile.ocId)?.fileName == "renamed.txt")
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier) == nil)
+        }
+
+        @Test(arguments: [false, true], [false, true])
+        func createBarrierRemovesOnlyUnchangedSnapshotAfterSuccess(fails: Bool, finishedAttemptIsOld: Bool) throws {
+            let (cleanup, barriers) = makeCreateUploadJournalCleanup()
+            defer { cleanup.invalidate() }
+            let finishedAttempt = makePendingCreateAttempt(for: "finished-item")
+            let oldAttempt = makePendingCreateAttempt(for: "edited-item")
+            let foreignAttempt = makePendingCreateAttempt(for: "foreign-item", account: "other-account")
+            try #require(manager.recordPendingCreateUpload(finishedAttempt))
+            if finishedAttemptIsOld {
+                try markCreateAttemptAsOld(finishedAttempt)
+            }
+            try #require(manager.recordPendingCreateUpload(oldAttempt))
+            try manager.writer.write { db in
+                try foreignAttempt.insert(db)
+            }
+
+            cleanup.setDatabase(manager)
+            cleanup.schedule()
+            let completeBarrier = try #require(barriers.withLock { $0.first })
+
+            let editedAttempt = makePendingCreateAttempt(for: oldAttempt.itemIdentifier)
+            try #require(manager.recordPendingCreateUpload(editedAttempt, replacing: oldAttempt))
+            let newAttempt = makePendingCreateAttempt(for: "new-item")
+            try #require(manager.recordPendingCreateUpload(newAttempt))
+            completeBarrier(fails ? URLError(.notConnectedToInternet) : nil)
+
+            let remainingAttempts = try manager.writer.read { db in
+                try Set(PendingCreateUploadRecord.fetchAll(db).map(\.attemptIdentifier))
+            }
+            var expectedAttempts = Set([editedAttempt, newAttempt, foreignAttempt].map(\.attemptIdentifier))
+            if fails {
+                expectedAttempts.insert(finishedAttempt.attemptIdentifier)
+            }
+            #expect(remainingAttempts == expectedAttempts)
+        }
+
+        @Test(arguments: [false, true])
+        func createStartedDuringBarrierDefersCleanupUntilAnotherSuccess(finishesBeforeReply: Bool) throws {
+            let (cleanup, barriers) = makeCreateUploadJournalCleanup()
+            defer { cleanup.invalidate() }
+            let attempt = makePendingCreateAttempt(for: "pending-item")
+            try #require(manager.recordPendingCreateUpload(attempt))
+
+            cleanup.setDatabase(manager)
+            cleanup.schedule()
+            let firstBarrier = try #require(barriers.withLock { $0.first })
+            cleanup.createStarted()
+            if finishesBeforeReply {
+                cleanup.createFinished()
+            }
+            #expect(barriers.withLock { $0.count } == 1)
+            firstBarrier(nil)
+
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+            if !finishesBeforeReply {
+                #expect(barriers.withLock { $0.count } == 1)
+                cleanup.createFinished()
+            }
+            #expect(barriers.withLock { $0.count } == 2)
+            let secondBarrier = try #require(barriers.withLock { $0.last })
+            secondBarrier(nil)
+
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier) == nil)
+        }
+
+        @Test(arguments: [false, true])
+        func createBarrierFromOldDatabaseCannotRemoveAttempts(invalidate: Bool) throws {
+            let (cleanup, barriers) = makeCreateUploadJournalCleanup()
+            defer { cleanup.invalidate() }
+            let attempt = makePendingCreateAttempt(for: "pending-item")
+            try #require(manager.recordPendingCreateUpload(attempt))
+            cleanup.setDatabase(manager)
+            cleanup.schedule()
+            let oldBarrier = try #require(barriers.withLock { $0.first })
+
+            if invalidate {
+                cleanup.invalidate()
+            } else {
+                cleanup.setDatabase(DatabaseTestSuites.makeManager())
+            }
+            oldBarrier(nil)
+
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
+        }
+
+        private typealias BarrierCompletion = @Sendable ((any Error)?) -> Void
+
+        private func makeCreateUploadJournalCleanup() -> (CreateUploadJournalCleanup, OSAllocatedUnfairLock<[BarrierCompletion]>) {
+            let barriers = OSAllocatedUnfairLock(initialState: [BarrierCompletion]())
+            let cleanup = CreateUploadJournalCleanup { completion in
+                barriers.withLock { $0.append(completion) }
+            }
+            return (cleanup, barriers)
+        }
+
+        private func makePendingCreateAttempt(for itemIdentifier: String, account: String = DatabaseTestSuites.account.ncKitAccount) -> PendingCreateUploadRecord {
+            PendingCreateUploadRecord(
+                account: account,
+                itemIdentifier: itemIdentifier,
+                remotePath: DatabaseTestSuites.account.davFilesUrl + "/\(itemIdentifier).txt",
+                checksum: "SHA256:" + String(repeating: "a", count: 64)
+            )
+        }
+
+        private func markCreateAttemptAsOld(_ attempt: PendingCreateUploadRecord) throws {
+            try manager.writer.write { db in
+                try db.execute(
+                    sql: "UPDATE pendingCreateUpload SET startedAt = 1 WHERE attemptIdentifier = ?",
+                    arguments: [attempt.attemptIdentifier]
+                )
+            }
+        }
+
+        @Test func failedCreateMetadataWriteKeepsTheJournal() throws {
+            let account = DatabaseTestSuites.account
+            let attempt = PendingCreateUploadRecord(
+                account: account.ncKitAccount,
+                itemIdentifier: "template-id",
+                remotePath: account.davFilesUrl + "/file.txt",
+                checksum: "SHA256:" + String(repeating: "a", count: 64)
+            )
+            try #require(manager.recordPendingCreateUpload(attempt))
+            try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
+
+            let file = DatabaseTestSuites.makeFile(ocId: "file-id", fileName: "file.txt")
+            #expect(!manager.saveCreatedFile(file, attempt: attempt))
+            #expect(manager.pendingCreateUpload(itemIdentifier: attempt.itemIdentifier)?.attemptIdentifier == attempt.attemptIdentifier)
         }
 
         @Test func aCorruptDatabaseFileIsSetAsideAndReplaced() throws {
@@ -53,8 +286,10 @@ extension DatabaseTestSuites {
                 account: DatabaseTestSuites.account,
                 databaseDirectory: directory,
                 fileProviderDomainIdentifier: .init(domain),
-                log: FileProviderLogMock()
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
             )
+            #expect(UserDefaults.standard.object(forKey: domain) == nil)
 
             reopened.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "fresh", fileName: "fresh.txt"))
             #expect(reopened.itemMetadata(ocId: "fresh") != nil)
@@ -83,6 +318,51 @@ extension DatabaseTestSuites {
             #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("readonly.sqlite").path) == false)
         }
 
+        @Test func theRevisionColumnsAreOutsideTheRecord() throws {
+            let columns = try manager.writer.read { db in
+                try db.columns(in: ItemMetadataRecord.databaseTableName).filter { ["revision", "reportedRevision"].contains($0.name) }
+            }
+
+            #expect(columns.map(\.name) == ["revision", "reportedRevision"])
+            #expect(columns.map(\.type) == ["INTEGER", "INTEGER"])
+            #expect(columns.map(\.isNotNull) == [true, false])
+            #expect(!ItemMetadataRecord.Columns.allCases.map(\.rawValue).contains { ["revision", "reportedRevision"].contains($0) }, "The record's upsert must not reset either.")
+        }
+
+        @Test func theRevisionTriggerWatchesEveryRecordColumn() throws {
+            let sql = try #require(try manager.writer.read { db in
+                try String.fetchOne(db, sql: "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'itemMetadata_revision'")
+            })
+
+            #expect(sql.contains("AFTER UPDATE OF " + ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ") + " ON"), "SQL: \(sql)")
+        }
+
+        @Test func theScannedRemoteStateColumnIsNullableTextOutsideTheRecord() throws {
+            let column = try manager.writer.read { db in
+                try db.columns(in: ItemMetadataRecord.databaseTableName).first { $0.name == "scannedRemoteState" }
+            }
+
+            #expect(try #require(column).type == "TEXT")
+            #expect(try #require(column).isNotNull == false)
+            #expect(!ItemMetadataRecord.Columns.allCases.map(\.rawValue).contains("scannedRemoteState"), "The record's upsert must not reset the scan's state.")
+        }
+
+        @Test func markingUsesThePrimaryKey() throws {
+            let plans = try manager.writer.read { db in
+                try [FilesDatabaseManager.storedStateSQL, FilesDatabaseManager.markReportedSQL, FilesDatabaseManager.markUnreportedSQL].map { sql in
+                    try Row
+                        .fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: StatementArguments(sql.filter { $0 == "?" }.map { _ in "x" }))
+                        .map { $0["detail"] as String }
+                        .joined(separator: " | ")
+                }
+            }
+
+            for plan in plans {
+                #expect(plan.contains("sqlite_autoindex_itemMetadata_1"), "Plan: \(plan)")
+                #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
+            }
+        }
+
         @Test func fileIdLookupsUseTheFileIdIndex() throws {
             let plan = try manager.writer.read { db in
                 let statement = try ItemMetadataRecord
@@ -104,10 +384,16 @@ extension DatabaseTestSuites {
             manager.addItemMetadata(row)
             #expect(try manager.synchronousLevelForTesting() == 2, "Local writes commit with FULL.")
 
-            manager.addItemMetadataPreservingLocalState(row)
+            var changed = row
+            changed.etag = "updated-etag"
+            let page = try #require(manager.persistPaginatedMetadata(target: nil, children: [changed]))
+            #expect(page.count == 1)
+            let saved = try #require(page.first)
+            #expect(saved.etag == changed.etag)
+            #expect(manager.itemMetadata(ocId: row.ocId)?.etag == changed.etag)
             #expect(try manager.synchronousLevelForTesting() == 1, "Server-derived bulk writes commit with NORMAL.")
 
-            _ = try manager.set(keepDownloaded: true, for: row)
+            _ = try manager.set(keepDownloaded: true, for: saved)
             #expect(try manager.synchronousLevelForTesting() == 2)
             #expect(manager.itemMetadata(ocId: "pinned")?.keepDownloaded == true)
         }

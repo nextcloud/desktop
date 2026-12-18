@@ -32,6 +32,7 @@
 #ifdef Q_OS_MACOS
 #include "common/macsandboxpersistentaccess.h"
 #include "common/utility_mac_sandbox.h"
+#include "macOS/macsandboxfilepicker.h"
 #include "macOS/macsandboxfolderpicker.h"
 #endif
 
@@ -106,6 +107,9 @@ AccountWizardController::AccountWizardController(QObject *parent)
     , _localNetworkPermissionCheck(LocalNetworkPermission::checkDeniedForConnection)
     , _localSyncFolderPicker([this](const QString &caption, const QString &startFolder, std::function<void(const QString &, const QByteArray &)> completion) {
         pickLocalSyncFolder(caption, startFolder, std::move(completion));
+    })
+    , _clientCertificatePicker([this](std::function<void(const QString &)> completion) {
+        pickClientCertificate(std::move(completion));
     })
 {
     initialiseAccount();
@@ -401,9 +405,49 @@ bool AccountWizardController::isUsingFileProvider() const
 
 bool AccountWizardController::canUseClassicSync() const
 {
+    return !virtualFilesEnforced() || !canUseVirtualFiles();
+}
+
+bool AccountWizardController::virtualFilesEnforced() const
+{
     const auto managedVfs = accountManagedVirtualFilesMode();
-    const auto vfsEnforced = Theme::instance()->enforceVirtualFilesSyncFolder() || (managedVfs.isEnforced && managedVfs.enabled);
-    return !vfsEnforced || !canUseVirtualFiles();
+    return Theme::instance()->enforceVirtualFilesSyncFolder() || (managedVfs.isEnforced && managedVfs.enabled);
+}
+
+void AccountWizardController::finishAutomatically(AutomaticFinish reason)
+{
+    _automaticFinish = reason;
+    QTimer::singleShot(0, this, [this] {
+        if (_automaticFinish != AutomaticFinish::Inactive) {
+            finish();
+        }
+    });
+}
+
+void AccountWizardController::cancelAutomaticFinish()
+{
+    _automaticFinish = AutomaticFinish::Inactive;
+    discardCapabilitiesJob();
+}
+
+void AccountWizardController::discardCapabilitiesJob()
+{
+    if (!_capabilitiesJob) {
+        return;
+    }
+
+    _capabilitiesJob->disconnect(this);
+    _capabilitiesJob->deleteLater();
+    _capabilitiesJob.clear();
+}
+
+void AccountWizardController::showSyncOptionsAfterAutomaticFinishFailed()
+{
+    const auto reason = _automaticFinish;
+    _automaticFinish = AutomaticFinish::Inactive;
+    if (reason == AutomaticFinish::EnforcedVirtualFiles) {
+        setCurrentStep(SyncOptionsStep);
+    }
 }
 
 bool AccountWizardController::needsSyncOptions() const
@@ -1184,14 +1228,16 @@ void AccountWizardController::completeAuthentication()
 
     // Load capabilities before choosing, so a server enforced mode is honored; fall back on failure.
     _syncModeChosen = false;
+    discardCapabilitiesJob();
     auto *capabilitiesJob = new JsonApiJob(_account, QStringLiteral("ocs/v1.php/cloud/capabilities"), this);
+    _capabilitiesJob = capabilitiesJob;
     capabilitiesJob->setTimeout(10 * 1000);
-    const auto choose = [this, capabilitiesJob] {
+    const auto choose = [this] {
         if (_syncModeChosen) {
             return;
         }
         _syncModeChosen = true;
-        capabilitiesJob->deleteLater();
+        discardCapabilitiesJob();
         chooseSyncModeAfterCapabilities();
     };
     connect(capabilitiesJob, &JsonApiJob::jsonReceived, this, [this, choose](const QJsonDocument &json, int statusCode) {
@@ -1222,11 +1268,22 @@ void AccountWizardController::chooseSyncModeAfterCapabilities()
 #endif
 
     if (needsSyncOptions()) {
-        ConfigFile cfg;
-        const auto localDirLocked = cfg.isEnforced(QLatin1String(ConfigFile::overrideLocalDirC)) || cfg.hasUserOverrideLocalDir();
-        if (Theme::instance()->forceOverrideServerUrl() && localDirLocked && !applicableOverrideLocalDir().isEmpty()) {
-            QTimer::singleShot(0, this, &AccountWizardController::finish);
-            return;
+        const auto enforcedVirtualFiles = virtualFilesEnforced() && canUseVirtualFiles();
+        if (enforcedVirtualFiles) {
+            setSyncMode(VirtualFiles);
+            // setSyncMode only validates when the mode changes, and the folder may have changed since.
+            validateLocalSyncFolder();
+            if (canFinish()) {
+                finishAutomatically(AutomaticFinish::EnforcedVirtualFiles);
+                return;
+            }
+        } else {
+            ConfigFile cfg;
+            const auto localDirLocked = cfg.isEnforced(QLatin1String(ConfigFile::overrideLocalDirC)) || cfg.hasUserOverrideLocalDir();
+            if (Theme::instance()->forceOverrideServerUrl() && localDirLocked && !applicableOverrideLocalDir().isEmpty()) {
+                finishAutomatically(AutomaticFinish::LockedSetup);
+                return;
+            }
         }
 
         setCurrentStep(SyncOptionsStep);
@@ -1301,11 +1358,13 @@ void AccountWizardController::fetchRootFolderSize()
 
 void AccountWizardController::cancel()
 {
+    cancelAutomaticFinish();
     Q_EMIT finished(QDialog::Rejected);
 }
 
 void AccountWizardController::goBack()
 {
+    cancelAutomaticFinish();
     setErrorText({});
     if (_currentStep == BrowserAuthStep || _currentStep == BasicAuthStep || _currentStep == SyncOptionsStep) {
         discardFlow2Auth();
@@ -1330,6 +1389,7 @@ void AccountWizardController::finish()
     if (localSyncFolderRequired()) {
         validateLocalSyncFolder();
         if (!_localSyncFolderValid || !ensureLocalSyncFolder()) {
+            showSyncOptionsAfterAutomaticFinishFailed();
             return;
         }
     }
@@ -1625,6 +1685,7 @@ void AccountWizardController::slotRemoteFolderExists(QNetworkReply *reply)
         if (_remoteFolder.isEmpty()) {
             setBusy(false);
             setErrorText(tr("No remote folder specified!"));
+            showSyncOptionsAfterAutomaticFinishFailed();
             return;
         }
 
@@ -1634,6 +1695,7 @@ void AccountWizardController::slotRemoteFolderExists(QNetworkReply *reply)
 
     setBusy(false);
     setErrorText(tr("Error: %1").arg(job ? job->errorString() : QString{}));
+    showSyncOptionsAfterAutomaticFinishFailed();
 }
 
 void AccountWizardController::createRemoteFolder()
@@ -1664,6 +1726,7 @@ void AccountWizardController::slotCreateRemoteFolderFinished(QNetworkReply *repl
         setErrorText(tr("Remote folder %1 creation failed with error <tt>%2</tt>.")
             .arg(Utility::escape(_remoteFolder), QString::number(static_cast<int>(networkError))));
     }
+    showSyncOptionsAfterAutomaticFinishFailed();
 }
 
 void AccountWizardController::completeRemoteFolderCheck()
@@ -1672,10 +1735,12 @@ void AccountWizardController::completeRemoteFolderCheck()
     if (localSyncFolderRequired() && !createSyncFolder(accountState)) {
         AccountManager::instance()->removeAccountState(accountState);
         setBusy(false);
+        showSyncOptionsAfterAutomaticFinishFailed();
         return;
     }
 
     _account = AccountManager::createAccount();
+    _automaticFinish = AutomaticFinish::Inactive;
     setBusy(false);
     clearOneShotOverrides();
     setCurrentStep(CompletedStep);
@@ -1855,11 +1920,7 @@ void AccountWizardController::openSelectiveSync()
     const auto previousSelectiveSyncSize = _selectiveSyncSize;
     setSyncMode(SelectiveSync);
     if (!_selectiveSyncDialog) {
-        _selectiveSyncDialog = new SelectiveSyncDialog(_account,
-            _remoteFolder,
-            _selectiveSyncBlacklist,
-            nullptr,
-            Qt::Dialog | Qt::FramelessWindowHint);
+        _selectiveSyncDialog = new SelectiveSyncDialog(_account, _remoteFolder, _selectiveSyncBlacklist, nullptr, Qt::Dialog);
         _selectiveSyncDialog->setAttribute(Qt::WA_DeleteOnClose);
         _selectiveSyncDialog->setWindowModality(Qt::ApplicationModal);
         connect(_selectiveSyncDialog, &SelectiveSyncDialog::finished, this, [this, previousSyncMode, previousBlacklist, previousSelectiveSyncSize] {
@@ -2100,24 +2161,54 @@ void AccountWizardController::useClientCertificateForSecureConnection()
 
 void AccountWizardController::chooseClientCertificate()
 {
-    const auto fileUrl = QFileDialog::getOpenFileUrl(nullptr,
-        tr("Select a certificate"),
-        QUrl(),
-        tr("Certificate files (*.p12 *.pfx)"));
-    if (fileUrl.isEmpty()) {
-        return;
-    }
+    const QPointer<AccountWizardController> controller(this);
+    _clientCertificatePicker([controller](const QString &path) {
+        if (controller && !path.isEmpty()) {
+            controller->loadClientCertificateFile(QUrl::fromLocalFile(path));
+        }
+    });
+}
+
+void AccountWizardController::pickClientCertificate(std::function<void(const QString &)> completion)
+{
+    const auto caption = tr("Select a certificate");
 
 #ifdef Q_OS_MACOS
-    const auto scopedAccess = Utility::MacSandboxSecurityScopedAccess::create(fileUrl);
-    if (!scopedAccess->isValid()) {
-        _clientCertificateError = tr("Could not access the selected certificate file.");
+    // QFileDialog gives up the sandbox access to the chosen file before returning, so only the
+    // native panel can keep it while the certificate is read.
+    Mac::SandboxFilePicker::selectFileToOpen(_window, caption, {u"p12"_s, u"pfx"_s}, std::move(completion));
+#else
+    completion(QFileDialog::getOpenFileName(nullptr, caption, {}, tr("Certificate files (*.p12 *.pfx)")));
+#endif
+}
+
+void AccountWizardController::loadClientCertificateFile(const QUrl &fileUrl)
+{
+    // The open panel already granted access; read the file now so nothing has to re-acquire it later.
+    const auto localPath = fileUrl.toLocalFile();
+    QFile certFile(localPath);
+    QByteArray certData;
+    QString error;
+    if (!certFile.open(QFile::ReadOnly)) {
+        qCWarning(lcAccountWizardController) << "Failed to open certificate file:" << localPath << certFile.errorString();
+        error = tr("Could not access the selected certificate file.");
+    } else {
+        certData = certFile.readAll();
+        if (certData.isEmpty()) {
+            qCWarning(lcAccountWizardController) << "Certificate file is empty:" << localPath;
+            error = tr("The selected certificate file is empty.");
+        }
+    }
+    if (certData.isEmpty()) {
+        _clientCertificatePath.clear();
+        _clientCertificateData.clear();
+        _clientCertificateError = error;
         Q_EMIT clientCertificateChanged();
         return;
     }
-#endif
 
-    _clientCertificatePath = fileUrl.toLocalFile();
+    _clientCertificateData = certData;
+    _clientCertificatePath = localPath;
     _clientCertificateError.clear();
     Q_EMIT clientCertificateChanged();
 }
@@ -2128,31 +2219,24 @@ bool AccountWizardController::submitClientCertificate()
         return false;
     }
 
-    QFile certFile(_clientCertificatePath);
-    if (!certFile.open(QFile::ReadOnly)) {
-        qCWarning(lcAccountWizardController) << "Failed to open certificate file:" << _clientCertificatePath;
-        _clientCertificateError = tr("Could not access the selected certificate file.");
-        Q_EMIT clientCertificateChanged();
-        return false;
-    }
-
-    const auto certData = certFile.readAll();
     const auto certPassword = _clientCertificatePassword.toLocal8Bit();
 
-    auto certDataCopy = certData;
-    QBuffer certDataBuffer(&certDataCopy);
-    certDataBuffer.open(QIODevice::ReadOnly);
-    if (!QSslCertificate::importPkcs12(&certDataBuffer,
-            &_clientSslKey,
-            &_clientSslCertificate,
-            &_clientSslCaCertificates,
-            certPassword)) {
-        _clientCertificateError = tr("Could not load certificate. Maybe wrong password?");
-        Q_EMIT clientCertificateChanged();
-        return false;
+    {
+        QBuffer certDataBuffer(&_clientCertificateData);
+        certDataBuffer.open(QIODevice::ReadOnly);
+        if (!QSslCertificate::importPkcs12(&certDataBuffer,
+                &_clientSslKey,
+                &_clientSslCertificate,
+                &_clientSslCaCertificates,
+                certPassword)) {
+            qCWarning(lcAccountWizardController) << "Failed to import PKCS#12 bundle:" << _clientCertificatePath;
+            _clientCertificateError = tr("Could not load certificate. Maybe wrong password?");
+            Q_EMIT clientCertificateChanged();
+            return false;
+        }
     }
 
-    _clientCertBundle = certData;
+    _clientCertBundle = _clientCertificateData;
     _clientCertPassword = certPassword;
 
     clearClientCertificateInput();
@@ -2163,6 +2247,7 @@ bool AccountWizardController::submitClientCertificate()
 void AccountWizardController::clearClientCertificateInput()
 {
     _clientCertificatePath.clear();
+    _clientCertificateData.clear();
     _clientCertificatePassword.clear();
     _clientCertificateError.clear();
     Q_EMIT clientCertificateChanged();

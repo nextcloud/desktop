@@ -118,6 +118,7 @@ elseif("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
 endif()
 
 include(${CMAKE_SOURCE_DIR}/VERSION.cmake)
+include(NextcloudWindowsVersionResource)
 # For config.h
 include_directories(BEFORE ${CMAKE_CURRENT_BINARY_DIR})
 # Allows includes based on src/ like #include "common/utility.h" or #include "csync/csync.h"
@@ -218,6 +219,9 @@ option(BUILD_LIBRARIES_ONLY "BUILD_LIBRARIES_ONLY" OFF)
 # build the GUI component, when disabled only nextcloudcmd is built
 option(BUILD_GUI "BUILD_GUI" ON)
 
+# build the command-line client nextcloudcmd
+option(BUILD_COMMAND_LINE_CLIENT "BUILD_COMMAND_LINE_CLIENT" ON)
+
 # build the tests
 option(BUILD_TESTING "BUILD_TESTING" ON)
 
@@ -261,7 +265,7 @@ if(BUILD_CLIENT)
     option(CLIENTSIDEENCRYPTION_ENFORCE_USB_TOKEN "Enforce use of an hardware token for end-to-end encryption" false)
 
     find_package(ZLIB REQUIRED)
-    find_package(SQLite3 3.9.0 REQUIRED)
+    find_package(SQLite3 3.24.0 REQUIRED)
 
     find_package(KDSingleApplication-qt6 REQUIRED)
 

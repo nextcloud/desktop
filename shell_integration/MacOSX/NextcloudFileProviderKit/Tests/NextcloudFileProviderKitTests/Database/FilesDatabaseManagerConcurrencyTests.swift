@@ -45,12 +45,15 @@ extension DatabaseTestSuites {
 
         @Test func twoManagersOnOneFileSeeEachOthersWrites() throws {
             let url = try #require(manager.databaseURL)
+            let domain = url.deletingPathExtension().lastPathComponent
             let second = try FilesDatabaseManager(
                 account: DatabaseTestSuites.account,
                 databaseDirectory: url.deletingLastPathComponent(),
-                fileProviderDomainIdentifier: NSFileProviderDomainIdentifier(url.deletingPathExtension().lastPathComponent),
-                log: FileProviderLogMock()
+                fileProviderDomainIdentifier: NSFileProviderDomainIdentifier(domain),
+                log: FileProviderLogMock(),
+                defaults: DatabaseTestSuites.defaults
             )
+            #expect(UserDefaults.standard.object(forKey: domain) == nil)
 
             for index in 0 ..< 50 {
                 manager.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "first-\(index)", fileName: "first-\(index).txt"))

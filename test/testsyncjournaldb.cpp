@@ -11,6 +11,7 @@
 #include <QtTest>
 
 #include <sqlite3.h>
+#include <utility>
 
 #include "common/syncjournaldb.h"
 #include "common/syncjournalfilerecord.h"
@@ -219,6 +220,223 @@ private Q_SLOTS:
             }
             journal.close();
         }
+    }
+
+    void testOpenStopsAfterMigrationFailure_data()
+    {
+        QTest::addColumn<QByteArray>("setupSql");
+        QTest::newRow("no-version") << QByteArray("DELETE FROM version;");
+        QTest::newRow("legacy-version") << QByteArray("UPDATE version SET major=2, minor=2, patch=0;");
+    }
+
+    void testOpenStopsAfterMigrationFailure()
+    {
+        QFETCH(QByteArray, setupSql);
+        SyncJournalDb journal(_tempDir.filePath(u"open-migration-failure-%1.db"_s.arg(QString::fromLatin1(QTest::currentDataTag()))));
+        QVERIFY(journal.open());
+        SyncJournalFileRecord folder;
+        folder._path = "folder";
+        folder._type = ItemTypeDirectory;
+        folder._modtime = QDateTime::currentSecsSinceEpoch();
+        folder._etag = "etag";
+        QVERIFY(journal.setFileRecord(folder));
+        QCOMPARE(sqlite3_exec(journal._db.sqliteDb(), setupSql.constData(), nullptr, nullptr, nullptr), SQLITE_OK);
+        journal.close();
+
+        journal.autotestFailCounter = 1;
+        QVERIFY(!journal.open());
+        QVERIFY(!journal.isOpen());
+
+        journal.autotestFailCounter = -1;
+        QVERIFY(journal.open());
+        SyncJournalFileRecord storedFolder;
+        QVERIFY(journal.getFileRecord(folder._path, &storedFolder));
+        QCOMPARE(storedFolder._etag, QByteArray("_invalid_"));
+
+        // A successful retry records the upgrade so future opens preserve fresh ETags.
+        QVERIFY(journal.setFileRecord(folder));
+        journal.close();
+        QVERIFY(journal.open());
+        QVERIFY(journal.getFileRecord(folder._path, &storedFolder));
+        QCOMPARE(storedFolder._etag, folder._etag);
+    }
+
+    void testOpenStopsAfterDiscoverySqlFailure()
+    {
+#if !defined(QT_NO_DEBUG) || defined(QT_FORCE_ASSERTS)
+        QSKIP("sqlFail intentionally aborts when assertions are enabled.");
+#endif
+        SyncJournalDb journal(_tempDir.filePath(u"open-discovery-failure.db"_s));
+        QVERIFY(journal.open());
+        SyncJournalFileRecord folder;
+        folder._path = "folder";
+        folder._type = ItemTypeDirectory;
+        folder._modtime = QDateTime::currentSecsSinceEpoch();
+        folder._etag = "etag";
+        QVERIFY(journal.setFileRecord(folder));
+        QCOMPARE(sqlite3_exec(journal._db.sqliteDb(),
+                              "DELETE FROM version;"
+                              "CREATE TRIGGER fail_discovery BEFORE UPDATE OF md5 ON metadata "
+                              "BEGIN SELECT RAISE(ABORT,'injected discovery failure'); END;",
+                              nullptr,
+                              nullptr,
+                              nullptr),
+                 SQLITE_OK);
+        journal.close();
+
+        QVERIFY(!journal.open());
+        QVERIFY(!journal.isOpen());
+
+        {
+            SqlDatabase repairDb;
+            QVERIFY(repairDb.openOrCreateReadWrite(journal.databaseFilePath()));
+            SqlQuery dropTrigger("DROP TRIGGER fail_discovery;", repairDb);
+            QVERIFY(dropTrigger.exec());
+        }
+
+        SyncJournalDb reopened(journal.databaseFilePath());
+        QVERIFY(reopened.open());
+        SyncJournalFileRecord storedFolder;
+        QVERIFY(reopened.getFileRecord(folder._path, &storedFolder));
+        QCOMPARE(storedFolder._etag, QByteArray("_invalid_"));
+    }
+
+    void testMigrationSqlFailure_data()
+    {
+        QTest::addColumn<bool>("metadata");
+        QTest::addColumn<QByteArray>("setupSql");
+        QTest::addColumn<QByteArray>("failedStatement");
+
+        QTest::newRow("metadata-up-to-date") << true << QByteArray{} << QByteArray{};
+        QTest::newRow("metadata-column") << true << QByteArray("ALTER TABLE metadata DROP COLUMN remotePerm;")
+                                         << QByteArray("ALTER TABLE metadata ADD COLUMN remotePerm");
+        QTest::newRow("metadata-column-index") << true << QByteArray("DROP INDEX metadata_fileid; ALTER TABLE metadata DROP COLUMN fileid;")
+                                               << QByteArray("CREATE INDEX metadata_fileid");
+        QTest::newRow("metadata-inode-index") << true << QByteArray("DROP INDEX metadata_inode;") << QByteArray("CREATE INDEX IF NOT EXISTS metadata_inode");
+        QTest::newRow("metadata-path-index") << true << QByteArray("DROP INDEX metadata_path;") << QByteArray("CREATE INDEX IF NOT EXISTS metadata_path");
+        QTest::newRow("metadata-parent-index") << true << QByteArray("DROP INDEX metadata_parent;") << QByteArray("CREATE INDEX IF NOT EXISTS metadata_parent");
+        QTest::newRow("upload-checksum-column") << true << QByteArray("ALTER TABLE uploadinfo DROP COLUMN contentChecksum;")
+                                                << QByteArray("ALTER TABLE uploadinfo ADD COLUMN contentChecksum");
+        QTest::newRow("conflict-base-path-column") << true << QByteArray("ALTER TABLE conflicts DROP COLUMN basePath;")
+                                                   << QByteArray("ALTER TABLE conflicts ADD COLUMN basePath");
+        QTest::newRow("metadata-encryption-id-index") << true << QByteArray("DROP INDEX metadata_e2e_id;")
+                                                      << QByteArray("CREATE INDEX IF NOT EXISTS metadata_e2e_id");
+        QTest::newRow("metadata-encryption-status-index")
+            << true << QByteArray("DROP INDEX metadata_e2e_status;") << QByteArray("CREATE INDEX IF NOT EXISTS metadata_e2e_status");
+        QTest::newRow("case-conflict-base-path-index")
+            << true << QByteArray("DROP INDEX caseconflicts_basePath;") << QByteArray("CREATE INDEX IF NOT EXISTS caseconflicts_basePath");
+        QTest::newRow("quota-used-removal") << true
+                                            << QByteArray(
+                                                   "ALTER TABLE metadata DROP COLUMN quotaBytesUsed; ALTER TABLE metadata ADD COLUMN quotaBytesUsed BIGINT;")
+                                            << QByteArray("ALTER TABLE metadata DROP COLUMN quotaBytesUsed");
+        QTest::newRow("quota-available-removal")
+            << true << QByteArray("ALTER TABLE metadata DROP COLUMN quotaBytesAvailable; ALTER TABLE metadata ADD COLUMN quotaBytesAvailable BIGINT;")
+            << QByteArray("ALTER TABLE metadata DROP COLUMN quotaBytesAvailable");
+        QTest::newRow("blacklist-up-to-date") << false << QByteArray{} << QByteArray{};
+        QTest::newRow("blacklist-last-try-column") << false
+                                                   << QByteArray(
+                                                          "ALTER TABLE blacklist DROP COLUMN lastTryTime; ALTER TABLE blacklist DROP COLUMN ignoreDuration;")
+                                                   << QByteArray("ALTER TABLE blacklist ADD COLUMN lastTryTime");
+        QTest::newRow("blacklist-ignore-duration-column")
+            << false << QByteArray("ALTER TABLE blacklist DROP COLUMN lastTryTime; ALTER TABLE blacklist DROP COLUMN ignoreDuration;")
+            << QByteArray("ALTER TABLE blacklist ADD COLUMN ignoreDuration");
+        QTest::newRow("blacklist-rename-column") << false << QByteArray("ALTER TABLE blacklist DROP COLUMN renameTarget;")
+                                                 << QByteArray("ALTER TABLE blacklist ADD COLUMN renameTarget");
+        QTest::newRow("blacklist-category-column") << false << QByteArray("ALTER TABLE blacklist DROP COLUMN errorCategory;")
+                                                   << QByteArray("ALTER TABLE blacklist ADD COLUMN errorCategory");
+        QTest::newRow("blacklist-request-column") << false << QByteArray("ALTER TABLE blacklist DROP COLUMN requestId;")
+                                                  << QByteArray("ALTER TABLE blacklist ADD COLUMN requestId");
+        QTest::newRow("blacklist-index") << false << QByteArray("DROP INDEX blacklist_index;") << QByteArray("CREATE INDEX IF NOT EXISTS blacklist_index");
+    }
+
+    void testMigrationSqlFailure()
+    {
+#if !defined(QT_NO_DEBUG) || defined(QT_FORCE_ASSERTS)
+        QSKIP("sqlFail intentionally aborts when assertions are enabled.");
+#endif
+        QFETCH(bool, metadata);
+        QFETCH(QByteArray, setupSql);
+        QFETCH(QByteArray, failedStatement);
+
+        constexpr auto sqliteWithDropColumn = 3'035'000;
+        if (sqlite3_libversion_number() < sqliteWithDropColumn && setupSql.contains(" DROP COLUMN ")) {
+            QSKIP("The fixture requires ALTER TABLE DROP COLUMN, added in SQLite 3.35.");
+        }
+
+        SyncJournalDb journal(_tempDir.filePath(u"migration-failure-%1.db"_s.arg(QString::fromLatin1(QTest::currentDataTag()))));
+        QVERIFY(journal.open());
+        QCOMPARE(sqlite3_exec(journal._db.sqliteDb(), setupSql.constData(), nullptr, nullptr, nullptr), SQLITE_OK);
+        auto failure = qMakePair(failedStatement, false);
+        QCOMPARE(interruptStatement(journal, failure), SQLITE_OK);
+
+        const auto result = metadata ? journal.updateMetadataTableStructure() : journal.updateErrorBlacklistTableStructure();
+        const auto isOpen = journal.isOpen();
+        if (isOpen) {
+            sqlite3_trace_v2(journal._db.sqliteDb(), 0, nullptr, nullptr);
+        }
+        QCOMPARE(failure.second, !failedStatement.isEmpty());
+        QCOMPARE(result, failedStatement.isEmpty());
+        QCOMPARE(isOpen, failedStatement.isEmpty());
+    }
+
+    void testSqlFailureStopsUpdates_data()
+    {
+        QTest::addColumn<QByteArray>("failedStatement");
+        QTest::newRow("virtual-file-update") << QByteArray("UPDATE metadata SET type=5");
+        QTest::newRow("avoid-renames") << QByteArray("UPDATE metadata SET fileid = ''");
+    }
+
+    void testSqlFailureStopsUpdates()
+    {
+#if !defined(QT_NO_DEBUG) || defined(QT_FORCE_ASSERTS)
+        QSKIP("sqlFail intentionally aborts when assertions are enabled.");
+#endif
+        QFETCH(QByteArray, failedStatement);
+        SyncJournalDb journal(_tempDir.filePath(u"update-failure-%1.db"_s.arg(QString::fromLatin1(QTest::currentDataTag()))));
+        QVERIFY(journal.open());
+        auto failure = qMakePair(failedStatement, false);
+        QCOMPARE(interruptStatement(journal, failure), SQLITE_OK);
+
+        const auto row = QByteArray(QTest::currentDataTag());
+        if (row == "virtual-file-update") {
+            journal.markVirtualFileForDownloadRecursively("");
+        } else {
+            journal.avoidRenamesOnNextSync(QByteArray("folder"));
+        }
+        const auto isOpen = journal.isOpen();
+        if (isOpen) {
+            sqlite3_trace_v2(journal._db.sqliteDb(), 0, nullptr, nullptr);
+        }
+        QVERIFY(failure.second);
+        QVERIFY(!isOpen);
+        QVERIFY(journal._etagStorageFilter.isEmpty());
+    }
+
+    void testRemoteDiscoveryFiltersEtagsAfterSqlFailure()
+    {
+#if !defined(QT_NO_DEBUG) || defined(QT_FORCE_ASSERTS)
+        QSKIP("sqlFail intentionally aborts when assertions are enabled.");
+#endif
+        auto failure = qMakePair(QByteArray("UPDATE metadata SET md5='_invalid_'"), false);
+        SyncJournalDb journal(_tempDir.filePath(u"rediscovery-update-failure.db"_s));
+        QVERIFY(journal.open());
+
+        SyncJournalFileRecord parent;
+        parent._path = "folder";
+        parent._type = ItemTypeDirectory;
+        parent._modtime = QDateTime::currentSecsSinceEpoch();
+        parent._etag = "etag";
+        QVERIFY(journal.setFileRecord(parent));
+
+        QCOMPARE(interruptStatement(journal, failure), SQLITE_OK);
+        journal.schedulePathForRemoteDiscovery(QByteArray("folder/child"));
+        QVERIFY(failure.second);
+        QVERIFY(!journal.isOpen());
+
+        QVERIFY(journal.setFileRecord(parent));
+        SyncJournalFileRecord storedParent;
+        QVERIFY(journal.getFileRecord(parent._path, &storedParent));
+        QCOMPARE(storedParent._etag, QByteArray("_invalid_"));
     }
 
     void testFileRecordChecksum()
@@ -588,10 +806,11 @@ private Q_SLOTS:
 
     void testHasFileIds()
     {
+        const auto instanceId = "oc123xyz987e"_ba;
         QList<qint64> allFileIds = {};
-        const auto makeEntry = [this, &allFileIds](const qint64 &fileId) -> void {
+        const auto makeEntry = [this, &allFileIds, &instanceId](const qint64 &fileId) -> void {
             SyncJournalFileRecord record;
-            record._fileId = u"%1oc123xyz987e"_s.arg(fileId, 8, 10, '0'_L1).toLocal8Bit();
+            record._fileId = u"%1"_s.arg(fileId, 8, 10, '0'_L1).toLatin1() + instanceId;
             record._modtime = QDateTime::currentSecsSinceEpoch();
             record._path = u"item%1"_s.arg(fileId).toLocal8Bit();
             record._type = ItemTypeFile;
@@ -620,40 +839,252 @@ private Q_SLOTS:
         makeEntry(maxInt64); // have an entry for the maximum int64 value
 
         // these exist:
-        QVERIFY(_db.hasFileIds({4}));
-        QVERIFY(_db.hasFileIds({-9}));
-        QVERIFY(_db.hasFileIds({8, 25, 31}));
-        QVERIFY(_db.hasFileIds({maxInt32 + 4, maxInt64 - 17}));
-        QVERIFY(_db.hasFileIds({maxInt64 - 17}));
-        QVERIFY(_db.hasFileIds({maxInt64}));
+        QVERIFY(_db.hasFileIds({4}, instanceId));
+        QVERIFY(_db.hasFileIds({-9}, instanceId));
+        QVERIFY(_db.hasFileIds({8, 25, 31}, instanceId));
+        QVERIFY(_db.hasFileIds({maxInt32 + 4, maxInt64 - 17}, instanceId));
+        QVERIFY(_db.hasFileIds({maxInt64 - 17}, instanceId));
+        QVERIFY(_db.hasFileIds({maxInt64}, instanceId));
 
         // these don't:
-        QVERIFY(!_db.hasFileIds({-8}));
-        QVERIFY(!_db.hasFileIds({-16}));
-        QVERIFY(!_db.hasFileIds({-(maxInt32 + 4)}));
-        QVERIFY(!_db.hasFileIds({maxInt64 - 33}));
-        QVERIFY(!_db.hasFileIds({maxInt32 + 33}));
-        QVERIFY(!_db.hasFileIds({std::numeric_limits<qint32>::min()}));
-        QVERIFY(!_db.hasFileIds({std::numeric_limits<qint64>::min()}));
+        QVERIFY(!_db.hasFileIds({-8}, instanceId));
+        QVERIFY(!_db.hasFileIds({-16}, instanceId));
+        QVERIFY(!_db.hasFileIds({-(maxInt32 + 4)}, instanceId));
+        QVERIFY(!_db.hasFileIds({maxInt64 - 33}, instanceId));
+        QVERIFY(!_db.hasFileIds({maxInt32 + 33}, instanceId));
+        QVERIFY(!_db.hasFileIds({std::numeric_limits<qint32>::min()}, instanceId));
+        QVERIFY(!_db.hasFileIds({std::numeric_limits<qint64>::min()}, instanceId));
 
         // as fileids are padded with zeroes, ensure that there is no accidental base-8 conversion done
         // 0o37 (octal) == 31 (decimal) --> 37(dec) does not exist, but 31(dec) does.
-        QVERIFY(_db.hasFileIds({037})); // octal
-        QVERIFY(!_db.hasFileIds({37})); // decimal
+        QVERIFY(_db.hasFileIds({037}, instanceId)); // octal
+        QVERIFY(!_db.hasFileIds({37}, instanceId)); // decimal
 
-        QVERIFY(!_db.hasFileIds({33}));    // 33 does not exist...
-        QVERIFY(_db.hasFileIds({33, 25})); // ...but 25 does
+        QVERIFY(!_db.hasFileIds({33}, instanceId)); // 33 does not exist...
+        QVERIFY(_db.hasFileIds({33, 25}, instanceId)); // ...but 25 does
 
         // nothing doesn't exist
-        QVERIFY(!_db.hasFileIds({}));
+        QVERIFY(!_db.hasFileIds({}, instanceId));
 
         // checking for a large amount of file ids should also work just fine, and be reasonably fast.
         QBENCHMARK {
-            QVERIFY(_db.hasFileIds(allFileIds));
+            QVERIFY(_db.hasFileIds(allFileIds, instanceId));
         }
     }
 
+    void testHasFileIdsWithDigitLeadingInstanceId_data()
+    {
+        QTest::addColumn<QByteArray>("instanceId");
+        QTest::addColumn<QByteArray>("davFileId");
+        QTest::addColumn<qint64>("fileId");
+        QTest::addColumn<qint64>("fileIdWithSuffixDigits");
+
+        QTest::newRow("digit-leading") << "123xyz"_ba << "00000042123xyz"_ba << qint64{42} << qint64{42123};
+        QTest::newRow("all-digits") << "123"_ba << "603493314123"_ba << qint64{603493314} << qint64{603493314123};
+    }
+
+    void testHasFileIdsWithDigitLeadingInstanceId()
+    {
+        QFETCH(QByteArray, instanceId);
+        QFETCH(QByteArray, davFileId);
+        QFETCH(qint64, fileId);
+        QFETCH(qint64, fileIdWithSuffixDigits);
+
+        auto record = SyncJournalFileRecord{};
+        record._path = "digit-leading-instance-item"_ba;
+        record._fileId = davFileId;
+        record._modtime = QDateTime::currentSecsSinceEpoch();
+        record._type = ItemTypeFile;
+        record._etag = "etag"_ba;
+        QVERIFY(_db.setFileRecord(record));
+
+        QVERIFY(_db.hasFileIds({fileId}, instanceId));
+        QVERIFY(!_db.hasFileIds({fileIdWithSuffixDigits}, instanceId));
+        QVERIFY(!_db.hasFileIds({fileId}, "other-instance"_ba));
+    }
+
+    void testDataFingerprintOnlyWrittenWhenChanged()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"fingerprint.db"_s));
+        QVERIFY(journal.checkConnect());
+        const auto totalChanges = [&journal] {
+            return sqlite3_total_changes(journal._db.sqliteDb());
+        };
+
+        auto changesBefore = totalChanges();
+        journal.setDataFingerprint({});
+        QCOMPARE(totalChanges(), changesBefore);
+        QVERIFY(journal.dataFingerprint().isEmpty());
+
+        journal.setDataFingerprint("fingerprint-1"_ba);
+        QVERIFY(totalChanges() > changesBefore);
+        QCOMPARE(journal.dataFingerprint(), "fingerprint-1"_ba);
+
+        changesBefore = totalChanges();
+        journal.setDataFingerprint("fingerprint-1"_ba);
+        QCOMPARE(totalChanges(), changesBefore);
+
+        journal.setDataFingerprint("fingerprint-2"_ba);
+        QVERIFY(totalChanges() > changesBefore);
+        QCOMPARE(journal.dataFingerprint(), "fingerprint-2"_ba);
+
+        journal.close();
+        QVERIFY(journal.checkConnect());
+        changesBefore = totalChanges();
+        journal.setDataFingerprint("fingerprint-2"_ba);
+        QCOMPARE(totalChanges(), changesBefore);
+        QCOMPARE(journal.dataFingerprint(), "fingerprint-2"_ba);
+
+        journal.setDataFingerprint({});
+        QVERIFY(totalChanges() > changesBefore);
+        QVERIFY(journal.dataFingerprint().isEmpty());
+    }
+
+    void testDataFingerprintChecksConnectionOnce()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"fingerprint-connection.db"_s));
+        QVERIFY(journal.open());
+        journal.setDataFingerprint("fingerprint"_ba);
+        const auto changesBefore = sqlite3_total_changes(journal._db.sqliteDb());
+
+        journal.autotestFailCounter = 1;
+        journal.setDataFingerprint("fingerprint"_ba);
+        journal.autotestFailCounter = -1;
+
+        QCOMPARE(sqlite3_total_changes(journal._db.sqliteDb()), changesBefore);
+    }
+
+    void testDataFingerprintCanBeClearedWhenComparisonFails()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"fingerprint-read-error.db"_s));
+        QVERIFY(journal.open());
+        journal.setDataFingerprint("old-fingerprint"_ba);
+        QCOMPARE(journal.dataFingerprint(), "old-fingerprint"_ba);
+
+        auto interruptRead = true;
+        const auto progress = [](void *context) -> int {
+            return std::exchange(*static_cast<bool *>(context), false);
+        };
+        auto *const connection = journal._db.sqliteDb();
+        sqlite3_progress_handler(connection, 1, progress, &interruptRead);
+        journal.setDataFingerprint({});
+        sqlite3_progress_handler(connection, 0, nullptr, nullptr);
+
+        QVERIFY(!interruptRead);
+        QVERIFY(journal.dataFingerprint().isEmpty());
+    }
+
+    void testStaleFlagsCleanupSkippedWithoutChanges()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"stale-flags.db"_s));
+        QVERIFY(journal.checkConnect());
+
+        QByteArrayList statements;
+        const auto traceStatement = [](unsigned, void *context, void *statement, void *) -> int {
+            static_cast<QByteArrayList *>(context)->append(sqlite3_sql(static_cast<sqlite3_stmt *>(statement)));
+            return 0;
+        };
+        sqlite3_trace_v2(journal._db.sqliteDb(), SQLITE_TRACE_STMT, traceStatement, &statements);
+        const auto cleanupScanCount = [&statements] {
+            return std::count_if(statements.cbegin(), statements.cend(), [](const QByteArray &sql) {
+                return sql.startsWith("DELETE FROM flags");
+            });
+        };
+
+        SyncJournalFileRecord record;
+        record._path = "kept"_ba;
+        record._modtime = QDateTime::currentSecsSinceEpoch();
+        record._type = ItemTypeFile;
+        record._etag = "etag"_ba;
+        record._fileId = "fileid"_ba;
+        QVERIFY(journal.setFileRecord(record));
+        auto pinStates = journal.internalPinStates();
+        pinStates.setForPath("kept"_ba, PinState::AlwaysLocal);
+        pinStates.setForPath("orphan"_ba, PinState::OnlineOnly);
+
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 1);
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+        QCOMPARE(*pinStates.rawForPath("kept"_ba), PinState::AlwaysLocal);
+
+        // nothing was written since the last cleanup, so nothing can have become stale
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 1);
+
+        pinStates.setForPath("new-orphan"_ba, PinState::OnlineOnly);
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 2);
+        QCOMPARE(*pinStates.rawForPath("new-orphan"_ba), PinState::Inherited);
+
+        QVERIFY(journal.deleteFileRecord(u"kept"_s));
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(cleanupScanCount(), 3);
+        QCOMPARE(*pinStates.rawForPath("kept"_ba), PinState::Inherited);
+
+        // a new connection does not know what happened while the database was closed
+        journal.close();
+        {
+            SqlDatabase otherConnection;
+            QVERIFY(otherConnection.openOrCreateReadWrite(journal.databaseFilePath()));
+            SqlQuery query(otherConnection);
+            query.prepare("INSERT INTO flags (path, pinState) VALUES ('orphan-while-closed', 1);");
+            QVERIFY(query.exec());
+        }
+        QVERIFY(journal.checkConnect());
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(*pinStates.rawForPath("orphan-while-closed"_ba), PinState::Inherited);
+    }
+
+    void testStaleFlagsCleanupRetriedAfterRollback()
+    {
+        SyncJournalDb journal(_tempDir.filePath(u"stale-flags-rollback.db"_s));
+        QVERIFY(journal.open());
+        auto pinStates = journal.internalPinStates();
+        pinStates.setForPath("orphan"_ba, PinState::OnlineOnly);
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::OnlineOnly);
+
+        journal.commitIfNeededAndStartNewTransaction(u"cleanup"_s);
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+
+        auto *const connection = journal._db.sqliteDb();
+        sqlite3_commit_hook(
+            connection,
+            [](void *) {
+                return 1;
+            },
+            nullptr);
+        journal.commit(u"reject cleanup commit"_s, false);
+        sqlite3_commit_hook(connection, nullptr, nullptr);
+        QVERIFY(sqlite3_get_autocommit(connection));
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::OnlineOnly);
+
+        journal.commitIfNeededAndStartNewTransaction(u"retry cleanup"_s);
+        journal.deleteStaleFlagsEntries();
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+        QVERIFY(!sqlite3_get_autocommit(connection));
+        journal.commit(u"finish retry"_s, false);
+        QCOMPARE(*pinStates.rawForPath("orphan"_ba), PinState::Inherited);
+    }
+
 private:
+    static int interruptStatement(SyncJournalDb &journal, QPair<QByteArray, bool> &failure)
+    {
+        return sqlite3_trace_v2(
+            journal._db.sqliteDb(),
+            SQLITE_TRACE_STMT,
+            [](unsigned, void *context, void *statement, void *) {
+                auto &failure = *static_cast<QPair<QByteArray, bool> *>(context);
+                const auto query = static_cast<sqlite3_stmt *>(statement);
+                if (!failure.first.isEmpty() && QByteArray(sqlite3_sql(query)).startsWith(failure.first)) {
+                    failure.second = true;
+                    sqlite3_interrupt(sqlite3_db_handle(query));
+                }
+                return 0;
+            },
+            &failure);
+    }
+
     SyncJournalDb _db;
 };
 

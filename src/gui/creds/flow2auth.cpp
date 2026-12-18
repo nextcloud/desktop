@@ -29,9 +29,10 @@ constexpr auto loginFlowPollIntervalSeconds = 3LL;
 constexpr auto pollTimerIntervalMilliseconds = 1000;
 }
 
-Flow2Auth::Flow2Auth(Account *account, QObject *parent)
+Flow2Auth::Flow2Auth(Account *account, QObject *parent, const QString &expectedLogin)
     : QObject(parent)
     , _account(account)
+    , _expectedLogin(expectedLogin)
 {
     _pollTimer.setInterval(pollTimerIntervalMilliseconds);
     QObject::connect(&_pollTimer, &QTimer::timeout, this, &Flow2Auth::slotPollTimerTimeout);
@@ -202,6 +203,20 @@ void Flow2Auth::slotPollTimerTimeout()
 
         _pollTimer.stop();
 
+        _loginUrl.clear();
+        _pollToken.clear();
+        _pollEndpoint.clear();
+
+        _isBusy = false;
+        _hasToken = false;
+
+        // A migration can change the DAV user ID. We assume the login name stays the same.
+        if (!_expectedLogin.isEmpty() && QString::compare(loginName, _expectedLogin, Qt::CaseInsensitive) != 0) {
+            //: %1 is the login name saved for the existing account.
+            Q_EMIT result(Error, tr("Please sign in as %1 to reconnect this account.").arg(_expectedLogin));
+            return;
+        }
+
         // Success
         qCInfo(lcFlow2auth) << "Success getting the appPassword for user: " << loginName << ", server: " << serverUrl.toString();
 
@@ -212,13 +227,6 @@ void Flow2Auth::slotPollTimerTimeout()
         // Forget sensitive data
         appPassword.clear();
         loginName.clear();
-
-        _loginUrl.clear();
-        _pollToken.clear();
-        _pollEndpoint.clear();
-
-        _isBusy = false;
-        _hasToken = false;
     });
 }
 

@@ -19,15 +19,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - name: Install OpenVFS
+        env:
+          OPENVFS_COMMIT_SHA: 56fc0514d09875f0ab8c754d8242318ab47e584f
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libfuse3-dev nlohmann-json3-dev
+          git init /tmp/openvfs
+          git -C /tmp/openvfs fetch --depth 1 https://github.com/opencloud-eu/openvfs.git "$OPENVFS_COMMIT_SHA"
+          git -C /tmp/openvfs checkout FETCH_HEAD
+          cmake -S /tmp/openvfs -B /tmp/openvfs/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build /tmp/openvfs/build
+          cmake --install /tmp/openvfs/build
+          ldconfig
       - name: Configure and compile
         run: |
+          export CMAKE_TEST_LAUNCHER="/bin/sh;$PWD/.github/scripts/run-linux-test.sh"
           mkdir build
           cd build
           cmake .. -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Debug -DQT_MAJOR_VERSION=6 -DQUICK_COMPILER=ON -DBUILD_UPDATER=ON -DBUILD_TESTING=1 -DCMAKE_CXX_FLAGS=-Werror
-          ninja
+          ninja all nextcloudsync_vfs_openvfs
       - name: Run tests
         run: |
           cd build
           useradd -m -s /bin/bash test
           chown -R test:test .
-          su -c 'xvfb-run ctest --output-on-failure' test
+          su -c 'ctest --output-on-failure --parallel 4' test

@@ -7,5 +7,7 @@
    <Fragment>
       <Binary Id="RegistryCleanup" SourceFile="RegistryCleanup.vbs"/>
       <CustomAction Id='RegistryCleanupCustomAction' BinaryKey="RegistryCleanup" VBScriptCall="RegistryCleanup" Return="ignore" Execute="immediate"/>
+      <CustomAction Id="RemoveStartupEntry" BinaryKey="RegistryCleanup" VBScriptCall="RegistryCleanupStartupEntry" Return="ignore" Execute="commit" Impersonate="yes"/>
+      <CustomAction Id="RemoveStartupEntryWithoutRollback" BinaryKey="RegistryCleanup" VBScriptCall="RegistryCleanupStartupEntry" Return="ignore" Execute="deferred" Impersonate="yes"/>
    </Fragment>
 </Wix>

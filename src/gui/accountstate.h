@@ -19,6 +19,7 @@
 
 class QSettings;
 class FakeAccountState;
+class TestAccountState;
 
 namespace OCC {
 
@@ -117,6 +118,9 @@ public:
     void signIn();
 
     bool isConnected() const;
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    [[nodiscard]] bool canDiscoverFileProviderDavUser(const ConnectionValidator *validator = nullptr) const;
+#endif
 
     bool needsToSignTermsOfService() const;
 
@@ -177,6 +181,8 @@ public Q_SLOTS:
 private:
     virtual void setState(State state);
     void fetchNavigationApps();
+    void retryAfterNetworkChange();
+    void checkConnection(bool skipRetryBackoff);
 
     int retryCount() const;
     void increaseRetryCount();
@@ -187,6 +193,10 @@ Q_SIGNALS:
     void isConnectedChanged();
     void hasFetchedNavigationApps();
     void statusChanged();
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    /// A full connection check confirmed the server URL and the authenticated DAV user.
+    void fileProviderBindingValidated();
+#endif
     void desktopNotificationsAllowedChanged();
     void termsOfServiceChanged(OCC::AccountPtr account, OCC::AccountState::State state);
 
@@ -220,6 +230,7 @@ private:
     bool _waitingForNewCredentials = false;
     QDateTime _timeOfLastETagCheck;
     QPointer<ConnectionValidator> _connectionValidator;
+    bool _networkRetryPending = false;
     TermsOfServiceChecker _termsOfServiceChecker;
     QByteArray _notificationsEtagResponseHeader;
     QByteArray _navigationAppsEtagResponseHeader;
@@ -259,6 +270,7 @@ private:
     explicit AccountState() = default;
 
     friend class ::FakeAccountState;
+    friend class ::TestAccountState;
 };
 
 class AccountApp : public QObject

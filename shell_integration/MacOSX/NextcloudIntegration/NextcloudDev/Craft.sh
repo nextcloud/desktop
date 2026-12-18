@@ -45,8 +45,8 @@ unset CCHROOT
 swift run mac-crafter \
     --build-path="$DESKTOP_CLIENT_PROJECT_ROOT/build" \
     --product-path="/Applications" \
-    --build-type="Debug" \
     --dev \
+    --no-build-tests \
     --disable-auto-updater \
     --build-file-provider-module \
     --code-sign-identity="Apple Development" \

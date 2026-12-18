@@ -7,8 +7,9 @@
  * any purpose.
  */
 
-#include <qglobal.h>
+#include <QSettings>
 #include <QtTest>
+#include <qglobal.h>
 
 #include "remotewipe.h"
 #include "accountmanager.h"
@@ -38,8 +39,104 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testAcknowledgement_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("server-success") << 200 << QByteArray("[]") << true;
+        QTest::newRow("missing-token") << 404 << QByteArray("[]") << false;
+        QTest::newRow("error") << 200 << QByteArray(R"({"error":"failed"})") << false;
+        QTest::newRow("empty-body") << 200 << QByteArray() << false;
+    }
+
+    void testAcknowledgement()
+    {
+        QFETCH(int, status);
+        QFETCH(QByteArray, body);
+        QFETCH(bool, accepted);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ConfigFile::setConfDir(dir.path());
+        FakeFolder folder{FileInfo::A12_B12_C12_S12()};
+        RemoteWipe wipe(folder.account());
+        QSignalSpy finished(&wipe, &RemoteWipe::acknowledgementFinished);
+        auto *reply = new FakeJsonReply(QNetworkAccessManager::PostOperation, QNetworkRequest{}, &wipe, status, QJsonDocument::fromJson(body));
+        wipe._networkReplySuccess = reply;
+        connect(reply, &QNetworkReply::finished, &wipe, &RemoteWipe::slotNotifyServerSuccessFinished);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished.first().first().toBool(), accepted);
+    }
+
+#ifdef Q_OS_WIN
+    void testClassicFolderWipeRetriesLockedFile()
+    {
+        using namespace Qt::StringLiterals;
+        QTemporaryDir configDir;
+        QTemporaryDir localDir;
+        QVERIFY(configDir.isValid());
+        QVERIFY(localDir.isValid());
+        const auto syncPath = localDir.filePath(u"sync"_s);
+        QVERIFY(QDir().mkdir(syncPath));
+        ConfigFile::setConfDir(configDir.path());
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        auto *manager = AccountManager::instance();
+        auto *state = manager->addAccount(fakeFolder.account());
+        auto *folderMan = FolderMan::instance();
+        auto *folder = folderMan->addFolder(state, folderDefinition(syncPath));
+        QVERIFY(folder);
+        const auto alias = folder->alias();
+
+        const auto filePath = QDir(syncPath).filePath(u"locked"_s);
+        const auto nativePath = FileSystem::longWinPath(filePath);
+        Utility::UniqueHandle lock;
+        lock.reset(CreateFileW(reinterpret_cast<const wchar_t *>(nativePath.utf16()),
+                               GENERIC_WRITE,
+                               FILE_SHARE_READ,
+                               nullptr,
+                               CREATE_NEW,
+                               FILE_ATTRIBUTE_NORMAL,
+                               nullptr));
+        QVERIFY(lock.get() != INVALID_HANDLE_VALUE);
+
+        QSignalSpy results(folderMan, &FolderMan::wipeDone);
+        folderMan->slotWipeFolderForAccount(state);
+        QCOMPARE(results.size(), 1);
+        QVERIFY(!results.takeFirst().at(1).toBool());
+        QVERIFY(!folderMan->map().contains(alias));
+        QVERIFY(QFileInfo::exists(filePath));
+
+        QVERIFY(!folderMan->addFolder(state, folderDefinition(syncPath)));
+
+        lock.reset();
+        const auto movedPath = localDir.filePath(u"moved"_s);
+        QVERIFY(QDir().rename(syncPath, movedPath));
+        QVERIFY(QDir().mkdir(syncPath));
+        folderMan->slotWipeFolderForAccount(state);
+        QCOMPARE(results.size(), 1);
+        QVERIFY(!results.takeFirst().at(1).toBool());
+        QVERIFY(QDir().rmdir(syncPath));
+        QVERIFY(QDir().rename(movedPath, syncPath));
+
+        folderMan->slotWipeFolderForAccount(state);
+        QCOMPARE(results.size(), 1);
+        QVERIFY(results.takeFirst().at(1).toBool());
+        QVERIFY(!QFileInfo::exists(syncPath));
+        manager->removeAccountState(state);
+    }
+#endif
+
+    void testRemoteWipe_data()
+    {
+        QTest::addColumn<bool>("permanentFailure");
+        QTest::newRow("retry-success") << false;
+        QTest::newRow("retry-limit") << true;
+    }
+
     void testRemoteWipe()
     {
+        QFETCH(bool, permanentFailure);
         auto dir = QTemporaryDir {};
         ConfigFile::setConfDir(dir.path()); // we don't want to pollute the user's config file
 
@@ -57,16 +154,41 @@ private Q_SLOTS:
         auto remoteWipe = FakeAccountState::remoteWipe(accountState);
         auto fakeQnam = new FakeQNAM({});
         remoteWipe->_networkManager->deleteLater();
+        fakeQnam->setParent(remoteWipe);
         remoteWipe->_networkManager = fakeQnam;
+
+        // A failed wipe leaves settings behind even after the folder has been unloaded.
+        {
+            const auto settings = accountState->settings();
+            settings->setValue("Folders/pending/localPath", fakeFolder.localPath());
+            settings->sync();
+            QSignalSpy results(folderMan, &FolderMan::wipeDone);
+            for (auto attempt = 0; attempt < 2; ++attempt) {
+                folderMan->slotWipeFolderForAccount(accountState);
+                QCOMPARE(results.size(), 1);
+                QVERIFY(!results.takeFirst().at(1).toBool());
+                QCOMPARE(AccountManager::instance()->accountState(account).data(), accountState);
+                QVERIFY(!account->remoteWipeCleanupComplete());
+            }
+            settings->remove("Folders/pending");
+        }
 
         // let FolderMan know about our sync folder
         FolderMan::instance()->addFolder(accountState, folderDefinition(fakeFolder.localPath()));
 
+        auto tokenDeletes = 0;
+        auto acknowledgements = 0;
+        auto checks = 0;
+        auto providerAttempts = 0;
+        auto postedToken = QByteArray{};
+        remoteWipe->_wipeFileProvider = [&](AccountState *state) {
+            ++providerAttempts;
+            return state == accountState && providerAttempts > 1 && !permanentFailure;
+        };
         bool revokeAppPassword = false; // whether respond with 401 to requests
         bool doWipe = false;            // whether a remote wipe should be done
 
         const auto fakeQnamOverride = [&](const QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) -> QNetworkReply * {
-            Q_UNUSED(device)
             if (!revokeAppPassword) {
                 qDebug() << "App password not revoked";
                 return nullptr;
@@ -76,7 +198,7 @@ private Q_SLOTS:
             const auto requestPath = requestUrl.path();
 
             if (op == QNetworkAccessManager::Operation::DeleteOperation && requestPath.endsWith("/ocs/v2.php/core/apppassword")) {
-                qDebug() << "Responding success for app password deletion";
+                ++tokenDeletes;
                 // allow deletion of appPassword to succeed
                 return new FakeJsonReply(op, request, this, 200);
             }
@@ -84,11 +206,12 @@ private Q_SLOTS:
             if (doWipe) {
                 qDebug() << "Wipe enabled";
                 if (requestPath.endsWith("/index.php/core/wipe/check")) {
-                    qDebug() << "Responding with wipe=true";
+                    ++checks;
                     return new FakeJsonReply(op, request, this, 200, QJsonDocument::fromJson(R"({"wipe": true})"));
                 } else if (requestPath.endsWith("/index.php/core/wipe/success")) {
-                    qDebug() << "Responding with successful wipe";
-                    return new FakeJsonReply(op, request, this, 200, QJsonDocument::fromJson(R"({})"));
+                    ++acknowledgements;
+                    postedToken = device ? device->peek(device->bytesAvailable()) : QByteArray{};
+                    return new FakeJsonReply(op, request, this, 200, QJsonDocument::fromJson("[]"));
                 }
             }
 
@@ -119,7 +242,7 @@ private Q_SLOTS:
         // Therefore: call the slot which `Account` connects its
         // `appPasswordRetrieved` signal directly on the remoteWipe instance
         remoteWipe->startCheckJobWithAppPassword("password");
-        QTest::qWait(500); // wait a bit to process events
+        QTRY_VERIFY(!remoteWipe->_networkReplyCheck);
         // ensure the account was not removed and the sync folder is still present
         QCOMPARE(AccountManager::instance()->accounts().size(), 1);
         QVERIFY2(localFolderExists(), "Local sync folder should exist as no wipe was requested");
@@ -133,8 +256,36 @@ private Q_SLOTS:
         doWipe = true;
         // ensure folder exists before performing the wipe
         QVERIFY2(localFolderExists(), "Local sync folder should exist before wiping");
-        remoteWipe->startCheckJobWithAppPassword("password");
-        QTest::qWait(500); // wait a bit to process events
+        accountState->signOutByUi();
+        QSignalSpy finished(remoteWipe, &RemoteWipe::acknowledgementFinished);
+        remoteWipe->startCheckJobWithAppPassword("a+b&c");
+        remoteWipe->startCheckJobWithAppPassword("duplicate");
+        QTRY_VERIFY(remoteWipe->_retryTimer.isActive());
+        QCOMPARE(providerAttempts, 1);
+        QCOMPARE(checks, 1);
+        QCOMPARE(acknowledgements, 0);
+        QCOMPARE(AccountManager::instance()->accountState(account).data(), accountState);
+        QVERIFY(!account->remoteWipeCleanupComplete());
+        remoteWipe->_retryTimer.start(0);
+        if (permanentFailure) {
+            QTRY_COMPARE(providerAttempts, 3);
+            QCOMPARE(checks, 3);
+            QCOMPARE(acknowledgements, 0);
+            QVERIFY(!remoteWipe->_retryTimer.isActive());
+            QVERIFY(!remoteWipe->_wiping);
+            QVERIFY(remoteWipe->_appPassword.isEmpty());
+            QCOMPARE(AccountManager::instance()->accountState(account).data(), accountState);
+            QVERIFY(!account->remoteWipeCleanupComplete());
+            AccountManager::instance()->removeAccountState(accountState);
+            return;
+        }
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(finished.first().first().toBool());
+        QCOMPARE(checks, 2);
+        QCOMPARE(providerAttempts, 2);
+        QCOMPARE(acknowledgements, 1);
+        QCOMPARE(postedToken, QByteArray("token=a%2Bb%26c"));
+        QCOMPARE(tokenDeletes, 0);
         // account should now be gone
         QCOMPARE(AccountManager::instance()->accounts().size(), 0);
         // local folder should now be gone
