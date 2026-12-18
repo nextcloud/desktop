@@ -425,10 +425,6 @@ extension DatabaseTestSuites {
         }
 
         @Test func evictableDescendantLookupsDoNotReadEveryRowBelowTheFolder() throws {
-            final class Runs {
-                var all: [(sql: String, steps: Int)] = []
-            }
-
             let rowCount = 200
             var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder")
             folder.directory = true
@@ -439,23 +435,11 @@ extension DatabaseTestSuites {
             }
 
             // Measured on the statements as the app runs them, because SQLite can plan bound values differently than inlined ones.
-            let runs = Runs()
-            let connection = try manager.writer.read { db in
-                sqlite3_trace_v2(db.sqliteConnection, UInt32(SQLITE_TRACE_PROFILE), { _, context, statement, _ in
-                    let statement = OpaquePointer(statement)
-                    if let sql = sqlite3_expanded_sql(statement) {
-                        Unmanaged<Runs>.fromOpaque(context!).takeUnretainedValue().all.append((String(cString: sql), Int(sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_VM_STEP, 0))))
-                        sqlite3_free(sql)
-                    }
-                    return 0
-                }, Unmanaged.passUnretained(runs).toOpaque())
-                return db.sqliteConnection
+            let reading = try profile(on: { try manager.writer.read($0) }) {
+                manager.hasEvictableDescendantFile(directoryMetadata: folder)
             }
-
-            #expect(!manager.hasEvictableDescendantFile(directoryMetadata: folder))
-
-            try manager.writer.read { _ in _ = sqlite3_trace_v2(connection, 0, nil, nil) }
-            let lookups = runs.all.filter { $0.sql.contains(ItemMetadataRecord.databaseTableName) }
+            #expect(!reading.result)
+            let lookups = reading.statements.filter { $0.sql.contains(ItemMetadataRecord.databaseTableName) }
             try #require(!lookups.isEmpty)
             let plans = try manager.writer.read { db in
                 try lookups.map { lookup in
@@ -464,6 +448,75 @@ extension DatabaseTestSuites {
             }
             // Reading every row below the folder takes at least one step per row.
             #expect(lookups.map(\.steps).reduce(0, +) < rowCount, "Steps: \(lookups.map(\.steps)), plans: \(plans)")
+        }
+
+        @Test func lockLookupsSearchTheLocationIndex() throws {
+            let otherRows = 2000
+            for folder in 0 ..< 10 {
+                var directory = DatabaseTestSuites.makeFile(ocId: "folder-\(folder)", fileName: "Folder \(folder)")
+                directory.directory = true
+                let folderUrl = directory.serverUrl + "/" + directory.fileName
+                let files = (0 ..< otherRows / 10).map { DatabaseTestSuites.makeFile(ocId: "file-\(folder)-\($0)", fileName: "File \($0).docx", serverUrl: folderUrl) }
+                let changes = try #require(manager.depth1ReadUpdateItemMetadatas(account: DatabaseTestSuites.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: [directory] + files, keepExistingDownloadState: true))
+                try #require(changes.created.count == files.count + 1)
+            }
+            let documentsUrl = DatabaseTestSuites.account.davFilesUrl + "/Documents"
+            manager.addItemMetadata(DatabaseTestSuites.makeFile(ocId: "report", fileName: "Report.docx", serverUrl: documentsUrl))
+
+            let clearing = try profile(on: { manager.writer.writeWithoutTransaction($0) }) {
+                try manager.clearLock(rawServerUrl: documentsUrl, rawFileName: "Report.docx")
+            }
+            // The pool hands sequential reads the same idle reader, so the lookup runs on the traced one.
+            let reading = try profile(on: { try manager.writer.read($0) }) {
+                manager.itemMetadata(rawServerUrl: documentsUrl, rawFileName: "Report.docx")
+            }
+            #expect(clearing.result)
+            #expect(reading.result?.ocId == "report")
+            let lookups = (clearing.statements + reading.statements).filter { $0.sql.hasPrefix("SELECT") && $0.sql.contains("FROM \"itemMetadata\"") }
+            let plans = try manager.writer.read { db in
+                try lookups.map { lookup in
+                    try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + lookup.sql).map { $0["detail"] as String }.joined(separator: " | ")
+                }
+            }
+            let report = zip(lookups, plans).map { "\($0.steps) steps, plan \($1): \($0.sql)" }.joined(separator: "\n")
+
+            #expect(lookups.count == 2, "\(report)")
+            for (lookup, plan) in zip(lookups, plans) {
+                #expect(plan.contains("itemMetadata_on_location"), "\(report)")
+                #expect(!plan.contains("SCAN itemMetadata"), "\(report)")
+                #expect(lookup.steps < otherRows, "\(report)")
+            }
+        }
+
+        /// The statements a traced connection completes, with their bound values and the virtual machine steps each took.
+        private final class StatementProfiles: Sendable {
+            let statements = OSAllocatedUnfairLock(initialState: [(sql: String, steps: Int)]())
+
+            func record(_ statement: OpaquePointer?) {
+                guard let sql = sqlite3_expanded_sql(statement) else {
+                    return
+                }
+
+                defer { sqlite3_free(sql) }
+                let profile = (sql: String(cString: sql), steps: Int(sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_VM_STEP, 0)))
+                statements.withLock { $0.append(profile) }
+            }
+        }
+
+        /// Run `body` while recording every statement completed on the connection which `connection` passes to its block.
+        private func profile<T>(on connection: ((Database) -> Void) throws -> Void, _ body: () throws -> T) throws -> (result: T, statements: [(sql: String, steps: Int)]) {
+            let profiles = StatementProfiles()
+            let result = try withExtendedLifetime(profiles) {
+                try connection { db in
+                    sqlite3_trace_v2(db.sqliteConnection, UInt32(SQLITE_TRACE_PROFILE), { _, context, statement, _ in
+                        context.map { Unmanaged<StatementProfiles>.fromOpaque($0).takeUnretainedValue() }?.record(OpaquePointer(statement))
+                        return SQLITE_OK
+                    }, Unmanaged.passUnretained(profiles).toOpaque())
+                }
+                defer { try? connection { db in sqlite3_trace_v2(db.sqliteConnection, 0, nil, nil) } }
+                return try body()
+            }
+            return (result, profiles.statements.withLock { $0 })
         }
     }
 }

@@ -28,8 +28,8 @@ extension DatabaseTestSuites {
             )
         }
 
-        private func seed(ocId: String = "doc", fileName: String = "Report.docx", etag: String = "etag-1", deleted: Bool = false) -> SendableItemMetadata {
-            var metadata = DatabaseTestSuites.makeFile(ocId: ocId, fileName: fileName, serverUrl: parentUrl)
+        private func seed(ocId: String = "doc", fileName: String = "Report.docx", serverUrl: String? = nil, etag: String = "etag-1", deleted: Bool = false) -> SendableItemMetadata {
+            var metadata = DatabaseTestSuites.makeFile(ocId: ocId, fileName: fileName, serverUrl: serverUrl ?? parentUrl)
             metadata.etag = etag
             metadata.deleted = deleted
             metadata.syncTime = Date(timeIntervalSince1970: 0)
@@ -119,6 +119,23 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: decomposed)?.ocId == "nfd")
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: precomposed) == nil)
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: "report.docx") == nil)
+        }
+
+        @Test func lockingAndUnlockingADecomposedLocationTouchesOnlyThatItem() throws {
+            let folder = DatabaseTestSuites.account.davFilesUrl + "/Re\u{0301}sume\u{0301}s"
+            let name = "Re\u{0301}sume\u{0301}.docx"
+            // Both sort before the target, so a lookup which also matched them would pick one of them.
+            let others = [seed(ocId: "other-folder", fileName: name), seed(ocId: "other-name", fileName: "Re\u{0301}sume\u{0301}.doc", serverUrl: folder)].map(\.ocId)
+            _ = seed(ocId: "target", fileName: name, serverUrl: folder)
+            let untouched = others.map { manager.itemMetadata(ocId: $0) }
+
+            #expect(try manager.applyLock(makeLock(), rawServerUrl: folder, rawFileName: name))
+            #expect(manager.itemMetadata(ocId: "target")?.lock == true)
+            #expect(others.map { manager.itemMetadata(ocId: $0) } == untouched)
+
+            #expect(try manager.clearLock(rawServerUrl: folder, rawFileName: name))
+            #expect(manager.itemMetadata(ocId: "target")?.lock == false)
+            #expect(others.map { manager.itemMetadata(ocId: $0) } == untouched)
         }
 
         @Test func rawLocationLookupReturnsDeletedItems() {
