@@ -1083,6 +1083,77 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.keepDownloaded == true, "f keeps the pin it had before the move.")
     }
 
+    @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhoseRootListingFails() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        var pinned = seed(f, downloaded: true)
+        pinned.keepDownloaded = true
+        manager.addItemMetadata(pinned)
+        // f moves from p to q on the server and another file takes its name; p's listing outlasts the budget, so q is not started.
+        f.move(to: q)
+        makeFile("f", in: p).identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
+        let cut = try await pass(limits: limits)
+        #expect(cut.deleted == ["f"])
+
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let failed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(failed.paths == [""])
+        #expect(!failed.deleted.contains("f"), "A pass which listed nothing did not decide about f.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The row stays for the pass which decides.")
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        remoteInterface.enumerateLatencyBySuffix = [:]
+        let resumed = try await pass(from: failed.anchor, limits: limits)
+
+        #expect(resumed.reported.contains("f"))
+        let moved = try #require(manager.itemMetadata(ocId: "f"))
+        #expect(moved.serverUrl == q.remotePath)
+        #expect(moved.keepDownloaded, "f keeps the pin it had before the move.")
+        #expect(moved.downloaded, "f keeps its download.")
+    }
+
+    @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhoseListingOfItsNewFolderFails() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        var pinned = seed(f, downloaded: true)
+        pinned.keepDownloaded = true
+        manager.addItemMetadata(pinned)
+        // f moves from p to q on the server and another file takes its name; p's listing outlasts the budget, so q is not started.
+        f.move(to: q)
+        makeFile("f", in: p).identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
+        let cut = try await pass(limits: limits)
+        #expect(cut.deleted == ["f"])
+
+        remoteInterface.enumerateLatencyBySuffix = [:]
+        remoteInterface.enumerateErrorBySuffix = ["/q": NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let failed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(failed.paths == ["", "/q", "/p"])
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "f may have moved into q, so its row stays for the pass which decides.")
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let resumed = try await pass(from: failed.anchor, limits: limits)
+
+        #expect(resumed.reported.contains("f"))
+        let moved = try #require(manager.itemMetadata(ocId: "f"))
+        #expect(moved.serverUrl == q.remotePath)
+        #expect(moved.keepDownloaded, "f keeps the pin it had before the move.")
+        #expect(moved.downloaded, "f keeps its download.")
+    }
+
     @Test func aPassWhichStoppedEarlyReportsAnEarlierTombstoneDeletedAndRevivesOnlyItsOwn() async throws {
         let p = makeFolder("p", in: rootItem)
         let g = makeFile("g", in: p)
@@ -1262,6 +1333,28 @@ struct WorkingSetScanTests {
         #expect(!third.deleted.contains("f"))
         #expect(manager.itemMetadata(ocId: "f")?.serverUrl == c.remotePath)
         #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
+    }
+
+    @Test func aTombstoneWhichAPassStoppingEarlyCouldNotReviveIsNotReportedAsADeletionByAPassWhoseRootListingFails() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seedTree()
+        seed(f, downloaded: true)
+        // f moves from p to q on the server; with a zero budget the pass lists the chain through p and does not start q.
+        f.move(to: q)
+        try manager.setRevivalFailureForTesting(true)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let cut = try await pass(limits: limits)
+        #expect(cut.paths == ["", "/p"])
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The revive failed.")
+
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let failed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(failed.paths == [""])
+        #expect(!failed.deleted.contains("f"), "No pass decided about f.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The tombstone stands for the pass which decides.")
     }
 
     @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
