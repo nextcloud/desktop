@@ -82,6 +82,14 @@ struct PaginatedEnumerationTests {
         return try #require(manager.prepareChangeDeliveryBatch(sessionId: "s", maxItems: 10) { "a\($0)" }).endSequence
     }
 
+    /// Put a folder on the server in `folder`. One with the name of a stored folder of another identifier makes the next listing park the stored one.
+    private func addRemoteFolder(_ identifier: String, named name: String) {
+        folder.addChild(MockRemoteItem(
+            identifier: identifier, name: name, remotePath: folder.remotePath + "/" + name, directory: true,
+            account: account.ncKitAccount, username: account.username, userId: account.id, serverUrl: account.serverUrl
+        ))
+    }
+
     @Test func theLastPageTombstonesTheChildrenNoPageReturned() async throws {
         _ = seedStaleChildren()
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
@@ -182,6 +190,44 @@ struct PaginatedEnumerationTests {
 
         #expect(manager.itemMetadata(ocId: "goneDir")?.deleted == false, "A folder which came back keeps its row.")
         #expect(manager.itemMetadata(ocId: "deep")?.deleted == false, "The contents of a folder which came back stay with it.")
+    }
+
+    @Test func anAcknowledgedDeletionOfAParkedFolderRemovesItsContents() async throws {
+        _ = seedStaleChildren()
+        var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
+        uploading.status = Status.uploading.rawValue
+        seed(uploading)
+        addRemoteFolder("newGoneDir", named: "GoneDir")
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: "deep")?.isAtHoldingPath == true, "The listing parked the folder with its contents.")
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+
+        let endSequence = try reportDeletions(pending.deleted)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        #expect(manager.itemMetadata(ocId: "goneDir") == nil)
+        #expect(manager.itemMetadata(ocId: "deep") == nil, "The system removed the contents with the parked folder.")
+        #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "An upload in transit outlives the parked folder, as it outlives any other deleted folder.")
+    }
+
+    @Test func anAcknowledgedDeletionOfAParkedFolderRemovesAFolderParkedInsideIt() async throws {
+        _ = seedStaleChildren()
+        var parkedInside = DatabaseTestSuites.makeFile(ocId: "sub", fileName: "Sub\u{1}sub", serverUrl: folder.remotePath + "/GoneDir", account: account)
+        parkedInside.directory = true
+        parkedInside.deleted = true
+        seed(parkedInside)
+        seed(DatabaseTestSuites.makeFile(ocId: "subFile", fileName: "subFile.txt", serverUrl: parkedInside.remotePath(), account: account))
+        addRemoteFolder("newGoneDir", named: "GoneDir")
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        let pending = try #require(manager.pendingWorkingSetChanges(since: old))
+        #expect(!pending.deleted.map(\.ocId).contains("sub"), "The folder parked inside is not reported on its own.")
+
+        let endSequence = try reportDeletions(pending.deleted)
+        #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
+
+        for ocId in ["sub", "subFile"] {
+            #expect(manager.itemMetadata(ocId: ocId) == nil, "The system removed \(ocId) with the outer parked folder.")
+        }
     }
 
     @Test func nothingIsTombstonedBeforeTheLastPage() async throws {
