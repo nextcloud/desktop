@@ -437,7 +437,7 @@ struct PaginatedEnumerationTests {
             #expect(manager.itemMetadata(ocId: "f\(index)")?.deleted == false, "f\(index) was listed.")
         }
         for ocId in ["gone", "goneDir"] {
-            #expect(manager.itemMetadata(ocId: ocId)?.deleted == true, "\(ocId) was in no page.")
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A listing which finds the clock set back to before its start concludes no deletion.")
         }
     }
 

@@ -137,8 +137,12 @@ extension Enumerator {
             }
             // Read before the first page records the visit.
             let visitsForTheFirstTime = cursor.index == 0 && dbManager.itemMetadata(enumeratedItemIdentifier)?.visitedDirectory == false
-            // Rows a page writes carry a `syncTime` no earlier than this moment, even when the clock is set back meanwhile, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing.
+            // Rows a page writes carry a `syncTime` no earlier than this moment, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing. Neither does one which finds the clock set back to before it: the store sets stamps from the future back to the current time, those of the earlier pages included, and the remaining pages stamp none from the future.
             var listingStart: Date? = cursor.index == 0 ? Date() : cursor.startedAt
+            if let start = listingStart, start > Date() {
+                logger.info("Concluding no deletion: the clock was set back to before the listing started.", [.url: serverUrl])
+                listingStart = nil
+            }
 
             // Check server version to determine if pagination should be enabled.
             // Pagination was fixed in Nextcloud 31 (server bug: https://github.com/nextcloud/server/issues/53674)
