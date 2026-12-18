@@ -19,9 +19,6 @@ extension ItemMetadataRecord {
     }
 
     /// Rows in a directory, optionally including everything beneath it.
-    ///
-    /// Descendants are matched with a half-open range over the indexed key: every key starting with `<directory>/` sorts between `<directory>/` and `<directory>0`, as `0` is the code point after `/`. The comparison is byte-wise, so it is case-sensitive and needs no pattern escaping.
-    ///
     static func hasServerUrl(equalTo serverUrl: String, includingDescendants: Bool) -> SQLExpression {
         let canonicalServerUrl = serverUrl.precomposedStringWithCanonicalMapping
 
@@ -29,8 +26,17 @@ extension ItemMetadataRecord {
             return Columns.normalizedServerUrl == canonicalServerUrl
         }
 
-        return Columns.normalizedServerUrl == canonicalServerUrl
-            || (Columns.normalizedServerUrl >= canonicalServerUrl + "/" && Columns.normalizedServerUrl < canonicalServerUrl + "0")
+        return Columns.normalizedServerUrl == canonicalServerUrl || hasServerUrl(below: serverUrl)
+    }
+
+    /// Rows in the subdirectories of a directory, at any depth.
+    ///
+    /// Matched with a half-open range over the indexed key: every key starting with `<directory>/` sorts between `<directory>/` and `<directory>0`, as `0` is the code point after `/`. The comparison is byte-wise, so it is case-sensitive and needs no pattern escaping.
+    ///
+    static func hasServerUrl(below serverUrl: String) -> SQLExpression {
+        let canonicalServerUrl = serverUrl.precomposedStringWithCanonicalMapping
+
+        return Columns.normalizedServerUrl >= canonicalServerUrl + "/" && Columns.normalizedServerUrl < canonicalServerUrl + "0"
     }
 
     /// Rows synchronized after the given moment.
