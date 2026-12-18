@@ -95,6 +95,16 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testSupportedChecksumTypes()
+    {
+        QVariantMap checksums;
+        checksums["supportedTypes"] = QStringList{"SHA1", "SHA256"};
+        const OCC::Capabilities capabilities(QVariantMap{{"checksums", checksums}});
+
+        const QList<QByteArray> expected{"SHA1", "SHA256"};
+        QCOMPARE(capabilities.supportedChecksumTypes(), expected);
+    }
+
     void testPushNotificationsAvailable_pushNotificationsForActivitiesAvailable_returnTrue()
     {
         QStringList typeList;

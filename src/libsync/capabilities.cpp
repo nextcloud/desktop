@@ -190,7 +190,8 @@ bool Capabilities::isClientStatusReportingEnabled() const
 QList<QByteArray> Capabilities::supportedChecksumTypes() const
 {
     const auto supportedTypes = _capabilities["checksums"].toMap()["supportedTypes"].toList();
-    QList<QByteArray> list(supportedTypes.count());
+    QList<QByteArray> list;
+    list.reserve(supportedTypes.count());
     for (const auto &t : supportedTypes) {
         list.push_back(t.toByteArray());
     }
