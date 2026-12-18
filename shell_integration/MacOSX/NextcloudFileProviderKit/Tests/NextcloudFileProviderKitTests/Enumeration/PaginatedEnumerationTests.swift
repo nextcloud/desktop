@@ -437,7 +437,48 @@ struct PaginatedEnumerationTests {
             #expect(manager.itemMetadata(ocId: "f\(index)")?.deleted == false, "f\(index) was listed.")
         }
         for ocId in ["gone", "goneDir"] {
-            #expect(manager.itemMetadata(ocId: ocId)?.deleted == true, "\(ocId) was in no page.")
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "A listing which finds the clock set back to before its start concludes no deletion.")
+        }
+    }
+
+    @Test func aListingBegunWhileTheClockWasAheadKeepsWhatItListedAfterTheStoreOpensAgain() async throws {
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        // The listing started, and wrote its first page, while the clock was ten minutes ahead.
+        let ahead = Date(timeIntervalSinceNow: 600)
+        for item in observer.items {
+            var row = try #require(manager.itemMetadata(ocId: item.itemIdentifier.rawValue))
+            row.syncTime = ahead
+            manager.addItemMetadata(row)
+        }
+        let handedPage = try #require(observer.page)
+        var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
+        token["startedAt"] = ahead.timeIntervalSinceReferenceDate
+        // The clock was set back, and the extension started again before the next page.
+        let url = try #require(manager.databaseURL)
+        let reopened = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: url.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(url.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults
+        )
+        let continuation = try MockEnumerationObserver(enumerator: Enumerator(
+            enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
+            dbManager: reopened, pageSize: Self.pageSize, log: FileProviderLogMock()
+        ))
+
+        try await continuation.enumerateItemsPage(page: NSFileProviderPage(JSONSerialization.data(withJSONObject: token)))
+        while let page = continuation.page, !continuation.isComplete {
+            try await continuation.enumerateItemsPage(page: page)
+        }
+
+        #expect(continuation.isComplete)
+        for index in 0 ..< 7 {
+            let row = try #require(reopened.itemMetadata(ocId: "f\(index)"))
+            #expect(!row.deleted, "f\(index) was listed.")
+            #expect(row.syncTime <= Date(), "f\(index) carries no stamp from the future.")
         }
     }
 

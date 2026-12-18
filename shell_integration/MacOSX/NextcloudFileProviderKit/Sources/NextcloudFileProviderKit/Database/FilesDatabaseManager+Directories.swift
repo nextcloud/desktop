@@ -300,6 +300,7 @@ public extension FilesDatabaseManager {
     ///
     /// When a page returns a child, its database record gets a sync time at or after the listing start.
     /// Only children with an earlier sync time can be marked deleted.
+    /// A listing which started later than now concludes nothing: the clock was set back since, and the store sets stamps from the future back to the current time, those of the children the listing returned included.
     /// Keep a deleted directory's descendants available for a later listing that finds it at its new path.
     /// Report existing tombstones again until change delivery acknowledges them.
     ///
@@ -309,7 +310,7 @@ public extension FilesDatabaseManager {
     ///   - listingStart: When the listing's first page was requested.
     ///   - expectedDirectoryOcId: The directory ID to validate at that path. `nil` skips the identity check.
     ///   - isCancelled: Reports whether to abandon the write because the listing was cancelled or superseded.
-    /// - Returns: The previous state of the tombstoned rows, or `nil` if the listing is stale, cancelled, or the write fails.
+    /// - Returns: The previous state of the tombstoned rows, or `nil` if the listing is stale, cancelled, started later than now, or the write fails.
     func deleteChildrenNotListed(
         of directoryServerUrl: String,
         account: String,
@@ -317,8 +318,12 @@ public extension FilesDatabaseManager {
         expectedDirectoryOcId: String? = nil,
         isCancelled: @Sendable @escaping () -> Bool = { false }
     ) -> [SendableItemMetadata]? {
-        write("Could not tombstone the children a paginated listing no longer returns.", [.url: directoryServerUrl], durability: .relaxed) { db in
+        write("Could not tombstone the children a paginated listing no longer returns.", [.url: directoryServerUrl], durability: .relaxed) { db -> [SendableItemMetadata]? in
             guard !isCancelled() else { throw CancellationError() }
+            guard listingStart <= Date() else {
+                logger.info("Concluding no deletion: the clock was set back to before the listing started.", [.url: directoryServerUrl])
+                return nil
+            }
             if let expectedDirectoryOcId {
                 try checkLiveListingDirectory(ocId: expectedDirectoryOcId, path: directoryServerUrl, in: db)
             }
@@ -345,7 +350,7 @@ public extension FilesDatabaseManager {
 
             guard !isCancelled() else { throw CancellationError() }
             return deleted
-        }
+        } ?? nil
     }
 
     func renameDirectoryAndPropagateToChildren(
