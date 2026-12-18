@@ -841,8 +841,8 @@ private Q_SLOTS:
 
         accountState->handleInvalidCredentials();
 
-        QCOMPARE(manager.disconnectCount, 1);
-        QVERIFY([manager.lastDisconnectionReason containsString:@"not authenticated"]);
+        QTRY_COMPARE(manager.disconnectCount, 1);
+        QTRY_VERIFY([manager.lastDisconnectionReason containsString:@"not authenticated"]);
     }
 
     void losingAuthenticationDisconnectsDomainOfAccountAddedAfterStart()
@@ -857,8 +857,8 @@ private Q_SLOTS:
 
         accountState->handleInvalidCredentials();
 
-        QCOMPARE(manager.disconnectCount, 1);
-        QVERIFY([manager.lastDisconnectionReason containsString:@"not authenticated"]);
+        QTRY_COMPARE(manager.disconnectCount, 1);
+        QTRY_VERIFY([manager.lastDisconnectionReason containsString:@"not authenticated"]);
     }
 
     void losingAuthenticationDisconnectsOnceAfterDomainWasAddedRepeatedly()
@@ -866,6 +866,7 @@ private Q_SLOTS:
         installDomainLookupMocks();
         const auto manager = installRegisteredDomain();
         const auto accountState = addTestAccount(u"registered-domain"_s);
+        accountState->account()->setCredentials(new FileProviderTestCredentials(u"alice"_s, u"password"_s));
         const auto owner = restartFileProvider();
         const auto deleteFileProvider = qScopeGuard([] {
             delete OCC::Mac::FileProvider::instance();
@@ -874,7 +875,10 @@ private Q_SLOTS:
         QCOMPARE(owner->addDomainForAccount(accountState), u"registered-domain"_s);
 
         accountState->handleInvalidCredentials();
+        // The domain gets the requests in the order of the state changes, so every disconnect comes before this reconnect.
+        Q_EMIT accountState->account()->pushNotificationsReady(accountState->account());
 
+        QTRY_COMPARE(manager.signalCount, 1);
         QCOMPARE(manager.disconnectCount, 1);
         QVERIFY([manager.lastDisconnectionReason containsString:@"not authenticated"]);
     }
