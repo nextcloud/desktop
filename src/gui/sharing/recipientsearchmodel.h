@@ -63,9 +63,11 @@ Q_SIGNALS:
 
 private:
     void search();
+    void filterRecipients();
     void setFetchOngoing(bool fetchOngoing);
 
     AccountPtr _account = nullptr;
+    QJsonArray _recipients;
     QJsonArray _searchResults;
     QString _query;
     QString _shareId;
