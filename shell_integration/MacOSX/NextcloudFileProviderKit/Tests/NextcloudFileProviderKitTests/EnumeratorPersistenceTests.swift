@@ -2419,6 +2419,19 @@ struct EnumeratorPersistenceTests {
         #expect(fileStamp >= openedAt && fileStamp <= Date())
     }
 
+    @Test func aListingAfterTheClockWasSetIsNotStaleBecauseOfAStampFromTheFuture() async throws {
+        let notificationCenter = NotificationCenter()
+        let running = try reopenDatabase(notificationCenter: notificationCenter)
+        try stampFileAWeekAhead(in: running)
+        file.versionIdentifier = "file-v2"
+
+        notificationCenter.post(name: .NSSystemClockDidChange, object: nil)
+        let listing = await readFolder(database: running)
+
+        #expect(listing.error == nil)
+        #expect(running.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
+    }
+
     /// Store the file as written while the clock was a week ahead.
     private func stampFileAWeekAhead(in database: FilesDatabaseManager) throws {
         var stamped = try #require(database.itemMetadata(ocId: file.identifier))
@@ -2426,14 +2439,15 @@ struct EnumeratorPersistenceTests {
         database.addItemMetadata(stamped)
     }
 
-    private func reopenDatabase() throws -> FilesDatabaseManager {
+    private func reopenDatabase(notificationCenter: NotificationCenter = .default) throws -> FilesDatabaseManager {
         let url = try #require(manager.databaseURL)
         return try FilesDatabaseManager(
             account: account,
             databaseDirectory: url.deletingLastPathComponent(),
             fileProviderDomainIdentifier: .init(url.deletingPathExtension().lastPathComponent),
             log: FileProviderLogMock(),
-            defaults: DatabaseTestSuites.defaults
+            defaults: DatabaseTestSuites.defaults,
+            notificationCenter: notificationCenter
         )
     }
 
