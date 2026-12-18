@@ -113,7 +113,9 @@ changed after the anchor which carries a mark older than its revision is
 reported too, wherever it is: once the anchor passed its parent's stamp,
 nothing else reaches a row outside the materialised set. Deletions are
 reported whether the row was marked or not. A listing which changed nothing
-the framework sees carries the mark along with the rewrite.
+the framework sees carries the mark along with the rewrite, and so does the
+move of a directory for every row below it, which keeps its parent and name,
+unless the move clears the row's lock token.
 The root container row is never reported, the framework synthesises that item.
 
 Right before a batch is handed over, a buffered snapshot is left out when its
