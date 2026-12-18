@@ -586,6 +586,16 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(makeRootItem().userInfo?["displayEvict"] as? Bool, false)
     }
 
+    /// A downloaded file in a folder below the root also makes the root offer
+    /// "Remove downloaded items".
+    func testItemUserInfoDisplayEvictDescendantsForRootContainerWithDeepDownloadedFile() throws {
+        try seedMetadataRow(
+            ocId: "deep-file", fileName: "note.txt", serverUrl: folderServerPath,
+            directory: false, downloaded: true
+        )
+        XCTAssertEqual(makeRootItem().userInfo?["displayEvictDescendants"] as? Bool, true)
+    }
+
     /// A folder's `metadataVersion` must change when it gains a materialized
     /// descendant file, so the framework treats its cached snapshot as stale and
     /// re-reads the recomputed `displayEvict` instead of dropping the update

@@ -7,6 +7,7 @@ import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import os
+import SQLite3
 import Testing
 
 extension DatabaseTestSuites {
@@ -417,6 +418,48 @@ extension DatabaseTestSuites {
                 #expect(plan.contains("itemMetadata_on_location"), "Plan: \(plan)")
                 #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
             }
+        }
+
+        @Test func evictableDescendantLookupsDoNotReadEveryRowBelowTheFolder() throws {
+            final class Runs {
+                var all: [(sql: String, steps: Int)] = []
+            }
+
+            let rowCount = 200
+            var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder")
+            folder.directory = true
+            try manager.insertForTesting(folder)
+            for index in 0 ..< rowCount {
+                let serverUrl = DatabaseTestSuites.account.davFilesUrl + (index.isMultiple(of: 2) ? "/folder" : "/folder/sub")
+                try manager.insertForTesting(DatabaseTestSuites.makeFile(ocId: "file-\(index)", fileName: "\(index).txt", serverUrl: serverUrl))
+            }
+
+            // Measured on the statements as the app runs them, because SQLite can plan bound values differently than inlined ones.
+            let runs = Runs()
+            let connection = try manager.writer.read { db in
+                sqlite3_trace_v2(db.sqliteConnection, UInt32(SQLITE_TRACE_PROFILE), { _, context, statement, _ in
+                    let statement = OpaquePointer(statement)
+                    if let sql = sqlite3_expanded_sql(statement) {
+                        Unmanaged<Runs>.fromOpaque(context!).takeUnretainedValue().all.append((String(cString: sql), Int(sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_VM_STEP, 0))))
+                        sqlite3_free(sql)
+                    }
+                    return 0
+                }, Unmanaged.passUnretained(runs).toOpaque())
+                return db.sqliteConnection
+            }
+
+            #expect(!manager.hasEvictableDescendantFile(directoryMetadata: folder))
+
+            try manager.writer.read { _ in _ = sqlite3_trace_v2(connection, 0, nil, nil) }
+            let lookups = runs.all.filter { $0.sql.contains(ItemMetadataRecord.databaseTableName) }
+            try #require(!lookups.isEmpty)
+            let plans = try manager.writer.read { db in
+                try lookups.map { lookup in
+                    try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + lookup.sql).map { $0["detail"] as String }.joined(separator: " | ")
+                }
+            }
+            // Reading every row below the folder takes at least one step per row.
+            #expect(lookups.map(\.steps).reduce(0, +) < rowCount, "Steps: \(lookups.map(\.steps)), plans: \(plans)")
         }
     }
 }
