@@ -136,13 +136,43 @@ void cfApiSendTransferInfo(const CF_CONNECTION_KEY &connectionKey,
     }
 }
 
-void cfApiSendPlaceholdersTransferInfo(const CF_CONNECTION_KEY &connectionKey,
+HRESULT OCC::CfApiWrapper::executePlaceholderTransfer(const QString &directory,
+                                                      CF_OPERATION_PARAMETERS &parameters,
+                                                      const std::function<HRESULT(CF_OPERATION_PARAMETERS &)> &submit)
+{
+    const auto result = submit(parameters);
+    if (result != E_INVALIDARG || parameters.TransferPlaceholders.CompletionStatus != STATUS_SUCCESS || parameters.TransferPlaceholders.EntriesProcessed != 0) {
+        return result;
+    }
+
+    // On FSLogix a child lookup can be rejected until the provider opens the parent for listing.
+    const auto path = FileSystem::longWinPath(directory);
+    const auto handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()),
+                                    FILE_LIST_DIRECTORY,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr,
+                                    OPEN_EXISTING,
+                                    FILE_FLAG_BACKUP_SEMANTICS,
+                                    nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        qCWarning(lcCfApiWrapper) << "Cannot open directory for placeholder transfer retry" << directory << error;
+        return result;
+    }
+    CloseHandle(handle);
+
+    const auto retryResult = submit(parameters);
+    qCInfo(lcCfApiWrapper) << "Placeholder transfer retry after E_INVALIDARG for" << directory << "returned" << retryResult;
+    return retryResult;
+}
+
+bool cfApiSendPlaceholdersTransferInfo(const CF_CONNECTION_KEY &connectionKey,
                                        const CF_TRANSFER_KEY &transferKey,
                                        NTSTATUS status,
                                        QList<OCC::PlaceholderCreateInfo> &newEntries,
                                        qint64 currentPlaceholdersCount,
                                        qint64 totalPlaceholdersCount,
-                                       const QString &serverPath)
+                                       const QString &directory)
 {
     CF_OPERATION_INFO opInfo = {0};
     CF_OPERATION_PARAMETERS opParams = {0};
@@ -189,25 +219,22 @@ void cfApiSendPlaceholdersTransferInfo(const CF_CONNECTION_KEY &connectionKey,
     if (!newEntries.isEmpty()) {
         opParams.TransferPlaceholders.PlaceholderTotalCount.QuadPart = totalPlaceholdersCount;
         opParams.TransferPlaceholders.PlaceholderCount = currentPlaceholdersCount;
-        opParams.TransferPlaceholders.EntriesProcessed = currentPlaceholdersCount;
         opParams.TransferPlaceholders.PlaceholderArray = newPlaceholders.get();
     } else {
         opParams.TransferPlaceholders.PlaceholderTotalCount.QuadPart = 0;
         opParams.TransferPlaceholders.PlaceholderCount = 0;
-        opParams.TransferPlaceholders.EntriesProcessed = 0;
         opParams.TransferPlaceholders.PlaceholderArray = nullptr;
     }
 
-    const qint64 cfExecuteresult = CfExecute(&opInfo, &opParams);
+    const auto cfExecuteresult = OCC::CfApiWrapper::executePlaceholderTransfer(directory, opParams, [&opInfo](CF_OPERATION_PARAMETERS &parameters) {
+        return CfExecute(&opInfo, &parameters);
+    });
     if (cfExecuteresult != S_OK) {
         qCCritical(lcCfApiWrapper).nospace() << "Couldn't send transfer info, consider placeholders to be invalid"
                                              << " transferKey=" << QString::number(transferKey.QuadPart, 16) << " cfExecuteresult=" << cfExecuteresult
                                              << " errorMessage=" << QString::fromWCharArray(_com_error(cfExecuteresult).ErrorMessage());
 
-        for (auto &newEntry : newEntries) {
-            newEntry.creationStatus = OCC::VirtualItemCreationStatus::Error;
-        }
-        return;
+        return false;
     }
 
     for (auto virtualItemIndex = 0; virtualItemIndex < newEntries.size(); ++virtualItemIndex) {
@@ -220,6 +247,7 @@ void cfApiSendPlaceholdersTransferInfo(const CF_CONNECTION_KEY &connectionKey,
     }
 
     qCInfo(lcCfApiWrapper()) << "number of processes entries:" << opParams.TransferPlaceholders.EntriesProcessed;
+    return true;
 }
 
 void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const CF_CALLBACK_PARAMETERS *callbackParameters)
@@ -562,16 +590,6 @@ void CALLBACK cfApiFetchPlaceHolders(const CF_CALLBACK_INFO *callbackInfo, const
         cfApiSendPlaceholdersTransferInfo(callbackInfo->ConnectionKey, callbackInfo->TransferKey, STATUS_UNSUCCESSFUL, emptyList, 0, 0, {});
     };
 
-    const auto sendTransferInfo = [=](QList<OCC::PlaceholderCreateInfo> &newEntries, const QString &serverPath) {
-        cfApiSendPlaceholdersTransferInfo(callbackInfo->ConnectionKey,
-                                          callbackInfo->TransferKey,
-                                          STATUS_SUCCESS,
-                                          newEntries,
-                                          newEntries.size(),
-                                          newEntries.size(),
-                                          serverPath);
-    };
-
     auto vfs = reinterpret_cast<OCC::VfsCfApi *>(callbackInfo->CallbackContext);
     Q_ASSERT(vfs->metaObject()->className() == QByteArrayLiteral("OCC::VfsCfApi"));
     const auto requestId = QString::number(callbackInfo->TransferKey.QuadPart, 16);
@@ -632,24 +650,28 @@ void CALLBACK cfApiFetchPlaceHolders(const CF_CALLBACK_INFO *callbackInfo, const
 
     qCInfo(lcCfApiWrapper()) << "ls prop finished" << path << serverPath << "discovered new entries:" << newEntries.size();
 
-    sendTransferInfo(newEntries, serverPath);
+    if (!cfApiSendPlaceholdersTransferInfo(callbackInfo->ConnectionKey,
+                                           callbackInfo->TransferKey,
+                                           STATUS_SUCCESS,
+                                           newEntries,
+                                           newEntries.size(),
+                                           newEntries.size(),
+                                           path)) {
+        sendTransferError();
+        return;
+    }
 
     auto newPlaceholdersResult = 0;
     const auto invokeFinalizeResult = QMetaObject::invokeMethod(
         vfs,
-        [&newPlaceholdersResult, vfs, &newEntries, &relativeLocalPath]() -> int {
+        [vfs, &newEntries, &relativeLocalPath]() -> int {
             return vfs->finalizeNewPlaceholders(newEntries, relativeLocalPath);
         },
         Qt::BlockingQueuedConnection,
         qReturnArg(newPlaceholdersResult));
-    if (!invokeFinalizeResult) {
-        qCritical(lcCfApiWrapper) << "Failed to finalize hydration job for" << path << requestId;
-        sendTransferError();
-    }
-    qCInfo(lcCfApiWrapper) << "call for finalizeNewPlaceholders was done";
-
-    if (!newPlaceholdersResult) {
-        sendTransferError();
+    if (!invokeFinalizeResult || !newPlaceholdersResult) {
+        qCWarning(lcCfApiWrapper) << "Failed to finalize placeholders after transfer for" << path << requestId;
+        return;
     }
     qCInfo(lcCfApiWrapper) << "call for finalizeNewPlaceholders succeeded";
 }
