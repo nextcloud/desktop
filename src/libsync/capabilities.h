@@ -39,6 +39,7 @@ public:
     Capabilities(const QVariantMap &capabilities);
 
     [[nodiscard]] bool shareAPI() const;
+    [[nodiscard]] bool shareByMail() const;
     [[nodiscard]] bool shareEmailPasswordEnforced() const;
     [[nodiscard]] bool sharePublicLink() const;
     [[nodiscard]] bool sharePublicLinkAskOptionalPassword() const;
