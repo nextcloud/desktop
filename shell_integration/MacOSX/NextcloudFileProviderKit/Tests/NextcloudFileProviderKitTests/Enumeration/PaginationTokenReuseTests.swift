@@ -109,6 +109,31 @@ struct PaginationTokenReuseTests {
         #expect(observer.items.count == 7, "Every other child is listed as the cache holds it.")
     }
 
+    @Test(arguments: [false, true])
+    func aCachedPageKeepsARenameStoredSinceTheServerListedTheFolderAgain(retriedWithoutTheToken: Bool) async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f5" })
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // The server lists the folder again for the second page and answers the third from that listing.
+        if retriedWithoutTheToken {
+            remoteInterface.failingTokenReads = 1
+        } else {
+            remoteInterface.omitsTokenOnFollowUpPages = false
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.omitsTokenOnFollowUpPages = true
+
+        item.move(to: folder, renamingTo: "renamed.txt")
+        let scan = await Enumerator.readServerUrl(folder.remotePath, account: account, remoteInterface: remoteInterface, dbManager: manager, recordVisit: false, log: FileProviderLogMock())
+        #expect(scan.error == nil)
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        #expect(manager.itemMetadata(ocId: "f5")?.fileName == "renamed.txt", "The third page still lists the name f5 had when the second page was requested.")
+        #expect(observer.items.filter { $0.itemIdentifier.rawValue == "f5" }.map(\.filename) == ["renamed.txt"])
+    }
+
     @Test func aCachedPageKeepsADeletionStoredSinceTheListingStarted() async throws {
         let item = try #require(folder.children.first { $0.identifier == "f3" })
 
