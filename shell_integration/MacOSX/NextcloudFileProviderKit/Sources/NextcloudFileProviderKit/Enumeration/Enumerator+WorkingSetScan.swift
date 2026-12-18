@@ -257,11 +257,15 @@ extension Enumerator {
                     unrevived.contains(ocId) || (candidateRows.map { $0[ocId]?.deleted == false } ?? true)
                 }
             }
+        } else if state.failedCount > 0 {
+            // A candidate may have moved into the part a failed listing left out, so the pass keeps the record for a pass which decides, without the candidates it met alive.
+            deletionCandidates = state.deletionCandidates.filter { !state.survivingOcIds.contains($0.key) }
+            unrevived.formIntersection(deletionCandidates.keys)
         }
 
         var deletions = expandMissingDirectories(state: &state)
         dbManager.workingSetScanProgress.end(
-            coverage: state.coverage, listedStates: state.listedStates, deletionCandidates: deletionCandidates, unrevived: unrevived, stoppedEarly: state.stoppedAtDeadline
+            coverage: state.coverage, listedStates: state.listedStates, deletionCandidates: deletionCandidates, unrevived: unrevived, keepsRecord: state.stoppedAtDeadline || state.failedCount > 0
         )
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
