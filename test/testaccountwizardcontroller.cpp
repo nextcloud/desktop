@@ -9,6 +9,7 @@
 #include "configfile.h"
 #include "folder.h"
 #include "gui/localnetworkpermission.h"
+#include "gui/selectivesyncdialog.h"
 #include "gui/wizard/accountwizardcontroller.h"
 #include "managedsettingstestutils.h"
 #include "syncenginetestutils.h"
@@ -18,11 +19,13 @@
 #include "gui/macOS/fileprovider.h"
 #endif
 
+#include <QApplication>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QNetworkReply>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QSettings>
@@ -30,6 +33,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
 
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
@@ -234,7 +238,7 @@ private:
         return std::pair{std::move(restoreEnvironment), std::move(restoreConfiguration)};
     }
 
-    void startSetup(AccountWizardController &controller, bool failFolderCheck)
+    FakeQNAM *startSetup(AccountWizardController &controller, bool failFolderCheck)
     {
         _capabilitiesReply.clear();
         _folderChecks.clear();
@@ -260,6 +264,7 @@ private:
             return nullptr;
         });
         AccountWizardControllerTestAccess::startAuthenticatedSetup(controller, network);
+        return network;
     }
 
     static void setManagedOverrideServerUrl(SettingSourceType type, EnforcementState enforcement, int priority)
@@ -269,6 +274,56 @@ private:
             sources.push_back(std::make_unique<MapSource>(type, enforcement, priority, QVariantMap{{u"overrideServerUrl"_s, u"https://cloud.example"_s}}));
             return sources;
         });
+    }
+
+    static void setSelectiveSyncPolicy(bool defaultNothing)
+    {
+        ConfigFile::setDeviceSourcesFactory([defaultNothing] {
+            std::vector<std::unique_ptr<SettingSource>> sources;
+            sources.push_back(
+                std::make_unique<MapSource>(SettingSourceType::PlatformPolicy,
+                                            EnforcementState::Enforced,
+                                            200,
+                                            QVariantMap{{u"wizardSelectiveSyncDefaultNothing"_s, defaultNothing}, {u"virtualFilesMode"_s, u"off"_s}}));
+            return sources;
+        });
+    }
+
+    // Logs in to a server with the folders A, B, C and S, and cancels the native folder panel.
+    FakeQNAM *startSelectiveSyncSetup(AccountWizardController &controller)
+    {
+        AccountWizardControllerTestAccess::setLocalSyncFolderPicker(controller, [](const QString &, const QString &, const auto &completion) {
+            completion({}, {});
+        });
+        auto *network = startSetup(controller, false);
+        network->currentRemoteState() = FileInfo::A12_B12_C12_S12();
+        return network;
+    }
+
+    [[nodiscard]] static SelectiveSyncDialog *selectiveSyncDialog()
+    {
+        return qobject_cast<SelectiveSyncDialog *>(QApplication::activeModalWidget());
+    }
+
+    // The server root in "Choose what to sync" once the folders A, B, C and S are listed below it.
+    [[nodiscard]] static QTreeWidgetItem *listedServerRoot(const SelectiveSyncDialog *dialog)
+    {
+        const auto tree = dialog->findChild<QTreeWidget *>();
+        const auto isListed = [tree] {
+            return tree && tree->topLevelItemCount() == 1 && tree->topLevelItem(0)->childCount() == 4;
+        };
+        return QTest::qWaitFor(isListed) ? tree->topLevelItem(0) : nullptr;
+    }
+
+    // "Choose what to sync" starts from the exclusions that the wizard writes to the new sync folder.
+    static void verifyExclusions(AccountWizardController &controller, const QStringList &exclusions)
+    {
+        controller.openSelectiveSync();
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->oldBlackList(), exclusions);
+        dialog->reject();
+        QTRY_VERIFY(!dialog);
     }
 
 private Q_SLOTS:
@@ -289,6 +344,8 @@ private Q_SLOTS:
     void cleanup()
     {
         ConfigFile::setDeviceSourcesFactory({});
+        // Closes a dialog that a failed check left open.
+        delete selectiveSyncDialog();
     }
 
     void choosingLocalSyncFolderKeepsItsBookmarkForTheSyncFolder()
@@ -601,6 +658,116 @@ private Q_SLOTS:
             QCOMPARE(controller.currentStep(), AccountWizardController::ServerStep);
             QVERIFY(finished.isEmpty());
         }
+    }
+
+    void defaultSelectiveSyncSelection_data()
+    {
+        QTest::addColumn<bool>("defaultNothing");
+        QTest::addColumn<bool>("acceptSelection");
+        QTest::addColumn<bool>("selectEverything");
+        QTest::addColumn<bool>("listingFails");
+
+        QTest::newRow("cancel-default-nothing") << true << false << false << false;
+        QTest::newRow("accept-default-nothing") << true << true << false << false;
+        QTest::newRow("select-everything") << true << true << true << false;
+        QTest::newRow("default-everything") << false << true << false << false;
+        QTest::newRow("cancel-after-listing-error") << true << false << false << true;
+    }
+
+    void defaultSelectiveSyncSelection()
+    {
+        QFETCH(bool, defaultNothing);
+        QFETCH(bool, acceptSelection);
+        QFETCH(bool, selectEverything);
+        QFETCH(bool, listingFails);
+        const auto restoreConfiguration = restoreOverrideState();
+        setSelectiveSyncPolicy(defaultNothing);
+        auto listingFailed = false;
+        AccountWizardController controller;
+        auto *network = startSelectiveSyncSetup(controller);
+        if (listingFails) {
+            network->errorPaths().insert({}, 503);
+            connect(network, &QNetworkAccessManager::finished, &controller, [&listingFailed](QNetworkReply *reply) {
+                listingFailed = listingFailed || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 503;
+            });
+        }
+        QTRY_COMPARE(controller.currentStep(), AccountWizardController::SyncOptionsStep);
+        if (!defaultNothing) {
+            QVERIFY(!selectiveSyncDialog());
+            controller.openSelectiveSync();
+        }
+        QTRY_VERIFY(selectiveSyncDialog());
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        QCOMPARE(controller.syncMode(), AccountWizardController::SelectiveSync);
+
+        const auto excludedFolders = QStringList{u"A/"_s, u"B/"_s, u"C/"_s, u"S/"_s};
+        if (listingFails) {
+            QTRY_VERIFY(listingFailed);
+        } else {
+            const auto serverRoot = listedServerRoot(dialog);
+            QVERIFY(serverRoot);
+            QCOMPARE(dialog->createBlackList(), defaultNothing ? excludedFolders : QStringList{});
+            if (selectEverything) {
+                serverRoot->setCheckState(0, Qt::Checked);
+            }
+        }
+        if (acceptSelection) {
+            dialog->accept();
+        } else {
+            dialog->reject();
+        }
+        QTRY_VERIFY(!dialog);
+
+        const auto keepsExclusions = defaultNothing && acceptSelection && !selectEverything;
+        QCOMPARE(controller.syncMode(), keepsExclusions ? AccountWizardController::SelectiveSync : AccountWizardController::SyncEverything);
+        verifyExclusions(controller, keepsExclusions ? excludedFolders : QStringList{});
+    }
+
+    void switchingToSyncEverythingDropsExclusions()
+    {
+        const auto restoreConfiguration = restoreOverrideState();
+        setSelectiveSyncPolicy(false);
+        AccountWizardController controller;
+        startSelectiveSyncSetup(controller);
+        QTRY_COMPARE(controller.currentStep(), AccountWizardController::SyncOptionsStep);
+        controller.openSelectiveSync();
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        QVERIFY(dialog);
+        const auto serverRoot = listedServerRoot(dialog);
+        QVERIFY(serverRoot);
+        serverRoot->child(0)->setCheckState(0, Qt::Unchecked);
+        dialog->accept();
+        QTRY_VERIFY(!dialog);
+        QCOMPARE(controller.syncMode(), AccountWizardController::SelectiveSync);
+
+        controller.setSyncMode(AccountWizardController::SyncEverything);
+
+        verifyExclusions(controller, {});
+    }
+
+    void cancellingDefaultSelectionAfterLoggingInAgainKeepsTheSelection()
+    {
+        const auto restoreConfiguration = restoreOverrideState();
+        setSelectiveSyncPolicy(true);
+        AccountWizardController controller;
+        startSelectiveSyncSetup(controller);
+        QTRY_VERIFY(selectiveSyncDialog());
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        const auto serverRoot = listedServerRoot(dialog);
+        QVERIFY(serverRoot);
+        serverRoot->child(0)->setCheckState(0, Qt::Checked);
+        dialog->accept();
+        QTRY_VERIFY(!dialog);
+
+        controller.goBack();
+        startSelectiveSyncSetup(controller);
+        QTRY_VERIFY(selectiveSyncDialog());
+        const QPointer<SelectiveSyncDialog> defaultSelection = selectiveSyncDialog();
+        defaultSelection->reject();
+        QTRY_VERIFY(!defaultSelection);
+
+        QCOMPARE(controller.syncMode(), AccountWizardController::SelectiveSync);
+        verifyExclusions(controller, {u"B/"_s, u"C/"_s, u"S/"_s});
     }
 
     void normalizesCommonServerUrlSuffixes()
