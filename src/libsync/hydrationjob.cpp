@@ -51,22 +51,19 @@ void HydrationJob::start()
     _job->setExpectedContentLength(_record._fileSize);
     //_job->setPriority(QNetworkRequest::HighPriority);
     connect(_job, &GETFileJob::finishedSignal, this, [this] {
+        // compressed or chunked responses carry no Content-Length header, so check the bytes written instead
+        const auto receivedSize = _device->pos();
         // write the buffered data to disk before anyone reads the file
         _device->close();
 
         QString errorMsg;
         if (_job->reply()->error() != 0 /*|| (_job->httpStatusCode() != 200 && _job->httpStatusCode() != 204)*/) {
             errorMsg = _job->reply()->errorString();
-        }
-
-        if (_job->contentLength() != -1) {
-            const auto size = _job->resumeStart() + _job->contentLength();
-            if (size != _record._fileSize) {
-                //: %1: expected file size in bytes, %2: actual file size in bytes
-                errorMsg = tr("Unexpected file size transferred. Expected %1 received %2").arg(QString::number(_record._fileSize), QString::number(size));
-                // assume that the local and the remote metadata are out of sync
-                Q_EMIT _vfs->needSync();
-            }
+        } else if (receivedSize != _record._fileSize) {
+            //: %1: expected file size in bytes, %2: actual file size in bytes
+            errorMsg = tr("Unexpected file size transferred. Expected %1 received %2").arg(QString::number(_record._fileSize), QString::number(receivedSize));
+            // assume that the local and the remote metadata are out of sync
+            Q_EMIT _vfs->needSync();
         }
         // if (_job->aborted()) {
         //     errorMsg = tr("Aborted.");

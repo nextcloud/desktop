@@ -444,6 +444,49 @@ private Q_SLOTS:
         QCOMPARE(QFileInfo(fakeFolder.localPath() + u"A/a2"_s).size(), 64);
     }
 
+    void testHydrationWithoutContentLength_data()
+    {
+        QTest::addColumn<qint64>("missingBytes");
+        QTest::addColumn<bool>("succeeds");
+        QTest::newRow("complete") << qint64{0} << true;
+        QTest::newRow("truncated") << qint64{1} << false;
+    }
+
+    void testHydrationWithoutContentLength()
+    {
+        QFETCH(qint64, missingBytes);
+        QFETCH(bool, succeeds);
+        FakeFolder fakeFolder{FileInfo{}};
+        auto vfs = setupVfs(fakeFolder);
+        prepareDehydratedFolder(fakeFolder, *vfs);
+        const auto record = dbRecord(fakeFolder, u"A/a2"_s);
+        const auto body = QByteArray(record._fileSize - missingBytes, 'x');
+        fakeFolder.setServerOverride([&body](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::GetOperation && request.url().path().endsWith(u"A/a2"_s)) {
+                auto *reply = new FakePayloadReply(op, request, body, nullptr);
+                reply->_sendContentLength = false;
+                reply->_additionalHeaders.insert(QNetworkRequest::ETagHeader, "\"etag\""_ba);
+                return reply;
+            }
+            return nullptr;
+        });
+
+        auto *hydration = vfs->hydrateFile(record._fileId, fakeFolder.localPath() + u"A/a2"_s);
+        QVERIFY(hydration);
+        QSignalSpy finishedSpy(hydration, &HydrationJob::finished);
+        QSignalSpy errorSpy(hydration, &HydrationJob::error);
+        hydration->start();
+        QTRY_COMPARE(finishedSpy.count() + errorSpy.count(), 1);
+
+        QCOMPARE(finishedSpy.count(), succeeds ? 1 : 0);
+        if (succeeds) {
+            QCOMPARE(placeholderAttributes(fakeFolder, u"A/a2"_s)->state, ::OpenVFS::Constants::States::Hydrated);
+            QCOMPARE(QFileInfo(fakeFolder.localPath() + u"A/a2"_s).size(), record._fileSize);
+        } else {
+            verifyDehydrated(fakeFolder, u"A/a2"_s);
+        }
+    }
+
     void testInterruptedHydrationIsRestoredAndNotUploaded()
     {
         FakeFolder fakeFolder{FileInfo{}};
