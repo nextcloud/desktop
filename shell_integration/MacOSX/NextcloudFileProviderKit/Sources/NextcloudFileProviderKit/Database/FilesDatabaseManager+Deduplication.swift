@@ -161,7 +161,10 @@ extension FilesDatabaseManager {
             let serverUrl = row.serverUrl.precomposedStringWithCanonicalMapping
             let fileName = row.fileName.precomposedStringWithCanonicalMapping
 
-            if row.normalizedServerUrl != serverUrl || row.normalizedFileName != fileName {
+            // SQLite distinguishes canonically equivalent spellings in the location index.
+            if !row.normalizedServerUrl.utf8.elementsEqual(serverUrl.utf8)
+                || !row.normalizedFileName.utf8.elementsEqual(fileName.utf8)
+            {
                 drifted.append(row)
             }
 

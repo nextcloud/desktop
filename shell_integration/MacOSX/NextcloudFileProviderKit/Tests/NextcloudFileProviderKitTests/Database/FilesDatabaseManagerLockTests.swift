@@ -2,8 +2,10 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudKit
+import os
 import Testing
 
 extension DatabaseTestSuites {
@@ -111,6 +113,31 @@ extension DatabaseTestSuites {
             #expect(try manager.clearLock(rawServerUrl: parentUrl, rawFileName: "Report.docx") == false)
         }
 
+        @Test(arguments: [
+            ("Cafe\u{0301}", "Report.docx"),
+            ("Projects", "Re\u{0301}sume\u{0301}.docx")
+        ])
+        func updatingALockRequiresAByteExactLocation(folder: String, fileName: String) throws {
+            let serverUrl = parentUrl + "/" + folder
+            let file = DatabaseTestSuites.makeFile(ocId: "nfd", fileName: fileName, serverUrl: serverUrl)
+            try manager.insertForTesting(file, normalizedServerUrl: serverUrl, normalizedFileName: fileName)
+
+            let equivalentUrl = serverUrl.precomposedStringWithCanonicalMapping
+            let equivalentName = fileName.precomposedStringWithCanonicalMapping
+            #expect(manager.repairPersistedLogicalAddresses().repaired == 1)
+            #expect(manager.itemMetadata(account: file.account, locatedAtRemoteUrl: file.remotePath())?.ocId == file.ocId)
+            #expect(manager.itemMetadata(rawServerUrl: serverUrl, rawFileName: fileName)?.ocId == file.ocId)
+            #expect(manager.itemMetadata(rawServerUrl: equivalentUrl, rawFileName: equivalentName) == nil)
+
+            #expect(try manager.applyLock(makeLock(), rawServerUrl: equivalentUrl, rawFileName: equivalentName) == false)
+            #expect(manager.itemMetadata(ocId: file.ocId)?.lock == false)
+            try #require(try manager.applyLock(makeLock(), rawServerUrl: serverUrl, rawFileName: fileName))
+            #expect(try manager.clearLock(rawServerUrl: equivalentUrl, rawFileName: equivalentName) == false)
+            #expect(manager.itemMetadata(ocId: file.ocId)?.lock == true)
+            #expect(try manager.clearLock(rawServerUrl: serverUrl, rawFileName: fileName))
+            #expect(manager.itemMetadata(ocId: file.ocId)?.lock == false)
+        }
+
         @Test func rawLocationLookupComparesTheStoredBytesWithoutNormalization() {
             let decomposed = "Re\u{0301}sume\u{0301}.docx"
             let precomposed = decomposed.precomposedStringWithCanonicalMapping
@@ -125,6 +152,30 @@ extension DatabaseTestSuites {
             _ = seed(ocId: "gone", fileName: "Old.docx", deleted: true)
 
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: "Old.docx")?.deleted == true)
+        }
+
+        @Test func applyingALockUsesTheLocationIndex() throws {
+            _ = seed()
+            let lookupSQL = OSAllocatedUnfairLock<String?>(initialState: nil)
+            manager.writer.writeWithoutTransaction { db in
+                db.trace { event in
+                    if case let .statement(statement) = event, statement.sql.hasPrefix(#"SELECT * FROM "itemMetadata" WHERE"#) {
+                        let sql = statement.expandedSQL
+                        lookupSQL.withLock { $0 = sql }
+                    }
+                }
+            }
+            defer { manager.writer.writeWithoutTransaction { $0.trace(options: []) } }
+
+            try #require(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
+            let sql = try #require(lookupSQL.withLock { $0 })
+            let plan = try manager.writer.read { db in
+                try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql)
+                    .map { $0["detail"] as String }
+                    .joined(separator: " | ")
+            }
+            #expect(plan.contains("itemMetadata_on_location"), "Plan: \(plan)")
+            #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
         }
     }
 }
