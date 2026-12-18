@@ -2380,6 +2380,52 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    @Test func aListingAfterReopeningIsNotStaleBecauseOfAStampFromTheFuture() async throws {
+        try stampFileAWeekAhead(in: manager)
+        file.versionIdentifier = "file-v2"
+
+        let reopened = try reopenDatabase()
+        let listing = await readFolder(database: reopened)
+
+        #expect(listing.error == nil)
+        #expect(reopened.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
+    }
+
+    /// - Parameter deletedAhead: Whether the deletion was written while the clock was still ahead, rather than after it was set back.
+    @Test(arguments: [false, true])
+    func anAnchorHandedOutWhileTheClockWasAheadFindsALaterDeletion(deletedAhead: Bool) throws {
+        var deleted = try #require(manager.itemMetadata(ocId: file.identifier))
+        deleted.downloaded = true
+        deleted.deleted = true
+        deleted.syncTime = deletedAhead ? Date(timeIntervalSinceNow: 600) : Date()
+        manager.addItemMetadata(deleted)
+        let anchor = Date(timeIntervalSinceNow: 300)
+
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.pendingWorkingSetChanges(since: anchor))
+
+        #expect(pending.deleted.map(\.ocId).contains(file.identifier))
+    }
+
+    @Test func reopeningSetsOnlyStampsFromTheFutureToTheCurrentTime() throws {
+        let folderStamp = try #require(manager.itemMetadata(ocId: folder.identifier)).syncTime
+        try stampFileAWeekAhead(in: manager)
+
+        let openedAt = Date()
+        let reopened = try reopenDatabase()
+        let fileStamp = try #require(reopened.itemMetadata(ocId: file.identifier)).syncTime
+
+        #expect(reopened.itemMetadata(ocId: folder.identifier)?.syncTime == folderStamp)
+        #expect(fileStamp >= openedAt && fileStamp <= Date())
+    }
+
+    /// Store the file as written while the clock was a week ahead.
+    private func stampFileAWeekAhead(in database: FilesDatabaseManager) throws {
+        var stamped = try #require(database.itemMetadata(ocId: file.identifier))
+        stamped.syncTime = Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
+        database.addItemMetadata(stamped)
+    }
+
     private func reopenDatabase() throws -> FilesDatabaseManager {
         let url = try #require(manager.databaseURL)
         return try FilesDatabaseManager(

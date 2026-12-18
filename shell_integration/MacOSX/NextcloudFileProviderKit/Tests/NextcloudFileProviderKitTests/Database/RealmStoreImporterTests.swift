@@ -135,6 +135,23 @@ struct RealmStoreImporterTests {
         #expect(FileManager.default.fileExists(atPath: fixture.sqliteURL.path + RealmStoreImporter.stagingSuffix) == false)
     }
 
+    @Test func anImportedStampFromTheFutureIsSetToTheCurrentTime() throws {
+        let fixture = Self.makeFixture()
+        try autoreleasepool {
+            let realm = try Realm(configuration: RealmStoreImporter.legacyConfiguration(fileURL: fixture.realmURL))
+            defer { realm.invalidate() }
+            var ahead = DatabaseTestSuites.makeFile(ocId: "ahead", fileName: "ahead.txt")
+            ahead.syncTime = Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
+            try realm.write {
+                realm.add(LegacyRealmItemMetadata(value: ahead))
+            }
+        }
+
+        let manager = try fixture.openManager()
+
+        #expect(try #require(manager.itemMetadata(ocId: "ahead")).syncTime <= Date())
+    }
+
     @Test func anOlderSchemaIsUpgradedByRealmBeforeTheCopy() throws {
         let fixture = Self.makeFixture()
         let nfdServerUrl = "https://example.com/pre\u{0302}t"
