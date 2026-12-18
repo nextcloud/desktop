@@ -1079,7 +1079,7 @@ public:
 
 #endif
 
-// Builds the internal link from the journal file ID and calls the target.
+// Requests the file ID from the server, then builds the internal link and calls the target.
 void SocketApi::internalLinkUrlHelper(const QString &localFile, const std::function<void(const QString &)> &targetFun)
 {
     auto fileData = FileData::get(localFile);
@@ -1092,16 +1092,18 @@ void SocketApi::internalLinkUrlHelper(const QString &localFile, const std::funct
         return;
     }
 
-    const auto job = new PropfindJob(fileData.folder->accountState()->account(), fileData.serverRelativePath, this);
+    // The folder can be removed while the request runs, so the reply handler uses only the account.
+    const auto account = fileData.folder->accountState()->account();
+    const auto job = new PropfindJob(account, fileData.serverRelativePath, this);
     job->setProperties(QList<QByteArray>() << "http://owncloud.org/ns:fileid");
     job->setTimeout(10 * 1000);
-    connect(job, &PropfindJob::result, this, [fileData, targetFun](const QVariantMap &result) {
+    connect(job, &PropfindJob::result, this, [account, targetFun](const QVariantMap &result) {
         const auto fileId = result["fileid"].toByteArray();
         if (fileId.isEmpty()) {
             return;
         }
 
-        const auto url = fileData.folder->accountState()->account()->internalLinkUrl(fileId);
+        const auto url = account->internalLinkUrl(fileId);
         if (!url.isEmpty()) {
             targetFun(url.toString(QUrl::FullyEncoded));
         }
