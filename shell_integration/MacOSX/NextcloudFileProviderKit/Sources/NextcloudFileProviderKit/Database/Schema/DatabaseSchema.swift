@@ -163,6 +163,14 @@ enum DatabaseSchema {
                 columns: ["fileId"]
             )
 
+            // Serves the lookup of removable files in and below a directory, which runs for every directory item handed to the system.
+            try db.create(
+                index: "itemMetadata_evictableFiles_on_serverUrl",
+                on: ItemMetadataRecord.databaseTableName,
+                columns: ["normalizedServerUrl"],
+                condition: ItemMetadataRecord.isEvictableFile
+            )
+
             try db.create(table: ExcludedFromSyncItemRecord.databaseTableName) { table in
                 table.primaryKey("ocId", .text)
             }
