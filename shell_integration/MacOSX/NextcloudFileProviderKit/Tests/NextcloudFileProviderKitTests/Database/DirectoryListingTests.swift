@@ -86,6 +86,19 @@ extension DatabaseTestSuites {
             #expect(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: Date()) == nil)
         }
 
+        @Test func aPaginatedListingWhichStartedLaterThanNowTombstonesNothing() throws {
+            let directory = makeDirectory(ocId: "dir", fileName: "Dir")
+            var listed = makeChild(ocId: "listed", fileName: "listed.txt", of: directory)
+            listed.syncTime = Date() // A page wrote it while the clock was ahead, and the store set its stamp back to the current time.
+            for row in [directory, listed] {
+                try manager.insertForTesting(row)
+            }
+            let listingStart = Date(timeIntervalSinceNow: 600)
+
+            #expect(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: listingStart) == nil)
+            #expect(manager.itemMetadata(ocId: "listed")?.deleted == false)
+        }
+
         @Test func aMissingChildIsReportedUntilItsDeletionIsAcknowledged() throws {
             let directory = makeDirectory(ocId: "dir", fileName: "Dir")
             let kept = makeChild(ocId: "kept", fileName: "kept.txt", of: directory)
