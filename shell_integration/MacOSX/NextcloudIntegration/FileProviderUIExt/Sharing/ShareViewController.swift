@@ -12,7 +12,6 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
     let shareDataSource: ShareTableViewDataSource
     let log: any FileProviderLogging
     let logger: FileProviderLogger
-    let serviceResolver: ServiceResolver
 
     @IBOutlet weak var fileNameIcon: NSImageView!
     @IBOutlet weak var fileNameLabel: NSTextField!
@@ -37,7 +36,6 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
         self.log = log
         self.logger = FileProviderLogger(category: "ShareViewController", log: log)
         self.shareDataSource = ShareTableViewDataSource(serviceResolver: serviceResolver, log: log)
-        self.serviceResolver = serviceResolver
 
         super.init(nibName: "ShareViewController", bundle: Bundle(for: ShareViewController.self))
     }
@@ -63,6 +61,7 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
     }
 
     override func viewDidLoad() {
+        createButton.isEnabled = false
         errorDismissButton.title = String(localized: "Dismiss")
         dismissError(self)
         hideOptions(self)
@@ -145,7 +144,8 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
     }
 
     @IBAction func createShare(_ sender: Any) {
-        guard let account = shareDataSource.account else { return }
+        guard let account = shareDataSource.account,
+              shareDataSource.capabilities?.filesSharing?.apiEnabled == true else { return }
         optionsView.account = account
         optionsView.createMode = true
         tableView.deselectAll(self)
@@ -156,11 +156,13 @@ class ShareViewController: NSViewController, ShareViewDataSourceUIDelegate {
     }
 
     func fetchStarted() {
+        createButton.isEnabled = false
         loadingEffectView.isHidden = false
         loadingIndicator.startAnimation(self)
     }
 
     func fetchFinished() {
+        createButton.isEnabled = shareDataSource.capabilities?.filesSharing?.apiEnabled == true
         noSharesLabel.isHidden = !shareDataSource.shares.isEmpty
         loadingEffectView.isHidden = true
         loadingIndicator.stopAnimation(self)

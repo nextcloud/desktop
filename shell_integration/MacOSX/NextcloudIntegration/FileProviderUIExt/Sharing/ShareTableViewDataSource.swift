@@ -81,7 +81,12 @@ class ShareTableViewDataSource: NSObject, NSTableViewDataSource, NSTableViewDele
         }
     }
 
+    @MainActor
     func reload() async {
+        capabilities = nil
+        uiDelegate?.fetchStarted()
+        defer { uiDelegate?.fetchFinished() }
+
         guard let itemURL else {
             presentError(String(localized: "No item URL, cannot reload data!"))
             return
@@ -112,14 +117,12 @@ class ShareTableViewDataSource: NSObject, NSTableViewDataSource, NSTableViewDele
             let serverPathString = serverPath as String
             itemServerRelativePath = serverPathString
             account = convertedAccount
-            await sharesTableView?.deselectAll(self)
-            capabilities = await fetchCapabilities()
-
-            guard capabilities != nil else {
+            sharesTableView?.deselectAll(self)
+            guard let capabilities = await fetchCapabilities() else {
                 return
             }
 
-            guard capabilities?.filesSharing?.apiEnabled == true else {
+            guard capabilities.filesSharing?.apiEnabled == true else {
                 presentError(String(localized: "Server does not support shares."))
                 return
             }
@@ -141,6 +144,7 @@ class ShareTableViewDataSource: NSObject, NSTableViewDataSource, NSTableViewDele
                 return
             }
 
+            self.capabilities = capabilities
             shares = await fetch(itemIdentifier: itemIdentifier, itemRelativePath: serverPathString)
             shares.append(Self.generateInternalShare(for: itemMetadata))
         } catch let error {
@@ -150,16 +154,6 @@ class ShareTableViewDataSource: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     private func fetch(itemIdentifier: NSFileProviderItemIdentifier, itemRelativePath: String) async -> [NKShare] {
-        Task { @MainActor in
-            uiDelegate?.fetchStarted()
-        }
-
-        defer {
-            Task { @MainActor in
-                uiDelegate?.fetchFinished()
-            }
-        }
-
         let rawIdentifier = itemIdentifier.rawValue
         logger.info("Fetching shares for item \(rawIdentifier)")
 

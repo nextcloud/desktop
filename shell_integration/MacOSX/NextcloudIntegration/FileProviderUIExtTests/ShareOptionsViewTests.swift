@@ -120,4 +120,22 @@ struct ShareOptionsViewTests {
         #expect(view.shareTypePicker.selectedItem === view.userShareMenuItem)
         #expect(!view.shareRecipientTextField.isHidden)
     }
+
+    @Test func creationRejectsDisallowedLinks() async throws {
+        let denied = try capabilities(publicLinks: false, email: true)
+        for type in [NKShare.ShareType.publicLink, .email] {
+            let error = await ShareController.create(
+                account: account,
+                kit: .shared,
+                shareType: type,
+                capabilities: denied.filesSharing,
+                itemServerRelativePath: "/file.txt",
+                shareWith: "bob@example.invalid",
+                permissions: .read,
+                publicUpload: false,
+                hideDownload: false
+            )
+            #expect(error == .forbiddenError)
+        }
+    }
 }
