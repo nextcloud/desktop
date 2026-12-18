@@ -15,7 +15,7 @@ import OSLog
 
 class ShareTableViewDataSource: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private let shareItemViewIdentifier = NSUserInterfaceItemIdentifier("ShareTableItemView")
-    private let shareItemViewNib = NSNib(nibNamed: "ShareTableItemView", bundle: nil)
+    private let shareItemViewNib = NSNib(nibNamed: "ShareTableItemView", bundle: Bundle(for: ShareTableItemView.self))
     private let reattemptInterval: TimeInterval = 3.0
 
     let kit = NextcloudKit.shared

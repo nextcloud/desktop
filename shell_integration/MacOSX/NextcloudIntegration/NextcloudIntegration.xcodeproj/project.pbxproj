@@ -47,6 +47,25 @@
 		C2B573F51B1DAD6400303B36 /* ok.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573ED1B1DAD6400303B36 /* ok.iconset */; };
 		C2B573F71B1DAD6400303B36 /* sync.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573EF1B1DAD6400303B36 /* sync.iconset */; };
 		C2B573F91B1DAD6400303B36 /* warning.iconset in Resources */ = {isa = PBXBuildFile; fileRef = C2B573F11B1DAD6400303B36 /* warning.iconset */; };
+		F70025DE6F52464E8EC0ADB5 /* FileProviderLogMock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A4B0E1A08C6452CA25F0F77 /* FileProviderLogMock.swift */; };
+		498F4C652FE84E15B2498A0D /* MetadataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 537BD6812C58F72E00446ED0 /* MetadataProvider.swift */; };
+		5C6575F15A514B28B02CC0E0 /* NKShare+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FE145A2B8F1305006C4193 /* NKShare+Extensions.swift */; };
+		865EEAA9359A4E27ABA6A9B2 /* ServiceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA560CE62EDDB82900CD423E /* ServiceResolver.swift */; };
+		BA055BE7418E4FB5AB45897B /* ShareController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5374FD432B95EE1400C78D54 /* ShareController.swift */; };
+		932EC5A8D7ED4812B9A1C43A /* ShareeSuggestionsDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53651E452BBC0D9500ECAC29 /* ShareeSuggestionsDataSource.swift */; };
+		3ED4DBF757F54576AF88ED01 /* ShareOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FE14662B8F78B6006C4193 /* ShareOptionsView.swift */; };
+		6FE5331D988041B3B7E0CB67 /* ShareOptionsViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB6647F35DC441EA838F2566 /* ShareOptionsViewTests.swift */; };
+		BAF6BAF97A884F42BCC905FC /* ShareTableItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FE14582B8E3F6C006C4193 /* ShareTableItemView.swift */; };
+		95433BD3BC93494DBC41F858 /* ShareTableViewDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FE144F2B8E0658006C4193 /* ShareTableViewDataSource.swift */; };
+		FE9E339BC8654B239CCF18B7 /* ShareViewDataSourceUIDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FE14642B8F6700006C4193 /* ShareViewDataSourceUIDelegate.swift */; };
+		AE3354E5F7BD4B13BC18F9F3 /* NextcloudFileProviderKit in Frameworks */ = {isa = PBXBuildFile; productRef = E382978773544147A9F10EDF /* NextcloudFileProviderKit */; };
+		5C3D76FF42104C8B83D0A9C7 /* SuggestionsTextFieldKit in Frameworks */ = {isa = PBXBuildFile; productRef = 18E32ABAF65F493EB035475D /* SuggestionsTextFieldKit */; };
+		7CD50F01C1094232A6112025 /* ShareViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 537630902B85F4980026BFAB /* ShareViewController.xib */; };
+		4F459CA26DC344029D05A850 /* ShareTableItemView.xib in Resources */ = {isa = PBXBuildFile; fileRef = 531522812B8E01C6002E31BE /* ShareTableItemView.xib */; };
+		9693F175392E4E2B8BCD8BE2 /* AuthenticationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7F17E22E70173E0000E928 /* AuthenticationViewController.swift */; };
+		B6A6DF78DD104B6181F15EE4 /* DocumentActionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53B979802B84C81F002DA742 /* DocumentActionViewController.swift */; };
+		059816FA3A9A481B8A503E93 /* LockViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 537BD6792C58D67800446ED0 /* LockViewController.swift */; };
+		0A773B2E578740F6ABBF89F7 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 537630922B85F4B00026BFAB /* ShareViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +163,9 @@
 		C2B573ED1B1DAD6400303B36 /* ok.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = ok.iconset; path = ../../icons/nopadding/ok.iconset; sourceTree = SOURCE_ROOT; };
 		C2B573EF1B1DAD6400303B36 /* sync.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = sync.iconset; path = ../../icons/nopadding/sync.iconset; sourceTree = SOURCE_ROOT; };
 		C2B573F11B1DAD6400303B36 /* warning.iconset */ = {isa = PBXFileReference; lastKnownFileType = folder.iconset; name = warning.iconset; path = ../../icons/nopadding/warning.iconset; sourceTree = SOURCE_ROOT; };
+		FB6647F35DC441EA838F2566 /* ShareOptionsViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareOptionsViewTests.swift; sourceTree = "<group>"; };
+		4A4B0E1A08C6452CA25F0F77 /* FileProviderLogMock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FileProviderLogMock.swift; path = ../NextcloudFileProviderKit/Sources/NextcloudFileProviderKitMocks/FileProviderLogMock.swift; sourceTree = SOURCE_ROOT; };
+		8822845BAE48405D80D8C838 /* FileProviderUIExtTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FileProviderUIExtTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -183,6 +205,15 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		301B645211344CA695C3040F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AE3354E5F7BD4B13BC18F9F3 /* NextcloudFileProviderKit in Frameworks */,
+				5C3D76FF42104C8B83D0A9C7 /* SuggestionsTextFieldKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -309,6 +340,7 @@
 				AABF00012F4A000100662E00 /* FinderSyncBroker */,
 				538E396B27F4765000FA63D5 /* FileProviderExt */,
 				53B9797F2B84C81F002DA742 /* FileProviderUIExt */,
+				2D6F12B683334692944766A4 /* FileProviderUIExtTests */,
 				538E396827F4765000FA63D5 /* Frameworks */,
 				C2B573B21B1CD91E00303B36 /* Products */,
 			);
@@ -322,6 +354,7 @@
 				AABF00072F4A000100662E00 /* FinderSyncBroker.app */,
 				538E396727F4765000FA63D5 /* FileProviderExt.appex */,
 				53B9797E2B84C81F002DA742 /* FileProviderUIExt.appex */,
+				8822845BAE48405D80D8C838 /* FileProviderUIExtTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -368,6 +401,15 @@
 				C2B573DA1B1CD9CE00303B36 /* Info.plist */,
 			);
 			name = "Supporting Files";
+			sourceTree = "<group>";
+		};
+		2D6F12B683334692944766A4 /* FileProviderUIExtTests */ = {
+			isa = PBXGroup;
+			children = (
+				4A4B0E1A08C6452CA25F0F77 /* FileProviderLogMock.swift */,
+				FB6647F35DC441EA838F2566 /* ShareOptionsViewTests.swift */,
+			);
+			path = FileProviderUIExtTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -490,6 +532,27 @@
 			productName = FinderSyncExt;
 			productReference = C2B573D71B1CD9CE00303B36 /* FinderSyncExt.appex */;
 			productType = "com.apple.product-type.app-extension";
+		};
+		79C327FE9EA94E54871DAF13 /* FileProviderUIExtTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 042FD7CA48BE44E4A13C8474 /* Build configuration list for PBXNativeTarget "FileProviderUIExtTests" */;
+			buildPhases = (
+				0473EC8DF4A445998896EAC9 /* Sources */,
+				301B645211344CA695C3040F /* Frameworks */,
+				321A64F997674233928D69E8 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FileProviderUIExtTests;
+			packageProductDependencies = (
+				E382978773544147A9F10EDF /* NextcloudFileProviderKit */,
+				18E32ABAF65F493EB035475D /* SuggestionsTextFieldKit */,
+			);
+			productName = FileProviderUIExtTests;
+			productReference = 8822845BAE48405D80D8C838 /* FileProviderUIExtTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -652,6 +715,7 @@
 				AABF000E2F4A000100662E00 /* FinderSyncBroker */,
 				538E396627F4765000FA63D5 /* FileProviderExt */,
 				53B9797D2B84C81F002DA742 /* FileProviderUIExt */,
+				79C327FE9EA94E54871DAF13 /* FileProviderUIExtTests */,
 				AA0A62F22E8EA929007F4A7A /* NextcloudDev */,
 			);
 		};
@@ -704,6 +768,15 @@
 				C2B573F71B1DAD6400303B36 /* sync.iconset in Resources */,
 				C2B573F41B1DAD6400303B36 /* ok_swm.iconset in Resources */,
 				C2B573F51B1DAD6400303B36 /* ok.iconset in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		321A64F997674233928D69E8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7CD50F01C1094232A6112025 /* ShareViewController.xib in Resources */,
+				4F459CA26DC344029D05A850 /* ShareTableItemView.xib in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -781,6 +854,28 @@
 			files = (
 				AABBD8972F3CB64800662E00 /* FinderSyncXPCManager.m in Sources */,
 				C2B573DE1B1CD9CE00303B36 /* FinderSync.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0473EC8DF4A445998896EAC9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9693F175392E4E2B8BCD8BE2 /* AuthenticationViewController.swift in Sources */,
+				B6A6DF78DD104B6181F15EE4 /* DocumentActionViewController.swift in Sources */,
+				059816FA3A9A481B8A503E93 /* LockViewController.swift in Sources */,
+				0A773B2E578740F6ABBF89F7 /* ShareViewController.swift in Sources */,
+				F70025DE6F52464E8EC0ADB5 /* FileProviderLogMock.swift in Sources */,
+				498F4C652FE84E15B2498A0D /* MetadataProvider.swift in Sources */,
+				5C6575F15A514B28B02CC0E0 /* NKShare+Extensions.swift in Sources */,
+				865EEAA9359A4E27ABA6A9B2 /* ServiceResolver.swift in Sources */,
+				BA055BE7418E4FB5AB45897B /* ShareController.swift in Sources */,
+				932EC5A8D7ED4812B9A1C43A /* ShareeSuggestionsDataSource.swift in Sources */,
+				3ED4DBF757F54576AF88ED01 /* ShareOptionsView.swift in Sources */,
+				6FE5331D988041B3B7E0CB67 /* ShareOptionsViewTests.swift in Sources */,
+				BAF6BAF97A884F42BCC905FC /* ShareTableItemView.swift in Sources */,
+				95433BD3BC93494DBC41F858 /* ShareTableViewDataSource.swift in Sources */,
+				FE9E339BC8654B239CCF18B7 /* ShareViewDataSourceUIDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1450,6 +1545,32 @@
 			};
 			name = Release;
 		};
+		45B9AE6E4A1D45D2AA5D6DB2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		006C963AE93E45B38C1539E1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OC_APPLICATION_REV_DOMAIN).$(PRODUCT_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1516,6 +1637,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		042FD7CA48BE44E4A13C8474 /* Build configuration list for PBXNativeTarget "FileProviderUIExtTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				45B9AE6E4A1D45D2AA5D6DB2 /* Debug */,
+				006C963AE93E45B38C1539E1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -1550,6 +1680,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA5FB9E42EF54F410018BDAE /* XCLocalSwiftPackageReference "../NextcloudFileProviderKit" */;
 			productName = NextcloudFileProviderKit;
+		};
+		E382978773544147A9F10EDF /* NextcloudFileProviderKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA5FB9E42EF54F410018BDAE /* XCLocalSwiftPackageReference "../NextcloudFileProviderKit" */;
+			productName = NextcloudFileProviderKit;
+		};
+		18E32ABAF65F493EB035475D /* SuggestionsTextFieldKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 53651E422BBC0C7F00ECAC29 /* XCRemoteSwiftPackageReference "SuggestionsTextFieldKit" */;
+			productName = SuggestionsTextFieldKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

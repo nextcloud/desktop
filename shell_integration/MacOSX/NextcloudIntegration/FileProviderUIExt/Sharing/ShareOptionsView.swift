@@ -17,7 +17,7 @@ class ShareOptionsView: NSView {
     var logger: FileProviderLogger?
 
     @IBOutlet private weak var optionsTitleTextField: NSTextField!
-    @IBOutlet private weak var shareRecipientTextField: NSTextField!  // Hide if public link share
+    @IBOutlet private(set) weak var shareRecipientTextField: NSTextField!  // Hide if public link share
     @IBOutlet private weak var labelTextField: NSTextField!
     @IBOutlet private weak var uploadEditPermissionCheckbox: NSButton!
     @IBOutlet private weak var hideDownloadCheckbox: NSButton!
@@ -27,15 +27,15 @@ class ShareOptionsView: NSView {
     @IBOutlet private weak var expirationDatePicker: NSDatePicker!
     @IBOutlet private weak var noteForRecipientCheckbox: NSButton!
     @IBOutlet private weak var noteTextField: NSTextField!
-    @IBOutlet private weak var saveButton: NSButton!
+    @IBOutlet private(set) weak var saveButton: NSButton!
     @IBOutlet private weak var deleteButton: NSButton!
-    @IBOutlet private weak var shareTypePicker: NSPopUpButton!
+    @IBOutlet private(set) weak var shareTypePicker: NSPopUpButton!
 
     // Share type picker options
-    @IBOutlet private weak var publicLinkShareMenuItem: NSMenuItem!
-    @IBOutlet private weak var userShareMenuItem: NSMenuItem!
+    @IBOutlet private(set) weak var publicLinkShareMenuItem: NSMenuItem!
+    @IBOutlet private(set) weak var userShareMenuItem: NSMenuItem!
     @IBOutlet private weak var groupShareMenuItem: NSMenuItem!
-    @IBOutlet private weak var emailShareMenuItem: NSMenuItem!
+    @IBOutlet private(set) weak var emailShareMenuItem: NSMenuItem!
     @IBOutlet private weak var federatedCloudShareMenuItem: NSMenuItem!
     @IBOutlet private weak var teamShare: NSMenuItem!
     @IBOutlet private weak var talkConversationShare: NSMenuItem!
