@@ -673,15 +673,42 @@ public extension Item {
         let isConflictCopy = metadata.isPendingConflictCopy
         let existingCopyReceipt = isConflictCopy ? metadata.uploadRecovery?.conflictCopyReceipt : nil
         var acceptedCopyOcId = existingCopyReceipt?.ocId
-        if metadata.requiresExplicitConflictCopyRecovery || dbManager.conflictCopyWasPublishedAtAnotherPath(metadata) {
-            if !progress.isCancelled, !Task.isCancelled {
+        if let existingCopyReceipt, existingCopyReceipt.ocId == nil || existingCopyReceipt.digest == nil {
+            if metadata.requiresExplicitConflictCopyRecovery, !progress.isCancelled, !Task.isCancelled {
                 return (nil, Self.unconfirmedConflictCopyUploadError)
             }
             return (nil, Self.uploadVerificationRetryError(progress: progress))
         }
-        if let existingCopyReceipt, existingCopyReceipt.ocId == nil || existingCopyReceipt.digest == nil {
+
+        let publishedCopy: SendableItemMetadata?
+        if let acceptedCopyOcId,
+           let cached = dbManager.itemMetadata(ocId: acceptedCopyOcId),
+           !cached.deleted,
+           !cached.hasSameLocation(as: metadata)
+        {
+            guard cached.account == metadata.account,
+                  cached.status == Status.normal.rawValue,
+                  cached.uploaded,
+                  !cached.directory,
+                  !cached.isAtHoldingPath,
+                  account.filesRootRelativePath(for: cached.remotePath(), sourceMetadata: cached) != nil,
+                  dbManager.beginItemModification(ocId: acceptedCopyOcId)
+            else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
+            publishedCopy = cached
+        } else {
+            publishedCopy = nil
+        }
+        defer {
+            if let publishedCopy {
+                dbManager.endItemModification(ocId: publishedCopy.ocId)
+            }
+        }
+        let publishedParent = publishedCopy.flatMap { dbManager.parentItemIdentifierFromMetadata($0) }
+        if publishedCopy != nil, publishedParent == nil {
+            signalUploadReconciliation(for: domain)
             return (nil, Self.uploadVerificationRetryError(progress: progress))
         }
+        let verificationPath = publishedCopy?.remotePath() ?? remotePath
 
         var headers: [String: String] = if isConflictCopy {
             ["If-None-Match": "*"]
@@ -735,7 +762,7 @@ public extension Item {
             do {
                 let version = try await verifiedUploadVersion(
                     for: metadata,
-                    at: remotePath,
+                    at: verificationPath,
                     local: local,
                     modificationDate: itemTarget.contentModificationDate ?? nil,
                     options: options,
@@ -744,6 +771,13 @@ public extension Item {
                     dbManager: dbManager,
                     taskHandler: registerTask
                 )
+                if publishedCopy != nil {
+                    // A separately published copy must never receive a superseding local edit.
+                    guard version.digest == local.digest,
+                          local.digest == existingCopyReceipt?.digest
+                          || local.digest == existingCopyReceipt?.attemptedDigest
+                    else { return (nil, Self.uploadVerificationRetryError(progress: progress)) }
+                }
                 if version.digest == local.digest {
                     verifiedVersion = (version.etag, local.size)
                 } else {
@@ -1014,7 +1048,8 @@ public extension Item {
             metadata,
             remotePath: remotePath,
             uploadedOcId: uploadedOcId,
-            verifiedRemotePath: verifiedVersion != nil ? remotePath : nil,
+            verifiedRemotePath: verifiedVersion != nil ? verificationPath : nil,
+            publishedConflictCopyParent: publishedParent,
             etag: completedETag,
             modificationDate: newContentModificationDate ?? response?.date ?? metadata.date,
             size: completedSize
@@ -1031,9 +1066,11 @@ public extension Item {
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: newMetadata.contentType)
 
-        let currentParentItemIdentifier = newMetadata.serverUrl == metadata.serverUrl
-            ? parentItemIdentifier
-            : dbManager.parentItemIdentifierFromMetadata(newMetadata) ?? parentItemIdentifier
+        let currentParentItemIdentifier = publishedParent ?? (
+            newMetadata.serverUrl == metadata.serverUrl
+                ? parentItemIdentifier
+                : dbManager.parentItemIdentifierFromMetadata(newMetadata) ?? parentItemIdentifier
+        )
         let modifiedItem = await Item(
             metadata: newMetadata,
             parentItemIdentifier: currentParentItemIdentifier,

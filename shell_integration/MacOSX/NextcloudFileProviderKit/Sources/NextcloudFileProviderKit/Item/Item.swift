@@ -114,7 +114,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         let includesLocation = metadata.isPendingConflictCopy || metadata.awaitsUploadVerification
         if includesLocation {
             metadataVersionString += "|\(parentItemIdentifier.rawValue)|\(metadata.fileName)"
-            metadataVersionString += "|\(requiresExplicitConflictCopyRecovery)"
+            metadataVersionString += "|\(metadata.requiresExplicitConflictCopyRecovery)"
         }
 
         // Reacquiring an existing lock can restore the local token without changing the etag.
@@ -219,12 +219,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         metadata.uploaded
     }
 
-    private var requiresExplicitConflictCopyRecovery: Bool {
-        metadata.requiresExplicitConflictCopyRecovery || dbManager.conflictCopyWasPublishedAtAnotherPath(metadata)
-    }
-
     public var isUploading: Bool {
-        metadata.isUpload && !requiresExplicitConflictCopyRecovery
+        metadata.isUpload && !metadata.requiresExplicitConflictCopyRecovery
     }
 
     static var unconfirmedConflictCopyUploadError: NSFileProviderError {
@@ -244,7 +240,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
     }
 
     public var uploadingError: Error? {
-        if requiresExplicitConflictCopyRecovery {
+        if metadata.requiresExplicitConflictCopyRecovery {
             Self.unconfirmedConflictCopyUploadError
         } else if metadata.hasUploadError {
             FileProviderItemTransferError.uploadError
