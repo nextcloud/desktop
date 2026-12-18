@@ -41,6 +41,10 @@ extension DatabaseTestSuites {
                     }
                 }
 
+                for index in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name") {
+                    lines.append("index \(index["name"] as String): \(index["sql"] as String)")
+                }
+
                 for trigger in try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name") {
                     lines.append("trigger \(trigger["name"] as String): \(trigger["sql"] as String)")
                 }
@@ -50,7 +54,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
+            #expect(digest == "249ef12a7164427bdd590db3015f588f9296d3e72ee57523373bf34a1d79524f", "Schema:\n\(schema)")
         }
 
         @Test func databaseVersionsStayInTheTestProcess() async throws {
