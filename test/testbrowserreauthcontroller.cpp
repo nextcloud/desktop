@@ -275,7 +275,11 @@ private Q_SLOTS:
         const auto credentials = new TestWebFlowCredentials(network);
         account->setCredentials(credentials);
         account->setDavUser(u"backend-id"_s);
-        configureSuccessfulLoginFlow(network);
+        const auto aliceAppPasswordReply =
+            [network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            return new FakePayloadReply(operation, request, userInfoJson(u"alice"_s), network);
+        };
+        configureSuccessfulLoginFlow(network, u"alice"_s, aliceAppPasswordReply);
 
         BrowserReAuthController controller(account.data());
         QSignalSpy accepted(&controller, &BrowserReAuthController::credentialsReady);

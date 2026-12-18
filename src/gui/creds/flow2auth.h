@@ -64,6 +64,8 @@ private Q_SLOTS:
 private:
     void fetchNewToken(const TokenAction action);
     [[nodiscard]] QJsonObject handleResponse(QNetworkReply *reply);
+    void acceptLogin(const QUrl &serverUrl, const QString &loginName, const QString &appPassword);
+    void checkAccountUser(const QUrl &serverUrl, const QString &loginName, const QString &appPassword);
 
     Account *_account;
     const QString _expectedLogin;
