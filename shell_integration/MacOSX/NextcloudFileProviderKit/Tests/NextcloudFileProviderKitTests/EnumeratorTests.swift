@@ -2211,65 +2211,42 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(observer.items.map(\.itemIdentifier.rawValue), [remoteFolder.identifier])
     }
 
-    /// Tests situation where we are enumerating files and we can no longer find the parent item
-    /// in the database. So we need to simulate a situation where this takes place.
-    func testCorrectEnumerateFileWithMissingParentInDb() async throws {
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-
-        let folderPath = remoteFolder.remotePath
-        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
-            if path == folderPath {
-                XCTAssertEqual(depth, .target)
-            }
-        }
-
-        var itemAMetadata = remoteItemA.toItemMetadata(account: Self.account)
-        itemAMetadata.etag = "OLD"
-
-        Self.dbManager.addItemMetadata(itemAMetadata)
-        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
-        XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: remoteItemA.identifier))
-
+    func testChangeWithMissingParentCanBeReplayedAfterListingTheFolder() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        var child = remoteItemA.toItemMetadata(account: Self.account)
+        child.etag = "OLD"
+        Self.dbManager.addItemMetadata(child)
         let enumerator = try Enumerator(
-            enumeratedItemIdentifier: .init(remoteItemA.identifier),
+            enumeratedItemIdentifier: .init(child.ocId),
             account: Self.account,
-            remoteInterface: remoteInterface,
+            remoteInterface: remote,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
         )
-        let observer = MockChangeObserver(enumerator: enumerator)
-        try await observer.enumerateChanges()
-        XCTAssertEqual(observer.changedItems.count, 2) // Must include the folder that was missing
-        XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
+        let initial = MockChangeObserver(enumerator: enumerator)
+        do {
+            try await initial.enumerateChanges()
+            XCTFail("The parent is still unknown.")
+        } catch {
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        }
+        XCTAssertTrue(initial.changedItems.isEmpty)
+        XCTAssertTrue(initial.finishes.isEmpty)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
+        XCTAssertEqual(remote.readOperationCount, 1)
 
-        let retrievedItemA = try XCTUnwrap(observer.changedItems.first(
-            where: { $0.itemIdentifier.rawValue == remoteItemA.identifier }
-        ))
-        XCTAssertEqual(retrievedItemA.itemIdentifier.rawValue, remoteItemA.identifier)
-        XCTAssertEqual(retrievedItemA.filename, remoteItemA.name)
-        XCTAssertEqual(retrievedItemA.parentItemIdentifier.rawValue, remoteFolder.identifier)
-        XCTAssertEqual(retrievedItemA.creationDate, remoteItemA.creationDate)
-        XCTAssertEqual(
-            Int(retrievedItemA.contentModificationDate??.timeIntervalSince1970 ?? 0),
-            Int(remoteItemA.modificationDate.timeIntervalSince1970)
-        )
-
-        let storedItemAMaybe = await Item.storedItem(
-            identifier: .init(remoteItemA.identifier),
+        let root = try Enumerator(
+            enumeratedItemIdentifier: .rootContainer,
             account: Self.account,
-            remoteInterface: remoteInterface,
+            remoteInterface: remote,
             dbManager: Self.dbManager,
             log: FileProviderLogMock()
         )
-        let storedItemA = try XCTUnwrap(storedItemAMaybe)
-        XCTAssertEqual(storedItemA.itemIdentifier.rawValue, remoteItemA.identifier)
-        XCTAssertEqual(storedItemA.filename, remoteItemA.name)
-        XCTAssertEqual(storedItemA.parentItemIdentifier.rawValue, remoteFolder.identifier)
-        XCTAssertEqual(storedItemA.creationDate, remoteItemA.creationDate)
-        XCTAssertEqual(
-            Int(storedItemA.contentModificationDate?.timeIntervalSince1970 ?? 0),
-            Int(remoteItemA.modificationDate.timeIntervalSince1970)
-        )
+        try await MockEnumerationObserver(enumerator: root).enumerateItems()
+        let retry = MockChangeObserver(enumerator: enumerator)
+        try await retry.enumerateChanges()
+        XCTAssertEqual(retry.changedItems.map(\.itemIdentifier.rawValue), [child.ocId])
+        XCTAssertEqual(retry.changedItems.first?.parentItemIdentifier.rawValue, remoteFolder.identifier)
     }
 
     func testFolderPaginatedEnumeration() async throws {

@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+@preconcurrency import FileProvider
 import Foundation
 import GRDB
 
@@ -97,11 +98,24 @@ extension FilesDatabaseManager {
         try db.cachedStatement(sql: Self.carryReportedMarkSQL).execute(arguments: [ocId, unchangedSince])
     }
 
-    func atStoredLocations(_ snapshots: [SendableItemMetadata]) -> [SendableItemMetadata] {
-        guard let stored = itemMetadatas(ocIds: snapshots.map(\.ocId)) else {
-            return snapshots
+    /// A move can change both the child's path and the occupant at its old path. Read both from one snapshot.
+    /// Folder pages keep the server's listing, which may be newer than a retained local transfer.
+    func resolveLocations(
+        _ snapshots: [SendableItemMetadata],
+        useStoredLocations: Bool
+    ) throws -> (metadatas: [SendableItemMetadata], parents: [String: NSFileProviderItemIdentifier]) {
+        try writer.read { db in
+            let metadatas = useStoredLocations ? try atStoredLocations(snapshots, in: db) : snapshots
+            var parents: [String: NSFileProviderItemIdentifier] = [:]
+            for metadata in metadatas where parents[metadata.serverUrl] == nil {
+                parents[metadata.serverUrl] = try parentItemIdentifierFromMetadata(metadata, requireLiveParent: true, in: db)
+            }
+            return (metadatas, parents)
         }
+    }
 
+    private func atStoredLocations(_ snapshots: [SendableItemMetadata], in db: Database) throws -> [SendableItemMetadata] {
+        let stored = try itemMetadatas(ocIds: snapshots.map(\.ocId), in: db)
         var moved = false
         let current = snapshots.compactMap { snapshot -> SendableItemMetadata? in
             guard let row = stored[snapshot.ocId], !row.deleted else {
@@ -110,7 +124,7 @@ extension FilesDatabaseManager {
 
             guard row.hasSameLocation(as: snapshot) else {
                 moved = true
-                return row
+                return row.metadata
             }
 
             return snapshot

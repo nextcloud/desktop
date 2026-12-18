@@ -48,6 +48,59 @@ struct BufferedUpdateHandOverTests {
         #expect((observer.changedItems.last as? Item)?.metadata.serverUrl == account.davFilesUrl + "/destination/a")
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func aMoveDuringConversionKeepsTheChildWithItsFolder(itemPage: Bool, reusePath: Bool) async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "Docs", account: account)
+        folder.directory = true
+        var child = DatabaseTestSuites.makeFile(ocId: "child", fileName: "report.pdf", serverUrl: folder.remotePath(), account: account)
+        child.downloaded = true
+        try manager.insertForTesting(folder)
+        try manager.insertForTesting(child)
+
+        let remote = MockRemoteInterface(account: account, rootItem: MockRemoteItem.rootItem(account: account))
+        // Conversion awaits capabilities after reading the page or batch and before resolving the parent.
+        remote.capabilitiesHandler = { [folder] _, _ in
+            guard manager.itemMetadata(ocId: folder.ocId)?.fileName == folder.fileName else { return }
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: folder.ocId, newServerUrl: folder.serverUrl, newFileName: "Archive")
+            if reusePath {
+                var replacement = folder
+                replacement.ocId = "replacement"
+                manager.addItemMetadata(replacement)
+            }
+        }
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+
+        let items: [NSFileProviderItem]
+        if itemPage {
+            let page = MockEnumerationObserver(enumerator: enumerator)
+            try await page.enumerateItems()
+            items = page.items
+        } else {
+            let anchor = Enumerator.syncAnchor(at: Date(), storeIdentity: manager.storeIdentity)
+            let key = try #require(String(data: anchor.rawValue, encoding: .utf8))
+            enumerator.changeBuffer.prime(key: key, finalAnchorRawValue: anchor.rawValue, updated: [child], deleted: [])
+            let changes = MockChangeObserver(enumerator: enumerator)
+            try await changes.enumerateChanges(from: anchor)
+            items = changes.changedItems
+        }
+
+        let delivered = try #require(items.first { $0.itemIdentifier.rawValue == child.ocId } as? Item)
+        #expect(delivered.parentItemIdentifier.rawValue == folder.ocId)
+        #expect(delivered.metadata.serverUrl == account.davFilesUrl + "/Archive")
+        #expect(remote.readOperationCount == 0)
+        if itemPage {
+            let pending = try #require(manager.pendingWorkingSetChanges(since: .distantPast))
+            #expect(!pending.updated.contains { $0.ocId == child.ocId })
+        }
+    }
+
     @Test func unchangedLocationsKeepDeliveryOrderWhenARowDisappears() async throws {
         let manager = DatabaseTestSuites.makeManager(account: account)
         let copy = DatabaseTestSuites.makeFile(ocId: "copy", fileName: "note (conflicted copy).txt", account: account)

@@ -66,7 +66,7 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
         var poison = SendableItemMetadata(ocId: "", fileName: "bad.txt", account: Self.account)
         poison.serverUrl = Self.account.davFilesUrl
 
-        let items = try await [valid, poison].toFileProviderItems(
+        let (items, _) = try await [valid, poison].toFileProviderItems(
             account: Self.account,
             remoteInterface: remoteInterface,
             dbManager: dbManager,
@@ -99,10 +99,7 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
             deleted: [valid, poison],
             anchor: NSFileProviderSyncAnchor(Data("1".utf8)),
             moreComing: false,
-            acknowledgement: nil,
-            account: Self.account,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager
+            acknowledgement: nil
         )
 
         await fulfillment(of: [finished], timeout: 5)

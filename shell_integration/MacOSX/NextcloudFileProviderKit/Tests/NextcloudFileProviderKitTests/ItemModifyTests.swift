@@ -2915,6 +2915,40 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(untrashedItem.parentItemIdentifier, .rootContainer)
     }
 
+    func testRestoreWaitsForTheOriginalParentBeforeChangingTheServer() async {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let metadata = remoteTrashItem.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(metadata)
+        let item = Item(
+            metadata: metadata,
+            parentItemIdentifier: .trashContainer,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager
+        )
+
+        func restore() async -> (Item, Error?) {
+            await Item.restoreFromTrash(
+                item,
+                account: Self.account,
+                remoteInterface: remote,
+                dbManager: Self.dbManager,
+                domain: nil,
+                log: FileProviderLogMock()
+            )
+        }
+
+        let (_, error) = await restore()
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertNil(remote.lastMoveRemotePathSource)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteFolder.identifier))
+
+        Self.dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
+        let (restored, retryError) = await restore()
+        XCTAssertNil(retryError)
+        XCTAssertEqual(restored.parentItemIdentifier.rawValue, remoteFolder.identifier)
+    }
+
     func testMoveTrashedFileOutOfTrash() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
 

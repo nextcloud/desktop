@@ -164,20 +164,19 @@ extension BlockSyncTests {
 
         let reportedError = try #require(error as NSError?)
         #expect(MockHTTPURLProtocol.requests(for: childURL).isEmpty)
+        #expect(MockHTTPURLProtocol.requests(for: parentURL).isEmpty)
         if childExists {
             #expect(reportedError.domain == NSCocoaErrorDomain)
             #expect(reportedError.code == CocoaError.Code.xpcConnectionReplyInvalid.rawValue)
             let underlyingError = reportedError.userInfo[NSUnderlyingErrorKey] as? NSError
             #expect(underlyingError?.domain == NSFileProviderErrorDomain)
             #expect(underlyingError?.code == NSFileProviderError.cannotSynchronize.rawValue)
-            #expect(MockHTTPURLProtocol.requests(for: parentURL).map(\.httpMethod) == ["PROPFIND"])
             let stored = try #require(manager.itemMetadata(identifier))
             #expect(stored.remotePath() == child.remotePath())
             #expect(!stored.deleted)
         } else {
             #expect(reportedError.domain == NSFileProviderErrorDomain)
             #expect(reportedError.code == NSFileProviderError.noSuchItem.rawValue)
-            #expect(MockHTTPURLProtocol.requests(for: parentURL).isEmpty)
             #expect(manager.itemMetadata(identifier) == nil)
         }
     }

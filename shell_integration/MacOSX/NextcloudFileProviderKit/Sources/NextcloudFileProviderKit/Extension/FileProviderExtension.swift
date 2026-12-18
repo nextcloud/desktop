@@ -336,7 +336,6 @@ import OSLog
                 account: ncAccount,
                 remoteInterface: ncKit,
                 dbManager: dbManager,
-                taskHandler: { cancellation.register(task: $0) },
                 isCancelled: { cancellation.isCancelled },
                 log: log
             )

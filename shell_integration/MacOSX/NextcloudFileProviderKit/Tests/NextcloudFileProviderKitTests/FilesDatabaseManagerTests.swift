@@ -1664,52 +1664,14 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(finalItem3.keepDownloaded, "Item 3 should retain keepDownloaded = true")
     }
 
-    func testParentItemIdentifierWithRemoteFallback() async throws {
-        let rootItem = MockRemoteItem.rootItem(account: Self.account)
-
-        let remoteFolder = MockRemoteItem(
-            identifier: "folder",
-            versionIdentifier: "NEW",
-            name: "folder",
-            remotePath: Self.account.davFilesUrl + "/folder",
-            directory: true,
-            account: Self.account.ncKitAccount,
-            username: Self.account.username,
-            userId: Self.account.id,
-            serverUrl: Self.account.serverUrl
-        )
-
-        let remoteItem = MockRemoteItem(
-            identifier: "item",
-            versionIdentifier: "NEW",
-            name: "item",
-            remotePath: Self.account.davFilesUrl + "/folder/item",
-            account: Self.account.ncKitAccount,
-            username: Self.account.username,
-            userId: Self.account.id,
-            serverUrl: Self.account.serverUrl
-        )
-
-        rootItem.children = [remoteFolder]
-        remoteFolder.parent = rootItem
-        remoteFolder.children = [remoteItem]
-        remoteItem.parent = remoteFolder
-
-        let remoteItemMetadata = remoteItem.toItemMetadata(account: Self.account)
-        Self.dbManager.addItemMetadata(remoteItemMetadata)
-        XCTAssertNil(Self.dbManager.parentItemIdentifierFromMetadata(remoteItemMetadata))
-
-        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        remoteInterface.injectMock(Self.account)
-
-        let retrievedParentIdentifier = await Self.dbManager.parentItemIdentifierWithRemoteFallback(
-            fromMetadata: remoteItemMetadata,
-            remoteInterface: remoteInterface,
-            account: Self.account
-        )
-
-        let unwrappedParentIdentifier = try XCTUnwrap(retrievedParentIdentifier)
-        XCTAssertEqual(unwrappedParentIdentifier.rawValue, remoteFolder.identifier)
+    func testLocalParentIdentitySurvivesUntilTheFolderDeletionIsAcknowledged() {
+        var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder", account: Self.account)
+        folder.directory = true
+        folder.deleted = true
+        let child = DatabaseTestSuites.makeFile(ocId: "child", fileName: "report.pdf", serverUrl: folder.remotePath(), account: Self.account)
+        Self.dbManager.addItemMetadata(folder)
+        XCTAssertEqual(Self.dbManager.parentItemIdentifierFromMetadata(child)?.rawValue, folder.ocId)
+        XCTAssertNil(Self.dbManager.parentItemIdentifierFromMetadata(child, requireLiveParent: true))
     }
 
     func testMaterialisedFiles() throws {
