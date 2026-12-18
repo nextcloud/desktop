@@ -12,7 +12,6 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QTextDocumentFragment>
 #include <QTextEdit>
 #include <QTextLayout>
 #include <QtTest>
@@ -20,8 +19,10 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFrame>
+#include <QInputDialog>
 #include <QLabel>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
 
@@ -457,14 +458,33 @@ private Q_SLOTS:
     {
         IgnoreListEditor editor;
 
-        const auto descriptionLabel = editor.findChild<QLabel *>(QStringLiteral("ignorePatternsDescription"));
+        QCOMPARE(editor.windowTitle(), u"Global sync exclusions"_s);
+        const auto heading = editor.findChild<QLabel *>(u"globalIgnoreSettingsPanelTitle"_s);
+        QVERIFY(heading);
+        QCOMPARE(heading->text(), u"All accounts"_s);
+        const auto descriptionLabel = editor.findChild<QLabel *>(u"ignorePatternsDescription"_s);
 
         const auto controls = editor.findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
         QVERIFY(controls && controls->isVisibleTo(&editor));
         const auto buttons = editor.findChild<QDialogButtonBox *>();
         QVERIFY(buttons && buttons->standardButtons().testFlag(QDialogButtonBox::RestoreDefaults));
+        QCOMPARE(buttons->button(QDialogButtonBox::RestoreDefaults)->text(), u"Restore default patterns"_s);
+        QVERIFY(buttons->button(QDialogButtonBox::Save));
         QVERIFY(descriptionLabel);
-        QCOMPARE(descriptionLabel->text(), QStringLiteral("Global exclusion list for all accounts and synchronized folders"));
+        QCOMPARE(descriptionLabel->text(), u"These settings apply to all synced folders on this device."_s);
+    }
+
+    void test_globalIgnoreList_explainsReadOnlyPatterns()
+    {
+        IgnoreListEditor editor;
+        const auto table = editor.findChild<QTableWidget *>();
+        QVERIFY(table && table->columnCount() == 2);
+        const auto tooltip = u"This pattern is required by %1 and cannot be changed."_s.arg(Theme::instance()->appNameGUI());
+        for (auto column = 0; column < table->columnCount(); ++column) {
+            const auto item = table->item(0, column);
+            QVERIFY(item && !item->flags().testFlag(Qt::ItemIsEnabled));
+            QCOMPARE(item->toolTip(), tooltip);
+        }
     }
 
     void test_specificIgnoreList_hasScopeDescription()
@@ -472,16 +492,21 @@ private Q_SLOTS:
         QTemporaryDir temporaryFolder(QDir(QDir::tempPath()).filePath(u"Folder & Name-XXXXXX"_s));
         QVERIFY(temporaryFolder.isValid());
         IgnoreListEditor editor(nullptr, temporaryFolder.path());
+        QCOMPARE(editor.windowTitle(), u"Folder sync exclusions"_s);
         const auto firstPanel = editor.findChild<QFrame *>(u"globalIgnoreSettingsPanel"_s);
         QVERIFY(firstPanel);
+        const auto heading = firstPanel->findChild<QLabel *>(u"globalIgnoreSettingsPanelTitle"_s);
+        QVERIFY(heading);
+        QCOMPARE(heading->textFormat(), Qt::PlainText);
+        QCOMPARE(heading->text(), QFileInfo(temporaryFolder.path()).fileName());
         const auto descriptionLabel = firstPanel->findChild<QLabel *>(u"ignorePatternsDescription"_s);
         QVERIFY(descriptionLabel && descriptionLabel->isVisibleTo(&editor));
-        QVERIFY(descriptionLabel->text().contains(QFileInfo(temporaryFolder.path()).fileName().toHtmlEscaped()));
+        QVERIFY(descriptionLabel->text().contains(u"this folder and its subfolders"_s));
         const auto controls = firstPanel->findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
         QVERIFY(controls && controls->isHidden());
         const auto buttons = editor.findChild<QDialogButtonBox *>();
         QVERIFY(buttons);
-        QCOMPARE(buttons->standardButtons(), QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        QCOMPARE(buttons->standardButtons(), QDialogButtonBox::Save | QDialogButtonBox::Cancel);
         const auto patternsPanel = editor.findChild<QFrame *>(u"ignoredPatternsPanel"_s);
         QVERIFY(patternsPanel && patternsPanel->findChild<IgnoreListTableWidget *>());
         QVERIFY(descriptionLabel->text().contains(u"href=\"global-ignore-list\""_s));
@@ -495,10 +520,49 @@ private Q_SLOTS:
     {
         const auto root = QDir::rootPath();
         IgnoreListEditor editor(nullptr, root);
-        const auto description = editor.findChild<QLabel *>(u"ignorePatternsDescription"_s);
-        QVERIFY(description);
-        const auto text = QTextDocumentFragment::fromHtml(description->text()).toPlainText();
-        QVERIFY(text.contains(QDir::toNativeSeparators(root)));
+        const auto heading = editor.findChild<QLabel *>(u"globalIgnoreSettingsPanelTitle"_s);
+        QVERIFY(heading);
+        QCOMPARE(heading->text(), QDir::toNativeSeparators(root));
+    }
+
+    void test_folderIgnoreList_addPattern_data()
+    {
+        QTest::addColumn<QString>("pattern");
+        QTest::addColumn<bool>("accept");
+        QTest::addColumn<int>("expectedRows");
+        QTest::newRow("add") << u"*.tmp"_s << true << 1;
+        QTest::newRow("empty") << QString{} << true << 0;
+        QTest::newRow("cancel") << u"*.tmp"_s << false << 0;
+    }
+
+    void test_folderIgnoreList_addPattern()
+    {
+        QFETCH(QString, pattern);
+        QFETCH(bool, accept);
+        QFETCH(int, expectedRows);
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        IgnoreListEditor editor(nullptr, folder.path());
+        const auto add = editor.findChild<QPushButton *>(u"addPushButton"_s);
+        QVERIFY(add);
+        add->click();
+        const auto input = editor.findChild<QInputDialog *>();
+        QVERIFY(input);
+        QCOMPARE(input->windowTitle(), u"Add exclusion pattern"_s);
+        QCOMPARE(input->okButtonText(), u"Add"_s);
+        input->setTextValue(pattern);
+        if (accept) {
+            input->accept();
+        } else {
+            input->reject();
+        }
+        const auto table = editor.findChild<QTableWidget *>();
+        QVERIFY(table);
+        QCOMPARE(table->rowCount(), expectedRows);
+        if (expectedRows) {
+            QCOMPARE(table->item(0, 0)->text(), pattern);
+            QVERIFY(table->item(0, 0)->toolTip().isEmpty());
+        }
     }
 
     void test_folderIgnoreList_savesOnlyOnAccept()
@@ -515,11 +579,11 @@ private Q_SLOTS:
             const auto table = editor.findChild<IgnoreListTableWidget *>();
             QVERIFY(table);
             table->addPattern(u"*.tmp"_s, false, false);
-            if (accept) {
-                editor.accept();
-            } else {
-                editor.reject();
-            }
+            const auto buttons = editor.findChild<QDialogButtonBox *>(u"buttonBox"_s);
+            QVERIFY(buttons);
+            const auto button = buttons->button(accept ? QDialogButtonBox::Save : QDialogButtonBox::Cancel);
+            QVERIFY(button);
+            button->click();
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), accept ? "*.bak\n*.tmp\n"_ba : "*.bak\n"_ba);
             file.close();

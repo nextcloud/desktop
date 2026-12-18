@@ -427,7 +427,7 @@
       <item>
        <widget class="QPushButton" name="ignoredFilesButton">
         <property name="text">
-         <string>Edit &amp;Ignored Files</string>
+         <string>Edit &amp;sync exclusions</string>
         </property>
        </widget>
       </item>
