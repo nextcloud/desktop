@@ -1466,6 +1466,34 @@ struct WorkingSetScanTests {
         #expect(asked == [true, true, true, false], "f waits for p to be listed again, so the third pass asks for the fourth.")
     }
 
+    @Test func passesWhichCannotListEveryFolderStopAskingAfterTheLimitUntilOneAsksForNone() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early. b fails on every pass, so b is never listed.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        remoteInterface.enumerateErrorBySuffix["/b"] = NKError(errorCode: 503, errorDescription: "Storage is temporarily not available")
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, resumeLimit: 2)
+
+        let capped = try await passesInARow(3, from: anchor, limits: limits)
+
+        #expect(capped.asked == [true, true, false], "Two passes in a row got their follow-up; the third gets none, although b is still not listed.")
+
+        // b lists again, so the next pass, as the app's signal starts it, lists it and asks for none.
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let recovered = try await passesInARow(1, from: #require(capped.passes.last?.anchor), limits: limits)
+        for name in ["c", "d"] {
+            let folder = makeFolder(name, in: rootItem)
+            folder.mountType = "external"
+            seed(folder, visited: true)
+        }
+        let later = try await passesInARow(1, from: #require(recovered.passes.last?.anchor), limits: limits)
+
+        #expect(recovered.asked == [false])
+        #expect(later.asked == [true], "The pass which asked for none starts the count anew, so the pass which leaves d gets its follow-up.")
+    }
+
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {
         let folder = makeFolder("folder", in: rootItem)
         let f = makeFile("f", in: folder)
