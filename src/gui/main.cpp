@@ -38,6 +38,7 @@ Q_IMPORT_QML_PLUGIN(com_nextcloud_desktopclient_searchPlugin)
 Q_IMPORT_QML_PLUGIN(com_nextcloud_desktopclient_sharingPlugin)
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 void warnSystray()
 {
@@ -93,9 +94,15 @@ static int runApplication(int argc, char **argv)
         qmlStyle = QStringLiteral("FluentWinUI3");
         widgetsStyle = QStringLiteral("windows11");
     }
+#elif defined Q_OS_LINUX
+    if (qEnvironmentVariable("XDG_CURRENT_DESKTOP") == u"KDE"_s) {
+        qmlStyle = QStringLiteral("Fusion");
+        widgetsStyle = QStringLiteral("Fusion");
+    }
 #endif
 
     QQuickStyle::setStyle(qmlStyle);
+    QQuickStyle::setFallbackStyle(u"Fusion"_s);
 
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     QCoreApplication::setOrganizationDomain(QLatin1String(APPLICATION_REV_DOMAIN_DBUS));
@@ -207,6 +214,9 @@ static int runApplication(int argc, char **argv)
             }
         }
     }
+
+    qCDebug(lcApplication()) << "QML style:" << QQuickStyle::name() << "widget style:" << QApplication::style()->name()
+                             << "existing widget styles:" << QStyleFactory::keys();
 
     return app.exec();
 }
