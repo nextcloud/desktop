@@ -937,6 +937,17 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         COMMENT "Running macdeployqt..."
         VERBATIM
     )
+
+    # macdeployqt can report unresolved libraries and still exit successfully.
+    install(CODE [[
+        get_filename_component(bundle "$<TARGET_BUNDLE_DIR:nextcloud>" NAME)
+        set(frameworks "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/${bundle}/Contents/Frameworks")
+        foreach(library IN ITEMS "$<TARGET_SONAME_FILE_NAME:nextcloudsync>" "$<TARGET_SONAME_FILE_NAME:nextcloud_csync>")
+            if(NOT EXISTS "${frameworks}/${library}")
+                message(FATAL_ERROR "Missing sync library in the installed bundle: ${frameworks}/${library}")
+            endif()
+        endforeach()
+    ]])
 endif()
 
 if(NOT BUILD_OWNCLOUD_OSX_BUNDLE AND NOT WIN32)
