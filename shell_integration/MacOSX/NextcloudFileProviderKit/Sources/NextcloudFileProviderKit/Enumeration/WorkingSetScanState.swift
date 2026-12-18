@@ -26,8 +26,14 @@ struct WorkingSetScanState {
     /// Per directory, the pass since which earlier passes covered its subtree. Children are walked least recently covered first, so every pass moves on.
     var coveredBefore: [String: Int] = [:]
 
+    /// Per directory, its state as its parent's listing reported it when an earlier pass last listed it. A directory this pass does not list keeps its coverage only while it is in that state.
+    var listedStatesBefore: [String: String] = [:]
+
     /// Per directory this pass listed, the pass since which its subtree is covered: this one, or an earlier one for a part below it this pass did not list.
     var coverage: [String: Int] = [:]
+
+    /// Per directory this pass listed, its state as its parent's listing reported it.
+    var listedStates: [String: String] = [:]
 
     /// Per item an earlier pass which stopped early found missing but could not decide about, the pass which first found it missing.
     var deletionCandidates: [String: Int] = [:]
@@ -91,6 +97,7 @@ struct WorkingSetScanState {
         var subtree = WorkingSetScanState(scannedRemoteStates: scannedRemoteStates, deadline: deadline)
         subtree.pass = pass
         subtree.coveredBefore = coveredBefore
+        subtree.listedStatesBefore = listedStatesBefore
         subtree.deletionCandidates = deletionCandidates
         subtree.unrevivedCandidates = unrevivedCandidates
         subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
@@ -112,6 +119,7 @@ struct WorkingSetScanState {
     mutating func merge(_ subtree: WorkingSetScanState) {
         stoppedAtDeadline = stoppedAtDeadline || subtree.stoppedAtDeadline
         coverage.merge(subtree.coverage) { min($0, $1) }
+        listedStates.merge(subtree.listedStates) { _, fromSubtree in fromSubtree }
         tombstoningChains.formUnion(subtree.tombstoningChains)
         alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
         predecessors.merge(subtree.predecessors) { $0.union($1) }
