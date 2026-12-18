@@ -240,6 +240,29 @@ struct WorkingSetScanTests {
         #expect(condition(), comment)
     }
 
+    /// Run passes one after another, each from the anchor the one before reached, as the signals they ask for would start them, and return them with whether each asked for the next one.
+    private func passesInARow(
+        _ count: Int, from anchor: NSFileProviderSyncAnchor, limits: WorkingSetScanLimits
+    ) async throws -> (passes: [Pass], asked: [Bool]) {
+        var anchor = anchor
+        var passes: [Pass] = []
+        var asked: [Bool] = []
+
+        for _ in 0 ..< count {
+            let signals = SignalCount()
+            let next = try await pass(from: anchor, limits: limits, signalling: signals)
+            // A pass asks right after its last batch is acknowledged; one which has not asked within the time waitUntil allows asked for nothing.
+            for _ in 0 ..< 200 where signals.value == 0 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            passes.append(next)
+            asked.append(signals.value > 0)
+            anchor = try #require(next.anchor)
+        }
+
+        return (passes, asked)
+    }
+
     /// Anchors carry whole seconds, so a pass which starts within the second of the given anchor could end on an equal one.
     private func waitForTheSecondAfter(_ anchor: NSFileProviderSyncAnchor) async throws {
         let anchorDate = try #require(Enumerator.parseSyncAnchor(anchor)?.date)
@@ -1344,6 +1367,103 @@ struct WorkingSetScanTests {
         try await Task.sleep(for: .milliseconds(50))
 
         #expect(signals.value == 0)
+    }
+
+    @Test func passesWhichStopEarlyAskForTheNextOneOnlyWhileAFolderNoneOfThemListedIsLeft() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one top-level folder, so every pass stops early, as when listing them all takes longer than the budget.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        makeFile("new", in: c)
+
+        let run = try await passesInARow(3, from: anchor, limits: WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero))
+
+        #expect(run.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/b"], ["/c"]])
+        #expect(run.passes[2].reported.contains("new"), "The follow-ups reach the folder the first pass left.")
+        #expect(run.asked == [true, true, false], "Once each folder was listed by one of the passes, no further pass is asked for.")
+    }
+
+    @Test func aPassWhichDoesNotReachAFolderThatChangedSinceItWasListedAsksForTheNextOne() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one top-level folder, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let idle = try await passesInARow(3, from: anchor, limits: limits)
+        try #require(idle.asked == [true, true, false], "The passes went idle once a, b and c were each listed.")
+
+        // The app signals the working set for the new file; a, listed least recently, comes first.
+        makeFile("new", in: c)
+        c.bumpVersion()
+        let run = try await passesInARow(2, from: #require(idle.passes.last?.anchor), limits: limits)
+
+        #expect(run.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/c"]])
+        #expect(run.passes[1].reported.contains("new"), "c changed since it was listed, so the follow-up lists it first.")
+        #expect(run.asked == [true, false])
+    }
+
+    @Test(arguments: [false, true])
+    func aPassAfterThePassesWentIdleAsksForTheOnesWhichDecideADeletion(revivalFails: Bool) async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let f = makeFile("f", in: a)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let idle = try await passesInARow(2, from: anchor, limits: limits)
+        try #require(idle.asked == [true, false], "The passes went idle once a and b were each listed.")
+
+        // The app signals the working set for the deletion; a, listed least recently, comes first.
+        a.removeChild(f)
+        // A pass which stopped early revives the tombstone it wrote; when the store refuses, the tombstone stands until a pass decides the deletion.
+        try manager.setRevivalFailureForTesting(revivalFails)
+        let run = try await passesInARow(3, from: #require(idle.passes.last?.anchor), limits: limits)
+
+        #expect(run.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/b"], ["/a"]])
+        #expect(!run.passes[0].deleted.contains("f"), "A pass which did not list b cannot tell the deletion from a move into b.")
+        #expect(run.passes[2].deleted.contains("f"), "Once b was listed since f was found missing, the deletion is decided.")
+        #expect(run.asked == [true, true, false])
+    }
+
+    @Test func aPassAsksForTheNextOneWhileADeletionWaitsAlthoughEveryFolderWasListedSinceItWasFound() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let s = makeFolder("s", in: rootItem)
+        let t = makeFolder("t", in: rootItem)
+        let f = makeFile("f", in: p)
+        for folder in [p, s, t] {
+            folder.mountType = "external"
+        }
+        seedTree()
+        seed(f, downloaded: true)
+        // The first listing of a test can take longer than the budget when many tests run at once, so it is not one of the passes below.
+        var anchor = try await warmUp()
+        p.removeChild(f)
+        let twoAtATime = WorkingSetScanLimits(listingBudget: .seconds(2), resumeDelay: .zero, concurrentListings: 2)
+        let firstInLine = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        var passes: [Pass] = []
+        var asked: [Bool] = []
+
+        // Per pass, the limits and the listings which outlast the budget: two folders listed at a time leave the third for a later pass, and a zero budget lists only the first in line. p finds f missing in the first two passes; the third lists only s, the last folder not listed since then, so every folder was listed since f was found, but p not again.
+        for (limits, slowListings) in [(twoAtATime, ["/p", "/s"]), (twoAtATime, ["/t", "/p"]), (firstInLine, []), (twoAtATime, ["/p", "/t"])] {
+            remoteInterface.enumerateLatencyBySuffix = Dictionary(uniqueKeysWithValues: slowListings.map { ($0, Duration.milliseconds(2500)) })
+            let next = try await passesInARow(1, from: anchor, limits: limits)
+            passes += next.passes
+            asked += next.asked
+            anchor = try #require(next.passes.last?.anchor)
+        }
+
+        #expect(passes.map { Set($0.paths.dropFirst()) } == [["/p", "/s"], ["/t", "/p"], ["/s"], ["/p", "/t"]])
+        #expect(passes.map { $0.deleted.contains("f") } == [false, false, false, true])
+        #expect(asked == [true, true, true, false], "f waits for p to be listed again, so the third pass asks for the fourth.")
     }
 
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {
