@@ -23,6 +23,9 @@ jobs:
       - name: Test AppImage icon and desktop entry
         run: PATH="$PATH:/root/linux-gcc-x86_64/dev-utils/bin" python3 admin/linux/tests/test_appimage_icon.py
 
+      - name: Test AppImage update information
+        run: python3 admin/linux/tests/test_appimage_update_information.py
+
       - name: Configure, compile and package
         id: build-appimage
         env:

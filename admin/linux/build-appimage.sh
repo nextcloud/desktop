@@ -135,9 +135,7 @@ APPIMAGE=$(ls *.AppImage)
 rm ./"${APPIMAGE}"
 chmod -R a+rX '/app/squashfs-root'
 chmod a+rx '/app/squashfs-root/AppRun'
-LD_LIBRARY_PATH="$PWD/appimagetool-squashfs-root/usr/lib":$LD_LIBRARY_PATH PATH="$PWD/appimagetool-squashfs-root/usr/bin":$PATH appimagetool -n ./squashfs-root "${APPIMAGE}"
 
-#move AppImage
 export COMMIT=${GITHUB_SHA:=${DRONE_COMMIT}}
 if [ ! -z "$COMMIT" ]
 then
@@ -145,7 +143,16 @@ then
 else
     export APPIMAGE_NAME="${EXECUTABLE_NAME}-${SUFFIX}-x86_64.AppImage"
 fi
-mv *.AppImage ${DESKTOP_CLIENT_ROOT}/$APPIMAGE_NAME
+
+# Embed update information for AppImageUpdate and Gear Lever; appimagetool
+# generates ${APPIMAGE_NAME}.zsync next to the AppImage when zsyncmake is available.
+LD_LIBRARY_PATH="$PWD/appimagetool-squashfs-root/usr/lib":$LD_LIBRARY_PATH PATH="$PWD/appimagetool-squashfs-root/usr/bin":$PATH appimagetool -n -u "gh-releases-zsync|nextcloud-releases|desktop|latest|Nextcloud-*-x86_64.AppImage.zsync" ./squashfs-root "${APPIMAGE_NAME}"
+
+#move AppImage
+mv "${APPIMAGE_NAME}" "${DESKTOP_CLIENT_ROOT}/$APPIMAGE_NAME"
+if [ -f "${APPIMAGE_NAME}.zsync" ]; then
+    mv "${APPIMAGE_NAME}.zsync" "${DESKTOP_CLIENT_ROOT}/$APPIMAGE_NAME.zsync"
+fi
 
 # tell GitHub Actions the name of our appimage
 if [ ! -z "$GITHUB_OUTPUT" ]; then
