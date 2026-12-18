@@ -143,13 +143,16 @@ private Q_SLOTS:
         const auto cleanupHandler = qScopeGuard([] {
             QDesktopServices::unsetUrlHandler(u"https"_s);
         });
-        const auto openLink = [this](const QString &path) {
+        const auto requestLink = [this](const QString &path) {
             auto *listener = static_cast<OCC::SocketListener *>(nullptr);
-            auto res = QMetaObject::invokeMethod(_fm->socketApi(),
-                                                 "command_OPEN_PRIVATE_LINK",
-                                                 Qt::DirectConnection,
-                                                 QGenericArgument("QString", &path),
-                                                 QGenericArgument("OCC::SocketListener*", &listener));
+            return QMetaObject::invokeMethod(_fm->socketApi(),
+                                             "command_OPEN_PRIVATE_LINK",
+                                             Qt::DirectConnection,
+                                             QGenericArgument("QString", &path),
+                                             QGenericArgument("OCC::SocketListener*", &listener));
+        };
+        const auto openLink = [&requestLink](const QString &path) {
+            const auto res = requestLink(path);
             if (res) {
                 // This is async, we need to give a chance to the propfind to finish
                 QTest::qWait(200);
@@ -173,6 +176,15 @@ private Q_SLOTS:
         QVERIFY(folder->journalDb()->setFileRecord(record));
         QVERIFY(openLink(localFile));
         QCOMPARE(_openedInternalLinks.size(), 2);
+
+        // The folder is deleted while the PROPFIND for its file is still in flight.
+        fakeFileId = "42"_ba;
+        QVERIFY(requestLink(localFile));
+        const auto removedFolder = QPointer<Folder>(folder);
+        _fm->removeFolder(folder);
+        QVERIFY(!removedFolder);
+        QTRY_COMPARE(_openedInternalLinks.size(), 3);
+        QCOMPARE(_openedInternalLinks.last(), QUrl{u"https://example.com/nextcloud/index.php/gf/abc123/42"_s});
     }
 
     void testDeleteEncryptedFiles()
