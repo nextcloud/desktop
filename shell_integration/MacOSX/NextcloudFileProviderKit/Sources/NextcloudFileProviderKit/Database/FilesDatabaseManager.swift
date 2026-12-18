@@ -1574,15 +1574,7 @@ public final class FilesDatabaseManager: Sendable {
             let name = Self.conflictCopyName(storedAtPath.fileName, reserving: reservedNames)
             reservedNames.insert(Self.conflictNameKey(name))
             var copy = storedAtPath
-            copy.updateLocation(serverUrl: storedAtPath.serverUrl, fileName: name)
-            copy.fileNameView = name
-            copy.name = name
-            copy.lock = false
-            copy.lockToken = nil
-            copy.session = nil
-            copy.status = Status.uploadConflictCopy.rawValue
-            copy.uploaded = false
-            copy.syncTime = Date()
+            Self.makeConflictCopy(&copy, named: name, at: Date())
             copies[storedAtPath.ocId] = copy.metadata
             if differentItem {
                 predecessors[incoming.ocId, default: []].insert(storedAtPath.ocId)
@@ -1993,6 +1985,19 @@ public final class FilesDatabaseManager: Sendable {
         item.fileProviderContentVersion = nil
         item.chunkUploadId = nil
         item.session = nil
+        item.syncTime = date
+    }
+
+    /// Make the pending edit a local conflict copy named `name`, so that its next upload creates a new server file.
+    private static func makeConflictCopy(_ item: inout ItemMetadataRecord, named name: String, at date: Date) {
+        item.updateLocation(serverUrl: item.serverUrl, fileName: name)
+        item.fileNameView = name
+        item.name = name
+        item.lock = false
+        item.lockToken = nil
+        item.session = nil
+        item.status = Status.uploadConflictCopy.rawValue
+        item.uploaded = false
         item.syncTime = date
     }
 
