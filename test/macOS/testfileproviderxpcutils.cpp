@@ -47,6 +47,8 @@ namespace
 {
 
 constexpr auto backgroundThreadTimeoutMs = 5000;
+// How long to watch for a request that must not start before an earlier one is answered.
+constexpr auto prematureRequestWaitMs = 100;
 constexpr auto passwordDeletionReplyTimeout = std::chrono::seconds{1};
 constexpr auto passwordDeletionShortTimeout = std::chrono::milliseconds{50};
 constexpr auto latePasswordDeletionReplyDelay = std::chrono::milliseconds{200};
@@ -823,6 +825,76 @@ private Q_SLOTS:
 
         QCOMPARE(manager.disconnectCount, 1);
         QVERIFY([manager.lastDisconnectionReason containsString:@"not authenticated"]);
+    }
+
+    void accountStateChangeReturnsBeforeFileProviderAnswers_data()
+    {
+        QTest::addColumn<bool>("connected");
+        QTest::newRow("sign-in lost") << false;
+        QTest::newRow("connected") << true;
+    }
+
+    void accountStateChangeReturnsBeforeFileProviderAnswers()
+    {
+        QFETCH(bool, connected);
+        installDomainLookupMocks();
+        const auto manager = installRegisteredDomain();
+        const auto accountState = addTestAccount(u"registered-domain"_s);
+        accountState->account()->setCredentials(new FileProviderTestCredentials(u"alice"_s, u"password"_s));
+        restartFileProvider();
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+        deferDomainDiscovery = true;
+
+        if (connected) {
+            Q_EMIT accountState->account()->pushNotificationsReady(accountState->account());
+        } else {
+            accountState->handleInvalidCredentials();
+        }
+        QTRY_VERIFY(pendingDomainDiscovery != nil);
+        pendingDomainDiscovery(discoveredDomains, nil);
+
+        // Signalling the working set is the last request of a reconnect.
+        QTRY_COMPARE(connected ? manager.signalCount : manager.disconnectCount, 1);
+        QCOMPARE(manager.reconnectCount, connected ? 1 : 0);
+        QCOMPARE(manager.disconnectCount, connected ? 0 : 1);
+    }
+
+    void signInLossAndReconnectReachTheDomainInOrder()
+    {
+        installDomainLookupMocks();
+        const auto manager = installRegisteredDomain();
+        const auto accountState = addTestAccount(u"registered-domain"_s);
+        accountState->account()->setCredentials(new FileProviderTestCredentials(u"alice"_s, u"password"_s));
+        restartFileProvider();
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+        deferDomainDiscovery = true;
+        manager.deferRequestReply = YES;
+
+        accountState->handleInvalidCredentials();
+        Q_EMIT accountState->account()->pushNotificationsReady(accountState->account());
+
+        QTRY_VERIFY(pendingDomainDiscovery != nil);
+        // Take the held-back lookup, so a later one can be told apart from it.
+        const auto lookup = pendingDomainDiscovery;
+        pendingDomainDiscovery = nil;
+        lookup(discoveredDomains, nil);
+        QTRY_VERIFY(manager.pendingRequestReply != nil);
+        QCOMPARE(manager.disconnectCount, 1);
+        // The reconnect waits until fileproviderd answers the disconnect.
+        QTest::qWait(prematureRequestWaitMs);
+        QVERIFY(pendingDomainDiscovery == nil);
+        QCOMPARE(manager.reconnectCount, 0);
+
+        manager.deferRequestReply = NO;
+        manager.pendingRequestReply(nil);
+        QTRY_VERIFY(pendingDomainDiscovery != nil);
+        pendingDomainDiscovery(discoveredDomains, nil);
+        QTRY_COMPARE(manager.signalCount, 1);
+        QCOMPARE(manager.reconnectCount, 1);
     }
 
     void removeAllDomainsReportsDiscoveryAndRemovalFailures()
