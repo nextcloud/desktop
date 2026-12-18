@@ -897,8 +897,6 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         OUTPUT_STRIP_TRAILING_WHITESPACE
     )
 
-    set(cmd_NAME ${APPLICATION_EXECUTABLE}cmd)
-
     if(CMAKE_BUILD_TYPE MATCHES Debug)
         set(NO_STRIP "-no-strip")
     else()
@@ -906,11 +904,23 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
     endif()
 
     if(BUILD_COMMAND_LINE_CLIENT)
-        set(DEPLOY_CMD_EXECUTABLE "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}")
+        # macdeployqt rewrites the CLI in place. Keep the link dependency on
+        # the original so only a rebuilt CLI triggers another deployment.
+        set_property(TARGET nextcloud APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:nextcloudcmd>")
+        add_custom_command(TARGET nextcloud POST_BUILD
+            COMMAND
+                "${CMAKE_COMMAND}"
+                -E
+                copy
+                "$<TARGET_FILE:nextcloudcmd>"
+                "$<TARGET_FILE_DIR:nextcloud>"
+            VERBATIM
+        )
+        set(DEPLOY_CMD_EXECUTABLE "-executable=$<TARGET_FILE_DIR:nextcloud>/$<TARGET_FILE_NAME:nextcloudcmd>")
     else()
         set(DEPLOY_CMD_EXECUTABLE "")
         # The bundle of an incremental build may still contain it from an earlier configuration.
-        file(REMOVE "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS/${cmd_NAME}")
+        file(REMOVE "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS/${APPLICATION_EXECUTABLE}cmd")
     endif()
 
     add_custom_command(TARGET nextcloud POST_BUILD
