@@ -300,7 +300,7 @@ extension Enumerator {
     /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.
     /// Paginated reads is used by enumerateItems, non-paginated reads is used by enumerateChanges.
     /// Pass the source row for stored URLs so a parser-normalized base can be checked against the row's account.
-    /// Pass the listing's start as `cachedSince` for a follow-up page the server can cut from the result set it cached for the first one: a row stored since then is newer than the page and stays as it is.
+    /// For a follow-up page the server can cut from a result set it cached, pass the time the listing of that result set was requested as `cachedSince`: a row stored since then is newer than the page and stays as it is.
     ///
     /// Paginated reads WILL NOT HANDLE REMOVAL OF REMOTELY DELETED ITEMS FROM THE LOCAL DATABASE.
     /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
