@@ -8,6 +8,7 @@
 
 import Combine
 import Foundation
+import NextcloudCapabilitiesKit
 import NextcloudFileProviderKit
 import NextcloudKit
 import OSLog
@@ -19,10 +20,25 @@ class ShareController: ObservableObject {
     let log: any FileProviderLogging
     let logger: FileProviderLogger
 
+    static func canCreate(_ type: NKShare.ShareType, capabilities: FilesSharing?) -> Bool {
+        guard let capabilities, capabilities.apiEnabled else { return false }
+
+        let publicLinksEnabled = capabilities.publicLink?.enabled == true
+        switch type {
+        case .publicLink:
+            return publicLinksEnabled
+        case .email:
+            return publicLinksEnabled && capabilities.email?.enabled == true
+        default:
+            return true
+        }
+    }
+
     static func create(
         account: Account,
         kit: NextcloudKit,
         shareType: NKShare.ShareType,
+        capabilities: FilesSharing?,
         itemServerRelativePath: String,
         shareWith: String?,
         password: String? = nil,
@@ -35,6 +51,8 @@ class ShareController: ObservableObject {
         attributes: String? = nil,
         options: NKRequestOptions = NKRequestOptions()
     ) async -> NKError? {
+        guard canCreate(shareType, capabilities: capabilities) else { return .forbiddenError }
+
         let sharee: String? = if shareType == .publicLink {
             nil
         } else {
