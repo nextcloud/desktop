@@ -1448,18 +1448,6 @@ void ConfigFile::setClientPreviousVersionString(const QString &version)
     settings.setValue(QLatin1String(clientPreviousVersionC), version);
 }
 
-bool ConfigFile::launchOnSystemStartup() const
-{
-    QSettings settings(configFile(), QSettings::IniFormat);
-    return settings.value(launchOnSystemStartupC, true).toBool();
-}
-
-void ConfigFile::setLaunchOnSystemStartup(const bool autostart)
-{
-    QSettings settings(configFile(), QSettings::IniFormat);
-    settings.setValue(launchOnSystemStartupC, autostart);
-}
-
 bool ConfigFile::serverHasValidSubscription() const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
@@ -1631,10 +1619,6 @@ void ConfigFile::setFileProviderVfsEnforcedOffNotified(const bool notified)
 
 void ConfigFile::applyMigrationDefaults()
 {
-    const auto theme = Theme::instance();
-    // Launch on system startup defaults to true after 3.11.x.
-    setLaunchOnSystemStartup(launchOnSystemStartup());
-    Utility::setLaunchOnStartup(theme->appName(), theme->appNameGUI(), launchOnSystemStartup());
     // Do not warn about deleting many files by default.
     setPromptDeleteFiles(false);
 }

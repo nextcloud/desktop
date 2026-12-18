@@ -110,7 +110,6 @@ private Q_SLOTS:
         _configFile.setLogFlush(true);
         _configFile.setCertificatePath(_temporaryDir.path());
         _configFile.setCertificatePasswd("123456");
-        _configFile.setLaunchOnSystemStartup(true);
         _configFile.setServerHasValidSubscription(true);
         _configFile.setDesktopEnterpriseChannel("stable");
         _configFile.setLanguage("pt");

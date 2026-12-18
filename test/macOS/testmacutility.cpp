@@ -4,8 +4,11 @@
  */
 
 #include "common/utility.h"
+#include "configfile.h"
 #include "macutilitymock.h"
 
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace Qt::StringLiterals;
@@ -144,6 +147,40 @@ private Q_SLOTS:
         QCOMPARE(_native.liveErrorCount, 0);
     }
 
+    void migrationPreservesLoginItem_data()
+    {
+        QTest::addColumn<QVariant>("savedPreference");
+        QTest::addColumn<int>("status");
+        QTest::newRow("missing-preference") << QVariant() << int(SMAppServiceStatusNotRegistered);
+        QTest::newRow("disabled-in-system-settings") << QVariant(true) << int(SMAppServiceStatusRequiresApproval);
+        QTest::newRow("removed-in-system-settings") << QVariant(true) << int(SMAppServiceStatusNotRegistered);
+        QTest::newRow("enabled-in-system-settings") << QVariant(false) << int(SMAppServiceStatusEnabled);
+    }
+
+    void migrationPreservesLoginItem()
+    {
+        QFETCH(QVariant, savedPreference);
+        QFETCH(int, status);
+        const QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        QVERIFY(OCC::ConfigFile::setConfDir(configDir.path()));
+        OCC::ConfigFile config;
+        if (savedPreference.isValid()) {
+            QSettings settings(config.configFile(), QSettings::IniFormat);
+            settings.setValue(u"launchOnSystemStartup"_s, savedPreference);
+            settings.sync();
+            QCOMPARE(settings.status(), QSettings::NoError);
+        }
+        const auto initialStatus = static_cast<SMAppServiceStatus>(status);
+        _native.configuredStatus = initialStatus;
+
+        config.applyMigrationDefaults();
+
+        QCOMPARE(_native.configuredStatus, initialStatus);
+        QCOMPARE(_native.registerCount, 0);
+        QCOMPARE(_native.unregisterCount, 0);
+    }
+
 #ifndef TOKEN_AUTH_ONLY
     void reportsDarkTrayPreference_data()
     {
@@ -170,6 +207,6 @@ private Q_SLOTS:
 #endif
 };
 
-QTEST_APPLESS_MAIN(TestMacUtility)
+QTEST_GUILESS_MAIN(TestMacUtility)
 
 #include "testmacutility.moc"
