@@ -560,7 +560,7 @@ extension DatabaseTestSuites {
         }
 
         /// On the server `/dst/Docs` was renamed to `Docs-2023` and a new `/dst/Docs` took `report.pdf` from it, and the new folder is read before `/dst` is listed.
-        @Test func aFileMovedIntoTheFolderNowAtTheReadPathStaysInIt() {
+        @Test(.bug("https://github.com/nextcloud/desktop/issues/11794")) func aFileMovedIntoTheFolderNowAtTheReadPathStaysInIt() {
             store(
                 metadata("dst", "dst", at: filesUrl, directory: true),
                 metadata("old-docs", "Docs", at: filesUrl + "/dst", directory: true),
