@@ -17,7 +17,7 @@ class ShareOptionsView: NSView {
     var logger: FileProviderLogger?
 
     @IBOutlet private weak var optionsTitleTextField: NSTextField!
-    @IBOutlet private weak var shareRecipientTextField: NSTextField!  // Hide if public link share
+    @IBOutlet private(set) weak var shareRecipientTextField: NSTextField!  // Hide if public link share
     @IBOutlet private weak var labelTextField: NSTextField!
     @IBOutlet private weak var uploadEditPermissionCheckbox: NSButton!
     @IBOutlet private weak var hideDownloadCheckbox: NSButton!
@@ -27,15 +27,15 @@ class ShareOptionsView: NSView {
     @IBOutlet private weak var expirationDatePicker: NSDatePicker!
     @IBOutlet private weak var noteForRecipientCheckbox: NSButton!
     @IBOutlet private weak var noteTextField: NSTextField!
-    @IBOutlet private weak var saveButton: NSButton!
+    @IBOutlet private(set) weak var saveButton: NSButton!
     @IBOutlet private weak var deleteButton: NSButton!
-    @IBOutlet private weak var shareTypePicker: NSPopUpButton!
+    @IBOutlet private(set) weak var shareTypePicker: NSPopUpButton!
 
     // Share type picker options
-    @IBOutlet private weak var publicLinkShareMenuItem: NSMenuItem!
-    @IBOutlet private weak var userShareMenuItem: NSMenuItem!
+    @IBOutlet private(set) weak var publicLinkShareMenuItem: NSMenuItem!
+    @IBOutlet private(set) weak var userShareMenuItem: NSMenuItem!
     @IBOutlet private weak var groupShareMenuItem: NSMenuItem!
-    @IBOutlet private weak var emailShareMenuItem: NSMenuItem!
+    @IBOutlet private(set) weak var emailShareMenuItem: NSMenuItem!
     @IBOutlet private weak var federatedCloudShareMenuItem: NSMenuItem!
     @IBOutlet private weak var teamShare: NSMenuItem!
     @IBOutlet private weak var talkConversationShare: NSMenuItem!
@@ -55,12 +55,19 @@ class ShareOptionsView: NSView {
                 return
             }
 
-            suggestionsTextFieldDelegate.suggestionsDataSource = ShareeSuggestionsDataSource(account: account, kit: kit, log: log, shareType: pickedShareType())
+            suggestionsTextFieldDelegate.suggestionsDataSource = ShareeSuggestionsDataSource(
+                account: account,
+                kit: kit,
+                log: log,
+                shareType: pickedShareType() ?? .user
+            )
 
             suggestionsTextFieldDelegate.confirmationHandler = { [weak self] suggestion in
                 Task { @MainActor in
-                    guard let self, let suggestion, let sharee = suggestion.data as? NKSharee,
-                          sharee.shareType == self.pickedShareType().rawValue else {
+                    guard let self,
+                          let suggestion,
+                          let sharee = suggestion.data as? NKSharee,
+                          sharee.shareType == self.pickedShareType()?.rawValue else {
                         return
                     }
                     self.selectedRecipient = (sharee, suggestion.displayText)
@@ -194,13 +201,26 @@ class ShareOptionsView: NSView {
     private func setupCreateForm() {
         guard createMode else { return }
 
-        setAllFields(enabled: true)
+        let capabilities = dataSource?.capabilities?.filesSharing
+        for (item, type) in shareTypeItems {
+            item.isHidden = !ShareController.canCreate(type, capabilities: capabilities)
+        }
 
-        let type = pickedShareType()
+        // AppKit can keep a hidden menu item selected.
+        if shareTypePicker.selectedItem?.isHidden != false {
+            shareTypePicker.select(userShareMenuItem.isHidden ? nil : userShareMenuItem)
+        }
+        guard let type = pickedShareType() else {
+            setAllFields(enabled: false)
+            deleteButton.isEnabled = true
+            return
+        }
+
+        setAllFields(enabled: true)
         (suggestionsTextFieldDelegate.suggestionsDataSource as? ShareeSuggestionsDataSource)?.shareType = type
         shareRecipientTextField.isHidden = type == .publicLink
 
-        if let caps = dataSource?.capabilities?.filesSharing {
+        if let caps = capabilities {
             uploadEditPermissionCheckbox.state =
                 caps.defaultPermissions & NKShare.Permission.update.rawValue != 0
                 ? .on : .off
@@ -249,25 +269,21 @@ class ShareOptionsView: NSView {
         deleteButton.isEnabled = enabled
     }
 
-    private func pickedShareType() -> NKShare.ShareType {
-        let selectedShareTypeItem = shareTypePicker.selectedItem
-        var selectedShareType = NKShare.ShareType.publicLink
-        if selectedShareTypeItem == publicLinkShareMenuItem {
-            selectedShareType = .publicLink
-        } else if selectedShareTypeItem == userShareMenuItem {
-            selectedShareType = .user
-        } else if selectedShareTypeItem == groupShareMenuItem {
-            selectedShareType = .group
-        } else if selectedShareTypeItem == emailShareMenuItem {
-            selectedShareType = .email
-        } else if selectedShareTypeItem == federatedCloudShareMenuItem {
-            selectedShareType = .federatedCloud
-        } else if selectedShareTypeItem == teamShare {
-            selectedShareType = .team
-        } else if selectedShareTypeItem == talkConversationShare {
-            selectedShareType = .talkConversation
-        }
-        return selectedShareType
+    private var shareTypeItems: [(item: NSMenuItem, type: NKShare.ShareType)] {
+        [
+            (publicLinkShareMenuItem, .publicLink),
+            (userShareMenuItem, .user),
+            (groupShareMenuItem, .group),
+            (emailShareMenuItem, .email),
+            (federatedCloudShareMenuItem, .federatedCloud),
+            (teamShare, .team),
+            (talkConversationShare, .talkConversation)
+        ]
+    }
+
+    private func pickedShareType() -> NKShare.ShareType? {
+        guard let item = shareTypePicker.selectedItem, !item.isHidden else { return nil }
+        return shareTypeItems.first { $0.item === item }?.type
     }
 
     @IBAction func shareTypePickerAction(_ sender: Any) {
@@ -320,7 +336,10 @@ class ShareOptionsView: NSView {
                     return
                 }
 
-                let selectedShareType = pickedShareType()
+                guard let selectedShareType = pickedShareType() else {
+                    setupCreateForm()
+                    return
+                }
                 let recipientText = shareRecipientTextField.stringValue
                 let shareWith: String
                 if let selectedRecipient,
@@ -346,6 +365,7 @@ class ShareOptionsView: NSView {
                     account: account,
                     kit: kit,
                     shareType: selectedShareType,
+                    capabilities: dataSource.capabilities?.filesSharing,
                     itemServerRelativePath: itemServerRelativePath,
                     shareWith: shareWith,
                     password: password,
