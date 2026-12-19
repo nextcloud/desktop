@@ -334,7 +334,7 @@ struct WorkingSetScanTests {
         let original = seed(file, downloaded: true)
         let warmAnchor = try await warmUp()
 
-        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         file.changeVersion(to: "f-v2")
         let duringUpload = try await pass(from: warmAnchor)
 

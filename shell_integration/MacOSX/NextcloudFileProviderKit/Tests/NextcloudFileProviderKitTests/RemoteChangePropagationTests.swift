@@ -703,18 +703,16 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
     /// An upload that starts during the scan keeps a file whose read returned 404 from being deleted.
     func testAnUploadStartedDuringTheScanBlocksTheDeletion() async throws {
         let file = makeFile(name: "f", parent: rootItem, etag: "f-v1")
-        let laterFolder = makeFolder(name: "zzLaterFolder", parent: rootItem, etag: "later-v1")
         let seededFile = seed(file, downloaded: true)
-        seed(laterFolder, visitedDirectory: true)
 
         rootItem.children.removeAll { $0 === file }
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
-        // The user saves f in an editor while the scan reads a later item.
+        // The user saves f in an editor while the scan reads the folder holding it.
         remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
-            guard remotePath.hasSuffix("/zzLaterFolder") else { return }
-            _ = Self.dbManager.setStatusForItemMetadata(seededFile, status: .uploading)
+            guard remotePath == Self.account.davFilesUrl else { return }
+            _ = try? Self.dbManager.beginContentUpload(ocId: seededFile.ocId, destinationURL: seededFile.remotePath(), baseVersion: Data(seededFile.etag.utf8))
         }
 
         let observer = try await runWorkingSetChanges(remoteInterface)

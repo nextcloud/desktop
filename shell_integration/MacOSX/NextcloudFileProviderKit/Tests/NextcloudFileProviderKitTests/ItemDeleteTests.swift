@@ -198,7 +198,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         rootItem.children = [remoteItem]
         let metadata = remoteItem.toItemMetadata(account: Self.account)
         Self.dbManager.addItemMetadata(metadata)
-        let abandoned = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(metadata, status: .uploading))
+        let abandoned = try XCTUnwrap(try Self.dbManager.beginContentUpload(ocId: metadata.ocId, destinationURL: metadata.remotePath(), baseVersion: Data(metadata.etag.utf8)))
         let item = Item(
             metadata: abandoned,
             parentItemIdentifier: .rootContainer,

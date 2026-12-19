@@ -523,7 +523,7 @@ struct EnumeratorPersistenceTests {
 
     @Test func conflictRefreshDoesNotReportARemoteMoveAsDeletion() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         let waiting = try #require(manager.recordUploadFailure(
             attempt,
             errorDescription: "Conflict",
@@ -1140,7 +1140,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
     func folderReadKeepsPendingChildUpload(status: Int) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        var pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         pending.status = status
         pending.chunkUploadId = "pending-chunks"
         pending.fileProviderContentVersion = "pending-version"
@@ -1172,7 +1172,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: ReadKind.allCases)
     func olderReadCannotReplaceCompletedUpload(kind: ReadKind) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         let manager = manager
         remote.enumerateHandler = {
             // The in-flight read still returns file-v1 after the upload completes locally.
@@ -1429,7 +1429,7 @@ struct EnumeratorPersistenceTests {
 
     @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         manager.recordUploadFailure(
             pending,
             errorDescription: "Precondition Failed",
@@ -1448,7 +1448,7 @@ struct EnumeratorPersistenceTests {
 
     @Test func oldParentListingKeepsAnUnrefreshedUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         manager.recordUploadFailure(
             pending,
             errorDescription: "Precondition Failed",
@@ -1635,7 +1635,7 @@ struct EnumeratorPersistenceTests {
             remoteInterface: remote,
             dbManager: manager
         )
-        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        var pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         pending.chunkUploadId = "pending-chunks"
         manager.addItemMetadata(pending)
         manager.recordUploadFailure(
@@ -1696,7 +1696,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [false, true])
     func olderFolderListingKeepsRediscoveredUploadPath(paged: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         manager.recordUploadFailure(
             pending,
             errorDescription: "Not Found",
@@ -3172,7 +3172,7 @@ struct EnumeratorPersistenceTests {
             original.permissions = "GW"
             manager.addItemMetadata(original)
         }
-        let started = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let started = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         _ = try #require(manager.recordUploadFailure(
             started,
             errorDescription: "The original server item was replaced.",
@@ -3266,7 +3266,7 @@ struct EnumeratorPersistenceTests {
             if outcome == .movedCopyWithCachedIdentity {
                 let cachedCopy = accepted.toItemMetadata(account: account)
                 manager.addItemMetadata(cachedCopy)
-                let otherEdit = try #require(manager.setStatusForItemMetadata(cachedCopy, status: .uploading))
+                let otherEdit = try #require(try manager.beginContentUpload(ocId: cachedCopy.ocId, destinationURL: cachedCopy.remotePath(), baseVersion: Data(cachedCopy.etag.utf8)))
                 _ = try #require(manager.recordUploadFailure(
                     otherEdit,
                     errorDescription: "The cached server item has its own pending edit.",
