@@ -2195,12 +2195,6 @@ public final class FilesDatabaseManager: Sendable {
         } ?? false
     }
 
-    /// Returns whether an item is awaiting the deletion callback caused by `.excludedFromSync`, or `false` when the database cannot be read.
-    /// - Parameter ocId: The file provider item identifier to look up.
-    func isItemExcludedFromSync(ocId: String) -> Bool {
-        (try? excludedFromSyncMarkerExists(ocId: ocId)) ?? false
-    }
-
     /// Returns whether an item is awaiting the deletion callback caused by `.excludedFromSync`.
     ///
     /// Throws when the database cannot be read, so a caller about to delete on the server can refuse instead of treating an excluded item as an ordinary deletion.
