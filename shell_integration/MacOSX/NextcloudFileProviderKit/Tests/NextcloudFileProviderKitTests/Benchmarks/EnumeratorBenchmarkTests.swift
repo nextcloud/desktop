@@ -65,11 +65,16 @@ final class EnumeratorBenchmarkTests: NextcloudFileProviderKitTestCase {
     /// Store a directory listing the way a working-set scan does, which also marks the directory visited.
     private func list(_ directory: MockRemoteItem, in dbManager: FilesDatabaseManager) {
         let files = [directory] + directory.children
-        _ = dbManager.depth1ReadUpdateItemMetadatas(
+        _ = try? dbManager.reconcileDepth1Read(
             account: Self.account.ncKitAccount,
             serverUrl: directory.remotePath,
             updatedMetadatas: files.map { $0.toItemMetadata(account: Self.account) },
-            keepExistingDownloadState: true
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
         )
     }
 

@@ -32,12 +32,17 @@ extension DatabaseTestSuites {
 
         @discardableResult
         private func list(_ directory: SendableItemMetadata, children: [SendableItemMetadata]) -> ChangeSet? {
-            manager.depth1ReadUpdateItemMetadatas(
+            try? manager.reconcileDepth1Read(
                 account: account.ncKitAccount,
                 serverUrl: directory.serverUrl + "/" + directory.fileName,
                 updatedMetadatas: [directory] + children,
-                keepExistingDownloadState: true
-            )
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: true,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: Date()
+            ).changes
         }
 
         @Test func aPaginatedListingTombstonesTheChildrenNoPageReturned() throws {
