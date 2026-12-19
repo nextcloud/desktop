@@ -134,6 +134,29 @@ struct PaginationTokenReuseTests {
         #expect(observer.items.filter { $0.itemIdentifier.rawValue == "f5" }.map(\.filename) == ["renamed.txt"])
     }
 
+    @Test func aCachedPageReplacesAnUploadStoredBeforeTheServerListedTheFolderAgain() async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f5" })
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // An upload of f5 finishes while the server fails the second page, and a colleague edits f5 before the page is requested again without the token.
+        let stored = try #require(manager.itemMetadata(ocId: "f5"))
+        let upload = try #require(try manager.beginContentUpload(ocId: stored.ocId, destinationURL: stored.remotePath(), baseVersion: Data(stored.etag.utf8)))
+        remoteInterface.failingTokenReads = 1
+        remoteInterface.enumerateCallHandler = { _, _, _, _, _, _, options, _ in
+            guard options.paginateToken != nil else { return }
+            #expect(manager.recordSuccessfulUpload(upload, uploadedOcId: upload.ocId, etag: "uploaded", modificationDate: upload.date, size: upload.size) != nil)
+            item.versionIdentifier = "edited"
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.enumerateCallHandler = nil
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        #expect(manager.itemMetadata(ocId: "f5")?.etag == "edited", "The third page comes from the listing made after the upload was stored.")
+        #expect(observer.items.filter { $0.itemIdentifier.rawValue == "f5" }.map { $0.itemVersion?.contentVersion } == [Data("edited".utf8)])
+    }
+
     @Test func aCachedPageKeepsADeletionStoredSinceTheListingStarted() async throws {
         let item = try #require(folder.children.first { $0.identifier == "f3" })
 
