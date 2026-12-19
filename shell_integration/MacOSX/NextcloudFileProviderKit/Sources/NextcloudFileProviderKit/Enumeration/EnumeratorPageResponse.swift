@@ -14,6 +14,8 @@ struct EnumeratorPageResponse: Codable {
     var remoteState: String?
     var generation: UUID?
     var hasDeferredRemoteChanges: Bool?
+    /// The ``FilesDatabaseManager/syncTimeCorrection`` read before the listing's first page was requested. Carried through the pages, so the last one can tell whether the store set stamps back since.
+    var syncTimeCorrection: UUID?
     var conflictCopyListingStartedAt: Date?
     /// The last ID delivered in the local pages preceding the first DAV page.
     var conflictCopiesAfter: String?

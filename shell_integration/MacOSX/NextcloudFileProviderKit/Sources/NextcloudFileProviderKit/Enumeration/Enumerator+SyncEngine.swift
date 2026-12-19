@@ -307,7 +307,7 @@ extension Enumerator {
     /// This means that if you decide to use this method to implement change enumeration, you will
     /// have to collect the full results of all the pages before proceeding with discovering what
     /// has changed relative to the state of the local database -- manually! The item enumeration
-    /// does so by date once its last page is in; see `dropChildrenNotListed(since:isCancelled:)`.
+    /// does so by date once its last page is in; see `dropChildrenNotListed(since:syncTimeCorrection:isCancelled:)`.
     ///
     /// Non-paginated reads will update the database with created and updated items. With
     /// `persistDeletions` enabled, they also mark missing items deleted.
