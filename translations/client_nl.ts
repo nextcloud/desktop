@@ -7041,22 +7041,22 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1364"/>
         <source>You renamed %1</source>
-        <translation>Je hernoemde %1</translation>
+        <translation>Je hebt %1 hernoemd</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1366"/>
         <source>You deleted %1</source>
-        <translation>Je verwijderde %1</translation>
+        <translation>Je hebt %1 verwijderd</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1368"/>
         <source>You created %1</source>
-        <translation>Je maakte %1</translation>
+        <translation>Je hebt %1 gemaakt</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1370"/>
         <source>You changed %1</source>
-        <translation>Je wijzigde %1</translation>
+        <translation>Je hebt %1 gewijzigd</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1394"/>
@@ -7151,7 +7151,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="543"/>
         <source>You made too many requests. Please wait and try again. If you keep seeing this, your server administrator can help.</source>
-        <translation>Je deed te veel verzoeken. Wacht even en probeer het opnieuw. Als je dit blijft zien, kan je serverbeheerder je helpen.</translation>
+        <translation>Je hebt te veel verzoeken gedaan. Wacht even en probeer het opnieuw. Als je dit blijft zien, kan je serverbeheerder je helpen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="546"/>
