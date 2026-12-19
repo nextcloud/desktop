@@ -9,15 +9,22 @@
 
 #include <QtTest>
 
-#include <QTemporaryFile>
+#include <QPointer>
 #include <QRandomGenerator>
+#include <QSignalSpy>
+#include <QTemporaryFile>
+#include <QUrl>
+#include <QWidget>
 
 #include <common/constants.h>
 
+#include "account.h"
 #include "clientsideencryption.h"
 #include "logger.h"
+#include "syncenginetestutils.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestClientSideEncryption : public QObject
 {
@@ -26,6 +33,29 @@ class TestClientSideEncryption : public QObject
     QByteArray convertToOldStorageFormat(const QByteArray &data)
     {
         return data.split('|').join("fA==");
+    }
+
+    static QVariantMap e2eeCapabilities()
+    {
+        return {
+            {u"end-to-end-encryption"_s,
+             QVariantMap{
+                 {u"enabled"_s, true},
+                 {u"api-version"_s, u"2.0"_s},
+             }},
+        };
+    }
+
+    static AccountPtr createE2eeAccount(FakeQNAM *&qnamOut)
+    {
+        auto account = Account::create();
+        account->setUrl(QUrl(u"http://localhost/owncloud"_s));
+        account->setDavUser(u"admin"_s);
+        qnamOut = new FakeQNAM({});
+        account->setCredentials(new FakeCredentials{qnamOut});
+        account->setCapabilities(e2eeCapabilities());
+        account->setE2eEncryptionKeysGenerationAllowed(false);
+        return account;
     }
 
 private Q_SLOTS:
@@ -279,7 +309,206 @@ private Q_SLOTS:
 
         QCOMPARE(inputData, decryptedThebGzipUnzippedData);
     }
+
+    void testInitialStateIsNotStarted()
+    {
+        const auto account = Account::create();
+        QVERIFY(account->e2e());
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::NotStarted);
+        QVERIFY(!account->e2e()->isInitialized());
+    }
+
+    void testInitializeFailsWhenServerLacksE2eeCapability()
+    {
+        const auto account = Account::create();
+        account->setCapabilities({});
+        QVERIFY(!account->capabilities().clientSideEncryptionAvailable());
+
+        QSignalSpy stateSpy(account->e2e(), &ClientSideEncryption::initializationStateChanged);
+        QSignalSpy finishedSpy(account->e2e(), &ClientSideEncryption::initializationFinished);
+
+        account->e2e()->initialize(nullptr);
+
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+        QVERIFY(!account->e2e()->isInitialized());
+        QCOMPARE(finishedSpy.size(), 1);
+        QCOMPARE(stateSpy.size(), 2);
+        QCOMPARE(stateSpy.at(0).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Initializing);
+        QCOMPARE(stateSpy.at(1).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Failed);
+    }
+
+    void testInitializeFailsWhenServerReturnsError()
+    {
+        FakeQNAM *qnam = nullptr;
+        const auto account = createE2eeAccount(qnam);
+        qnam->setOverride([qnam](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            return new FakeErrorReply(op, req, qnam, 500);
+        });
+
+        QSignalSpy stateSpy(account->e2e(), &ClientSideEncryption::initializationStateChanged);
+        QSignalSpy finishedSpy(account->e2e(), &ClientSideEncryption::initializationFinished);
+
+        account->e2e()->initialize(nullptr);
+
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+        QVERIFY(!account->e2e()->isInitialized());
+        QCOMPARE(stateSpy.size(), 2);
+        QCOMPARE(stateSpy.at(0).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Initializing);
+        QCOMPARE(stateSpy.at(1).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Failed);
+    }
+
+    void testInitializeFailsWhenServerReturnsNoKeysAndKeygenDisallowed()
+    {
+        FakeQNAM *qnam = nullptr;
+        const auto account = createE2eeAccount(qnam);
+        qnam->setOverride([qnam](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            return new FakeErrorReply(op, req, qnam, 404);
+        });
+
+        QSignalSpy stateSpy(account->e2e(), &ClientSideEncryption::initializationStateChanged);
+        QSignalSpy finishedSpy(account->e2e(), &ClientSideEncryption::initializationFinished);
+
+        account->e2e()->initialize(nullptr);
+
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+        QVERIFY(!account->e2e()->isInitialized());
+        QCOMPARE(stateSpy.size(), 2);
+        QCOMPARE(stateSpy.at(0).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Initializing);
+        QCOMPARE(stateSpy.at(1).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Failed);
+    }
+
+    void testDuplicateInitializeIgnoredWhileInitializing()
+    {
+        FakeQNAM *qnam = nullptr;
+        const auto account = createE2eeAccount(qnam);
+        auto requestCount = 0;
+        auto hangingReply = QPointer<FakeHangingReply>{};
+        qnam->setOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (req.url().path().contains(u"end_to_end_encryption"_s)) {
+                ++requestCount;
+                auto noTimeoutReq = req;
+                noTimeoutReq.setTransferTimeout(0);
+                auto *reply = new FakeHangingReply(op, noTimeoutReq, qnam);
+                hangingReply = reply;
+                return reply;
+            }
+            return new FakeErrorReply(op, req, qnam, 404);
+        });
+
+        QSignalSpy finishedSpy(account->e2e(), &ClientSideEncryption::initializationFinished);
+
+        account->e2e()->initialize(nullptr);
+        QTRY_COMPARE(requestCount, 1);
+        QVERIFY(hangingReply);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Initializing);
+
+        account->e2e()->initialize(nullptr);
+        QCoreApplication::processEvents();
+        QCOMPARE(requestCount, 1);
+        QCOMPARE(finishedSpy.size(), 0);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Initializing);
+
+        hangingReply->abort();
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+    }
+
+    void testInteractiveInitializeQueuedWhileBackgroundInitializeInFlight()
+    {
+        FakeQNAM *qnam = nullptr;
+        const auto account = createE2eeAccount(qnam);
+        auto requestCount = 0;
+        auto hangingReply = QPointer<FakeHangingReply>{};
+        qnam->setOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (req.url().path().contains(u"end_to_end_encryption"_s)) {
+                ++requestCount;
+                if (requestCount == 1) {
+                    auto noTimeoutReq = req;
+                    noTimeoutReq.setTransferTimeout(0);
+                    auto *reply = new FakeHangingReply(op, noTimeoutReq, qnam);
+                    hangingReply = reply;
+                    return reply;
+                }
+                return new FakeErrorReply(op, req, qnam, 404);
+            }
+            return new FakeErrorReply(op, req, qnam, 404);
+        });
+
+        QSignalSpy stateSpy(account->e2e(), &ClientSideEncryption::initializationStateChanged);
+        QSignalSpy finishedSpy(account->e2e(), &ClientSideEncryption::initializationFinished);
+
+        account->e2e()->initialize(nullptr);
+        QTRY_COMPARE(requestCount, 1);
+        QVERIFY(hangingReply);
+
+        QWidget settingsDialog;
+        account->setAskUserForMnemonic(true);
+        account->e2e()->initialize(&settingsDialog);
+        QCOMPARE(requestCount, 1);
+        QCOMPARE(finishedSpy.size(), 0);
+
+        hangingReply->abort();
+        QTRY_COMPARE(requestCount, 2);
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+        QCOMPARE(stateSpy.size(), 2);
+        QCOMPARE(stateSpy.at(0).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Initializing);
+        QCOMPARE(stateSpy.at(1).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::Failed);
+    }
+
+    void testDestroyedSettingsDialogCancelsQueuedInteractiveRetry()
+    {
+        FakeQNAM *qnam = nullptr;
+        const auto account = createE2eeAccount(qnam);
+        auto requestCount = 0;
+        auto hangingReply = QPointer<FakeHangingReply>{};
+        qnam->setOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (req.url().path().contains(u"end_to_end_encryption"_s)) {
+                ++requestCount;
+                auto noTimeoutReq = req;
+                noTimeoutReq.setTransferTimeout(0);
+                auto *reply = new FakeHangingReply(op, noTimeoutReq, qnam);
+                hangingReply = reply;
+                return reply;
+            }
+            return new FakeErrorReply(op, req, qnam, 404);
+        });
+
+        QSignalSpy finishedSpy(account->e2e(), &ClientSideEncryption::initializationFinished);
+
+        account->e2e()->initialize(nullptr);
+        QTRY_COMPARE(requestCount, 1);
+        QVERIFY(hangingReply);
+
+        {
+            QWidget transientSettingsDialog;
+            account->setAskUserForMnemonic(true);
+            account->e2e()->initialize(&transientSettingsDialog);
+        }
+
+        hangingReply->abort();
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        QCOMPARE(requestCount, 1);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+    }
+
+    void testForgetSensitiveDataResetsStateToNotStarted()
+    {
+        const auto account = Account::create();
+        account->setCapabilities({});
+        account->e2e()->initialize(nullptr);
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+
+        QSignalSpy stateSpy(account->e2e(), &ClientSideEncryption::initializationStateChanged);
+        account->e2e()->forgetSensitiveData();
+
+        QCOMPARE(account->e2e()->initializationState(), ClientSideEncryption::InitializationState::NotStarted);
+        QCOMPARE(stateSpy.size(), 1);
+        QCOMPARE(stateSpy.at(0).at(0).value<ClientSideEncryption::InitializationState>(), ClientSideEncryption::InitializationState::NotStarted);
+    }
 };
 
-QTEST_APPLESS_MAIN(TestClientSideEncryption)
+QTEST_MAIN(TestClientSideEncryption)
 #include "testclientsideencryption.moc"
