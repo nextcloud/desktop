@@ -374,12 +374,14 @@ bool LockEncryptFolderApiJob::finished()
 #endif
 
     if (!_account->e2e()->getPublicKey().isNull()) {
+        // The saved token only lets a later sync lift a lock this client could not release.
+        // The server granted the lock either way, so the caller still gets the token to use and release it.
         const auto folderTokenEncrypted = EncryptionHelper::encryptStringAsymmetric(_account->e2e()->getCertificateInformation(), _account->e2e()->paddingMode(), *_account->e2e(), token);
-        if (!folderTokenEncrypted) {
-            qCWarning(lcCseJob()) << "decrypt failed";
-            return false;
+        if (folderTokenEncrypted) {
+            _journalDb->setE2EeLockedFolder(_fileId, *folderTokenEncrypted);
+        } else {
+            qCWarning(lcCseJob()) << "Could not encrypt the lock token for saving, continuing without a saved token for fileId" << _fileId;
         }
-        _journalDb->setE2EeLockedFolder(_fileId, *folderTokenEncrypted);
     }
 
     //TODO: Parse the token and submit.

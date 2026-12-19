@@ -228,8 +228,8 @@ void EncryptedFolderMetadataHandler::slotFolderLockedSuccessfully(const QByteArr
 
 void EncryptedFolderMetadataHandler::slotFolderLockedError(const QByteArray &folderId, int httpErrorCode)
 {
-    qCWarning(lcFetchAndUploadE2eeFolderMetadataJob) << "Error locking folder" << folderId;
-    Q_EMIT fetchFinished(httpErrorCode, tr("Error locking folder."));
+    qCWarning(lcFetchAndUploadE2eeFolderMetadataJob) << "Error locking folder" << folderId << httpErrorCode;
+    Q_EMIT uploadFinished(httpErrorCode, tr("Error locking folder."));
 }
 
 void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult result)
@@ -341,6 +341,11 @@ void EncryptedFolderMetadataHandler::slotEmitUploadError()
 {
     disconnect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadError);
     Q_EMIT uploadFinished(_uploadErrorCode, tr("Failed to upload metadata"));
+}
+
+SyncFileItem::Status EncryptedFolderMetadataHandler::itemErrorStatus(const int httpErrorCode)
+{
+    return httpErrorCode >= HttpErrorCodeBadRequest ? SyncFileItem::SoftError : SyncFileItem::FatalError;
 }
 
 QSharedPointer<FolderMetadata> EncryptedFolderMetadataHandler::folderMetadata() const

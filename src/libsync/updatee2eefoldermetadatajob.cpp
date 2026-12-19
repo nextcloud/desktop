@@ -8,6 +8,7 @@
 #include "account.h"
 #include "clientsideencryption.h"
 #include "foldermetadata.h"
+#include "networkjobs.h"
 
 #include <QLoggingCategory>
 #include <QNetworkReply>
@@ -35,7 +36,10 @@ void UpdateE2eeFolderMetadataJob::start()
 
     SyncJournalFileRecord rec;
     if (!propagator()->_journal->getRootE2eFolderRecord(Utility::fullRemotePathToRemoteSyncRootRelative(_encryptedRemotePath, propagator()->remotePath()), &rec) || !rec.isValid()) {
-        unlockFolder(EncryptedFolderMetadataHandler::UnlockFolderWithResult::Failure);
+        qCWarning(lcUpdateFileDropMetadataJob) << "No root encrypted folder record for" << _encryptedRemotePath;
+        _item->_errorString = tr("Failed to update folder metadata.");
+        _item->_status = SyncFileItem::NormalError;
+        Q_EMIT finished(SyncFileItem::NormalError);
         return;
     }
     _encryptedFolderMetadataHandler.reset(
@@ -67,11 +71,12 @@ PropagatorJob::JobParallelism UpdateE2eeFolderMetadataJob::parallelism() const
 
 void UpdateE2eeFolderMetadataJob::slotFetchMetadataJobFinished(int httpReturnCode, const QString &message)
 {
-    if (httpReturnCode != 200) {
-        qCWarning(lcUpdateFileDropMetadataJob()) << "Error Getting the encrypted metadata.";
-        _item->_status = SyncFileItem::FatalError;
+    if (httpReturnCode != HttpErrorCodeSuccess) {
+        qCWarning(lcUpdateFileDropMetadataJob()) << "Error Getting the encrypted metadata." << httpReturnCode;
+        _item->_status = EncryptedFolderMetadataHandler::itemErrorStatus(httpReturnCode);
+        _item->_httpErrorCode = httpReturnCode;
         _item->_errorString = message;
-        Q_EMIT finished(SyncFileItem::FatalError);
+        Q_EMIT finished(_item->_status);
         return;
     }
 
@@ -96,8 +101,9 @@ void UpdateE2eeFolderMetadataJob::slotFetchMetadataJobFinished(int httpReturnCod
 
 void UpdateE2eeFolderMetadataJob::slotUpdateMetadataFinished(int httpReturnCode, const QString &message)
 {
-    const auto itemStatus = httpReturnCode != 200 ? SyncFileItem::FatalError : SyncFileItem::Success;
-    if (httpReturnCode != 200) {
+    const auto itemStatus = httpReturnCode != HttpErrorCodeSuccess ? EncryptedFolderMetadataHandler::itemErrorStatus(httpReturnCode) : SyncFileItem::Success;
+    if (httpReturnCode != HttpErrorCodeSuccess) {
+        _item->_httpErrorCode = httpReturnCode;
         _item->_errorString = message;
         qCWarning(lcUpdateFileDropMetadataJob) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << httpReturnCode << message;
     } else {
