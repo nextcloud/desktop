@@ -282,6 +282,11 @@ void SocketListener::sendMessage(const QString &message, bool doWait) const
     }
 }
 
+QString SocketApi::runtimeSocketPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + u'/' + Theme::instance()->appName() + u"/socket"_s;
+}
+
 SocketApi::SocketApi(QObject *parent)
     : QObject(parent)
 {
@@ -311,9 +316,7 @@ SocketApi::SocketApi(QObject *parent)
         qCDebug(lcSocketApi) << "macOS socket path:" << socketPath;
     #endif
     } else if (Utility::isLinux() || Utility::isBSD()) {
-        QString runtimeDir;
-        runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-        socketPath = runtimeDir + "/" + Theme::instance()->appName() + "/socket";
+        socketPath = runtimeSocketPath();
     } else {
         qCWarning(lcSocketApi) << "An unexpected system detected, this probably won't work.";
     }
