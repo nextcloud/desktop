@@ -84,6 +84,131 @@ struct RealmStoreImporterTests {
         }
     }
 
+    /// The Realm schema 35.0.6 wrote at schema version 209, copied from its models: the stored type of every property by stored class and property name. Realm stores `Int` and `Int64` alike as `int`.
+    static let schemaOf35_0_6: [String: String] = [
+        "RealmItemMetadata.ocId": "string, primary key",
+        "RealmItemMetadata.account": "string",
+        "RealmItemMetadata.checksums": "string",
+        "RealmItemMetadata.chunkUploadId": "string?",
+        "RealmItemMetadata.classFile": "string",
+        "RealmItemMetadata.commentsUnread": "bool",
+        "RealmItemMetadata.contentType": "string",
+        "RealmItemMetadata.creationDate": "date",
+        "RealmItemMetadata.dataFingerprint": "string",
+        "RealmItemMetadata.date": "date",
+        "RealmItemMetadata.syncTime": "date",
+        "RealmItemMetadata.deleted": "bool",
+        "RealmItemMetadata.directory": "bool",
+        "RealmItemMetadata.downloadURL": "string",
+        "RealmItemMetadata.e2eEncrypted": "bool",
+        "RealmItemMetadata.etag": "string",
+        "RealmItemMetadata.fileProviderContentVersion": "string?",
+        "RealmItemMetadata.favorite": "bool",
+        "RealmItemMetadata.fileId": "string",
+        "RealmItemMetadata.fileName": "string",
+        "RealmItemMetadata.fileNameView": "string",
+        "RealmItemMetadata.hasPreview": "bool",
+        "RealmItemMetadata.hidden": "bool",
+        "RealmItemMetadata.iconName": "string",
+        "RealmItemMetadata.iconUrl": "string",
+        "RealmItemMetadata.isLockFileOfLocalOrigin": "bool",
+        "RealmItemMetadata.livePhotoFile": "string?",
+        "RealmItemMetadata.mountType": "string",
+        "RealmItemMetadata.name": "string",
+        "RealmItemMetadata.note": "string",
+        "RealmItemMetadata.ownerId": "string",
+        "RealmItemMetadata.ownerDisplayName": "string",
+        "RealmItemMetadata.lock": "bool",
+        "RealmItemMetadata.lockOwner": "string?",
+        "RealmItemMetadata.lockOwnerEditor": "string?",
+        "RealmItemMetadata.lockOwnerType": "int?",
+        "RealmItemMetadata.lockOwnerDisplayName": "string?",
+        "RealmItemMetadata.lockTime": "date?",
+        "RealmItemMetadata.lockTimeOut": "date?",
+        "RealmItemMetadata.lockToken": "string?",
+        "RealmItemMetadata.path": "string",
+        "RealmItemMetadata.permissions": "string",
+        "RealmItemMetadata.normalizedServerUrl": "string",
+        "RealmItemMetadata.normalizedFileName": "string",
+        "RealmItemMetadata.quotaUsedBytes": "int",
+        "RealmItemMetadata.quotaAvailableBytes": "int",
+        "RealmItemMetadata.resourceType": "string",
+        "RealmItemMetadata.richWorkspace": "string?",
+        "RealmItemMetadata.serverUrl": "string",
+        "RealmItemMetadata.session": "string?",
+        "RealmItemMetadata.sessionError": "string?",
+        "RealmItemMetadata.sessionTaskIdentifier": "int?",
+        "RealmItemMetadata.storedShareType": "[int]",
+        "RealmItemMetadata.sharePermissionsCollaborationServices": "int",
+        "RealmItemMetadata.storedSharePermissionsCloudMesh": "[string]",
+        "RealmItemMetadata.size": "int",
+        "RealmItemMetadata.status": "int",
+        "RealmItemMetadata.storedTags": "[string]",
+        "RealmItemMetadata.downloaded": "bool",
+        "RealmItemMetadata.uploaded": "bool",
+        "RealmItemMetadata.keepDownloaded": "bool",
+        "RealmItemMetadata.visitedDirectory": "bool",
+        "RealmItemMetadata.trashbinFileName": "string",
+        "RealmItemMetadata.trashbinOriginalLocation": "string",
+        "RealmItemMetadata.trashbinDeletionTime": "date",
+        "RealmItemMetadata.uploadDate": "date",
+        "RealmItemMetadata.urlBase": "string",
+        "RealmItemMetadata.user": "string",
+        "RealmItemMetadata.userId": "string",
+        "RealmExcludedFromSyncItem.ocId": "string, primary key",
+        "RemoteFileChunk.fileName": "string",
+        "RemoteFileChunk.size": "int",
+        "RemoteFileChunk.remoteChunkStoreFolderName": "string",
+        "RealmPendingChunkUploadCleanup.uploadIdentifier": "string, primary key",
+        "RealmChangeDeliverySession.sessionId": "string, primary key",
+        "RealmChangeDeliverySession.containerKey": "string",
+        "RealmChangeDeliverySession.currentAnchorKey": "string",
+        "RealmChangeDeliverySession.nextSequence": "int",
+        "RealmChangeDeliverySession.finalAnchorRawValue": "data",
+        "RealmChangeDeliverySession.incomplete": "bool",
+        "RealmChangeDeliverySession.completed": "bool",
+        "RealmChangeDeliverySession.pendingEndSequence": "int",
+        "RealmChangeDeliverySession.pendingAnchorKey": "string?",
+        "RealmChangeDeliverySession.pendingMoreComing": "bool",
+        "RealmChangeDeliverySession.pendingReported": "bool",
+        "RealmChangeDeliverySession.hardRemoveDeleted": "bool",
+        "RealmChangeDeliveryItem.primaryKey": "string, primary key",
+        "RealmChangeDeliveryItem.sessionId": "string",
+        "RealmChangeDeliveryItem.sequence": "int",
+        "RealmChangeDeliveryItem.metadataData": "data",
+        "RealmChangeDeliveryItem.deleted": "bool"
+    ]
+
+    /// The stored type of `property` as ``schemaOf35_0_6`` spells it.
+    static func storedType(of property: Property, in objectSchema: ObjectSchema) -> String {
+        var type = switch property.type {
+            case .bool: "bool"
+            case .data: "data"
+            case .date: "date"
+            case .int: "int"
+            case .string: "string"
+            default: "type \(property.type.rawValue)"
+        }
+
+        if property.isOptional {
+            type += "?"
+        }
+
+        if property.isArray {
+            type = "[\(type)]"
+        } else if property.isSet {
+            type = "Set<\(type)>"
+        } else if property.isMap {
+            type = "[String: \(type)]"
+        }
+
+        if property.name == objectSchema.primaryKeyProperty?.name {
+            type += ", primary key"
+        }
+
+        return type
+    }
+
     @Test func legacyClassesKeepTheirOnDiskNames() {
         #expect(LegacyRealmItemMetadata.className() == "RealmItemMetadata")
         #expect(LegacyRealmExcludedFromSyncItem.className() == "RealmExcludedFromSyncItem")
@@ -91,6 +216,24 @@ struct RealmStoreImporterTests {
         #expect(LegacyRealmPendingChunkUploadCleanup.className() == "RealmPendingChunkUploadCleanup")
         #expect(LegacyRealmChangeDeliverySession.className() == "RealmChangeDeliverySession")
         #expect(LegacyRealmChangeDeliveryItem.className() == "RealmChangeDeliveryItem")
+    }
+
+    @Test func legacyConfigurationMatchesTheSchemaOf35_0_6() throws {
+        let configuration = RealmStoreImporter.legacyConfiguration(fileURL: Self.makeFixture().realmURL)
+        #expect(configuration.schemaVersion == 209)
+
+        let schema = try autoreleasepool {
+            let realm = try Realm(configuration: configuration)
+            defer { realm.invalidate() }
+            return realm.schema
+        }
+        let stored = Dictionary(uniqueKeysWithValues: schema.objectSchema.flatMap { objectSchema in
+            objectSchema.properties.map { ("\(objectSchema.className).\($0.columnName)", Self.storedType(of: $0, in: objectSchema)) }
+        })
+
+        for key in Set(stored.keys).union(Self.schemaOf35_0_6.keys).sorted() {
+            #expect(stored[key] == Self.schemaOf35_0_6[key], "\(key)")
+        }
     }
 
     @Test func aFullDiskAndAHeldFileAreRecoverableOpenFailures() {
