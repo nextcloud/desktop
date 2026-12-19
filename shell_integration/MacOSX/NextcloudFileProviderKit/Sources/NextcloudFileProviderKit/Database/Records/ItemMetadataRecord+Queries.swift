@@ -83,9 +83,9 @@ extension ItemMetadataRecord {
             || (Columns.directory == false && Columns.downloaded == true)
     }
 
-    /// Downloaded, live files that are neither pinned nor local conflict copies.
+    /// Files, and packages the system knows as one item, whose download may be removed: downloaded, live, not pinned and not local conflict copies.
     static var isEvictableFile: SQLExpression {
-        Columns.directory == false
+        (Columns.directory == false || BundleSyncBaseRecord.select(Column("ocId")).contains(Columns.ocId))
             && Columns.downloaded == true
             && Columns.deleted == false
             && Columns.keepDownloaded == false

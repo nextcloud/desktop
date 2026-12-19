@@ -15,19 +15,38 @@ import NextcloudFileProviderXPC
 ///
 enum ItemExclusionReporter {
     enum Reason {
-        case bundle
+        /// A new bundle holds the entry at this path inside it, which cannot be synchronized.
+        case bundleWithUnsupportedEntry(String)
+        /// A synchronized bundle gained the entry at this path inside it, which cannot be synchronized.
+        case bundleGainedUnsupportedEntry(String)
+        /// The server copy of a bundle holds the entry at this path inside it and another one whose name differs only in case.
+        case bundleWithCaseOnlyNames(String)
         case excludedDestination
         case remoteDeletionFailed
 
         var localizedText: String {
             switch self {
-                case .bundle:
-                    NSLocalizedString(
-                        "BundleExclusion.Reason",
+                case let .bundleWithUnsupportedEntry(path):
+                    String(format: NSLocalizedString(
+                        "BundleExclusion.UnsupportedEntryReason",
                         bundle: .module,
-                        value: "macOS bundles cannot be synchronized yet — they remain on this Mac only.",
-                        comment: "Activity-view explanation when a macOS bundle is refused by the file provider extension."
-                    )
+                        value: "This macOS bundle cannot be synchronized because of “%@”: symbolic links, executable files and names the server does not accept, such as the hidden “Icon” file of a custom Finder icon, are not supported. It remains on this Mac only.",
+                        comment: "Activity-view and notification explanation when a new macOS bundle is refused. %@ is the path of the refused entry inside the bundle, for example “Contents/MacOS/Tool” or “Icon”."
+                    ), ItemExclusionReporter.displayed(path))
+                case let .bundleGainedUnsupportedEntry(path):
+                    String(format: NSLocalizedString(
+                        "BundleExclusion.GainedUnsupportedEntryReason",
+                        bundle: .module,
+                        value: "This macOS bundle is no longer synchronized because of “%@”: symbolic links, executable files and names the server does not accept, such as the hidden “Icon” file of a custom Finder icon, are not supported. The server keeps its last synchronized version.",
+                        comment: "Activity-view and notification explanation when a synchronized macOS bundle stops being synchronized. %@ is the path of the refused entry inside the bundle, for example “Contents/MacOS/Tool” or “Icon”."
+                    ), ItemExclusionReporter.displayed(path))
+                case let .bundleWithCaseOnlyNames(path):
+                    String(format: NSLocalizedString(
+                        "BundleExclusion.CaseOnlyNamesReason",
+                        bundle: .module,
+                        value: "This macOS bundle is not synchronized because the server holds names in it which differ only in case, such as “%@”, and this Mac cannot keep them apart. Rename one of them on the server.",
+                        comment: "Activity-view and notification explanation when the server copy of a macOS bundle holds names which differ only in case. %@ is the path of one of those entries inside the bundle, for example “Resources/take.wav”."
+                    ), ItemExclusionReporter.displayed(path))
                 case .excludedDestination:
                     NSLocalizedString(
                         "ExcludedDestination.Reason",
@@ -47,9 +66,22 @@ enum ItemExclusionReporter {
     }
 
     ///
+    /// A path with its control characters written out, as `\r` in the `Icon\r` file of a custom Finder icon, so that it shows on one line.
+    ///
+    private static func displayed(_ path: String) -> String {
+        path.unicodeScalars.map { scalar in
+            switch scalar.value {
+                case 0x0D: "\\r"
+                case 0 ..< 0x20, 0x7F: String(format: "\\u{%02X}", scalar.value)
+                default: String(scalar)
+            }
+        }.joined()
+    }
+
+    ///
     /// Localized human-readable reason shown to the user in the activity view.
     ///
-    static func reasonText(for reason: Reason = .bundle) -> String {
+    static func reasonText(for reason: Reason) -> String {
         reason.localizedText
     }
 
@@ -68,7 +100,7 @@ enum ItemExclusionReporter {
     static func report(
         relativePath: String,
         fileName: String,
-        reason: Reason = .bundle,
+        reason: Reason,
         domainIdentifier: NSFileProviderDomainIdentifier,
         appProxy: (any AppProtocol)?,
         log: any FileProviderLogging

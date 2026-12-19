@@ -124,6 +124,32 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(idle.paths == [""], "Every directory the system visited is reconciled; the pass costs the root listing.")
     }
 
+    @Test func aDownloadedPackageDoesNotKeepItsFolderFromBeingReconciled() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let package = makeFolder("Report.rtfd", in: a)
+        package.contentType = "httpd/unix-directory"
+        let media = makeFolder("Media", in: package)
+        makeFile("TXT.rtf", in: package)
+        try await enumerate(rootItem)
+
+        // A download of the package as one unit leaves it and its folders visited, with a bundle base, and the scan never lists them.
+        var packageRow = package.toItemMetadata(account: account)
+        packageRow.visitedDirectory = true
+        packageRow.downloaded = true
+        manager.addItemMetadata(packageRow)
+        var mediaRow = media.toItemMetadata(account: account)
+        mediaRow.visitedDirectory = true
+        manager.addItemMetadata(mediaRow)
+        #expect(manager.setBundleSyncBaseEntry(ocId: package.identifier, path: "", entry: (package.versionIdentifier, true, FilesDatabaseManager.bundleBaseTrusted, 0)))
+        #expect(manager.isPackage(packageRow))
+
+        try await enumerate(a)
+
+        #expect(stamp(a) == "a-v1|RGDNVW")
+        let idle = try await pass()
+        #expect(idle.paths == [""], "The folder holding the package is reconciled, and the package is never listed.")
+    }
+
     @Test func aChangeBelowAReconciledDirectoryIsStillFound() async throws {
         let a = makeFolder("a", in: rootItem)
         let b = makeFolder("b", in: a)

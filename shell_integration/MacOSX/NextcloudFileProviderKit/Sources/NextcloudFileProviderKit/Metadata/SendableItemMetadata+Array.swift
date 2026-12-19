@@ -7,10 +7,12 @@ extension [SendableItemMetadata] {
     ///
     /// Concurrently compact chunks of an array of ``SendableItemMetadata`` to an array of ``Item``.
     ///
-    func toFileProviderItems(account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, log: any FileProviderLogging) async throws -> [Item] {
+    /// - Parameter isInsidePackage: The test from ``FilesDatabaseManager/insidePackageTest()`` a caller already decided with, otherwise a new one.
+    func toFileProviderItems(account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, isInsidePackage: (@Sendable (SendableItemMetadata) -> Bool)? = nil, log: any FileProviderLogging) async throws -> [Item] {
         let logger = FileProviderLogger(category: "toFileProviderItems", log: log)
         let remoteSupportsTrash = await remoteInterface.supportsTrash(account: account)
         let allFilters = await Item.getContextMenuItemTypeFilters(account: account, remoteInterface: remoteInterface)
+        let isInsidePackage = isInsidePackage ?? dbManager.insidePackageTest()
 
         return try await concurrentChunkedCompactMap { (itemMetadata: SendableItemMetadata) -> Item? in
             guard !itemMetadata.ocId.isEmpty else {
@@ -31,6 +33,12 @@ extension [SendableItemMetadata] {
             // The parked folder above the row is or will be reported deleted, and the row is enumerated again once a listing has placed it.
             guard !itemMetadata.isAtHoldingPath else {
                 logger.debug("Skipping metadata below a parked folder in enumeration.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
+                return nil
+            }
+
+            // The package is the item; a change inside it reaches the system as a change of the package.
+            guard !isInsidePackage(itemMetadata) else {
+                logger.debug("Skipping metadata inside a package in enumeration.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
                 return nil
             }
 
