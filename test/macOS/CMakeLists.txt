@@ -18,6 +18,23 @@ nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
 
 if(TARGET nextcloud AND BUILD_OWNCLOUD_OSX_BUNDLE)
+    foreach(client IN ITEMS nextcloud nextcloudcmd)
+        if(TARGET ${client})
+            add_test(
+                NAME ${client}BundledSyncLibrariesTest
+                COMMAND
+                    ${CMAKE_TEST_LAUNCHER}
+                    "${CMAKE_COMMAND}"
+                    "-DCLIENT=$<TARGET_FILE_DIR:nextcloud>/$<TARGET_FILE_NAME:${client}>"
+                    "-DFRAMEWORKS=$<TARGET_BUNDLE_CONTENT_DIR:nextcloud>/Frameworks"
+                    "-DSYNC_LIBRARY=$<TARGET_SONAME_FILE_NAME:nextcloudsync>"
+                    "-DCSYNC_LIBRARY=$<TARGET_SONAME_FILE_NAME:nextcloud_csync>"
+                    -P
+                    "${CMAKE_CURRENT_SOURCE_DIR}/checkbundledsynclibraries.cmake"
+            )
+        endif()
+    endforeach()
+
     add_test(NAME CommandLineClientInBundleTest
         COMMAND ${CMAKE_COMMAND}
             "-DAPP_EXECUTABLE=$<TARGET_FILE:nextcloud>"
