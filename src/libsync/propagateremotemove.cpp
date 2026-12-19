@@ -264,16 +264,16 @@ void PropagateRemoteMove::finalize()
 
     const auto targetFile = propagator()->fullLocalPath(_item->_renameTarget);
 
-    if (FileSystem::fileExists(targetFile)) {
-        // Delete old db data.
-        if (!propagator()->_journal->deleteFileRecord(_item->_originalFile)) {
-            qCWarning(lcPropagateRemoteMove) << "could not delete file from local DB" << _item->_originalFile;
-            done(SyncFileItem::NormalError, tr("Could not delete file record %1 from local DB").arg(_item->_originalFile), ErrorCategory::GenericError);
-            return;
-        }
-        if (!vfs->setPinState(_item->_originalFile, PinState::Inherited)) {
-            qCWarning(lcPropagateRemoteMove) << "Could not set pin state of" << _item->_originalFile << "to inherited";
-        }
+    // The record follows the server even if the local item was moved again in the meantime,
+    // for example back to its original path: the new record keeps the inode, so the next
+    // sync detects that local move instead of a local and a remote deletion.
+    if (!propagator()->_journal->deleteFileRecord(_item->_originalFile)) {
+        qCWarning(lcPropagateRemoteMove) << "could not delete file from local DB" << _item->_originalFile;
+        done(SyncFileItem::NormalError, tr("Could not delete file record %1 from local DB").arg(_item->_originalFile), ErrorCategory::GenericError);
+        return;
+    }
+    if (FileSystem::fileExists(targetFile) && !vfs->setPinState(_item->_originalFile, PinState::Inherited)) {
+        qCWarning(lcPropagateRemoteMove) << "Could not set pin state of" << _item->_originalFile << "to inherited";
     }
 
     SyncFileItem newItem(*_item);
@@ -294,7 +294,7 @@ void PropagateRemoteMove::finalize()
     if (!result && QFileInfo::exists(targetFile)) {
         done(SyncFileItem::FatalError, tr("Error updating metadata: %1").arg(result.error()), ErrorCategory::GenericError);
         return;
-    } else if (*result == Vfs::ConvertToPlaceholderResult::Locked) {
+    } else if (result && *result == Vfs::ConvertToPlaceholderResult::Locked) {
         done(SyncFileItem::SoftError, tr("The file %1 is currently in use").arg(newItem._file), ErrorCategory::GenericError);
         return;
     }
