@@ -16,6 +16,8 @@
 
 #ifndef Q_OS_WIN
 #include <unistd.h>
+#else
+#include <windows.h>
 #endif
 
 using namespace OCC;
@@ -1243,6 +1245,42 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.currentRemoteState().find("A/a3" DVSUFFIX)); // regular upload
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
+
+#ifdef Q_OS_WIN
+    // With an online-only pin in the journal a hydrated file is one to dehydrate, while its record
+    // still says it is a plain file. Dehydrating a file another application holds open fails, so
+    // its lock state has to be read even though the server reports its directory unchanged.
+    void testDiscoveryReadsLockStateOfFileToDehydrate()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupVfs(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(QFileInfo::exists(fakeFolder.localPath() + "A/a1"));
+
+        QStringList seenLockedFiles;
+        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(), [&](const QString &file) {
+            seenLockedFiles.append(file);
+        });
+
+        fakeFolder.syncJournal().internalPinStates().setForPath("A", PinState::OnlineOnly);
+        const auto handle = CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(fakeFolder.localPath() + "A/a1").utf16()),
+                                        GENERIC_READ | GENERIC_WRITE,
+                                        0,
+                                        nullptr,
+                                        OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL,
+                                        nullptr);
+        QVERIFY(handle != INVALID_HANDLE_VALUE);
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        fakeFolder.syncOnce();
+        CloseHandle(handle);
+
+        QVERIFY(seenLockedFiles.contains(fakeFolder.localPath() + "A/a1"));
+        QVERIFY(completeSpy.findItem("A/a1")->_instruction != CSYNC_INSTRUCTION_SYNC);
+        QVERIFY(QFileInfo::exists(fakeFolder.localPath() + "A/a1"));
+    }
+#endif
 
     void testNewVirtuals()
     {
