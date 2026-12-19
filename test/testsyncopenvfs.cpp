@@ -287,6 +287,69 @@ private Q_SLOTS:
         QCOMPARE_GT(QFileInfo(fakeFolder.localPath() + pinnedFile).size(), 0);
     }
 
+    void testServerMoveKeepsPinsBelowAFolderWithInheritedPin()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        auto vfs = setupVfs(fakeFolder);
+        prepareHydratedFolder(fakeFolder, *vfs);
+        fakeFolder.remoteModifier().mkdir(u"C"_s);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(writeDefaultAttributes(fakeFolder.localPath() + u"C"_s));
+        QVERIFY(vfs->setPinState({}, PinState::OnlineOnly));
+        QVERIFY(vfs->setPinState(u"C"_s, PinState::AlwaysLocal));
+        QVERIFY(vfs->setPinState(u"A/a1"_s, PinState::AlwaysLocal));
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(dbRecord(fakeFolder, u"A/a1"_s)._type, ItemTypeFile);
+
+        // the files below are processed in a later sync
+        connect(
+            &fakeFolder.syncEngine(),
+            &SyncEngine::itemCompleted,
+            this,
+            [&fakeFolder](const SyncFileItemPtr &item) {
+                if (item->_renameTarget == u"C/A"_s) {
+                    fakeFolder.syncEngine().abort();
+                }
+            },
+            Qt::SingleShotConnection);
+        fakeFolder.remoteModifier().rename(u"A"_s, u"C/A"_s);
+        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.syncOnce());
+
+        QCOMPARE(*vfs->pinState(u"C/A"_s), PinState::OnlineOnly);
+        QCOMPARE(*vfs->pinState(u"C/A/a1"_s), PinState::AlwaysLocal);
+        QCOMPARE(dbRecord(fakeFolder, u"C/A/a1"_s)._type, ItemTypeFile);
+        QCOMPARE(QFileInfo(fakeFolder.localPath() + u"C/A/a1"_s).size(), 64);
+    }
+
+    void testServerRenameKeepsPinsInsideASubfolder()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        auto vfs = setupVfs(fakeFolder);
+        QVERIFY(writeDefaultAttributes(fakeFolder.localPath()));
+        QVERIFY(vfs->setPinState({}, PinState::AlwaysLocal));
+        fakeFolder.remoteModifier().mkdir(u"A"_s);
+        fakeFolder.remoteModifier().mkdir(u"A/sub"_s);
+        fakeFolder.remoteModifier().insert(u"A/sub/s1"_s, 64);
+        QVERIFY(fakeFolder.syncOnce());
+        for (const auto &path : {u"A"_s, u"A/sub"_s, u"A/sub/s1"_s}) {
+            QVERIFY(writeDefaultAttributes(fakeFolder.localPath() + path));
+        }
+        QVERIFY(vfs->setPinState({}, PinState::Unspecified));
+        QVERIFY(vfs->setPinState(u"A"_s, PinState::OnlineOnly));
+        QVERIFY(vfs->setPinState(u"A/sub/s1"_s, PinState::AlwaysLocal));
+        QVERIFY(fakeFolder.syncOnce());
+
+        fakeFolder.remoteModifier().rename(u"A"_s, u"B"_s);
+        fakeFolder.localModifier().appendByte(u"A/sub/s1"_s);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.syncOnce());
+
+        QCOMPARE(*vfs->pinState(u"B/sub/s1"_s), PinState::AlwaysLocal);
+        QCOMPARE(dbRecord(fakeFolder, u"B/sub/s1"_s)._type, ItemTypeFile);
+    }
+
     void testServerRenameDownloadsPinnedFileAfterFailure()
     {
         FakeFolder fakeFolder{FileInfo{}};
