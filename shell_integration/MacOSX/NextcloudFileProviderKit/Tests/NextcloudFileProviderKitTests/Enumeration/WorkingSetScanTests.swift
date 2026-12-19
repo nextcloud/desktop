@@ -1494,6 +1494,29 @@ struct WorkingSetScanTests {
         #expect(later.asked == [true], "The pass which asked for none starts the count anew, so the pass which leaves d gets its follow-up.")
     }
 
+    @Test(arguments: [false, true])
+    func passesWhichCannotListAFolderListedBeforeAskForTheNextOneOnlyIfItChanged(changed: Bool) async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, resumeLimit: 2)
+        let idle = try await passesInARow(2, from: anchor, limits: limits)
+        try #require(idle.asked == [true, false], "The passes went idle once a and b were each listed.")
+
+        // Passes start as by a signal from the app; a, listed least recently, comes first, but its listing fails on every pass, so no pass reaches b.
+        if changed {
+            a.bumpVersion()
+        }
+        remoteInterface.enumerateErrorBySuffix["/a"] = NKError(errorCode: 503, errorDescription: "Storage is temporarily not available")
+        let capped = try await passesInARow(3, from: #require(idle.passes.last?.anchor), limits: limits)
+
+        #expect(capped.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/a"], ["/a"]])
+        #expect(capped.asked == (changed ? [true, true, false] : [false, false, false]), "Only when a changed since it was listed does a pass which could not list it ask for the next one, up to the limit.")
+    }
+
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {
         let folder = makeFolder("folder", in: rootItem)
         let f = makeFile("f", in: folder)
