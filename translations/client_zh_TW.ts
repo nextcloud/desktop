@@ -3681,12 +3681,12 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>您的系統仍可能會自動啟動 %1，例如透過 D-Bus 啟用機制或 systemd 使用者服務。</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>取得更多資訊</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="196"/>
