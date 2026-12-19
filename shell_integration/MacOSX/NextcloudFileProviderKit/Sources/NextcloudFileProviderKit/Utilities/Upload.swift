@@ -8,6 +8,7 @@ import NextcloudCapabilitiesKit
 import NextcloudKit
 
 let defaultFileChunkSize = 104_857_600 // 100 MiB
+private let microsecondsPerSecond = 1_000_000.0
 
 /// Return an unquoted strong ETag for a write precondition, or `nil` if it cannot be used.
 func etagForConditionalWrite(_ header: String?) -> String? {
@@ -71,16 +72,26 @@ func chunkUploadIdentifierPrefix(forItemWithIdentifier itemIdentifier: String) -
 ///
 /// The checksum distinguishes equal-size edits within the same second. The server also remembers
 /// the destination of an upload folder. Without a modification date each attempt gets a fresh ID.
+///
+/// A staged upload is identified by the modification date to the microsecond, in a namespace of its own:
+/// its complete chunks are placed without being sent again, so two versions written within one second
+/// must not share them, and a chunked upload of the same file must not take over its folder.
 func chunkUploadIdentifier(
     forItemWithIdentifier itemIdentifier: String,
     fileSize: Int64,
     modificationDate: Date?,
-    version: (destination: String, checksum: String)? = nil
+    version: (destination: String, checksum: String)? = nil,
+    staged: Bool = false
 ) -> String {
     let prefix = chunkUploadIdentifierPrefix(forItemWithIdentifier: itemIdentifier)
 
     guard let modificationDate else {
         return prefix + UUID().uuidString
+    }
+
+    if staged {
+        let mtimeMicroseconds = Int64((modificationDate.timeIntervalSince1970 * microsecondsPerSecond).rounded())
+        return "\(prefix)\(fileSize)_\(mtimeMicroseconds)_staged"
     }
 
     let mtimeSeconds = Int64(modificationDate.timeIntervalSince1970.rounded())
@@ -190,9 +201,72 @@ func upload(
     }
 }
 
+///
+/// Uploads a file to the server's upload area without placing it at `remotePath`, which stays as it is until ``RemoteInterface/assembleChunkedUpload(remoteChunkStoreFolderName:remotePath:size:creationDate:modificationDate:account:options:taskHandler:)`` places the file.
+///
+/// An interrupted upload of the same contents resumes with the chunks already on the server, like a chunked upload.
+///
+/// - Returns: The staging folder to assemble from, or the error.
+///
+func stageUpload(
+    fileLocatedAt localFilePath: String,
+    toRemotePath remotePath: String,
+    usingRemoteInterface remoteInterface: RemoteInterface,
+    withAccount account: Account,
+    inChunksSized chunkSize: Int? = nil,
+    forItemWithIdentifier itemIdentifier: String,
+    dbManager: FilesDatabaseManager,
+    progress: Progress = Progress(),
+    modificationDate: Date? = nil,
+    options: NKRequestOptions = .init(queue: .global(qos: .utility)),
+    log: any FileProviderLogging,
+    taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
+    progressHandler: @Sendable @escaping (Progress) -> Void = { _ in }
+) async -> (remoteChunkStoreFolderName: String?, error: NKError) {
+    let fileSize = (try? FileManager.default.attributesOfItem(atPath: localFilePath)[.size] as? Int64) ?? 0
+    let stagingFolder = chunkUploadIdentifier(forItemWithIdentifier: itemIdentifier, fileSize: fileSize, modificationDate: modificationDate, staged: true)
+
+    let result = await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
+        await performUpload(
+            fileLocatedAt: localFilePath,
+            toRemotePath: remotePath,
+            sourceMetadata: nil,
+            usingRemoteInterface: remoteInterface,
+            withAccount: account,
+            inChunksSized: chunkSize,
+            forItemWithIdentifier: itemIdentifier,
+            dbManager: dbManager,
+            cancellation: cancellation,
+            creationDate: nil,
+            modificationDate: modificationDate,
+            options: options,
+            creatingNewFile: false,
+            destinationEtag: nil,
+            editChecksum: nil,
+            stagingFolder: stagingFolder,
+            log: log,
+            requestHandler: { _ in },
+            taskHandler: { task in
+                cancellation.register(task: task)
+                taskHandler(task)
+            },
+            progressHandler: progressHandler,
+            destinationWriteStartHandler: {},
+            chunkUploadCompleteHandler: { _ in }
+        )
+    }
+
+    guard let failure = result.failure else {
+        return (stagingFolder, .success)
+    }
+
+    return (nil, failure.underlyingError)
+}
+
 /// - Parameters:
 ///   - destinationEtag: The destination version required for an edit's PUT or final chunk assembly.
 ///   - editChecksum: The checksum of the complete edit, never of an individual chunk.
+///   - stagingFolder: The upload folder to only stage the file in, without placing it at `remotePath`.
 ///   - destinationWriteStartHandler: A check that can stop the destination write by throwing before it is sent.
 private func performUpload(
     fileLocatedAt localFilePath: String,
@@ -210,6 +284,7 @@ private func performUpload(
     creatingNewFile: Bool,
     destinationEtag: String?,
     editChecksum: String?,
+    stagingFolder: String? = nil,
     log: any FileProviderLogging,
     requestHandler: @Sendable @escaping (UploadRequest) -> Void,
     taskHandler: @Sendable @escaping (URLSessionTask) -> Void,
@@ -443,7 +518,8 @@ private func performUpload(
         return createChecksum ?? editChecksum
     }
 
-    guard fileSize > chunkSize else {
+    // A staged file always goes through the upload area, however small.
+    guard stagingFolder != nil || fileSize > chunkSize else {
         var headers = options.customHeader ?? [:]
         if let writeETag {
             headers["If-Match"] = "\"\(writeETag)\""
@@ -493,7 +569,7 @@ private func performUpload(
         return (nil, nil, nil, nil, .other(.cancelled), nil)
     }
     let requiresEmptyDestination = !creatingNewFile && options.customHeader?["If-None-Match"] == "*"
-    let needsCopyChecksum = !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
+    let needsCopyChecksum = stagingFolder == nil && !creatingNewFile && (requiresEmptyDestination || sourceMetadata?.isPendingConflictCopy == true)
     let chunkChecksum: String?
     do {
         chunkChecksum = needsCopyChecksum
@@ -504,7 +580,7 @@ private func performUpload(
     } catch {
         return (nil, nil, nil, nil, .other(NKError(error: error)), nil)
     }
-    let chunkUploadId = chunkUploadIdentifier(
+    let chunkUploadId = stagingFolder ?? chunkUploadIdentifier(
         forItemWithIdentifier: itemIdentifier,
         fileSize: fileSize,
         modificationDate: modificationDate,
@@ -579,55 +655,82 @@ private func performUpload(
     } else {
         chunkOptions = options
     }
-    let (_, file, chunksDirectory, failure) = await remoteInterface.chunkedUpload(
-        localPath: localFilePath,
-        remotePath: chunkDestination,
-        remoteChunkStoreFolderName: chunkUploadId,
-        chunkSize: chunkSize,
-        remainingChunks: remainingChunks,
-        creationDate: creationDate,
-        modificationDate: modificationDate,
-        overwrite: !requiresEmptyDestination && (!creatingNewFile || replacement != nil),
-        destinationEtag: writeETag,
-        account: account,
-        options: chunkOptions,
-        currentNumChunksUpdateHandler: { _ in },
-        chunkCounter: { currentChunk in
-            uploadLogger.info(
-                """
-                \(localFilePath) current chunk: \(currentChunk)
-                """
-            )
-        },
-        log: log,
-        chunkUploadStartHandler: { chunks in
-            uploadLogger.info("\(localFilePath) chunked upload starting...")
+    let chunkUploadStartHandler: ([RemoteFileChunk]) -> Void = { chunks in
+        uploadLogger.info("\(localFilePath) chunked upload starting...")
 
-            // Do not add chunks to database if we have done this already
-            guard remainingChunks.isEmpty else { return }
+        // Do not add chunks to database if we have done this already
+        guard remainingChunks.isEmpty else { return }
 
-            if !dbManager.addRemoteFileChunks(chunks) {
-                uploadLogger.error("Could not write chunks to db, won't be able to resume upload if transfer stops.")
-            }
-        },
-        requestHandler: requestHandler,
-        taskHandler: taskHandler,
-        progressHandler: progressHandler,
-        assemblyChecksum: startDestinationWrite,
-        chunkUploadCompleteHandler: { chunk in
-            uploadLogger.info(
-                "\(localFilePath) chunk \(chunk.fileName) done"
-            )
-            if !dbManager.removeRemoteFileChunk(uploadId: chunkUploadId, fileName: chunk.fileName) {
-                uploadLogger.error("Could not delete chunks in db, won't resume upload correctly if transfer stops.")
-            }
-
-            chunkUploadCompleteHandler(chunk)
+        if !dbManager.addRemoteFileChunks(chunks) {
+            uploadLogger.error("Could not write chunks to db, won't be able to resume upload if transfer stops.")
         }
-    )
+    }
+
+    let chunkCompletionHandler: (RemoteFileChunk) -> Void = { chunk in
+        uploadLogger.info(
+            "\(localFilePath) chunk \(chunk.fileName) done"
+        )
+        if !dbManager.removeRemoteFileChunk(uploadId: chunkUploadId, fileName: chunk.fileName) {
+            uploadLogger.error("Could not delete chunks in db, won't resume upload correctly if transfer stops.")
+        }
+
+        chunkUploadCompleteHandler(chunk)
+    }
+
+    let (file, chunksDirectory, failure): (NKFile?, URL?, UploadFailure?)
+
+    if stagingFolder != nil {
+        let staging = await remoteInterface.stageChunkedUpload(
+            localPath: localFilePath,
+            remotePath: remotePath,
+            remoteChunkStoreFolderName: chunkUploadId,
+            chunkSize: chunkSize,
+            remainingChunks: remainingChunks,
+            account: account,
+            options: options,
+            log: log,
+            chunkUploadStartHandler: chunkUploadStartHandler,
+            taskHandler: taskHandler,
+            progressHandler: progressHandler,
+            chunkUploadCompleteHandler: chunkCompletionHandler
+        )
+
+        (file, chunksDirectory, failure) = (nil, staging.chunksDirectory, staging.error == .success ? nil : .other(staging.error))
+    } else {
+        let upload = await remoteInterface.chunkedUpload(
+            localPath: localFilePath,
+            remotePath: chunkDestination,
+            remoteChunkStoreFolderName: chunkUploadId,
+            chunkSize: chunkSize,
+            remainingChunks: remainingChunks,
+            creationDate: creationDate,
+            modificationDate: modificationDate,
+            overwrite: !requiresEmptyDestination && (!creatingNewFile || replacement != nil),
+            destinationEtag: writeETag,
+            account: account,
+            options: chunkOptions,
+            currentNumChunksUpdateHandler: { _ in },
+            chunkCounter: { currentChunk in
+                uploadLogger.info(
+                    """
+                    \(localFilePath) current chunk: \(currentChunk)
+                    """
+                )
+            },
+            log: log,
+            chunkUploadStartHandler: chunkUploadStartHandler,
+            requestHandler: requestHandler,
+            taskHandler: taskHandler,
+            progressHandler: progressHandler,
+            assemblyChecksum: startDestinationWrite,
+            chunkUploadCompleteHandler: chunkCompletionHandler
+        )
+
+        (file, chunksDirectory, failure) = (upload.file, upload.chunksDirectory, upload.failure)
+    }
 
     completedChunksDirectory = chunksDirectory
-    let chunkUploadCompleted = failure == nil && file != nil
+    let chunkUploadCompleted = failure == nil && (file != nil || stagingFolder != nil)
     let hasRemainingChunks = dbManager.hasRemoteFileChunks(uploadId: chunkUploadId)
     shouldRemoveLocalChunkUpload = chunkUploadCompleted || !hasRemainingChunks
 

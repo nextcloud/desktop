@@ -25,8 +25,8 @@ extension NKRequestOptions {
         )
     }
 
-    /// Replace all custom headers and keep the remaining request options.
-    func withUploadHeaders(_ headers: [String: String]) -> NKRequestOptions {
+    /// Replace all custom headers and, optionally, the timeout, and keep the remaining request options.
+    func withUploadHeaders(_ headers: [String: String], timeout: TimeInterval? = nil) -> NKRequestOptions {
         NKRequestOptions(
             endpoint: endpoint,
             version: version,
@@ -34,7 +34,7 @@ extension NKRequestOptions {
             customUserAgent: customUserAgent,
             contentType: contentType,
             e2eToken: e2eToken,
-            timeout: timeout,
+            timeout: timeout ?? self.timeout,
             taskDescription: taskDescription,
             createProperties: createProperties,
             removeProperties: removeProperties,

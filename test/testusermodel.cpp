@@ -8,11 +8,13 @@
 #include "activitylistmodeltestutils.h"
 #include "configfile.h"
 #include "foldermantestutils.h"
+#include "logger.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
 #include "tray/usermodel.h"
 
 #include <QApplication>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -82,6 +84,38 @@ private Q_SLOTS:
         const auto alert = UserModel::instance()->data(modelIndex, UserModel::AccountAlertRole).toMap();
         QCOMPARE(alert.value(QStringLiteral("title")).toString(), QCoreApplication::translate("OCC::SyncStatusSummary", "Some files could not be synced!"));
     }
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void excludedItemShowsOneDesktopNotification()
+    {
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+        _accountState->account()->setFileProviderDomainIdentifier(u"excluded-item-domain"_s);
+        QSignalSpy notifications(Logger::instance(), &Logger::guiLog);
+        const auto reason = u"This macOS bundle contains symbolic links."_s;
+
+        user->slotFileProviderItemExcludedFromSync(u"excluded-item-domain"_s, u"/Inbox/Test.app"_s, u"Test.app"_s, reason);
+        user->slotFileProviderItemExcludedFromSync(u"excluded-item-domain"_s, u"/Inbox/Test.app"_s, u"Test.app"_s, reason);
+
+        QCOMPARE(notifications.count(), 1);
+        QVERIFY(notifications.first().at(0).toString().contains(u"Test.app"_s));
+        QCOMPARE(notifications.first().at(1).toString(), reason);
+    }
+
+    void excludedItemOfAnotherDomainShowsNothing()
+    {
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+        _accountState->account()->setFileProviderDomainIdentifier(u"excluded-item-domain"_s);
+        QSignalSpy notifications(Logger::instance(), &Logger::guiLog);
+        const auto activityCount = user->getActivityModel()->activityList().count();
+
+        user->slotFileProviderItemExcludedFromSync(u"another-domain"_s, u"/Inbox/Other.app"_s, u"Other.app"_s, u"Reason."_s);
+
+        QCOMPARE(notifications.count(), 0);
+        QCOMPARE(user->getActivityModel()->activityList().count(), activityCount);
+    }
+#endif
 };
 
 QTEST_MAIN(TestUserModel)

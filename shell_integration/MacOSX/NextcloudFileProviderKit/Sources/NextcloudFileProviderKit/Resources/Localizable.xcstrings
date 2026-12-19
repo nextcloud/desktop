@@ -9,6 +9,42 @@
       "comment" : "Error for a conflict copy whose upload result is unknown.",
       "extractionState" : "manual"
     },
+    "BundleExclusion.CaseOnlyNamesReason" : {
+      "comment" : "Activity-view and notification explanation when the server copy of a macOS bundle holds names which differ only in case. %@ is the path of one of those entries inside the bundle, for example “Resources/take.wav”.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This macOS bundle is not synchronized because the server holds names in it which differ only in case, such as “%@”, and this Mac cannot keep them apart. Rename one of them on the server."
+          }
+        }
+      }
+    },
+    "BundleExclusion.GainedUnsupportedEntryReason" : {
+      "comment" : "Activity-view and notification explanation when a synchronized macOS bundle stops being synchronized. %@ is the path of the refused entry inside the bundle, for example “Contents/MacOS/Tool” or “Icon”.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This macOS bundle is no longer synchronized because of “%@”: symbolic links, executable files and names the server does not accept, such as the hidden “Icon” file of a custom Finder icon, are not supported. The server keeps its last synchronized version."
+          }
+        }
+      }
+    },
+    "BundleExclusion.UnsupportedEntryReason" : {
+      "comment" : "Activity-view and notification explanation when a new macOS bundle is refused. %@ is the path of the refused entry inside the bundle, for example “Contents/MacOS/Tool” or “Icon”.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This macOS bundle cannot be synchronized because of “%@”: symbolic links, executable files and names the server does not accept, such as the hidden “Icon” file of a custom Finder icon, are not supported. It remains on this Mac only."
+          }
+        }
+      }
+    },
     "ExcludedDestination.Reason" : {
       "comment" : "Activity-view explanation when an item is moved into a folder excluded from synchronization.",
       "extractionState" : "manual"

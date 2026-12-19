@@ -14,7 +14,9 @@ public extension Item {
     ///
     /// Create a new folder on the server.
     ///
-    private static func createNewFolder(
+    /// - Parameter adoptsExistingFolder: Whether a folder already at `remotePath` is returned instead of a collision.
+    ///
+    static func createNewFolder(
         itemTemplate: NSFileProviderItem?,
         remotePath: String,
         parentItemIdentifier: NSFileProviderItemIdentifier,
@@ -24,6 +26,7 @@ public extension Item {
         remoteInterface: RemoteInterface,
         progress _: Progress,
         dbManager: FilesDatabaseManager,
+        adoptsExistingFolder: Bool = true,
         log: any FileProviderLogging
     ) async -> (Item?, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
@@ -47,7 +50,7 @@ public extension Item {
         )
 
         // A folder already on the server is adopted: returning its identifier makes the system merge both folders.
-        if createError.matchesCollisionError {
+        if adoptsExistingFolder, createError.matchesCollisionError {
             logger.info("Folder exists on the server already.", [.url: remotePath])
         } else if createError != .success {
             logger.error(
@@ -408,27 +411,8 @@ public extension Item {
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
 
-        // Bundles and packages (`.app`, `.key`, `.pages`, `.fcpbundle`, …) are folders that the
-        // system presents as atomic files. WebDAV cannot represent the full bundle layout
-        // (symlinks, resource forks, permissions); the previous recursive-mirror implementation
-        // produced silently incomplete bundles or aborted mid-upload, leaving partial state on
-        // the server. Until a proper transport is in place, refuse bundles at the file provider
-        // boundary, route them through the existing `createIgnored` path (which returns
-        // `NSFileProviderError(.excludedFromSync)`), and tell the user via the activity view.
-        // Tracked at https://github.com/nextcloud/desktop/issues/9827.
-        // A package on the ignore list is excluded here too, but without the warning.
-
-        if itemTemplate.isBundleOrPackage {
-            logger.info("Refusing to sync bundle or package because this is not supported.", [.name: itemTemplate.filename])
-
-            if let domain, !isOnIgnoreList {
-                ItemExclusionReporter.report(relativePath: relativePath, fileName: itemTemplate.filename, domainIdentifier: domain.identifier, appProxy: appProxy, log: log)
-            }
-
-            return await Item.createIgnored(basedOn: itemTemplate, parentItemRemotePath: parentItemRemotePath, contents: url, account: account, remoteInterface: remoteInterface, progress: progress, dbManager: dbManager, log: log)
-        }
-
-        guard !isLockFileName(itemTemplate.filename) || itemTemplateIsFolder else {
+        // A name with a bundle extension is never an Office lock file, even when the item is a plain file.
+        guard !isLockFileName(itemTemplate.filename) || itemTemplateIsFolder || itemTemplate.isBundleOrPackage else {
             guard !parentIsParked else {
                 return refusalInParkedFolder()
             }
@@ -477,10 +461,61 @@ public extension Item {
             """
         )
 
+        // Bundles and packages (`.app`, `.key`, `.pages`, `.fcpbundle`, …) are folders that the system presents as atomic files, so their contents arrive here at once rather than item by item.
+        // A plain file whose name only looks like a bundle is uploaded as a file below.
+        if itemTemplateIsFolder, itemTemplate.isBundleOrPackage, url == nil {
+            // Without contents, the system hands over a bundle such as a `.framework` item by item, which drops its symbolic links one by one, so it stays on this Mac as a whole.
+            logger.info("Refusing to sync bundle whose contents the system hands over item by item.", [.name: itemTemplate.filename])
+
+            if let domain {
+                ItemExclusionReporter.report(relativePath: relativePath, fileName: itemTemplate.filename, reason: .bundleWithUnsupportedEntry(itemTemplate.filename), domainIdentifier: domain.identifier, appProxy: appProxy, log: log)
+            }
+
+            return await Item.createIgnored(basedOn: itemTemplate, parentItemRemotePath: parentItemRemotePath, contents: url, account: account, remoteInterface: remoteInterface, progress: progress, dbManager: dbManager, log: log)
+        }
+
+        // The system can hand over a package with the type of a plain folder, so the type its name declares decides as well, as in a modification.
+        if itemTemplateIsFolder, itemTemplate.isBundleOrPackage || Self.isBundleOrPackage(contentType: Self.directoryContentType(named: itemTemplate.filename), filename: itemTemplate.filename), let url {
+            let listing: (entries: [BundleEntry], unsupportedEntry: String?)
+
+            do {
+                listing = try await Self.bundleEntries(at: url, account: account, remoteInterface: remoteInterface)
+            } catch let error as NSFileProviderError {
+                return (nil, error)
+            } catch {
+                logger.error("Could not list the contents of a bundle or package.", [.name: itemTemplate.filename, .error: error])
+                return (nil, NSFileProviderError(.cannotSynchronize))
+            }
+
+            if let unsupportedEntry = listing.unsupportedEntry {
+                logger.info("Refusing to sync bundle or package because of an entry which cannot be synchronized.", [.name: itemTemplate.filename, .url: unsupportedEntry])
+
+                if let domain {
+                    ItemExclusionReporter.report(relativePath: relativePath, fileName: itemTemplate.filename, reason: .bundleWithUnsupportedEntry(unsupportedEntry), domainIdentifier: domain.identifier, appProxy: appProxy, log: log)
+                }
+
+                return await Item.createIgnored(basedOn: itemTemplate, parentItemRemotePath: parentItemRemotePath, contents: url, account: account, remoteInterface: remoteInterface, progress: progress, dbManager: dbManager, log: log)
+            }
+
+            return await Self.createBundle(
+                listing.entries,
+                from: url,
+                itemTemplate: itemTemplate,
+                remotePath: newServerUrlFileName,
+                parentItemIdentifier: parentItemIdentifier,
+                parentKeepDownloaded: parentKeepDownloaded,
+                domain: domain,
+                account: account,
+                remoteInterface: remoteInterface,
+                forcedChunkSize: forcedChunkSize,
+                progress: progress,
+                dbManager: dbManager,
+                appProxy: appProxy,
+                log: log
+            )
+        }
+
         guard !itemTemplateIsFolder else {
-            // Bundles and packages are filtered out earlier in this function and routed through
-            // `Item.createIgnored` (see the bundle-exclusion check above). Anything that still
-            // arrives here as a folder is a regular directory.
             return await Self.createNewFolder(
                 itemTemplate: itemTemplate,
                 remotePath: newServerUrlFileName,

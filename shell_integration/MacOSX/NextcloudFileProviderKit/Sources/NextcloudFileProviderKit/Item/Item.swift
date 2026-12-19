@@ -163,18 +163,23 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         Self.contentType(for: metadata)
     }
 
+    /// The type a folder's name declares: a package type for `Project.xcodeproj`, a dynamic type conforming to `.directory` for an unknown extension, and `.folder` for a name without an extension.
+    static func directoryContentType(named filename: String) -> UTType {
+        let filenameComponents = filename.components(separatedBy: ".")
+
+        if filenameComponents.count > 1, let ext = filenameComponents.last {
+            return UTType(filenameExtension: ext, conformingTo: .directory) ?? .folder
+        }
+
+        return .folder
+    }
+
     static func contentType(for metadata: any ItemMetadata) -> UTType {
         let filename = Self.filename(for: metadata)
         if metadata.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue || (metadata.contentType.isEmpty && metadata.directory) {
             return .folder
         } else if metadata.contentType == "httpd/unix-directory", metadata.directory {
-            let filenameComponents = filename.components(separatedBy: ".")
-
-            if filenameComponents.count > 1, let ext = filenameComponents.last {
-                return UTType(filenameExtension: ext, conformingTo: .directory) ?? .folder
-            }
-
-            return .folder
+            return directoryContentType(named: filename)
         } else if !metadata.contentType.isEmpty, let type = UTType(metadata.contentType) {
             return type
         }
@@ -346,7 +351,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // folder recursively sets `keepDownloaded` on the folder itself, so the
         // same guard keeps the folder action hidden until the two-step unpin flow.
         let notPinned = !metadata.keepDownloaded
-        if metadata.directory {
+        // A package is one item for the system, so it is offered for removal like a file.
+        if metadata.directory, !dbManager.isPackage(metadata) {
             userInfoDict["displayEvict"] = false
             userInfoDict["displayEvictDescendants"] = dbManager.hasEvictableDescendantFile(directoryMetadata: metadata) && notPinned
         } else {

@@ -157,8 +157,9 @@ public extension ItemMetadata {
         hasPendingUpload || (!deleted && status == Status.uploadError.rawValue)
     }
 
+    /// A folder has no content version to verify. Only a bundle's folder holds a transfer, which its next transfer checks itself.
     internal var requiresSourceVerificationForMutation: Bool {
-        retainsLocalUpload || uploadRecovery != nil
+        !directory && (retainsLocalUpload || uploadRecovery != nil)
     }
 
     internal var hasUploadError: Bool {
