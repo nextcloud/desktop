@@ -16,6 +16,7 @@ import NextcloudFileProviderXPC
 enum ItemExclusionReporter {
     enum Reason {
         case bundle
+        case symbolicLink
         case excludedDestination
         case remoteDeletionFailed
 
@@ -27,6 +28,13 @@ enum ItemExclusionReporter {
                         bundle: .module,
                         value: "macOS bundles cannot be synchronized yet — they remain on this Mac only.",
                         comment: "Activity-view explanation when a macOS bundle is refused by the file provider extension."
+                    )
+                case .symbolicLink:
+                    NSLocalizedString(
+                        "SymbolicLinkExclusion.Reason",
+                        bundle: .module,
+                        value: "Symbolic links cannot be synchronized and stay on this Mac.",
+                        comment: "Activity-view explanation for a local symbolic link excluded by the file provider extension."
                     )
                 case .excludedDestination:
                     NSLocalizedString(
@@ -62,6 +70,7 @@ enum ItemExclusionReporter {
     ///   - fileName: The display name of the item, e.g. `PluginKit Monitor.app`.
     ///   - reason: The localized explanation shown in the activity view.
     ///   - domainIdentifier: The file provider domain identifier for the affected account.
+    ///   - itemIdentifier: The stable template identifier for an exclusion reported per item.
     ///   - appProxy: The cached `id<AppProtocol>` proxy held by the running `FileProviderExtension`. May be `nil` (e.g. main app not running) — in which case the report is dropped silently.
     ///   - log: The logger used for diagnostic output.
     ///
@@ -70,6 +79,7 @@ enum ItemExclusionReporter {
         fileName: String,
         reason: Reason = .bundle,
         domainIdentifier: NSFileProviderDomainIdentifier,
+        itemIdentifier: NSFileProviderItemIdentifier? = nil,
         appProxy: (any AppProtocol)?,
         log: any FileProviderLogging
     ) {
@@ -86,7 +96,8 @@ enum ItemExclusionReporter {
             fromSync: relativePath,
             fileName: fileName,
             reason: reasonText(for: reason),
-            forDomainIdentifier: domainIdentifier.rawValue
+            forDomainIdentifier: domainIdentifier.rawValue,
+            itemIdentifier: itemIdentifier?.rawValue
         )
     }
 }

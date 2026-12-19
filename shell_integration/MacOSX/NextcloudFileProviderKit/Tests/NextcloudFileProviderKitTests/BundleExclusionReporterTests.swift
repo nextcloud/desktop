@@ -15,6 +15,7 @@ final class ExclusionCapturingAppProxy: NSObject, AppProtocol {
         let fileName: String
         let reason: String
         let domainIdentifier: String
+        let itemIdentifier: String?
     }
 
     var presentedFileActions: [String] = []
@@ -53,14 +54,16 @@ final class ExclusionCapturingAppProxy: NSObject, AppProtocol {
         fromSync relativePath: String,
         fileName: String,
         reason: String,
-        forDomainIdentifier domainIdentifier: String
+        forDomainIdentifier domainIdentifier: String,
+        itemIdentifier: String?
     ) {
         captured.append(
             Capture(
                 relativePath: relativePath,
                 fileName: fileName,
                 reason: reason,
-                domainIdentifier: domainIdentifier
+                domainIdentifier: domainIdentifier,
+                itemIdentifier: itemIdentifier
             )
         )
     }
@@ -95,6 +98,7 @@ final class BundleExclusionReporterTests: XCTestCase {
         XCTAssertEqual(capture?.relativePath, "/Inbox/PluginKit Monitor.app")
         XCTAssertEqual(capture?.fileName, "PluginKit Monitor.app")
         XCTAssertEqual(capture?.domainIdentifier, "test-domain")
+        XCTAssertNil(capture?.itemIdentifier)
         XCTAssertFalse(capture?.reason.isEmpty ?? true, "Reason text must not be empty.")
     }
 
