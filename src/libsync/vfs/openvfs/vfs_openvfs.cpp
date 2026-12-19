@@ -609,7 +609,20 @@ bool OpenVFS::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
 
 bool OpenVFS::setPinState(const QString &folderPath, PinState state)
 {
+    if (!setItemPinState(folderPath, state)) {
+        return false;
+    }
     const auto localPath = params().root() / folderPath;
+    // the content of an excluded folder is not synced, and walking it on every sync blocks the client
+    if (state != PinState::Excluded && std::filesystem::is_directory(localPath.get())) {
+        inheritPinStateBelow(localPath);
+    }
+    return true;
+}
+
+bool OpenVFS::setItemPinState(const QString &path, PinState state)
+{
+    const auto localPath = params().root() / path;
     qCDebug(lcOpenVFS) << localPath.toString() << state;
     auto attribs = placeHolderAttributes(localPath);
     if (!attribs) {
@@ -617,14 +630,7 @@ bool OpenVFS::setPinState(const QString &folderPath, PinState state)
         return false;
     }
     attribs.pinState = convertPinState(state);
-    if (!setPlaceholderAttributes(attribs)) {
-        return false;
-    }
-    // the content of an excluded folder is not synced, and walking it on every sync blocks the client
-    if (state != PinState::Excluded && std::filesystem::is_directory(localPath.get())) {
-        inheritPinStateBelow(localPath);
-    }
-    return true;
+    return static_cast<bool>(setPlaceholderAttributes(attribs));
 }
 
 void OpenVFS::inheritPinStateBelow(const FileSystem::Path &folderPath)

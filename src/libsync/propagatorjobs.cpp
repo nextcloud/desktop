@@ -571,12 +571,12 @@ void PropagateLocalRename::start()
         return;
     }
 
-    // A pin state stored in file attributes moves with the item. Setting it again would reset the pin states below a folder.
+    // A pin state stored in file attributes moves with the item. Setting it again would reset the pin states below a folder on some backends.
     const auto targetKeepsPinState = [&vfs, &pinState, this] {
         const auto targetPinState = vfs->pinState(_item->_renameTarget);
         return targetPinState && *targetPinState == pinState;
     };
-    if (!targetKeepsPinState() && !vfs->setPinState(_item->_renameTarget, pinState)) {
+    if (!targetKeepsPinState() && !vfs->setItemPinState(_item->_renameTarget, pinState)) {
         qCWarning(lcPropagateLocalRename) << "Could not set pin state of" << _item->_renameTarget << "to old value" << pinState;
         done(SyncFileItem::NormalError, tr("Error setting pin state"), ErrorCategory::GenericError);
         return;
@@ -640,7 +640,7 @@ void PropagateLocalRename::start()
             return;
         }
     }
-    if (pinState != PinState::Inherited && !targetKeepsPinState() && !vfs->setPinState(_item->_renameTarget, pinState)) {
+    if (pinState != PinState::Inherited && !targetKeepsPinState() && !vfs->setItemPinState(_item->_renameTarget, pinState)) {
         done(SyncFileItem::NormalError, tr("Error setting pin state"), ErrorCategory::GenericError);
         return;
     }

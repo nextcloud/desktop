@@ -274,6 +274,17 @@ public:
      */
     [[nodiscard]] virtual bool setPinState(const QString &folderPath, PinState state) = 0;
 
+    /** Sets the pin state of the item at a path and keeps the pin states of the items below it.
+     *
+     * The default implementation calls setPinState(), which also sets the pin state below.
+     *
+     * path is relative to the sync folder.
+     */
+    [[nodiscard]] virtual bool setItemPinState(const QString &path, PinState state)
+    {
+        return setPinState(path, state);
+    }
+
     /** Returns the pin state of an item at a path.
      *
      * Usually backed by the db's effectivePinState() function but some vfs
