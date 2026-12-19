@@ -932,14 +932,10 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
 
-            // Surface the quota refusal in the main app's activity view (per-item entry +
-            // per-folder summary with a "Retry all uploads" button), matching the parity
-            // classic sync provides via `User::slotAddError(InsufficientRemoteStorage)` and
-            // `User::slotAddErrorToGui`. See nextcloud/desktop#9598.
+            // Surface the quota refusal in the main app's activity view as a per-folder summary with a "Retry all uploads" button,
+            // matching `User::slotAddError(InsufficientRemoteStorage)` for classic sync. The extension lists the item itself as a failed item.
+            // See nextcloud/desktop#9598.
             if error.isGoingOverQuotaError {
-                let relativePath = remotePath.replacingOccurrences(of: account.davFilesUrl, with: "")
-                let fileBytes = (try? FileManager.default.attributesOfItem(atPath: newContents.path)[.size] as? Int64) ?? documentSize?.int64Value
-                InsufficientQuotaReporter.reportItem(relativePath: relativePath, fileName: filename, fileBytes: fileBytes, availableBytes: nil, domainIdentifier: domain?.identifier, appProxy: appProxy, log: logger.log)
                 await InsufficientQuotaReporter.reportSummary(domainIdentifier: domain?.identifier, appProxy: appProxy, log: logger.log)
             }
 

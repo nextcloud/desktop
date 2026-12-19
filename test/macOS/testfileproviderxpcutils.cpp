@@ -36,6 +36,7 @@
 #include "pushnotificationstestutils.h"
 #include "testfileprovideritem.h"
 
+#import <AppKit/AppKit.h>
 #import <FileProvider/FileProvider.h>
 #import <objc/runtime.h>
 
@@ -72,6 +73,8 @@ NSMutableArray<NSString *> *addedDomainIdentifiers = nil;
 NSURL *preservedDataUrl = nil;
 auto domainRemovalCount = 0;
 std::atomic<NSFileProviderDomainRemovalMode> lastRemovalMode{NSFileProviderDomainRemovalModeRemoveAll};
+// What the exchanged `NSWorkspace` method was asked to show, as "select:" followed by the path.
+NSMutableArray<NSString *> *workspaceRequests = nil;
 
 class OfflineNetworkAccessManager : public OCC::AccessManager
 {
@@ -167,10 +170,15 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 @property (nonatomic, strong) NSURL *visibleUrl;
 @property (nonatomic, assign) NSUInteger disconnectCount;
 @property (nonatomic, assign) NSUInteger reconnectCount;
-@property (nonatomic, assign) NSUInteger signalCount;
+// Atomic: `retryFailedItems` signals from a background queue while the test reads on the main thread.
+@property (atomic, assign) NSUInteger signalCount;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *resolvedErrorCodes;
+@property (nonatomic, strong) NSMutableArray<void (^)(NSError *)> *pendingResolutions;
 @property (nonatomic, assign) NSUInteger visibleUrlCount;
-@property (nonatomic, copy) NSString *lastItemIdentifier;
+@property (atomic, copy) NSString *lastItemIdentifier;
 @property (nonatomic, copy) NSString *lastDisconnectionReason;
+// The item the user-visible URL lookup reports as missing, as for an item deleted locally.
+@property (nonatomic, copy) NSString *missingItemIdentifier;
 - (void)replyToServiceRequest;
 - (void)finishRequestOrDefer:(void (^)(NSError *))completionHandler;
 + (void)getDomainsWithCompletionHandler:(void (^)(NSArray<NSFileProviderDomain *> *, NSError *))completionHandler;
@@ -268,10 +276,21 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
     [self finishRequestOrDefer:completionHandler];
 }
 
+- (void)signalErrorResolved:(NSError *)error completionHandler:(void (^)(NSError *))completionHandler
+{
+    [self.resolvedErrorCodes addObject:@(error.code)];
+    if (!self.pendingResolutions) {
+        [self finishRequestOrDefer:completionHandler];
+        return;
+    }
+    [self.pendingResolutions addObject:[completionHandler copy]];
+}
+
 - (void)signalEnumeratorForContainerItemIdentifier:(NSFileProviderItemIdentifier)identifier completionHandler:(void (^)(NSError *))completionHandler
 {
-    ++_signalCount;
+    // The identifier first: a reader that sees the new count must also see it.
     self.lastItemIdentifier = identifier;
+    self.signalCount = self.signalCount + 1;
     [self finishRequestOrDefer:completionHandler];
 }
 
@@ -292,7 +311,25 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
         self.pendingVisibleUrlReply = completionHandler;
         return;
     }
+    if ([identifier isEqualToString:self.missingItemIdentifier]) {
+        completionHandler(nil, [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorNoSuchItem userInfo:nil]);
+        return;
+    }
     completionHandler(self.visibleUrl, self.requestError);
+}
+
+@end
+
+// Exchanged with `NSWorkspace`'s methods, so tests see what Finder would show without opening it.
+@interface TestWorkspace : NSObject
+- (void)activateFileViewerSelectingURLs:(NSArray<NSURL *> *)fileURLs;
+@end
+
+@implementation TestWorkspace
+
+- (void)activateFileViewerSelectingURLs:(NSArray<NSURL *> *)fileURLs
+{
+    [workspaceRequests addObject:[@"select:" stringByAppendingString:fileURLs.firstObject.path]];
 }
 
 @end
@@ -507,6 +544,12 @@ private:
         }
     }
 
+    static void exchangeWorkspaceMethods()
+    {
+        const auto selector = @selector(activateFileViewerSelectingURLs:);
+        method_exchangeImplementations(class_getInstanceMethod(NSWorkspace.class, selector), class_getInstanceMethod(TestWorkspace.class, selector));
+    }
+
     void installDomainLookupMocks()
     {
         exchangeDomainLookupMocks();
@@ -703,6 +746,55 @@ private Q_SLOTS:
         if (manager.disconnectCount) {
             QVERIFY([manager.lastDisconnectionReason isEqualToString:@"Test disconnection"]);
         }
+    }
+
+    void revealItemSelectsItOrTheRootFolder()
+    {
+        installDomainLookupMocks();
+        const auto manager = installRegisteredDomain();
+        manager.missingItemIdentifier = @"deleted-item";
+        const auto owner = std::make_unique<OCC::Mac::FileProviderDomainManager>();
+        exchangeWorkspaceMethods();
+        const auto restoreWorkspace = qScopeGuard([] {
+            exchangeWorkspaceMethods();
+            workspaceRequests = nil;
+        });
+        workspaceRequests = [[NSMutableArray alloc] init];
+
+        owner->revealItem(u"registered-domain"_s, u"failed-item"_s);
+        QTRY_COMPARE(workspaceRequests.count, NSUInteger{1});
+        QVERIFY([workspaceRequests[0] isEqualToString:@"select:/tmp/test-file-provider-item"]);
+
+        // Deleted locally, so the root folder is selected instead.
+        owner->revealItem(u"registered-domain"_s, u"deleted-item"_s);
+        QTRY_COMPARE(workspaceRequests.count, NSUInteger{2});
+        QVERIFY([workspaceRequests[1] isEqualToString:@"select:/tmp/test-file-provider-item"]);
+        QVERIFY([manager.lastItemIdentifier isEqualToString:NSFileProviderRootContainerItemIdentifier]);
+    }
+
+    void retrySignalsWorkingSetAfterResolvingHeldBackErrors()
+    {
+        installDomainLookupMocks();
+        const auto manager = installRegisteredDomain();
+        manager.resolvedErrorCodes = [[NSMutableArray alloc] init];
+        manager.pendingResolutions = [[NSMutableArray alloc] init];
+        const auto owner = std::make_unique<OCC::Mac::FileProviderDomainManager>();
+
+        owner->retryFailedItems(u"registered-domain"_s);
+
+        QCOMPARE(manager.resolvedErrorCodes.count, NSUInteger{3});
+        auto codes = QSet<NSInteger>{};
+        for (NSNumber *const code in manager.resolvedErrorCodes) {
+            codes.insert(code.integerValue);
+        }
+        QCOMPARE(codes, (QSet<NSInteger>{NSFileProviderErrorNotAuthenticated, NSFileProviderErrorInsufficientQuota, NSFileProviderErrorServerUnreachable}));
+        manager.pendingResolutions[0](nil);
+        manager.pendingResolutions[1]([NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorNoSuchItem userInfo:nil]);
+        QTest::qWait(100);
+        QCOMPARE(manager.signalCount, NSUInteger{0});
+        manager.pendingResolutions[2](nil);
+        QTRY_COMPARE(manager.signalCount, NSUInteger{1});
+        QVERIFY([manager.lastItemIdentifier isEqualToString:NSFileProviderWorkingSetContainerItemIdentifier]);
     }
 
     void additionRequiresConfirmedDiscoveryAndReusesUnconfirmedIdentifier()

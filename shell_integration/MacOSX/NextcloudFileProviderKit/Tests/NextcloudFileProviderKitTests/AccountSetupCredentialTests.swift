@@ -70,6 +70,11 @@ struct AccountSetupCredentialTests {
         )
         provider.dbManager = database
         try #require(provider.publishAccount(account, generation: provider.setupGeneration, userAgent: "FileProvider-test") == nil)
+        // As after the first setup, so a failing replacement must still report the failure.
+        provider.restoreStoredFailures(from: database)
+        // Attached only now, so every status it receives comes from the replacement setup.
+        let appProxy = SyncStatusCapturingAppProxy()
+        provider.app = appProxy
 
         let response = Data("""
         <d:multistatus xmlns:d="DAV:">
@@ -148,6 +153,8 @@ struct AccountSetupCredentialTests {
             case .databaseUnavailable: NSError(.databaseUnavailable)
         }
         #expect(setupError == expectedError)
+        // The app does not show a failed setup, so the state must not stay on synchronizing.
+        #expect(appProxy.reportedSyncStatuses.last == (outcome == .accepted ? "SYNC_FINISHED" : "SYNC_FAILED"))
         let expectedPassword = outcome == .accepted ? replacementPassword : account.password
         let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
         #expect(livePassword == expectedPassword)

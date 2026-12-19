@@ -72,6 +72,22 @@ private Q_SLOTS:
         QVERIFY(weakDelegate == nil);
     }
 
+    void fileProviderDelegateForwardsFailedItems()
+    {
+        const auto service = std::make_unique<OCC::Mac::FileProviderService>();
+        const QSignalSpy failed(service.get(), &OCC::Mac::FileProviderService::itemSyncFailed);
+        const QSignalSpy resolved(service.get(), &OCC::Mac::FileProviderService::itemSyncFailureResolved);
+        const auto delegate = (__bridge id<AppProtocol>)service->delegate();
+
+        [delegate reportItemSyncFailed:@"item-id" relativePath:@"/Folder/a.txt" fileName:@"a.txt" reason:@"Reason" forDomainIdentifier:@"domain-id"];
+        [delegate reportItemSyncFailureResolved:@"item-id" forDomainIdentifier:@"domain-id"];
+
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed.first(), (QVariantList{u"domain-id"_s, u"item-id"_s, u"/Folder/a.txt"_s, u"a.txt"_s, u"Reason"_s}));
+        QTRY_COMPARE(resolved.count(), 1);
+        QCOMPARE(resolved.first(), (QVariantList{u"domain-id"_s, u"item-id"_s}));
+    }
+
     void retainedFinderDelegateReportsUnavailableAfterOwnerDestruction()
     {
         __weak id weakDelegate = nil;

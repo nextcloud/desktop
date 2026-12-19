@@ -9,16 +9,12 @@ import NextcloudFileProviderXPC
 /// Reports an upload that was refused due to insufficient server-side quota to the main app
 /// over the existing extension-to-app XPC channel.
 ///
-/// The main app surfaces TWO entries in the systray's activity view:
+/// The main app surfaces one entry per affected domain in the systray's activity view, with a
+/// "Retry all uploads" primary button. Driven by `reportSummary(...)` and deduped per-domain by
+/// this reporter so a 50-file paste produces a single summary, not 50. The refused items
+/// themselves are listed as failed items through ``ItemFailureReporter``.
 ///
-/// - One per refused item (subject "“X” was not synchronized" / message describing the quota
-///   shortfall). Driven by `reportItem(...)`.
-/// - One per affected domain, with a "Retry all uploads" primary button. Driven by
-///   `reportSummary(...)` and deduped per-domain by this reporter so a 50-file paste produces
-///   a single summary, not 50.
-///
-/// This mirrors the per-item activity entry that classic sync produces via
-/// `User::slotAddErrorToGui` and the per-folder summary that classic sync produces via
+/// This mirrors the per-folder summary that classic sync produces via
 /// `SyncEngine::slotInsufficientRemoteStorage` → `User::slotAddError(InsufficientRemoteStorage)`.
 /// See nextcloud/desktop#9598.
 ///
@@ -52,41 +48,6 @@ enum InsufficientQuotaReporter {
         func clear(domain: String) {
             reportedDomains.remove(domain)
         }
-    }
-
-    ///
-    /// Send a per-item insufficient-quota report to the main app. Best-effort: errors are
-    /// logged and never thrown.
-    ///
-    /// - Parameters:
-    ///    - relativePath: The item's path relative to the file provider domain root.
-    ///    - fileName: The display name of the item, e.g. `huge-video.mov`.
-    ///    - fileBytes: Size of the file the user tried to upload, in bytes. `nil` if not known.
-    ///    - availableBytes: Available server quota at the upload's parent, in bytes. `nil` if
-    ///      not known (e.g. when the refusal came from a server 507 rather than a pre-flight
-    ///      PROPFIND).
-    ///    - domainIdentifier: The file provider domain identifier for the affected account.
-    ///    - appProxy: The cached `id<AppProtocol>` proxy held by the running
-    ///      `FileProviderExtension`. May be `nil` (e.g. main app not running) — in which case
-    ///      the report is dropped silently.
-    ///    - log: The logger used for diagnostic output.
-    ///
-    static func reportItem(relativePath: String, fileName: String, fileBytes: Int64?, availableBytes: Int64?, domainIdentifier: NSFileProviderDomainIdentifier?, appProxy: (any AppProtocol)?, log: any FileProviderLogging) {
-        let logger = FileProviderLogger(category: "InsufficientQuotaReporter", log: log)
-
-        guard let appProxy else {
-            logger.info("Quota item report dropped because of missing XPC proxy.", [.name: fileName])
-            return
-        }
-
-        guard let domainIdentifier else {
-            logger.info("Quota item report dropped because of missing domain identifier.", [.name: fileName])
-            return
-        }
-
-        logger.info("Reporting insufficient quota item to main app.", [.name: fileName])
-
-        appProxy.reportInsufficientQuota(forItem: relativePath, fileName: fileName, fileBytes: fileBytes.map { NSNumber(value: $0) }, availableBytes: availableBytes.map { NSNumber(value: $0) }, forDomainIdentifier: domainIdentifier.rawValue)
     }
 
     ///

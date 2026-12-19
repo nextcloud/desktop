@@ -152,15 +152,10 @@ public Q_SLOTS:
     /// retry). See https://github.com/nextcloud/desktop/issues/9598.
     [[nodiscard]] static qint64 fileProviderQuotaSummaryActivityId(const QString &domainIdentifier);
 
-    /// Stable activity `_id` for a per-item insufficient-quota entry. Identical hashing on
-    /// both producer and consumer keeps `removeFileProviderQuotaActivitiesForDomain(...)`
-    /// able to find rows it didn't author.
-    [[nodiscard]] static qint64 fileProviderQuotaItemActivityId(const QString &domainIdentifier, const QString &relativePath, const QString &fileName);
-
-    /// Remove the per-folder summary entry plus every per-item quota entry that belongs to
-    /// the given domain from the activity list. Called when the user clicks "Retry all
-    /// uploads" so the UI gives immediate feedback that the click did something.
-    void removeFileProviderQuotaActivitiesForDomain(const QString &domainIdentifier);
+    /// Remove the per-folder quota summary entry of the given domain from the activity list.
+    /// Called when the user clicks "Retry all uploads" so the UI gives immediate feedback that
+    /// the click did something.
+    void removeFileProviderQuotaSummaryForDomain(const QString &domainIdentifier);
 #endif
 
 Q_SIGNALS:
@@ -186,6 +181,11 @@ Q_SIGNALS:
      * See https://github.com/nextcloud/desktop/issues/9598.
      */
     void fileProviderRetryUploadsRequested(const QString &domainIdentifier);
+
+    /**
+     * @brief Emitted when the user clicks a File Provider failure entry, to select its item in Finder.
+     */
+    void fileProviderRevealItemRequested(const QString &itemIdentifier);
 #endif
 
 protected:

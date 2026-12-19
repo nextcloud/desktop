@@ -173,7 +173,7 @@ final class BlockSyncTests {
         }
 
         #expect(fileProviderExtension.syncActions.isEmpty)
-        #expect(fileProviderExtension.errorActions.isEmpty)
+        #expect(fileProviderExtension.failedItems.isEmpty)
         #expect(proxy.reportedSyncStatuses.isEmpty)
     }
 

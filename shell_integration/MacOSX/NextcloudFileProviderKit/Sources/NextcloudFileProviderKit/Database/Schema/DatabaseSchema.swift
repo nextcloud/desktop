@@ -22,7 +22,8 @@ enum DatabaseSchema {
         ChangeDeliverySessionRecord.databaseTableName,
         ChangeDeliveryItemRecord.databaseTableName,
         StoreIdentityRecord.databaseTableName,
-        PendingCreateUploadRecord.databaseTableName
+        PendingCreateUploadRecord.databaseTableName,
+        FailedItemRecord.databaseTableName
     ]
 
     static var migrator: DatabaseMigrator {
@@ -223,6 +224,15 @@ enum DatabaseSchema {
                 table.column("attemptIdentifier", .text).notNull().unique()
                 table.column("startedAt", .double).notNull().indexed()
                 table.primaryKey(["account", "itemIdentifier"])
+            }
+        }
+
+        migrator.registerMigration("v2_failedItem") { db in
+            try db.create(table: FailedItemRecord.databaseTableName) { table in
+                table.primaryKey("itemIdentifier", .text)
+                table.column("relativePath", .text).notNull()
+                table.column("fileName", .text).notNull()
+                table.column("reason", .text).notNull()
             }
         }
 
