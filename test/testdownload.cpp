@@ -44,6 +44,117 @@ public:
     }
 };
 
+/* A GET reply whose bytes depend on their offset in the file, so a byte written at the wrong
+ * offset shows up in the content. It honours "Range: bytes=N-" with a 206 and, when cutAfter
+ * is not negative, sends only that many bytes before failing with RemoteHostClosedError, like a
+ * server or proxy that closes the connection in the middle of the body. */
+class CutOffGetReply : public FakeReply
+{
+    Q_OBJECT
+public:
+    CutOffGetReply(const FileInfo &fileInfo, QNetworkAccessManager::Operation op, const QNetworkRequest &request, qint64 cutAfter, QObject *parent)
+        : FakeReply{parent}
+        , _fileInfo(fileInfo)
+    {
+        setRequest(request);
+        setUrl(request.url());
+        setOperation(op);
+        open(QIODevice::ReadOnly);
+
+        const auto range = request.rawHeader("Range");
+        if (range.startsWith("bytes=")) {
+            _start = range.mid(6, range.indexOf('-') - 6).toLongLong();
+        }
+        _pos = _start;
+        _end = cutAfter < 0 ? _fileInfo.size : std::min(_fileInfo.size, _start + cutAfter);
+        QMetaObject::invokeMethod(this, &CutOffGetReply::respond, Qt::QueuedConnection);
+    }
+
+    static char byteAt(qint64 offset)
+    {
+        return static_cast<char>(offset % 251);
+    }
+
+    static QByteArray content(qint64 size)
+    {
+        QByteArray data(size, Qt::Uninitialized);
+        for (qint64 i = 0; i < size; ++i) {
+            data[i] = byteAt(i);
+        }
+        return data;
+    }
+
+    Q_INVOKABLE void respond()
+    {
+        setHeader(QNetworkRequest::ContentLengthHeader, _fileInfo.size - _start);
+        if (_start > 0) {
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 206);
+            setRawHeader("Content-Range",
+                         "bytes " + QByteArray::number(_start) + '-' + QByteArray::number(_fileInfo.size - 1) + '/' + QByteArray::number(_fileInfo.size));
+        } else {
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        }
+        setRawHeader("OC-ETag", _fileInfo.etag);
+        setRawHeader("ETag", _fileInfo.etag);
+        setRawHeader("OC-FileId", _fileInfo.fileId);
+        Q_EMIT metaDataChanged();
+        if (bytesAvailable()) {
+            Q_EMIT readyRead();
+        }
+        if (_end < _fileInfo.size) {
+            setError(RemoteHostClosedError, QStringLiteral("Connection closed"));
+        }
+        setFinished(true);
+        Q_EMIT finished();
+    }
+
+    void abort() override
+    {
+        setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
+        _aborted = true;
+    }
+
+    [[nodiscard]] qint64 bytesAvailable() const override
+    {
+        return _aborted ? 0 : _end - _pos + QIODevice::bytesAvailable();
+    }
+
+    qint64 readData(char *data, qint64 maxlen) override
+    {
+        const auto len = std::min(maxlen, _end - _pos);
+        for (qint64 i = 0; i < len; ++i) {
+            data[i] = byteAt(_pos + i);
+        }
+        _pos += len;
+        return len;
+    }
+
+private:
+    const FileInfo &_fileInfo;
+    qint64 _start = 0;
+    qint64 _pos = 0;
+    qint64 _end = 0;
+    bool _aborted = false;
+};
+
+/* Returns the offset of the first byte of the local file that differs from CutOffGetReply's
+ * content, or -1 when the file is complete and correct. */
+qint64 firstWrongByte(const QString &path, qint64 size)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return 0;
+    }
+    const auto local = file.readAll();
+    const auto expected = CutOffGetReply::content(size);
+    const auto common = std::min(local.size(), expected.size());
+    for (qint64 i = 0; i < common; ++i) {
+        if (local[i] != expected[i]) {
+            return i;
+        }
+    }
+    return local.size() == expected.size() ? -1 : common;
+}
 
 SyncFileItemPtr getItem(const QSignalSpy &spy, const QString &path)
 {
@@ -133,6 +244,72 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce()); // now this succeeds
         QCOMPARE(ranges, QByteArray("bytes=" + QByteArray::number(stopAfter) + "-"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+    void testRetryAfterRemoteHostClosedRestartsTheBody()
+    {
+        // A GET cut off mid-body is sent once more, and that reply starts at the same offset
+        // again. When the retry is cut off too, the next sync resumes from the temporary file,
+        // which must hold only the retry's bytes, each at its own offset.
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.syncEngine().setIgnoreHiddenFiles(true);
+        constexpr qint64 size = 1'000'000;
+        constexpr qint64 firstCut = 300'001;
+        constexpr qint64 retryCut = 200'003;
+        fakeFolder.remoteModifier().insert("A/cut", size);
+        const auto &remoteFile = *fakeFolder.remoteModifier().find("A/cut");
+
+        QList<QByteArray> ranges;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::GetOperation && request.url().path().endsWith("A/cut")) {
+                ranges.append(request.rawHeader("Range"));
+                const auto cutAfter = ranges.size() == 1 ? firstCut : ranges.size() == 2 ? retryCut : -1;
+                return new CutOffGetReply(remoteFile, op, request, cutAfter, this);
+            }
+            return nullptr;
+        });
+
+        QVERIFY(!fakeFolder.syncOnce());
+        QCOMPARE(ranges, (QList<QByteArray>{QByteArray(), QByteArray()}));
+
+        fakeFolder.syncJournal().wipeErrorBlacklist();
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(ranges.size(), 3);
+        QCOMPARE(ranges.last(), QByteArray("bytes=" + QByteArray::number(retryCut) + "-"));
+        QCOMPARE(firstWrongByte(fakeFolder.localPath() + "A/cut", size), -1);
+    }
+
+    void testRetryAfterRemoteHostClosedDoesNotSaveAnErrorBody()
+    {
+        // When the retry of a GET cut off mid-body gets an error page instead of the file,
+        // the page must not end up in the temporary file the next sync resumes from.
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.syncEngine().setIgnoreHiddenFiles(true);
+        constexpr qint64 size = 1'000'000;
+        constexpr qint64 firstCut = 300'001;
+        fakeFolder.remoteModifier().insert("A/cut", size);
+        const auto &remoteFile = *fakeFolder.remoteModifier().find("A/cut");
+
+        QList<QByteArray> ranges;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::GetOperation && request.url().path().endsWith("A/cut")) {
+                ranges.append(request.rawHeader("Range"));
+                if (ranges.size() == 2) {
+                    return new FakeErrorReply(op, request, this, 502, "<html><body>502 Bad Gateway</body></html>");
+                }
+                return new CutOffGetReply(remoteFile, op, request, ranges.size() == 1 ? firstCut : -1, this);
+            }
+            return nullptr;
+        });
+
+        QVERIFY(!fakeFolder.syncOnce());
+        QCOMPARE(ranges.size(), 2);
+
+        fakeFolder.syncJournal().wipeErrorBlacklist();
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(ranges.size(), 3);
+        QCOMPARE(ranges.last(), QByteArray("bytes=" + QByteArray::number(firstCut) + "-"));
+        QCOMPARE(firstWrongByte(fakeFolder.localPath() + "A/cut", size), -1);
     }
 
     void testErrorMessage () {

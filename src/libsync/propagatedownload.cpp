@@ -139,6 +139,10 @@ void GETFileJob::start()
 
 void GETFileJob::newReplyHook(QNetworkReply *reply)
 {
+    // A request sent again (a retry, an HTTP/2 resend) gets a new reply, and whether its body
+    // is saved depends on its own status, not on the reply before it.
+    _saveBodyToFile = false;
+
     reply->setReadBufferSize(16 * 1024); // keep low so we can easier limit the bandwidth
 
     connect(reply, &QNetworkReply::metaDataChanged, this, &GETFileJob::slotMetaDataChanged);
@@ -244,7 +248,29 @@ void GETFileJob::slotMetaDataChanged()
         _lastModified = Utility::qDateTimeToTime_t(lastModified.toDateTime());
     }
 
+    if (_bodyWritten && !restartBody()) {
+        qCWarning(lcGetJob) << "Can't drop the partial body of the previous reply from" << _device;
+        _errorString = tr("The download was interrupted and could not be restarted.");
+        _errorStatus = SyncFileItem::NormalError;
+        reply()->abort();
+        return;
+    }
+
     _saveBodyToFile = true;
+}
+
+bool GETFileJob::restartBody()
+{
+    // An earlier reply of this job already wrote part of its body before the request was sent
+    // again. This reply starts at _resumeStart too, so cut the device back to that offset rather
+    // than writing this body after the earlier one.
+    const auto file = qobject_cast<QFileDevice *>(_device);
+    if (!file || !file->resize(_resumeStart)) {
+        return false;
+    }
+    qCInfo(lcGetJob) << "Dropped the partial body of the previous reply, writing again from" << _resumeStart;
+    _bodyWritten = false;
+    return true;
 }
 
 void GETFileJob::setBandwidthManager(BandwidthManager *bwm)
@@ -324,6 +350,7 @@ void GETFileJob::slotReadyRead()
             reply()->abort();
             return;
         }
+        _bodyWritten = _bodyWritten || readBytes > 0;
     }
 
     if (reply()->isFinished() && (reply()->bytesAvailable() == 0 || !_saveBodyToFile)) {
@@ -440,6 +467,14 @@ qint64 GETEncryptedFileJob::writeToDevice(const QByteArray &data)
     _processedSoFar += data.length();
 
     return data.length();
+}
+
+bool GETEncryptedFileJob::restartBody()
+{
+    _decryptor.reset();
+    _pendingBytes.clear();
+    _processedSoFar = 0;
+    return GETFileJob::restartBody();
 }
 
 void PropagateDownloadFile::start()
