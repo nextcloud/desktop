@@ -468,14 +468,12 @@ void BulkPropagatorJob::slotPutFinishedOneFile(const BulkUploadItem &singleFile,
     // the file id should only be empty for new files up- or downloaded
     computeFileId(singleFile._item, fileReply);
 
-    if (SyncJournalFileRecord oldRecord; propagator()->_journal->getFileRecord(singleFile._item->destination(), &oldRecord) && oldRecord.isValid()) {
-        if (oldRecord._etag != singleFile._item->_etag) {
-            singleFile._item->updateLockStateFromDbRecord(oldRecord);
-        }
+    if (SyncJournalFileRecord oldRecord; propagator()->_journal->getFileRecord(singleFile._item->destination(), &oldRecord) && oldRecord.isValid()
+        && (oldRecord._fileId != singleFile._item->_fileId || oldRecord._etag != singleFile._item->_etag)) {
+        singleFile._item->updateLockStateFromDbRecord(oldRecord);
     }
 
     singleFile._item->_etag = etag;
-    singleFile._item->_fileId = getHeaderFromJsonReply(fileReply, "fileid");
     singleFile._item->_remotePerm = RemotePermissions::fromServerString(getHeaderFromJsonReply(fileReply, "permissions"));
     singleFile._item->_isShared = singleFile._item->_remotePerm.hasPermission(RemotePermissions::IsShared) || singleFile._item->_sharedByMe;
     singleFile._item->_lastShareStateFetchedTimestamp = QDateTime::currentMSecsSinceEpoch();
@@ -744,7 +742,10 @@ bool BulkPropagatorJob::checkFileChanged(SyncFileItemPtr item,
 void BulkPropagatorJob::computeFileId(SyncFileItemPtr item,
                                       const QJsonObject &fileReply) const
 {
-    const auto fid = getHeaderFromJsonReply(fileReply, "OC-FileID");
+    auto fid = getHeaderFromJsonReply(fileReply, "fileid");
+    if (fid.isEmpty()) {
+        fid = getHeaderFromJsonReply(fileReply, "OC-FileID");
+    }
     if (!fid.isEmpty()) {
         if (!item->_fileId.isEmpty() && item->_fileId != fid) {
             qCWarning(lcBulkPropagatorJob) << "File ID changed!" << item->_fileId << fid;

@@ -60,6 +60,7 @@ set_tests_properties(LoggerDebugTest PROPERTIES ENVIRONMENT "QT_LOGGING_RULES=;Q
 
 nextcloud_add_test(ClientSideEncryption)
 nextcloud_add_test(ClientSideEncryptionV2)
+nextcloud_add_test(UploadLockState)
 
 nextcloud_add_test(ExcludedFiles)
 
