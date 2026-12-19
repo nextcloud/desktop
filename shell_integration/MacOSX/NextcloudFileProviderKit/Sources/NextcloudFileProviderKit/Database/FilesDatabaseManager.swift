@@ -1742,43 +1742,6 @@ public final class FilesDatabaseManager: Sendable {
         url.last == "/" ? String(url.dropLast()) : url
     }
 
-    /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
-    public func setStatusForItemMetadata(
-        _ metadata: SendableItemMetadata,
-        status: Status
-    ) -> SendableItemMetadata? {
-        write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
-            guard var record = try itemMetadata(ocId: metadata.ocId, in: db) else {
-                logger.debug("Cannot update the status of a missing item.", [.item: metadata.ocId])
-                return nil
-            }
-            if status == .uploading {
-                if record.awaitsUploadVerification, record.status != Status.uploading.rawValue {
-                    return record.metadata
-                }
-                record.session = record.uploadRecovery?.makeSessionIdentifier() ?? UUID().uuidString
-            }
-
-            record.status = status.rawValue
-            if record.isDownload {
-                record.downloaded = false
-            } else if record.isUpload {
-                record.uploaded = false
-            }
-
-            try record.upsertRow(db)
-
-            logger.debug("Updated status for item metadata.", [
-                .item: metadata.ocId,
-                .eTag: metadata.etag,
-                .name: metadata.fileName,
-                .syncTime: metadata.syncTime
-            ])
-
-            return record.metadata
-        } ?? nil
-    }
-
     /// Save the upload session before sending content. A conflict-copy retry must verify a possible prior write before trying to create the copy again.
     ///
     /// - Parameters:

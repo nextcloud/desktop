@@ -73,7 +73,7 @@ extension DatabaseTestSuites {
             try manager.insertForTesting(row)
             try expectRaised("The cached upsert statement.")
 
-            _ = manager.setStatusForItemMetadata(row, status: .uploading)
+            _ = try manager.beginContentUpload(ocId: row.ocId, destinationURL: row.remotePath(), baseVersion: Data(row.etag.utf8))
             try expectRaised("A status write.")
 
             manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")

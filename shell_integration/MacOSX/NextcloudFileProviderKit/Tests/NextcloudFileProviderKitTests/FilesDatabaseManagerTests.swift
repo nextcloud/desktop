@@ -696,24 +696,6 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(result?.deleted.first?.ocId, transit.ocId)
     }
 
-    func testSetStatusForItemMetadata() throws {
-        // Create and add a test metadata to the database
-        var metadata = SendableItemMetadata.rawRow(ocId: "unique-id-123")
-        metadata.status = Status.normal.rawValue
-
-        try Self.dbManager.insertForTesting(metadata)
-
-        let expectedStatus = Status.uploadError
-        let updatedMetadata = Self.dbManager.setStatusForItemMetadata(
-            metadata, status: expectedStatus
-        )
-        XCTAssertEqual(
-            updatedMetadata?.status,
-            expectedStatus.rawValue,
-            "Status should be updated to \(expectedStatus)"
-        )
-    }
-
     func testAddItemMetadata() {
         let metadata = SendableItemMetadata(
             ocId: "unique-id-123",

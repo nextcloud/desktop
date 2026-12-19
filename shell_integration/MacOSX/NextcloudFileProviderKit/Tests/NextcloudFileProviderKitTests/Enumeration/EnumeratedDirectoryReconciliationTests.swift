@@ -347,12 +347,14 @@ struct EnumeratedDirectoryReconciliationTests {
             try await enumerate(directory)
         }
         let stored = try #require(manager.itemMetadata(ocId: f.identifier))
-        _ = manager.setStatusForItemMetadata(stored, status: .downloading)
+        let log = FileProviderLogMock()
+        let download = DownloadOperation(ocId: stored.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+        _ = manager.beginDownload(download)
 
         // A newer version arrives while the download runs, and the download is then cancelled.
         f.changeVersion(to: "f-v2")
         try await enumerate(a)
-        _ = manager.setStatusForItemMetadata(stored, status: .normal)
+        try manager.finishDownload(download, status: .normal, downloaded: false)
 
         #expect(stamp(a) == "a-v1|RGDNVW", "The listing did not store the newer version.")
         let changed = try await pass()
@@ -435,7 +437,7 @@ struct EnumeratedDirectoryReconciliationTests {
         try await enumerate(folder)
         let previousStamp = try #require(stamp(folder))
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         file.changeVersion(to: "f-v2")
 
         await usePaginatedServer(paginating)

@@ -383,13 +383,14 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         remote.uploadHandler = {
             guard let firstAttempt = dbManager.itemMetadata(ocId: cached.ocId),
-                  let newerAttempt = dbManager.setStatusForItemMetadata(firstAttempt, status: .uploading)
+                  let newerAttempt = try? dbManager.beginContentUpload(ocId: firstAttempt.ocId, destinationURL: firstAttempt.remotePath(), baseVersion: Data(firstAttempt.etag.utf8)),
+                  let newerSession = try? dbManager.markUploadDestinationStarted(newerAttempt, at: newerAttempt.remotePath(), editReceipt: newerAttempt.uploadRecovery)
             else {
                 XCTFail("Could not start the newer edit")
                 return
             }
             XCTAssertEqual(firstAttempt.session?.isEmpty, false)
-            XCTAssertNotEqual(newerAttempt.session, firstAttempt.session)
+            XCTAssertNotEqual(newerSession, firstAttempt.session)
         }
 
         let (modified, error) = await item.modify(
@@ -599,7 +600,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let original = remoteItem.toItemMetadata(account: account)
         dbManager.addItemMetadata(original)
-        let pending = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try XCTUnwrap(try dbManager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         dbManager.recordUploadFailure(
             pending,
             errorDescription: "Not Found",
