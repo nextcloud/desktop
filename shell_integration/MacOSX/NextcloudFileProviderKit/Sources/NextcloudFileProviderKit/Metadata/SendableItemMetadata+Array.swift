@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+@preconcurrency import FileProvider
 import Foundation
 
 extension [SendableItemMetadata] {
@@ -15,6 +16,14 @@ extension [SendableItemMetadata] {
         return try await concurrentChunkedCompactMap { (itemMetadata: SendableItemMetadata) -> Item? in
             guard !itemMetadata.ocId.isEmpty else {
                 logger.error("Skipping metadata with empty ocId in enumeration.", [.name: itemMetadata.fileName, .url: itemMetadata.serverUrl])
+                return nil
+            }
+
+            // Reporting the server's file ID would create a second item for the root macOS tracks as .rootContainer.
+            if itemMetadata.ocId != NSFileProviderItemIdentifier.rootContainer.rawValue,
+               account.matchesDAVResponsePath(itemMetadata.remotePath(), to: account.davFilesUrl, sourceMetadata: itemMetadata)
+            {
+                logger.debug("Skipping the files root stored under the server's file ID in enumeration.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
                 return nil
             }
 
