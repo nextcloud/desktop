@@ -32,6 +32,11 @@ public extension FilesDatabaseManager {
     /// this does not recurse into descendants.
     ///
     func immediateChildItems(directoryMetadata: SendableItemMetadata) -> [SendableItemMetadata] {
+        itemMetadatas(directlyBelow: directoryMetadata) ?? []
+    }
+
+    /// The rows ``immediateChildItems(directoryMetadata:)`` returns, or `nil` when the read fails.
+    func itemMetadatas(directlyBelow directoryMetadata: SendableItemMetadata) -> [SendableItemMetadata]? {
         let directoryServerUrl = fullServerPathUrl(for: directoryMetadata)
 
         return read("Could not fetch the immediate children of a directory.", [.url: directoryServerUrl]) { db in
@@ -39,7 +44,7 @@ public extension FilesDatabaseManager {
                 .filter(ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false))
                 .fetchRecords(db, logger: logger)
                 .map(\.metadata)
-        } ?? []
+        }
     }
 
     /// The remote path of every row stored at `serverUrl` or directly below it, keyed by identifier, or `nil` when the read fails.
