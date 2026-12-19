@@ -487,6 +487,48 @@ private Q_SLOTS:
         }
     }
 
+    void testFailedHydrationLeavesAReplacedFileAlone_data()
+    {
+        QTest::addColumn<::OpenVFS::Constants::States>("state");
+
+        QTest::newRow("new file") << ::OpenVFS::Constants::States::Hydrated;
+        QTest::newRow("other hydrating placeholder") << ::OpenVFS::Constants::States::Hydrating;
+    }
+
+    void testFailedHydrationLeavesAReplacedFileAlone()
+    {
+        QFETCH(::OpenVFS::Constants::States, state);
+        FakeFolder fakeFolder{FileInfo{}};
+        auto vfs = setupVfs(fakeFolder);
+        prepareDehydratedFolder(fakeFolder, *vfs);
+        const auto record = dbRecord(fakeFolder, u"A/a2"_s);
+        fakeFolder.setServerOverride([](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::GetOperation && request.url().path().endsWith(u"A/a2"_s)) {
+                return new FakeErrorReply(op, request, nullptr, 500);
+            }
+            return nullptr;
+        });
+        const auto localPath = fakeFolder.localPath() + u"A/a2"_s;
+        auto *hydration = vfs->hydrateFile(record._fileId, localPath);
+        QVERIFY(hydration);
+        QSignalSpy errorSpy(hydration, &HydrationJob::error);
+        hydration->start();
+
+        // another file takes the place of the placeholder before the download fails
+        const auto contents = QByteArray(32, 'r');
+        QVERIFY(QFile::remove(localPath));
+        QFile replacement(localPath);
+        QVERIFY(replacement.open(QFile::WriteOnly));
+        QCOMPARE(replacement.write(contents), contents.size());
+        replacement.close();
+        QVERIFY(writeDefaultAttributes(localPath));
+        QVERIFY(setPlaceholderState(localPath, state));
+        QVERIFY(errorSpy.wait());
+
+        QVERIFY(replacement.open(QFile::ReadOnly));
+        QCOMPARE(replacement.readAll(), contents);
+    }
+
     void testInterruptedHydrationIsRestoredAndNotUploaded()
     {
         FakeFolder fakeFolder{FileInfo{}};
