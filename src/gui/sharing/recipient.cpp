@@ -5,6 +5,10 @@
 
 #include "recipient.h"
 
+#include "account.h"
+#include "sharingconstants.h"
+#include "theme.h"
+
 #include <algorithm>
 
 #include <QJsonArray>
@@ -14,6 +18,23 @@
 using namespace Qt::StringLiterals;
 
 using namespace OCC::Gui::Sharing;
+
+bool Recipient::isTypeAllowed(const AccountPtr &account, QAnyStringView type)
+{
+    if (!account || !account->capabilities().shareAPI()) {
+        return false;
+    }
+
+    if (type != RecipientTypeClasses::token && type != RecipientTypeClasses::email) {
+        return true;
+    }
+
+    const auto &capabilities = account->capabilities();
+    if (type == RecipientTypeClasses::email && !capabilities.shareByMail()) {
+        return false;
+    }
+    return Theme::instance()->linkSharing() && capabilities.sharePublicLink();
+}
 
 std::unique_ptr<Recipient> Recipient::fromJson(const QJsonObject &json)
 {

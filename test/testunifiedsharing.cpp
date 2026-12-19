@@ -58,6 +58,17 @@ class TestUnifiedSharing : public QObject
 {
     Q_OBJECT
 
+private:
+    static QVariantMap sharingCapabilities(bool publicLinks, bool email = true)
+    {
+        const auto filesSharing = QVariantMap{
+            {u"api_enabled"_s, true},
+            {u"public"_s, QVariantMap{{u"enabled"_s, publicLinks}}},
+            {u"sharebymail"_s, QVariantMap{{u"enabled"_s, email}}},
+        };
+        return {{u"files_sharing"_s, filesSharing}};
+    }
+
   private Q_SLOTS:
       void typedJobSignalsExposeJsonMetatypes()
       {
@@ -1114,6 +1125,165 @@ class TestUnifiedSharing : public QObject
         QCOMPARE(requestBodies.at(1), (QJsonObject{{"class"_L1, SourceTypeClasses::node}, {"value"_L1, "42"_L1}}));
         QCOMPARE(requestBodies.at(2),
                  (QJsonObject{{"class"_L1, "user"_L1}, {"value"_L1, "alice"_L1}, {"instance"_L1, "cloud.example.com"_L1}}));
+    }
+
+    void publicLinkActionFollowsAccountCapabilities()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        const auto account = fakeFolder.account();
+        account->setCapabilities(sharingCapabilities(false));
+
+        SharingController controller;
+        UnifiedShareListModel model;
+        model.setSharingController(&controller);
+        controller.setAccount(account);
+
+        using ItemType = UnifiedShareListModel::ItemType;
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.index(0).data(UnifiedShareListModel::ItemTypeRole).value<ItemType>(), ItemType::InternalLink);
+
+        account->setCapabilities(sharingCapabilities(true));
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.index(1).data(UnifiedShareListModel::ItemTypeRole).value<ItemType>(), ItemType::CreatePublicLink);
+
+        account->setCapabilities({{u"files_sharing"_s, QVariantMap{{u"api_enabled"_s, false}}}});
+        QCOMPARE(model.rowCount(), 1);
+    }
+
+    void disallowedRecipientsPreventShareCreation_data()
+    {
+        QTest::addColumn<QString>("recipientType");
+        QTest::addColumn<QVariantMap>("capabilities");
+        QTest::newRow("public link") << QString{} << sharingCapabilities(false);
+        QTest::newRow("token recipient") << QString{RecipientTypeClasses::token} << sharingCapabilities(false);
+        QTest::newRow("email recipient") << QString{RecipientTypeClasses::email} << sharingCapabilities(false);
+        QTest::newRow("mail disabled") << QString{RecipientTypeClasses::email} << sharingCapabilities(true, false);
+    }
+
+    void disallowedRecipientsPreventShareCreation()
+    {
+        QFETCH(QString, recipientType);
+        QFETCH(QVariantMap, capabilities);
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        fakeFolder.account()->setCapabilities(capabilities);
+        auto requests = 0;
+        fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            ++requests;
+            return new FakePayloadReply{operation, request, {}, this};
+        });
+
+        SharingController controller;
+        controller.setAccount(fakeFolder.account());
+        if (recipientType.isEmpty()) {
+            controller.createPublicLink("42"_L1);
+        } else {
+            controller.createShareForRecipient("42"_L1, recipientType, "alice@example.com"_L1);
+        }
+
+        QCOMPARE(requests, 0);
+        QVERIFY(!controller.creatingShare());
+    }
+
+    void disablingPublicLinksWhileGeneratingSecretStopsCreation()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        fakeFolder.account()->setCapabilities(sharingCapabilities(true));
+        auto paths = QStringList{};
+        fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            paths.append(request.url().path());
+            const auto response = R"json({"ocs":{"meta":{"status":"ok","statuscode":200},"data":"public-secret"}})json"_ba;
+            return new FakePayloadReply{operation, request, response, this};
+        });
+
+        SharingController controller;
+        controller.setAccount(fakeFolder.account());
+        controller.createPublicLink("42"_L1);
+        QVERIFY(controller.creatingShare());
+        fakeFolder.account()->setCapabilities(sharingCapabilities(false));
+
+        QTRY_VERIFY(!controller.creatingShare());
+        QCOMPARE(paths.size(), 1);
+        QVERIFY(paths.constFirst().endsWith("/api/v1/secret"_L1));
+        QVERIFY(controller.shares().isEmpty());
+    }
+
+    void disabledPublicLinksPreventAddingEmailToExistingShare()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        fakeFolder.account()->setCapabilities(sharingCapabilities(false));
+        auto requests = 0;
+        fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            ++requests;
+            const auto response = R"json({"ocs":{"meta":{"status":"ok","statuscode":200},"data":[{"id":"share-1","state":"active"}]}})json"_ba;
+            return new FakePayloadReply{operation, request, response, this};
+        });
+
+        SharingController controller;
+        controller.setAccount(fakeFolder.account());
+        controller.initialize("42"_L1);
+        QTRY_COMPARE(controller.shares().size(), 1);
+        controller.addRecipient(controller.shares().constFirst(), QString{RecipientTypeClasses::email}, "alice@example.com"_L1);
+        QCOMPARE(requests, 1);
+    }
+
+    void disabledPublicLinksPreventActivatingPublicDraft()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        fakeFolder.account()->setCapabilities(sharingCapabilities(false));
+        auto paths = QStringList{};
+        fakeFolder.setServerOverride([&](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            paths.append(request.url().path());
+            const auto response = R"json({
+                "ocs": {
+                    "meta": {"status":"ok","statuscode":200},
+                    "data": [{
+                        "id":"link","state":"draft",
+                        "recipients":[{"class":"OC\\Core\\Sharing\\Recipient\\TokenShareRecipientType","value":"secret"}]
+                    }]
+                }
+            })json"_ba;
+            return new FakePayloadReply{operation, request, response, this};
+        });
+
+        SharingController controller;
+        controller.setAccount(fakeFolder.account());
+        controller.initialize("42"_L1);
+        QTRY_COMPARE(controller.shares().size(), 1);
+
+        QSignalSpy failed{&controller, &SharingController::shareActivationFailed};
+        controller.activateShare(controller.shares().constFirst());
+        QCOMPARE(paths.size(), 1);
+        QCOMPARE(failed.size(), 1);
+    }
+
+    void recipientSearchRespectsPublicLinkPolicy()
+    {
+        FakeFolder fakeFolder{{}, {}, {}, false};
+        fakeFolder.account()->setCapabilities(sharingCapabilities(true));
+        fakeFolder.setServerOverride([this](FakeQNAM::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            const auto response = R"json({
+                "ocs": {
+                    "meta": {"status":"ok","statuscode":200},
+                    "data": [
+                        {"class":"OC\\Core\\Sharing\\Recipient\\EmailShareRecipientType","value":"alice@example.com"},
+                        {"class":"OC\\Core\\Sharing\\Recipient\\UserShareRecipientType","value":"alice"}
+                    ]
+                }
+            })json"_ba;
+            return new FakePayloadReply{operation, request, response, this};
+        });
+
+        RecipientSearchModel model;
+        model.setAccount(fakeFolder.account());
+        model.setQuery("alice"_L1);
+        QTRY_COMPARE(model.rowCount(), 2);
+
+        fakeFolder.account()->setCapabilities(sharingCapabilities(false));
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.index(0).data(RecipientSearchModel::TypeRole).toString(), RecipientTypeClasses::user);
+
+        fakeFolder.account()->setCapabilities(sharingCapabilities(true));
+        QCOMPARE(model.rowCount(), 2);
     }
 
     void sharingControllerCreatesAndActivatesPublicLink()
