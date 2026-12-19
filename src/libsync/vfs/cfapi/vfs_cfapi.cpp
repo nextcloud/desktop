@@ -448,14 +448,12 @@ HydrationJob *VfsCfApi::findHydrationJob(const QString &requestId) const
     return nullptr;
 }
 
-void VfsCfApi::cancelHydration(const QString &requestId, const QString & /*path*/)
+void VfsCfApi::cancelHydration(const QString &requestPrefix, const QString & /*path*/)
 {
-    // Find matching hydration job for request id
-    const auto hydrationJob = findHydrationJob(requestId);
-    // If found, cancel it
-    if (hydrationJob) {
-        qCInfo(lcCfApi) << "Cancel hydration";
-        hydrationJob->cancel();
+    for (auto *job : std::as_const(d->hydrationJobs)) {
+        if (job->requestId().startsWith(requestPrefix)) {
+            job->cancel();
+        }
     }
 }
 
@@ -505,11 +503,7 @@ void VfsCfApi::fileStatusChanged(const QString &systemFileName, SyncFileStatus f
 
 void VfsCfApi::scheduleHydrationJob(const QString &requestId, const QString &folderPath, const SyncJournalFileRecord &record)
 {
-    const auto jobAlreadyScheduled = std::any_of(std::cbegin(d->hydrationJobs), std::cend(d->hydrationJobs), [=](HydrationJob *job) {
-        return job->requestId() == requestId || job->folderPath() == folderPath;
-    });
-
-    if (jobAlreadyScheduled) {
+    if (findHydrationJob(requestId)) {
         qCWarning(lcCfApi) << "The OS submitted again a hydration request which is already on-going" << requestId << folderPath;
         Q_EMIT hydrationRequestFailed(requestId);
         return;
@@ -531,7 +525,15 @@ void VfsCfApi::scheduleHydrationJob(const QString &requestId, const QString &fol
     job->setFileTotalSize(record._fileSize);
     connect(job, &HydrationJob::finished, this, &VfsCfApi::onHydrationJobFinished);
     d->hydrationJobs << job;
-    job->start();
+    if (!job->start()) {
+        d->hydrationJobs.removeOne(job);
+        job->deleteLater();
+        Q_EMIT hydrationRequestFailed(requestId);
+        if (d->hydrationJobs.isEmpty()) {
+            Q_EMIT doneHydrating();
+        }
+        return;
+    }
     Q_EMIT hydrationRequestReady(requestId);
 }
 
@@ -554,7 +556,7 @@ int VfsCfApi::finalizeHydrationJob(const QString &requestId)
 
     // If found, finalize it
     if (hydrationJob) {
-        hydrationJob->finalize(this);
+        hydrationJob->finalize();
         d->hydrationJobs.removeAll(hydrationJob);
         hydrationJob->deleteLater();
         if (d->hydrationJobs.isEmpty()) {
