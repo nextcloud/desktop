@@ -28,7 +28,7 @@ extension DatabaseTestSuites {
 
             let manager = manager
             async let write: ChangeSet? = Task.detached {
-                manager.depth1ReadUpdateItemMetadatas(account: DatabaseTestSuites.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: [folder] + children, keepExistingDownloadState: true)
+                try? manager.reconcileDepth1Read(account: DatabaseTestSuites.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: [folder] + children, keepExistingDownloadState: true, preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()).changes
             }.value
 
             var reads = 0

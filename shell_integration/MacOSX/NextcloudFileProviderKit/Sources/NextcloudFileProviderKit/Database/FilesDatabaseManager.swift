@@ -1008,40 +1008,6 @@ public final class FilesDatabaseManager: Sendable {
         )
     }
 
-    /// ONLY HANDLES UPDATES FOR IMMEDIATE CHILDREN
-    /// (in case of directory renames/moves, the changes are recursed down)
-    ///
-    /// Everything, including the renames of moved directories, happens in one transaction. The rows are server-derived, so the write is relaxed.
-    ///
-    /// - Parameter storedAtListingStart: When the listing was requested, and the remote path of every row then stored at the path read or directly below it, keyed by identifier. A listing which would move such a row that another write moved away since then writes nothing and returns `nil`, because it may be older than that write.
-    func depth1ReadUpdateItemMetadatas(
-        account: String,
-        serverUrl: String,
-        updatedMetadatas: [SendableItemMetadata],
-        keepExistingDownloadState: Bool,
-        preserveDeletedTarget: Bool = false,
-        recordVisit: Bool = true,
-        listedWithoutStoredRow: Set<String> = [],
-        storedAtListingStart: (time: Date, paths: [String: String])? = nil
-    ) -> ChangeSet? {
-        do {
-            return try reconcileDepth1Read(
-                account: account,
-                serverUrl: serverUrl,
-                updatedMetadatas: updatedMetadatas,
-                keepExistingDownloadState: keepExistingDownloadState,
-                preserveDeletedTarget: preserveDeletedTarget,
-                recordVisit: recordVisit,
-                listedWithoutStoredRow: listedWithoutStoredRow,
-                storedAtListingStart: storedAtListingStart,
-                readStartedAt: nil
-            ).changes
-        } catch {
-            logger.error("Could not update any item metadatas.", [.account: account, .url: serverUrl, .error: error])
-            return nil
-        }
-    }
-
     /// Merge a complete directory listing in one transaction, protecting transfers and changes newer than the read.
     ///
     /// - Parameters:
@@ -1742,43 +1708,6 @@ public final class FilesDatabaseManager: Sendable {
         url.last == "/" ? String(url.dropLast()) : url
     }
 
-    /// Update the transfer status. Starting an edited upload assigns a fresh attempt ID.
-    public func setStatusForItemMetadata(
-        _ metadata: SendableItemMetadata,
-        status: Status
-    ) -> SendableItemMetadata? {
-        write("Could not update status for item metadata.", [.item: metadata.ocId, .eTag: metadata.etag, .name: metadata.fileName]) { db in
-            guard var record = try itemMetadata(ocId: metadata.ocId, in: db) else {
-                logger.debug("Cannot update the status of a missing item.", [.item: metadata.ocId])
-                return nil
-            }
-            if status == .uploading {
-                if record.awaitsUploadVerification, record.status != Status.uploading.rawValue {
-                    return record.metadata
-                }
-                record.session = record.uploadRecovery?.makeSessionIdentifier() ?? UUID().uuidString
-            }
-
-            record.status = status.rawValue
-            if record.isDownload {
-                record.downloaded = false
-            } else if record.isUpload {
-                record.uploaded = false
-            }
-
-            try record.upsertRow(db)
-
-            logger.debug("Updated status for item metadata.", [
-                .item: metadata.ocId,
-                .eTag: metadata.etag,
-                .name: metadata.fileName,
-                .syncTime: metadata.syncTime
-            ])
-
-            return record.metadata
-        } ?? nil
-    }
-
     /// Save the upload session before sending content. A conflict-copy retry must verify a possible prior write before trying to create the copy again.
     ///
     /// - Parameters:
@@ -2171,12 +2100,6 @@ public final class FilesDatabaseManager: Sendable {
             try ExcludedFromSyncItemRecord(ocId: ocId).upsert(db)
             return true
         } ?? false
-    }
-
-    /// Returns whether an item is awaiting the deletion callback caused by `.excludedFromSync`, or `false` when the database cannot be read.
-    /// - Parameter ocId: The file provider item identifier to look up.
-    func isItemExcludedFromSync(ocId: String) -> Bool {
-        (try? excludedFromSyncMarkerExists(ocId: ocId)) ?? false
     }
 
     /// Returns whether an item is awaiting the deletion callback caused by `.excludedFromSync`.

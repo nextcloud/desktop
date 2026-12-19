@@ -90,8 +90,8 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
             let clock = ContinuousClock()
             startMeasuring()
             let start = clock.now
-            let coldChangeSet = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: cold, keepExistingDownloadState: true)
-            let warmChangeSet = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: warm, keepExistingDownloadState: true)
+            let coldChangeSet = try? manager.reconcileDepth1Read(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: cold, keepExistingDownloadState: true, preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()).changes
+            let warmChangeSet = try? manager.reconcileDepth1Read(account: Self.account.ncKitAccount, serverUrl: folderUrl, updatedMetadatas: warm, keepExistingDownloadState: true, preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()).changes
             durations.append(clock.now - start)
             stopMeasuring()
 
@@ -249,7 +249,7 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
                 let directoryUrl = Self.account.davFilesUrl + "/Dir-\(directoryIndex)"
                 let directory = makeDirectory(ocId: "dir-\(directoryIndex)", fileName: "Dir-\(directoryIndex)", parentUrl: Self.account.davFilesUrl, etag: "v1")
                 let children = (0 ..< Self.treeChildCount).map { makeFile(index: directoryIndex * Self.treeChildCount + $0, parentUrl: directoryUrl, etag: "v1") }
-                let changes = manager.depth1ReadUpdateItemMetadatas(account: Self.account.ncKitAccount, serverUrl: directoryUrl, updatedMetadatas: [directory] + children, keepExistingDownloadState: true)
+                let changes = try? manager.reconcileDepth1Read(account: Self.account.ncKitAccount, serverUrl: directoryUrl, updatedMetadatas: [directory] + children, keepExistingDownloadState: true, preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()).changes
                 pages.append(changes?.created ?? [])
             }
             let itemCount = Self.treeDirectoryCount * (Self.treeChildCount + 1)
