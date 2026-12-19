@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <thread>
 
@@ -52,8 +53,10 @@ namespace
 {
 
 constexpr auto backgroundThreadTimeoutMs = 5000;
-// How long to watch for a request that must not start before an earlier one is answered.
+// How long to watch for a request that must not be sent.
 constexpr auto prematureRequestWaitMs = 100;
+// How long fileproviderd holds back an answer after the client has started to quit.
+constexpr auto replyDuringQuitDelay = std::chrono::milliseconds{500};
 constexpr auto passwordDeletionReplyTimeout = std::chrono::seconds{1};
 constexpr auto passwordDeletionShortTimeout = std::chrono::milliseconds{50};
 constexpr auto latePasswordDeletionReplyDelay = std::chrono::milliseconds{200};
@@ -186,6 +189,7 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 @property (nonatomic, assign) NSUInteger visibleUrlCount;
 @property (nonatomic, copy) NSString *lastItemIdentifier;
 @property (nonatomic, copy) NSString *lastDisconnectionReason;
+@property (atomic, copy) NSString *lastRequest;
 - (void)replyToServiceRequest;
 - (void)finishRequestOrDefer:(void (^)(NSError *))completionHandler;
 + (void)getDomainsWithCompletionHandler:(void (^)(NSArray<NSFileProviderDomain *> *, NSError *))completionHandler;
@@ -277,12 +281,14 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 {
     ++_disconnectCount;
     self.lastDisconnectionReason = reason;
+    self.lastRequest = NSStringFromSelector(_cmd);
     [self finishRequestOrDefer:completionHandler];
 }
 
 - (void)reconnectWithCompletionHandler:(void (^)(NSError *))completionHandler
 {
     ++_reconnectCount;
+    self.lastRequest = NSStringFromSelector(_cmd);
     [self finishRequestOrDefer:completionHandler];
 }
 
@@ -290,6 +296,7 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
 {
     ++_signalCount;
     self.lastItemIdentifier = identifier;
+    self.lastRequest = NSStringFromSelector(_cmd);
     [self finishRequestOrDefer:completionHandler];
 }
 
@@ -951,6 +958,56 @@ private Q_SLOTS:
         pendingDomainDiscovery(discoveredDomains, nil);
         QTRY_COMPARE(manager.signalCount, 1);
         QCOMPARE(manager.reconnectCount, 1);
+    }
+
+    void quittingDisconnectsTheDomainAfterAWaitingReconnect_data()
+    {
+        QTest::addColumn<bool>("behindAnotherAccount");
+        QTest::newRow("queued behind another account") << true;
+        QTest::newRow("own lookup in flight") << false;
+    }
+
+    void quittingDisconnectsTheDomainAfterAWaitingReconnect()
+    {
+        QFETCH(bool, behindAnotherAccount);
+        installDomainLookupMocks();
+        const auto manager = installRegisteredDomain();
+        const auto accountState = addTestAccount(u"registered-domain"_s);
+        accountState->account()->setCredentials(new FileProviderTestCredentials(u"alice"_s, u"password"_s));
+        restartFileProvider();
+        const auto deleteFileProvider = qScopeGuard([] {
+            delete OCC::Mac::FileProvider::instance();
+        });
+        deferDomainDiscovery = true;
+
+        if (behindAnotherAccount) {
+            addTestAccount(u"other-domain"_s)->handleInvalidCredentials();
+        }
+        Q_EMIT accountState->account()->pushNotificationsReady(accountState->account());
+        QTRY_VERIFY(pendingDomainDiscovery != nil);
+        const auto lookup = pendingDomainDiscovery;
+        pendingDomainDiscovery = nil;
+        deferDomainDiscovery = false;
+        const auto answered = std::make_shared<std::atomic_bool>(false);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, std::chrono::nanoseconds{replyDuringQuitDelay}.count()),
+                       dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0),
+                       ^{
+                           lookup(discoveredDomains, nil);
+                           *answered = true;
+                       });
+
+        // Quitting removes every account, so keep the account states alive here instead of removing them in cleanup().
+        const auto accountStates = OCC::AccountManager::instance()->accounts();
+        testAccounts.clear();
+        OCC::AccountManager::instance()->shutdown();
+        // The client exits right after it quits, so the disconnect must have been sent when the quit returns.
+        QCOMPARE(QString::fromNSString(manager.lastRequest), u"disconnectWithReason:options:completionHandler:"_s);
+
+        QTRY_VERIFY(answered->load());
+        QTest::qWait(prematureRequestWaitMs);
+        QCOMPARE(QString::fromNSString(manager.lastRequest), u"disconnectWithReason:options:completionHandler:"_s);
+        QVERIFY([manager.lastDisconnectionReason containsString:@"has been closed"]);
+        QCOMPARE(manager.reconnectCount, behindAnotherAccount ? 0 : 1);
     }
 
     void removeAllDomainsReportsDiscoveryAndRemovalFailures()
