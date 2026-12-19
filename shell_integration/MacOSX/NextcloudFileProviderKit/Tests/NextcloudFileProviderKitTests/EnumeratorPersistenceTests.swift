@@ -67,6 +67,45 @@ struct EnumeratorPersistenceTests {
         case replaced
     }
 
+    enum FileIdSearchReply: CaseIterable {
+        /// A multistatus which lists the file at its new path.
+        case found
+        /// An empty multistatus with a success status other than 207.
+        case otherSuccessStatus
+        /// The server refuses the search.
+        case errorStatus
+        /// A multistatus which ends in the middle of an element.
+        case truncated
+        /// A well-formed page which is no DAV multistatus.
+        case htmlPage
+        /// A multistatus whose response NextcloudKit could not turn into a file.
+        case unreadableResponse
+
+        var statusCode: Int {
+            switch self {
+                case .otherSuccessStatus: 200
+                case .errorStatus: 405
+                case .found, .truncated, .htmlPage, .unreadableResponse: 207
+            }
+        }
+
+        /// A body which NextcloudKit reads no file from.
+        var body: Data? {
+            switch self {
+                case .found, .errorStatus:
+                    nil
+                case .otherSuccessStatus:
+                    Data(#"<d:multistatus xmlns:d="DAV:"/>"#.utf8)
+                case .truncated:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:response><d:hr"#.utf8)
+                case .htmlPage:
+                    Data("<!DOCTYPE html><html><body><p>Moved</p></body></html>".utf8)
+                case .unreadableResponse:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/files/user/file.txt</d:href></d:response></d:multistatus>"#.utf8)
+            }
+        }
+    }
+
     private let account: Account
     private let manager: FilesDatabaseManager
     private let folder: MockRemoteItem
@@ -1520,12 +1559,13 @@ struct EnumeratorPersistenceTests {
         #expect(uploaded?.isUploaded == true)
     }
 
-    @Test(arguments: [207, 200, 405])
-    func aRejectedEditFollowsAFileMovedOnTheServer(searchStatus: Int) async throws {
+    @Test(arguments: FileIdSearchReply.allCases)
+    func aRejectedEditFollowsAFileMovedOnTheServer(searchReply: FileIdSearchReply) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let root = try #require(folder.parent)
         file.move(to: root)
-        remote.fileIdSearchStatusCode = searchStatus
+        remote.fileIdSearchStatusCode = searchReply.statusCode
+        remote.fileIdSearchResponseBody = searchReply.body
         let contents = Data("Pending local edit".utf8)
         let (_, rejection) = try await uploadEdit(metadata: original, contents: contents)
         #expect((rejection as? CocoaError)?.code == .fileWriteUnknown)
@@ -1534,6 +1574,7 @@ struct EnumeratorPersistenceTests {
         let (_, retryBeforeListing) = try await uploadEdit(metadata: waiting, contents: contents)
         #expect((retryBeforeListing as? CocoaError)?.code == .fileWriteUnknown)
         #expect(manager.itemMetadata(ocId: original.ocId) == waiting)
+        #expect(remote.lastSearchedFileId == original.fileId)
 
         let listing = await Enumerator.readServerUrl(
             root.remotePath,

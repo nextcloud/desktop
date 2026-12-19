@@ -703,6 +703,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// The status of the reply to a search by file ID. Another success status answers without entries, as NextcloudKit reads a reply which is no multistatus, and an error status fails the search.
     public var fileIdSearchStatusCode = 207
 
+    /// The body of a successful reply to a search by file ID, which then has no entries, as NextcloudKit reads a body it cannot parse or turn into a file. Without it, a multistatus reply lists the item with the file ID, if any, in the form the server writes.
+    public var fileIdSearchResponseBody: Data?
+
     /// The file ID of the most recent search by file ID.
     public private(set) var lastSearchedFileId: String?
 
@@ -1648,6 +1651,16 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         func search(_ item: MockRemoteItem) -> MockRemoteItem? {
             item.identifier == fileId ? item : item.children.lazy.compactMap(search).first
         }
+        var found: MockRemoteItem?
+        var body = Data()
+        if let fileIdSearchResponseBody {
+            body = fileIdSearchResponseBody
+        } else if fileIdSearchStatusCode == 207 {
+            found = rootItem.flatMap(search)
+            let namespaces = #"xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns""#
+            let multistatus = found.map { "<d:multistatus \(namespaces)><d:response><d:href>\($0.remotePath)</d:href></d:response></d:multistatus>" } ?? "<d:multistatus \(namespaces)/>"
+            body = Data("<?xml version=\"1.0\"?>\n\(multistatus)\n".utf8)
+        }
         let response = AFDataResponse<Data>(
             request: nil,
             response: HTTPURLResponse(
@@ -1656,13 +1669,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 httpVersion: "HTTP/1.1",
                 headerFields: nil
             ),
-            data: Data(),
+            data: body,
             metrics: nil,
             serializationDuration: 0,
-            result: .success(Data())
+            result: .success(body)
         )
-        let file = fileIdSearchStatusCode == 207 ? rootItem.flatMap(search)?.toNKFile() : nil
-        return (account, file, response, .success)
+        return (account, found?.toNKFile(), response, .success)
     }
 
     public func delete(
