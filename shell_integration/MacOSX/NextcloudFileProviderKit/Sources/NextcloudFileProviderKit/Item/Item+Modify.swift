@@ -359,13 +359,29 @@ public extension Item {
                 options: .init(),
                 taskHandler: { cancellation.register(task: $0) }
             )
-            // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page, as a search without results.
             guard !cancellation.isCancelled, error == .success, responseData?.response?.statusCode == 207 else {
                 logger.info("Could not search the server for the file of a pending edit.", [.item: itemIdentifier, .error: error])
                 return false
             }
-            return file == nil
+            guard file == nil else { return false }
+            // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page or a truncated body, as a search without results.
+            guard Self.isEmptyMultistatus(responseData?.data) else {
+                logger.error("Could not read the reply to the search for the file of a pending edit.", [.item: itemIdentifier])
+                return false
+            }
+            return true
         }
+    }
+
+    /// Whether `body` is a WebDAV multistatus without responses, as the server answers a search that finds nothing.
+    private static func isEmptyMultistatus(_ body: Data?) -> Bool {
+        let dav = "DAV:"
+        guard let body,
+              let root = try? XMLDocument(data: body, options: [.nodeLoadExternalEntitiesNever]).rootElement(),
+              root.localName == "multistatus",
+              root.uri == dav
+        else { return false }
+        return root.elements(forLocalName: "response", uri: dav).isEmpty
     }
 
     /// The item's file ID on the server.
