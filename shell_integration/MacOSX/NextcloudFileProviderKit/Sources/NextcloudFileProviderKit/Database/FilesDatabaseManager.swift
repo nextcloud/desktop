@@ -1008,40 +1008,6 @@ public final class FilesDatabaseManager: Sendable {
         )
     }
 
-    /// ONLY HANDLES UPDATES FOR IMMEDIATE CHILDREN
-    /// (in case of directory renames/moves, the changes are recursed down)
-    ///
-    /// Everything, including the renames of moved directories, happens in one transaction. The rows are server-derived, so the write is relaxed.
-    ///
-    /// - Parameter storedAtListingStart: When the listing was requested, and the remote path of every row then stored at the path read or directly below it, keyed by identifier. A listing which would move such a row that another write moved away since then writes nothing and returns `nil`, because it may be older than that write.
-    func depth1ReadUpdateItemMetadatas(
-        account: String,
-        serverUrl: String,
-        updatedMetadatas: [SendableItemMetadata],
-        keepExistingDownloadState: Bool,
-        preserveDeletedTarget: Bool = false,
-        recordVisit: Bool = true,
-        listedWithoutStoredRow: Set<String> = [],
-        storedAtListingStart: (time: Date, paths: [String: String])? = nil
-    ) -> ChangeSet? {
-        do {
-            return try reconcileDepth1Read(
-                account: account,
-                serverUrl: serverUrl,
-                updatedMetadatas: updatedMetadatas,
-                keepExistingDownloadState: keepExistingDownloadState,
-                preserveDeletedTarget: preserveDeletedTarget,
-                recordVisit: recordVisit,
-                listedWithoutStoredRow: listedWithoutStoredRow,
-                storedAtListingStart: storedAtListingStart,
-                readStartedAt: nil
-            ).changes
-        } catch {
-            logger.error("Could not update any item metadatas.", [.account: account, .url: serverUrl, .error: error])
-            return nil
-        }
-    }
-
     /// Merge a complete directory listing in one transaction, protecting transfers and changes newer than the read.
     ///
     /// - Parameters:
