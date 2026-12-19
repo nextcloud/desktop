@@ -368,8 +368,7 @@ extension Enumerator {
         guard !spent else {
             logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: remotePath])
             state.stoppedAtDeadline = true
-            // A directory in another state than when an earlier pass listed it changed since, so its subtree is not covered.
-            state.coverage[ocId] = state.listedStatesBefore[ocId] == remoteStateAsListed ? state.coveredBefore[ocId] ?? 0 : 0
+            state.keepEarlierCoverage(of: ocId, remoteStateAsListed: remoteStateAsListed)
             return false
         }
 
@@ -415,7 +414,7 @@ extension Enumerator {
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
             logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -428,7 +427,7 @@ extension Enumerator {
                 [.error: readError, .url: remotePath]
             )
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -452,7 +451,7 @@ extension Enumerator {
         else {
             logger.error("Directory listing did not return the directory; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -463,7 +462,7 @@ extension Enumerator {
 
         var subtreeReconciled = !firstReadWasStale && !changes.hasDeferredRemoteChanges
         if !subtreeReconciled {
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
         }
 
         var toDescend: [SendableItemMetadata] = []

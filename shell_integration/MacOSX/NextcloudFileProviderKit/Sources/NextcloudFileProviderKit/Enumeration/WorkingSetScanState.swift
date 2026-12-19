@@ -78,11 +78,16 @@ struct WorkingSetScanState {
     var skippedCount = 0
     var failedCount = 0
 
-    /// Forget the state of a directory and its ancestors, so the next pass descends to it again from the root. The directory, whose listing did not come through, keeps the coverage of earlier passes.
-    mutating func forget(_ ocId: String, ancestors ancestorOcIds: [String]) {
+    /// Forget the state of a directory and its ancestors, so the next pass descends to it again from the root. The directory, whose listing did not come through, keeps the coverage of earlier passes as one this pass did not reach does.
+    mutating func forget(_ ocId: String, remoteStateAsListed: String?, ancestors ancestorOcIds: [String]) {
         forgotten.formUnion(ancestorOcIds)
         forgotten.insert(ocId)
-        coverage[ocId] = coveredBefore[ocId] ?? 0
+        keepEarlierCoverage(of: ocId, remoteStateAsListed: remoteStateAsListed)
+    }
+
+    /// Give a directory this pass did not list the coverage of earlier passes, or none when its parent's listing shows another state than they listed it in: it changed since, so its subtree is not covered.
+    mutating func keepEarlierCoverage(of ocId: String, remoteStateAsListed: String?) {
+        coverage[ocId] = listedStatesBefore[ocId] == remoteStateAsListed ? coveredBefore[ocId] ?? 0 : 0
     }
 
     ///
