@@ -251,7 +251,7 @@ void Flow2Auth::checkAccountUser(const QUrl &serverUrl, const QString &loginName
     const auto userInfoJob =
         _account->sendRequest("GET", Utility::concatUrlPath(serverUrl, u"/ocs/v1.php/cloud/user"_s, QUrlQuery{{u"format"_s, u"json"_s}}), request);
     userInfoJob->setIgnoreCredentialFailure(true);
-    connect(userInfoJob, &SimpleNetworkJob::finishedSignal, this, [this, serverUrl, loginName, appPassword, request](QNetworkReply *reply) {
+    connect(userInfoJob, &SimpleNetworkJob::finishedSignal, this, [this, serverUrl, loginName, appPassword, request](QNetworkReply *const reply) {
         _isBusy = false;
 
         // The DAV user is normally saved from the user ID that the server reports, so it is compared exactly.
