@@ -30,6 +30,18 @@ jobs:
         run: |
             BUILDNR=${GITHUB_RUN_ID} VERSION_SUFFIX=${GITHUB_HEAD_REF} BUILD_UPDATER=ON DESKTOP_CLIENT_ROOT=`pwd` EXECUTABLE_NAME=nextcloud QT_BASE_DIR=/root/linux-gcc-x86_64 /bin/bash -c "./admin/linux/build-appimage.sh"
 
+      - name: Check that the AppImage leaves GBM and Expat to the host
+        env:
+          APPIMAGE_NAME: ${{ steps.build-appimage.outputs.APPIMAGE_NAME }}
+        run: |
+          cd "$(mktemp -d)"
+          "$GITHUB_WORKSPACE/$APPIMAGE_NAME" --appimage-extract > /dev/null
+          unexpected=$(find squashfs-root -name 'libgbm.so*' -o -name 'libexpat.so*')
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected bundled libraries: $unexpected" >&2
+            exit 1
+          fi
+
       - name: Upload AppImage artifact
         id: upload-appimage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
