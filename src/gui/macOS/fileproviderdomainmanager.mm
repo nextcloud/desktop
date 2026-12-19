@@ -16,6 +16,9 @@
 #include <QLoggingCategory>
 #include <QUuid>
 
+#include <atomic>
+#include <memory>
+
 #include "config.h"
 #include "fileprovider.h"
 #include "fileproviderdomainmanager.h"
@@ -222,6 +225,53 @@ public:
         return QString::fromNSString(url.path);
     }
 
+    // MARK: - Requests Waiting Off the Main Thread
+
+    /**
+     * @brief Queue a request for the registered domain with the given identifier.
+     *
+     * fileproviderd can take seconds to answer, so the request waits for it off the main thread. One serial queue keeps
+     * the requests in the order they were queued. Only call this on the main thread.
+     *
+     * @param identifier Passed by value, because a block keeps only a reference to a reference parameter.
+     */
+    static void queueRequest(const QString identifier, void (^request)(NSFileProviderDomain *))
+    {
+        auto cancelled = _queuedRequestsCancelled.value(identifier);
+        if (!cancelled) {
+            cancelled = std::make_shared<std::atomic_bool>(false);
+            _queuedRequestsCancelled.insert(identifier, cancelled);
+        }
+        dispatch_async(requestQueue(), ^{
+            if (*cancelled) {
+                return;
+            }
+            if (const auto domain = domainWithIdentifier(identifier)) {
+                request(domain);
+            }
+        });
+    }
+
+    /**
+     * @brief Cancel the requests queued for the registered domain with the given identifier, then disconnect it.
+     *
+     * Queued requests that have not started yet do nothing, and the one in progress finishes first, so the disconnect is
+     * the last request the domain receives. Only call this on the main thread, which waits until the disconnect has run
+     * after every request queued before it, also for other domains, because the client may quit right after. Every
+     * request on the queue therefore needs a timeout and must never wait for the main thread.
+     */
+    static void cancelQueuedRequestsAndDisconnect(const QString &identifier, const QString &message)
+    {
+        if (const auto cancelled = _queuedRequestsCancelled.take(identifier)) {
+            *cancelled = true;
+        }
+        dispatch_sync(requestQueue(), ^{
+            if (const auto domain = domainWithIdentifier(identifier)) {
+                disconnect(domain, message);
+            }
+        });
+    }
+
     // MARK: - Higher Level Domain Management
 
     /**
@@ -394,6 +444,15 @@ public:
     }
 
 private:
+    static dispatch_queue_t requestQueue()
+    {
+        static const auto queue = dispatch_queue_create(APPLICATION_REV_DOMAIN ".FileProviderDomainManager", DISPATCH_QUEUE_SERIAL);
+        return queue;
+    }
+
+    // By domain identifier, the flag that cancels the requests queued for the domain so far. Only used on the main thread.
+    static inline QHash<QString, std::shared_ptr<std::atomic_bool>> _queuedRequestsCancelled;
+
     QHash<QString, QString> _pendingAddIdentifiers;
 };
 
@@ -724,13 +783,13 @@ void FileProviderDomainManager::disconnectFileProviderDomainForAccount(const Acc
     Q_ASSERT(accountState);
     const auto account = accountState->account();
     Q_ASSERT(account);
-    NSFileProviderDomain * const domain = domainForAccount(account.data());
+    const auto domainIdentifier = account->fileProviderDomainIdentifier();
 
-    if (!domain) {
+    if (domainIdentifier.isEmpty()) {
         return;
     }
 
-    d->disconnect(domain, reason);
+    MacImplementation::cancelQueuedRequestsAndDisconnect(domainIdentifier, reason);
 }
 
 void FileProviderDomainManager::slotAccountStateChanged(const AccountState * const accountState)
@@ -752,10 +811,6 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
         return;
     }
 
-    // fileproviderd can take seconds to answer, so wait for it off the main thread. One serial queue keeps the
-    // requests in the order of the state changes.
-    static const auto queue = dispatch_queue_create(APPLICATION_REV_DOMAIN ".FileProviderDomainManager", DISPATCH_QUEUE_SERIAL);
-
     switch(state) {
     case AccountState::Disconnected:
     case AccountState::ConfigurationError:
@@ -771,11 +826,7 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
     {
         // Disconnect File Provider domain while unauthenticated
         const auto trReason = tr("This account is not authenticated. Please check your account state in the %1 application.").arg(APPLICATION_NAME);
-        dispatch_async(queue, ^{
-            if (const auto domain = MacImplementation::domainWithIdentifier(domainIdentifier)) {
-                MacImplementation::disconnect(domain, trReason);
-            }
-        });
+        MacImplementation::queueRequest(domainIdentifier, ^(NSFileProviderDomain *domain) { MacImplementation::disconnect(domain, trReason); });
         break;
     }
     case AccountState::Connected:
@@ -783,11 +834,7 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
         if (account->fileProviderDomainNeedsReset()) {
             break;
         }
-        dispatch_async(queue, ^{
-            if (const auto domain = MacImplementation::domainWithIdentifier(domainIdentifier)) {
-                MacImplementation::reconnect(domain);
-            }
-        });
+        MacImplementation::queueRequest(domainIdentifier, ^(NSFileProviderDomain *domain) { MacImplementation::reconnect(domain); });
         break;
     }
 }
