@@ -47,6 +47,7 @@ public:
     // LocalInfo statTypeVirtualFile(const std::filesystem::directory_entry &path, ItemType type) override;
 
     bool setPinState(const QString &folderPath, PinState state) override;
+    bool setItemPinState(const QString &path, PinState state) override;
     Optional<PinState> pinState(const QString &folderPath) override;
     [[nodiscard]] AvailabilityResult availability(const QString &folderPath, const AvailabilityRecursivity recursiveCheck) override;
 
