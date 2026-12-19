@@ -16,6 +16,7 @@ import TestInterface
 @Suite("Paginated enumeration")
 struct PaginatedEnumerationTests {
     let account = DatabaseTestSuites.isolatedAccount()
+    let notificationCenter = NotificationCenter()
     let manager: FilesDatabaseManager
     let rootItem: MockRemoteItem
     let remoteInterface: MockRemoteInterface
@@ -24,7 +25,7 @@ struct PaginatedEnumerationTests {
     static let pageSize = 3
 
     init() {
-        manager = DatabaseTestSuites.makeManager(account: account)
+        manager = DatabaseTestSuites.makeManager(account: account, notificationCenter: notificationCenter)
         rootItem = MockRemoteItem.rootItem(account: account)
         remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem, pagination: true)
         // The first 31 release which serves cached pages with their folders intact, so follow-up pages carry the token.
@@ -436,16 +437,18 @@ struct PaginatedEnumerationTests {
         }
     }
 
-    @Test func aContinuationWithoutAListingStartTombstonesNothing() async throws {
+    /// - Parameter field: What the build which handed over the token did not record about the listing start.
+    @Test(arguments: ["startedAt", "syncTimeCorrection"])
+    func aContinuationWhichDidNotRecordTheListingStartTombstonesNothing(field: String) async throws {
         _ = seedStaleChildren()
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
         try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         let handedPage = try #require(observer.page)
         var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
-        token.removeValue(forKey: "startedAt")
+        token.removeValue(forKey: field)
         let continuation = try NSFileProviderPage(JSONSerialization.data(withJSONObject: token))
 
-        // A build which did not record the start handed over this token; the rows of its first page cannot be told apart from stale ones.
+        // A build which did not record it handed over this token; the rows of its first page cannot be told apart from stale ones.
         try await observer.enumerateItemsPage(page: continuation)
         while let page = observer.page, !observer.isComplete {
             try await observer.enumerateItemsPage(page: page)
@@ -487,12 +490,14 @@ struct PaginatedEnumerationTests {
         }
     }
 
-    @Test func aListingBegunWhileTheClockWasAheadKeepsWhatItListedAfterTheStoreOpensAgain() async throws {
+    /// - Parameter clockCatchesUp: Whether the clock passes the listing start again before the next page, rather than staying behind it.
+    @Test(arguments: [false, true])
+    func aListingBegunWhileTheClockWasAheadKeepsWhatItListedAfterTheStoreOpensAgain(clockCatchesUp: Bool) async throws {
         _ = seedStaleChildren()
         let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
         try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
-        // The listing started, and wrote its first page, while the clock was ten minutes ahead.
-        let ahead = Date(timeIntervalSinceNow: 600)
+        // The listing started, and wrote its first page, while the clock was a second or ten minutes ahead.
+        let ahead = Date(timeIntervalSinceNow: clockCatchesUp ? 1 : 600)
         for item in observer.items {
             var row = try #require(manager.itemMetadata(ocId: item.itemIdentifier.rawValue))
             row.syncTime = ahead
@@ -510,6 +515,14 @@ struct PaginatedEnumerationTests {
             log: FileProviderLogMock(),
             defaults: DatabaseTestSuites.defaults
         )
+        let stamps = try observer.items.map { try #require(reopened.itemMetadata(ocId: $0.itemIdentifier.rawValue)).syncTime }
+        try #require(stamps.allSatisfy { $0 < ahead }, "The store set the first page's stamps back to before the listing start.")
+        if clockCatchesUp {
+            // The clock passes the listing start again before the next page.
+            while Date() <= ahead {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
         let continuation = try MockEnumerationObserver(enumerator: Enumerator(
             enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier), account: account, remoteInterface: remoteInterface,
             dbManager: reopened, pageSize: Self.pageSize, log: FileProviderLogMock()
@@ -526,6 +539,65 @@ struct PaginatedEnumerationTests {
             #expect(!row.deleted, "f\(index) was listed.")
             #expect(row.syncTime <= Date(), "f\(index) carries no stamp from the future.")
         }
+        #expect(reopened.itemMetadata(ocId: "gone")?.deleted == false, "A listing which may hold stamps set back concludes no deletion.")
+    }
+
+    /// - Parameter clockSetBack: Whether the clock was set back after the first page, by less than the wait for the next one.
+    @Test(arguments: [false, true])
+    func theLastPageTombstonesOnlyIfNoStampWasSetBackDuringTheListing(clockSetBack: Bool) async throws {
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        let firstPage = observer.items.map(\.itemIdentifier.rawValue)
+        try #require(firstPage == ["f0", "f1"], "The first page holds the folder and two files.")
+        let handedPage = try #require(observer.page)
+        var token = try #require(try JSONSerialization.jsonObject(with: handedPage.rawValue) as? [String: Any])
+        if clockSetBack {
+            // The listing started, and its first page was written, right before the clock was set back by a second.
+            let listingStart = Date(timeIntervalSinceNow: 1)
+            token["startedAt"] = listingStart.timeIntervalSinceReferenceDate
+            for ocId in firstPage {
+                var row = try #require(manager.itemMetadata(ocId: ocId))
+                row.syncTime = listingStart
+                manager.addItemMetadata(row)
+            }
+            notificationCenter.post(name: .NSSystemClockDidChange, object: nil)
+            let stamps = try firstPage.map { try #require(manager.itemMetadata(ocId: $0)).syncTime }
+            try #require(stamps.allSatisfy { $0 < listingStart }, "The store set the first page's stamps back to before the listing start.")
+            // The clock passes the listing start again before the next page.
+            while Date() <= listingStart {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        try await observer.enumerateItemsPage(page: NSFileProviderPage(JSONSerialization.data(withJSONObject: token)))
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        #expect(observer.isComplete)
+        let reportedDeletions = try #require(manager.pendingWorkingSetChanges(since: old)).deleted.map(\.ocId)
+        for ocId in firstPage {
+            #expect(manager.itemMetadata(ocId: ocId)?.deleted == false, "\(ocId) was on the first page.")
+            #expect(!reportedDeletions.contains(ocId), "\(ocId) was on the first page.")
+        }
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == !clockSetBack, "Only a listing during which no stamp was set back concludes that a child in no page is gone.")
+    }
+
+    @Test func theLastPageConcludesNoDeletionIfTheClockIsSetWhileItIsRead() async throws {
+        _ = seedStaleChildren()
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        let center = notificationCenter
+        remoteInterface.enumerateHandler = {
+            center.post(name: .NSSystemClockDidChange, object: nil)
+        }
+
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        #expect(observer.isComplete, "Seven files at three per page.")
+        #expect(manager.itemMetadata(ocId: "gone")?.deleted == false, "The store may have set the stamps of the earlier pages back while the server answered the last one.")
     }
 
     @Test func aDownloadFinishingDuringTheListingDoesNotLoseTheRow() async throws {
