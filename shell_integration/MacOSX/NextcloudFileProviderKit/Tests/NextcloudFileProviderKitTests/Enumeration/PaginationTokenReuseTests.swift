@@ -157,6 +157,27 @@ struct PaginationTokenReuseTests {
         #expect(observer.items.filter { $0.itemIdentifier.rawValue == "f5" }.map { $0.itemVersion?.contentVersion } == [Data("edited".utf8)])
     }
 
+    @Test func aCachedPageKeepsAnUploadStoredDuringTheRetryWithoutTheToken() async throws {
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // The second page fails, and an upload of f5 finishes while the page is requested again without the token, after the server listed the folder again.
+        let stored = try #require(manager.itemMetadata(ocId: "f5"))
+        let upload = try #require(try manager.beginContentUpload(ocId: stored.ocId, destinationURL: stored.remotePath(), baseVersion: Data(stored.etag.utf8)))
+        remoteInterface.failingTokenReads = 1
+        remoteInterface.enumerateCallHandler = { _, _, _, _, _, _, options, _ in
+            guard options.paginate, options.paginateToken == nil else { return }
+            #expect(manager.recordSuccessfulUpload(upload, uploadedOcId: upload.ocId, etag: "uploaded", modificationDate: upload.date, size: upload.size) != nil)
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.enumerateCallHandler = nil
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        #expect(manager.itemMetadata(ocId: "f5")?.etag == "uploaded", "The third page still lists the version f5 had before the upload.")
+        #expect(observer.items.filter { $0.itemIdentifier.rawValue == "f5" }.map { $0.itemVersion?.contentVersion } == [Data("uploaded".utf8)])
+    }
+
     @Test func aCachedPageKeepsADeletionStoredSinceTheListingStarted() async throws {
         let item = try #require(folder.children.first { $0.identifier == "f3" })
 
