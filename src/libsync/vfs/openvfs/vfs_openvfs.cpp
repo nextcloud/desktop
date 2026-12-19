@@ -26,6 +26,8 @@
 
 #include <filesystem>
 
+#include <sys/stat.h>
+
 using namespace std::chrono_literals;
 using namespace Qt::StringLiterals;
 
@@ -453,8 +455,47 @@ void OpenVFS::slotHydrateJobFinished()
         qCWarning(lcOpenVFS) << u"Hydration succeeded but the file appears to be moved" << targetPath.native();
     }
 
+    finishHydration(hydration);
+}
+
+void OpenVFS::finishHydration(HydrationJob *hydration)
+{
+    {
+        const QMutexLocker locker(&_hydratingPathsMutex);
+        _hydratingPaths.remove(QDir::cleanPath(hydration->targetFileName()));
+    }
+    _hydrationJobs.remove(hydration->fileId());
     hydration->deleteLater();
-    this->_hydrationJobs.remove(hydration->fileId());
+}
+
+Result<void, QString> OpenVFS::restoreDehydratedPlaceholder(const QString &filePath, const std::string &fileId, std::optional<time_t> modtime)
+{
+    QFile file(filePath);
+    if (!file.open(QFile::ReadWrite)) {
+        return file.errorString();
+    }
+    // the file can be replaced at any time, only change it while the path still leads to the opened file
+    const auto pathLeadsToOpenedFile = [&file, &filePath] {
+        struct stat openedFile{};
+        auto inode = quint64{0};
+        return ::fstat(file.handle(), &openedFile) == 0 && FileSystem::getInode(filePath, &inode) && inode == openedFile.st_ino;
+    };
+    auto attributes = placeHolderAttributes(filePath);
+    if (!pathLeadsToOpenedFile() || !attributes || attributes.state != ::OpenVFS::Constants::States::Hydrating || attributes.fileId != fileId) {
+        qCInfo(lcOpenVFS) << u"Leaving" << filePath << u"alone, it is no longer the placeholder of the hydration";
+        return {};
+    }
+    // a dehydrated placeholder must not contain data, drop what an aborted download left behind
+    if (!file.resize(0)) {
+        return file.errorString();
+    }
+    file.close();
+
+    attributes.state = ::OpenVFS::Constants::States::DeHydrated;
+    if (modtime) {
+        return setPlaceholderAttributes(attributes, *modtime);
+    }
+    return setPlaceholderAttributes(attributes);
 }
 
 Result<void, QString> OpenVFS::createPlaceholder(const SyncFileItem &item)
@@ -485,6 +526,8 @@ HydrationJob *OpenVFS::hydrateFile(const QByteArray &fileId, const QString &targ
         return {};
     }
 
+    // registered before the state changes, so discovery never takes this hydration for an interrupted one
+    const QMutexLocker locker(&_hydratingPathsMutex);
     if (auto attr = placeHolderAttributes(targetPath)) {
         attr.state = ::OpenVFS::Constants::States::Hydrating;
         if (auto res = setPlaceholderAttributes(attr); !res) {
@@ -498,12 +541,20 @@ HydrationJob *OpenVFS::hydrateFile(const QByteArray &fileId, const QString &targ
     auto *hydration = new HydrationJob(this, fileId, std::make_unique<QFile>(targetPath), nullptr);
     hydration->setTargetFile(targetPath);
     _hydrationJobs.insert(fileId, hydration);
+    _hydratingPaths.insert(QDir::cleanPath(targetPath));
 
     connect(hydration, &HydrationJob::finished, this, &OpenVFS::slotHydrateJobFinished);
     connect(hydration, &HydrationJob::error, this, [this, hydration](const QString &error) {
-        qCWarning(lcOpenVFS) << u"Hydration failed" << error;
-        this->_hydrationJobs.remove(hydration->fileId());
-        hydration->deleteLater();
+        qCWarning(lcOpenVFS) << u"Hydration failed" << hydration->targetFileName() << error;
+        const auto record = hydration->record();
+        const auto modtime = record.isValid() ? std::optional<time_t>{record._modtime} : std::nullopt;
+        {
+            const QMutexLocker locker(&_hydratingPathsMutex);
+            if (const auto result = restoreDehydratedPlaceholder(hydration->targetFileName(), hydration->fileId().toStdString(), modtime); !result) {
+                qCWarning(lcOpenVFS) << u"Failed to restore the placeholder of" << hydration->targetFileName() << result.error();
+            }
+        }
+        finishHydration(hydration);
     });
 
     return hydration;
@@ -593,13 +644,33 @@ bool OpenVFS::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
 
     if (stat->type == ItemTypeFile) {
         const auto attribs = placeHolderAttributes(path);
-        if (attribs.state == ::OpenVFS::Constants::States::DeHydrated) {
+        auto state = attribs.state;
+        if (state == ::OpenVFS::Constants::States::Hydrating) {
+            const auto filePath = QDir::cleanPath(QString::fromUtf8(path));
+            const QMutexLocker locker(&_hydratingPathsMutex);
+            if (!_hydratingPaths.contains(filePath)) {
+                // the client quit or crashed during the download
+                qCWarning(lcOpenVFS) << u"Restoring the placeholder of an interrupted hydration" << filePath;
+                if (const auto result = restoreDehydratedPlaceholder(filePath, attribs.fileId, std::nullopt); !result) {
+                    qCWarning(lcOpenVFS) << u"Failed to restore the placeholder of" << filePath << result.error();
+                }
+                // a hydration can finish after the state above was read
+                if (const auto current = placeHolderAttributes(path)) {
+                    state = current.state;
+                }
+            }
+        }
+
+        if (state == ::OpenVFS::Constants::States::DeHydrated) {
             stat->type = ItemTypeVirtualFile;
-            if (attribs.pinState == convertPinState(PinState::AlwaysLocal)) {
+            if (pin && *pin == PinState::AlwaysLocal) {
                 stat->type = ItemTypeVirtualFileDownload;
             }
+        } else if (state == ::OpenVFS::Constants::States::Hydrating) {
+            // the local data is incomplete, it must never be uploaded
+            stat->type = ItemTypeVirtualFile;
         } else {
-            if (attribs.pinState == convertPinState(PinState::OnlineOnly)) {
+            if (pin && *pin == PinState::OnlineOnly) {
                 stat->type = ItemTypeVirtualFileDehydration;
             }
         }
@@ -609,7 +680,20 @@ bool OpenVFS::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
 
 bool OpenVFS::setPinState(const QString &folderPath, PinState state)
 {
+    if (!setItemPinState(folderPath, state)) {
+        return false;
+    }
     const auto localPath = params().root() / folderPath;
+    // the content of an excluded folder is not synced, and walking it on every sync blocks the client
+    if (state != PinState::Excluded && std::filesystem::is_directory(localPath.get())) {
+        inheritPinStateBelow(localPath);
+    }
+    return true;
+}
+
+bool OpenVFS::setItemPinState(const QString &path, PinState state)
+{
+    const auto localPath = params().root() / path;
     qCDebug(lcOpenVFS) << localPath.toString() << state;
     auto attribs = placeHolderAttributes(localPath);
     if (!attribs) {
@@ -617,10 +701,34 @@ bool OpenVFS::setPinState(const QString &folderPath, PinState state)
         return false;
     }
     attribs.pinState = convertPinState(state);
-    if (!setPlaceholderAttributes(attribs)) {
-        return false;
+    return static_cast<bool>(setPlaceholderAttributes(attribs));
+}
+
+void OpenVFS::inheritPinStateBelow(const FileSystem::Path &folderPath)
+{
+    auto error = std::error_code{};
+    const auto end = std::filesystem::recursive_directory_iterator{};
+    for (auto it = std::filesystem::recursive_directory_iterator{folderPath.get(), error}; !error && it != end; it.increment(error)) {
+        auto attribs = placeHolderAttributes(it->path());
+        if (!attribs) {
+            continue;
+        }
+        // excluded items are not synced, they keep their pin state
+        if (attribs.pinState == ::OpenVFS::Constants::PinStates::Excluded) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        if (attribs.pinState == ::OpenVFS::Constants::PinStates::Inherited) {
+            continue;
+        }
+        attribs.pinState = ::OpenVFS::Constants::PinStates::Inherited;
+        if (const auto result = setPlaceholderAttributes(attribs); !result) {
+            qCWarning(lcOpenVFS) << "Failed to reset the pin state of" << it->path().native() << result.error();
+        }
     }
-    return true;
+    if (error) {
+        qCWarning(lcOpenVFS) << "Failed to reset the pin states below" << folderPath.toString() << QString::fromStdString(error.message());
+    }
 }
 
 Optional<PinState> OpenVFS::pinState(const QString &folderPath)
@@ -640,33 +748,23 @@ Optional<PinState> OpenVFS::pinState(const QString &folderPath)
 
 Vfs::AvailabilityResult OpenVFS::availability(const QString &folderPath, [[maybe_unused]] const AvailabilityRecursivity recursiveCheck)
 {
-    const auto attribs = placeHolderAttributes(params().root() / folderPath);
-    if (attribs) {
-        switch (convertPinState(attribs.pinState)) {
-        case OCC::PinState::AlwaysLocal:
-            return VfsItemAvailability::AlwaysLocal;
-        case OCC::PinState::OnlineOnly:
-            return VfsItemAvailability::OnlineOnly;
-        case OCC::PinState::Inherited: {
-            switch (attribs.state) {
-            case ::OpenVFS::Constants::States::Hydrated:
-                return VfsItemAvailability::AllHydrated;
-            case ::OpenVFS::Constants::States::DeHydrated:
-                return VfsItemAvailability::AllDehydrated;
-            case ::OpenVFS::Constants::States::Hydrating:
-                return VfsItemAvailability::Mixed;
-            }
-        }
-            Q_UNREACHABLE();
-        case OCC::PinState::Unspecified:
-            [[fallthrough]];
-        case OCC::PinState::Excluded:
-            return VfsItemAvailability::Mixed;
-        };
-    } else {
+    if (!placeHolderAttributes(params().root() / folderPath)) {
         return AvailabilityError::NoSuchItem;
     }
-    return VfsItemAvailability::Mixed;
+    // the pin state of a folder does not tell whether the files below it are hydrated, the journal knows that
+    const auto pin = pinState(folderPath);
+    const auto availability = availabilityFromPinState(folderPath, pin);
+    if (availability || availability.error() != AvailabilityError::NoSuchItem) {
+        return availability;
+    }
+    // the journal has no files below an empty folder, its pin state is all there is
+    if (pin && *pin == PinState::AlwaysLocal) {
+        return VfsItemAvailability::AlwaysLocal;
+    }
+    if (pin && *pin == PinState::OnlineOnly) {
+        return VfsItemAvailability::OnlineOnly;
+    }
+    return VfsItemAvailability::AllHydrated;
 }
 
 void OpenVFS::fileStatusChanged(const QString &systemFileName, SyncFileStatus fileStatus)
