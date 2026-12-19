@@ -185,13 +185,14 @@ extension Enumerator {
                 )
             }
 
-            let pageRequestedAt = Date()
+            var pageRequestedAt = Date()
             var readResult = await readPage(cachedSince: reusesToken ? cursor.listedAgainAt ?? cursor.startedAt : nil)
 
             // A server whose pagination cache lost rows of the result set answers a page cut from it with status 500 (nextcloud/server#62538). Without the token, the server lists the page afresh at the same offset.
             if pageSettings?.page != nil, readResult.error?.isInternalServerError == true {
                 logger.info("Requesting the page again without the pagination token.", [.error: readResult.error, .url: serverUrl])
                 pageSettings?.page = nil
+                pageRequestedAt = Date()
                 readResult = await readPage(cachedSince: nil)
             }
 
