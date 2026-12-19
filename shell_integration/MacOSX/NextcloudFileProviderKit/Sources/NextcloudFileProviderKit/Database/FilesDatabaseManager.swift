@@ -124,6 +124,17 @@ public final class FilesDatabaseManager: Sendable {
     /// Written once at the end of `init`, before the manager is shared, and read only by `deinit`.
     private nonisolated(unsafe) var clockChangeObserver: (any NSObjectProtocol)?
 
+    private let syncTimeCorrectionLock = OSAllocatedUnfairLock(initialState: UUID())
+
+    ///
+    /// Identifies the latest run of ``clampFutureSyncTimes()``, which replaces it on every run: when the database opens and whenever the system clock is set.
+    ///
+    /// A listing which records it at its start and finds another one in effect later may hold children whose stamps now predate that start. A value recorded by another manager, including one in another process, never matches. Stamps which another manager of the same database file sets back leave this value unchanged.
+    ///
+    var syncTimeCorrection: UUID {
+        syncTimeCorrectionLock.withLock { $0 }
+    }
+
     ///
     /// Open the domain's database, creating, importing or migrating it as needed.
     ///
@@ -199,11 +210,12 @@ public final class FilesDatabaseManager: Sendable {
     ///
     /// Set every `syncTime` later than now to now.
     ///
-    /// Stamps come from the system clock and a write never lowers one. After the clock was set back, a row stamped while it was ahead looks written after every server read until the clock catches up, so each listing in which the server changed that row is discarded as stale. Each row set here is a new revision, so the system may be told about it once more.
+    /// Stamps come from the system clock and a write never lowers one. After the clock was set back, a row stamped while it was ahead looks written after every server read until the clock catches up, so each listing in which the server changed that row is discarded as stale. Each row set here is a new revision, so the system may be told about it once more. A new ``syncTimeCorrection`` tells the listings in progress that the stamps of the children they returned may now predate their start.
     ///
     private func clampFutureSyncTimes() {
+        // Replaced first, so a write which finds the previous one ran before any stamp was set back.
+        syncTimeCorrectionLock.withLock { $0 = UUID() }
         let now = Date()
-        // shortcut: a paginated listing concludes nothing only while the clock is still behind its start, so after a step back shorter than the wait for its next page, its last page tombstones the children of earlier pages set back here; record when stamps were set back if listed children go missing after small clock steps.
         let clamped = write("Could not set item sync times from the future to the current time.", durability: .relaxed) { db in
             try ItemMetadataRecord
                 .filter(ItemMetadataRecord.syncedAfter(now))
