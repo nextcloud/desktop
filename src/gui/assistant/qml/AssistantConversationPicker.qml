@@ -15,24 +15,41 @@ ComboBox {
 
     required property NC.AssistantController assistantController
 
+    signal deleteRequested(double conversationId, string title)
+
+    function requestDeletion(conversationId, title) {
+        // Closing the popup destroys its delegates, so continue in the picker's context.
+        root.popup.close()
+        root.deleteRequested(conversationId, title)
+    }
+
     model: root.assistantController.chatConversations
+    hoverEnabled: true
     textRole: "title"
     valueRole: "conversationId"
     enabled: count > 0 && (!root.assistantController.requestInProgress || root.assistantController.thinking)
     displayText: root.assistantController.selectedChatConversationTitle.length > 0
         ? root.assistantController.selectedChatConversationTitle
         : qsTr("No conversation selected")
+    implicitWidth: 0
     implicitHeight: Style.standardPrimaryButtonHeight
     font.pixelSize: Style.assistantControlFontPixelSize
     Accessible.name: qsTr("Selected conversation")
     onActivated: root.assistantController.selectChatConversation(currentValue)
 
-    contentItem: Text {
-        text: root.displayText
+    Keys.onDeletePressed: event => {
+        const row = conversationList.currentItem
+        if (root.popup.visible && row && row.canDelete) {
+            root.requestDeletion(row.conversationId, row.title)
+        } else {
+            event.accepted = false
+        }
+    }
+
+    contentItem: AssistantConversationTitle {
+        fullTitle: root.displayText
         font: root.font
         color: root.enabled ? Style.wizardPrimaryText : Style.wizardDisabledText
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
     }
 
     indicator: Image {
@@ -59,9 +76,13 @@ ComboBox {
     }
 
     delegate: AssistantConversationDelegate {
-        pickerFont: root.font
         pickerHighlightedIndex: root.highlightedIndex
+        pointerInside: conversationList.hoveredIndex === index
         pickerWidth: root.width
+        canDelete: root.assistantController.assistantEnabled
+            && root.assistantController.accountConnected
+            && !root.assistantController.requestInProgress
+        onDeleteRequested: (conversationId, title) => root.requestDeletion(conversationId, title)
     }
 
     popup: Popup {
@@ -71,9 +92,23 @@ ComboBox {
         padding: Style.assistantPopupPadding
 
         contentItem: ListView {
+            id: conversationList
+            objectName: "assistantConversationDropdownList"
+            readonly property int hoveredIndex: root.popup.visible && pointer.containsMouse
+                ? indexAt(pointer.mouseX + contentX, pointer.mouseY + contentY) : -1
+
+            MouseArea {
+                id: pointer
+                parent: conversationList
+                anchors.fill: parent
+                enabled: root.popup.visible
+                hoverEnabled: true
+                acceptedButtons: Qt.NoButton
+            }
+
             clip: true
             implicitHeight: Math.min(contentHeight,
-                Style.standardPrimaryButtonHeight * Style.assistantConversationMaximumVisibleItems)
+                Style.assistantConversationRowHeight * Style.assistantConversationMaximumVisibleItems)
             model: root.popup.visible ? root.delegateModel : null
             currentIndex: root.highlightedIndex
 

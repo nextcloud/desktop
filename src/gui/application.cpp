@@ -49,6 +49,7 @@
 #include "macOS/findersyncxpc.h"
 #include "macOS/lowpowergpu_mac.h"
 #include "macOS/quitrequest_mac.h"
+#include "nativetitlebar_mac.h"
 #endif
 
 #include <QLocale>
@@ -279,6 +280,7 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
 #elif defined(Q_OS_MACOS)
     // Must run before the tray creates any Qt Quick window.
     Mac::preferLowPowerGpu(this);
+    new Mac::NativeTitleBar(this);
 #endif
 
     // TODO: Can't set this without breaking current config paths
