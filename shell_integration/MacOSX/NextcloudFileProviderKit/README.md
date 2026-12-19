@@ -49,6 +49,50 @@ You can run the following command in the root of the package repository clone:
 swift package plugin --allow-writing-to-package-directory swiftformat --verbose --cache ignore
 ```
 
+### Performance tests
+
+The `NextcloudFileProviderKitPerformanceTests` target counts how much work this package does, without a server or any setup.
+The production `Enumerator` and a real database run in the test process against `MockRemoteInterface`, which stands in for the server.
+
+Each scenario counts per pass:
+
+- **requests:** PROPFIND requests sent to the server
+- **deep requests:** those of the requests which ask for a whole subtree at once
+- **commits:** database transactions committed
+- **row changes:** database rows inserted, updated or deleted
+- **reported:** items reported to the system
+- **batches:** batches or pages the items were reported in
+
+The counts are the same on every machine, so a claim that a change does less work is held to them.
+The tests time nothing.
+One more test checks how many sibling folders a working-set pass reads at once.
+
+#### What CI checks
+
+CI runs the target with every other test of this package.
+Each scenario checks that every pass did the same work and that each count equals the value in `EnumerationBenchmarks.swift`.
+A comment next to each expectation explains what makes up its counts.
+
+- If your change makes a count go up, CI fails. Change the expectation in the same pull request and explain why in its description.
+- If your change makes a count go down, CI fails too. Change the expectation to the new value, so the diff shows the counts before and after.
+
+#### Adding a scenario
+
+Write a `@Test` in `EnumerationBenchmarks` that calls `Benchmark.measure` with a `prepare` that sets up one pass, a `run` that returns what the pass delivered to the system, and a `cleanUp` that removes its `TemporaryDatabase`.
+Expect its counts with `#expect(counts == BenchmarkCounts(...))`.
+To find the values, start with `BenchmarkCounts()` and run `swift test --filter NextcloudFileProviderKitPerformanceTests`. The failing expectation shows the counts.
+Check every count against what the scenario should do before you write it down, and explain it in a comment.
+For working-set and folder scenarios, start from `BrowsedTreeFixture`.
+
+#### What is not measured
+
+The server is a mock in the same process, so there is no HTTP, no XML parsing, no network latency and no server work.
+The daemon, `fileproviderd`, is not involved either. Its work on the reported items is missing, and so is how often it asks for an enumeration.
+
+- The request count does not include how many entries each response holds.
+- The commit count does not show how durable a commit is, so a change between `NORMAL` and `FULL` synchronisation goes unnoticed.
+- Neither count shows processor time spent outside the database, such as a slower algorithm over the same rows.
+
 ### Localization
 
 Transifex is used for localization.
