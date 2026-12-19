@@ -82,7 +82,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        buildFileProviderModule: ["True", "False"]
+        include:
+          - buildFileProviderModule: "True"
+            buildCommandLineClient: "ON"
+          - buildFileProviderModule: "False"
+            buildCommandLineClient: "OFF"
     uses: ./.github/workflows/macos-build-and-test.yml
     with:
       CRAFT_TARGET: ${{ needs.setup_craft.outputs.CRAFT_TARGET }}
@@ -90,3 +94,4 @@ jobs:
       CRAFT_MASTER_LOCATION: ${{ needs.setup_craft.outputs.CRAFT_MASTER_LOCATION }}
       PYTHON_VERSION: ${{ needs.setup_craft.outputs.PYTHON_VERSION }}
       buildFileProviderModule: ${{ matrix.buildFileProviderModule }}
+      buildCommandLineClient: ${{ matrix.buildCommandLineClient }}
