@@ -86,7 +86,8 @@ private:
     void inheritPinStateBelow(const FileSystem::Path &folderPath);
 
     // Turns a placeholder whose hydration did not finish back into a dehydrated one, so the next access downloads it again.
-    Result<void, QString> restoreDehydratedPlaceholder(const QString &filePath, std::optional<time_t> modtime);
+    // Leaves the file alone unless it is still the placeholder of fileId in the hydrating state. The caller holds _hydratingPathsMutex.
+    Result<void, QString> restoreDehydratedPlaceholder(const QString &filePath, const std::string &fileId, std::optional<time_t> modtime);
     void finishHydration(HydrationJob *hydration);
 
     QMap<QByteArray, HydrationJob *> _hydrationJobs;

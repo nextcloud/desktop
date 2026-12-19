@@ -26,6 +26,8 @@
 
 #include <filesystem>
 
+#include <sys/stat.h>
+
 using namespace std::chrono_literals;
 using namespace Qt::StringLiterals;
 
@@ -466,15 +468,25 @@ void OpenVFS::finishHydration(HydrationJob *hydration)
     hydration->deleteLater();
 }
 
-Result<void, QString> OpenVFS::restoreDehydratedPlaceholder(const QString &filePath, std::optional<time_t> modtime)
+Result<void, QString> OpenVFS::restoreDehydratedPlaceholder(const QString &filePath, const std::string &fileId, std::optional<time_t> modtime)
 {
+    QFile file(filePath);
+    if (!file.open(QFile::ReadWrite)) {
+        return file.errorString();
+    }
+    // the file can be replaced at any time, only change it while the path still leads to the opened file
+    const auto pathLeadsToOpenedFile = [&file, &filePath] {
+        struct stat openedFile{};
+        auto inode = quint64{0};
+        return ::fstat(file.handle(), &openedFile) == 0 && FileSystem::getInode(filePath, &inode) && inode == openedFile.st_ino;
+    };
     auto attributes = placeHolderAttributes(filePath);
-    if (!attributes) {
-        return tr("No placeholder attributes found");
+    if (!pathLeadsToOpenedFile() || !attributes || attributes.state != ::OpenVFS::Constants::States::Hydrating || attributes.fileId != fileId) {
+        qCInfo(lcOpenVFS) << u"Leaving" << filePath << u"alone, it is no longer the placeholder of the hydration";
+        return {};
     }
     // a dehydrated placeholder must not contain data, drop what an aborted download left behind
-    QFile file(filePath);
-    if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
+    if (!file.resize(0)) {
         return file.errorString();
     }
     file.close();
@@ -536,8 +548,11 @@ HydrationJob *OpenVFS::hydrateFile(const QByteArray &fileId, const QString &targ
         qCWarning(lcOpenVFS) << u"Hydration failed" << hydration->targetFileName() << error;
         const auto record = hydration->record();
         const auto modtime = record.isValid() ? std::optional<time_t>{record._modtime} : std::nullopt;
-        if (const auto result = restoreDehydratedPlaceholder(hydration->targetFileName(), modtime); !result) {
-            qCWarning(lcOpenVFS) << u"Failed to restore the placeholder of" << hydration->targetFileName() << result.error();
+        {
+            const QMutexLocker locker(&_hydratingPathsMutex);
+            if (const auto result = restoreDehydratedPlaceholder(hydration->targetFileName(), hydration->fileId().toStdString(), modtime); !result) {
+                qCWarning(lcOpenVFS) << u"Failed to restore the placeholder of" << hydration->targetFileName() << result.error();
+            }
         }
         finishHydration(hydration);
     });
@@ -636,10 +651,12 @@ bool OpenVFS::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
             if (!_hydratingPaths.contains(filePath)) {
                 // the client quit or crashed during the download
                 qCWarning(lcOpenVFS) << u"Restoring the placeholder of an interrupted hydration" << filePath;
-                if (const auto result = restoreDehydratedPlaceholder(filePath, std::nullopt); result) {
-                    state = ::OpenVFS::Constants::States::DeHydrated;
-                } else {
+                if (const auto result = restoreDehydratedPlaceholder(filePath, attribs.fileId, std::nullopt); !result) {
                     qCWarning(lcOpenVFS) << u"Failed to restore the placeholder of" << filePath << result.error();
+                }
+                // a hydration can finish after the state above was read
+                if (const auto current = placeHolderAttributes(path)) {
+                    state = current.state;
                 }
             }
         }
