@@ -331,6 +331,10 @@ nextcloud_add_test(FolderWizard)
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")
 nextcloud_add_test(ForceSyncNow)
 nextcloud_add_test(RemoteWipe)
+if(APPLE)
+    # QtKeychain before 0.18 reports results on the main dispatch queue, which a macOS QCoreApplication only runs with this event dispatcher.
+    set_tests_properties(RemoteWipeTest PROPERTIES ENVIRONMENT "QT_EVENT_DISPATCHER_CORE_FOUNDATION=1")
+endif()
 nextcloud_add_test(Migration)
 nextcloud_add_test(ManagedSettings)
 
