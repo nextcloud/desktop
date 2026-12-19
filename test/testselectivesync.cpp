@@ -97,6 +97,81 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
+    void testReenabledFolderDoesNotOverwriteNewerServerFiles()
+    {
+        // issue #9316: a folder held back by the big folder limit is synced again
+        // after its server content changed; old local copies must not replace server files
+        FakeFolder fakeFolder{FileInfo{}};
+        fakeFolder.remoteModifier().mkdir("parent");
+        fakeFolder.remoteModifier().mkdir("parent/big");
+        fakeFolder.remoteModifier().mkdir("parent/big/sub");
+        fakeFolder.remoteModifier().insert("parent/big/edited.xlsx", 100, 'a');
+        fakeFolder.remoteModifier().insert("parent/big/restored.xlsx", 100, 'a');
+        fakeFolder.remoteModifier().insert("parent/big/sub/edited.txt", 100, 'a');
+        fakeFolder.remoteModifier().insert("parent/big/sub/restored.txt", 100, 'a');
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+
+        // Stop syncing the folder, the way the big folder limit does it
+        auto journal = fakeFolder.syncEngine().journal();
+        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {"parent/big/"});
+        // Local edits keep the folders, unchanged files are removed locally
+        fakeFolder.localModifier().setContents("parent/big/edited.xlsx", 'L');
+        fakeFolder.localModifier().setContents("parent/big/sub/edited.txt", 'L');
+        QVERIFY(fakeFolder.syncOnce());
+        auto localState = fakeFolder.currentLocalState();
+        QVERIFY(localState.find("parent/big/edited.xlsx"));
+        QVERIFY(!localState.find("parent/big/restored.xlsx"));
+        QVERIFY(!localState.find("parent/big/sub/restored.txt"));
+
+        // Meanwhile the server copies change, and the user puts old copies back locally
+        fakeFolder.remoteModifier().setContents("parent/big/edited.xlsx", 'S');
+        fakeFolder.remoteModifier().setContents("parent/big/restored.xlsx", 'S');
+        fakeFolder.localModifier().insert("parent/big/restored.xlsx", 100, 'a');
+        fakeFolder.localModifier().insert("parent/big/sub/restored.txt", 50, 'o');
+        QVERIFY(fakeFolder.syncOnce());
+
+        // Sync the folder again, without any further hint to the journal
+        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
+        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {"parent/big/"});
+
+        QStringList uploadedFiles;
+        fakeFolder.setServerOverride([&uploadedFiles](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::PutOperation) {
+                uploadedFiles.append(req.url().path());
+            }
+            return nullptr;
+        });
+        QVERIFY(fakeFolder.syncOnce());
+
+        // The server keeps its versions, the old local copies become conflict files
+        auto remoteState = fakeFolder.currentRemoteState();
+        QCOMPARE(remoteState.find("parent/big/edited.xlsx")->contentChar, 'S');
+        QCOMPARE(remoteState.find("parent/big/restored.xlsx")->contentChar, 'S');
+        QCOMPARE(remoteState.find("parent/big/sub/edited.txt")->contentChar, 'L');
+        QCOMPARE(remoteState.find("parent/big/sub/restored.txt")->contentChar, 'a');
+        QCOMPARE(remoteState.find("parent/big/sub/restored.txt")->size, 100);
+        for (const auto &uploadedFile : std::as_const(uploadedFiles)) {
+            QVERIFY2(uploadedFile.contains("(conflicted copy") || uploadedFile.endsWith("parent/big/sub/edited.txt"), qPrintable(uploadedFile));
+        }
+
+        localState = fakeFolder.currentLocalState();
+        const auto bigFolder = localState.find("parent/big");
+        const auto subFolder = localState.find("parent/big/sub");
+        QVERIFY(bigFolder);
+        QVERIFY(subFolder);
+        const auto countConflicts = [](const FileInfo &dir) {
+            return std::count_if(dir.children.cbegin(), dir.children.cend(), [](const FileInfo &item) {
+                return item.name.contains("(conflicted copy");
+            });
+        };
+        QCOMPARE(countConflicts(*bigFolder), 2);
+        QCOMPARE(countConflicts(*subFolder), 1);
+        QCOMPARE(localState.find("parent/big/edited.xlsx")->contentChar, 'S');
+        QCOMPARE(localState.find("parent/big/restored.xlsx")->contentChar, 'S');
+        QCOMPARE(localState.find("parent/big/sub/restored.txt")->contentChar, 'a');
+    }
+
     void testRestoreSubFolderForDataFingerPrint()
     {
         const auto mkcolVerb = QByteArray{"MKCOL"};
