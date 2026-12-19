@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <iostream>
 
-#include <QAction>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -95,11 +94,6 @@ LogBrowser::LogBrowser(QWidget *parent)
     setLayout(mainLayout);
 
     setModal(false);
-
-    auto showLogWindow = new QAction(this);
-    showLogWindow->setShortcut(QKeySequence("F12"));
-    connect(showLogWindow, &QAction::triggered, this, &QWidget::close);
-    addAction(showLogWindow);
 
     ConfigFile cfg;
     cfg.restoreGeometry(this);
