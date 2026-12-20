@@ -352,20 +352,16 @@ public extension Item {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             let source = await readSourceFile(at: metadata.remotePath(), cancellation: cancellation, taskHandler: { _ in })
             guard source.error.isNotFoundError, let fileId = await serverFileId(cancellation: cancellation) else { return false }
-            let (_, file, responseData, error) = await remoteInterface.getFileFromFileIdAsync(
-                fileId: fileId,
-                link: nil,
-                account: account.ncKitAccount,
-                options: .init(),
-                taskHandler: { cancellation.register(task: $0) }
-            )
-            guard !cancellation.isCancelled, error == .success, responseData?.response?.statusCode == 207 else {
+            let search: (file: NKFile?, body: Data?)
+            do {
+                search = try await remoteInterface.searchForPendingEdit(fileId: fileId, account: account, cancellation: cancellation)
+            } catch {
                 logger.info("Could not search the server for the file of a pending edit.", [.item: itemIdentifier, .error: error])
                 return false
             }
-            guard file == nil else { return false }
+            guard search.file == nil else { return false }
             // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page or a truncated body, as a search without results.
-            guard Self.isEmptyMultistatus(responseData?.data) else {
+            guard Self.isEmptyMultistatus(search.body) else {
                 logger.error("Could not read the reply to the search for the file of a pending edit.", [.item: itemIdentifier])
                 return false
             }

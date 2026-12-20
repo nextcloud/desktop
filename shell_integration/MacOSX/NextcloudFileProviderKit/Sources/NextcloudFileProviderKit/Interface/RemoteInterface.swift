@@ -181,6 +181,27 @@ public protocol RemoteInterface: Sendable {
 }
 
 extension RemoteInterface {
+    /// A successful file-ID search can suggest a destination. A missing file needs
+    /// verification against the DAV response before an upload can recreate it.
+    func searchForPendingEdit(
+        fileId: String,
+        account: Account,
+        cancellation: NetworkOperationCancellation
+    ) async throws(NKError) -> (file: NKFile?, body: Data?) {
+        let (_, file, response, error) = await getFileFromFileIdAsync(
+            fileId: fileId,
+            link: nil,
+            account: account.ncKitAccount,
+            options: .init(),
+            taskHandler: { cancellation.register(task: $0) }
+        )
+        let multiStatusCode = 207
+        guard !cancellation.isCancelled else { throw .cancelled }
+        guard error == .success else { throw error }
+        guard response?.response?.statusCode == multiStatusCode else { throw .invalidResponseError }
+        return (file, response?.data)
+    }
+
     /// Read the destination without recording it in the metadata database.
     func uploadDestination(
         at remotePath: String,
