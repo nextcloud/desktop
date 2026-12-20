@@ -347,6 +347,60 @@ public extension Item {
         return (file, response?.data, .success)
     }
 
+    /// Whether nothing is at the item's path on the server and a search finds no file with its file ID in the account.
+    private func serverFileIsGone(progress: Progress) async -> Bool {
+        await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+            let source = await readSourceFile(at: metadata.remotePath(), cancellation: cancellation, taskHandler: { _ in })
+            guard source.error.isNotFoundError, let fileId = await serverFileId(cancellation: cancellation) else { return false }
+            let (_, file, responseData, error) = await remoteInterface.getFileFromFileIdAsync(
+                fileId: fileId,
+                link: nil,
+                account: account.ncKitAccount,
+                options: .init(),
+                taskHandler: { cancellation.register(task: $0) }
+            )
+            guard !cancellation.isCancelled, error == .success, responseData?.response?.statusCode == 207 else {
+                logger.info("Could not search the server for the file of a pending edit.", [.item: itemIdentifier, .error: error])
+                return false
+            }
+            guard file == nil else { return false }
+            // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page or a truncated body, as a search without results.
+            guard Self.isEmptyMultistatus(responseData?.data) else {
+                logger.error("Could not read the reply to the search for the file of a pending edit.", [.item: itemIdentifier])
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Whether `body` is a WebDAV multistatus without responses, as the server answers a search that finds nothing.
+    private static func isEmptyMultistatus(_ body: Data?) -> Bool {
+        let dav = "DAV:"
+        guard let body,
+              let root = try? XMLDocument(data: body, options: [.nodeLoadExternalEntitiesNever]).rootElement(),
+              root.localName == "multistatus",
+              root.uri == dav
+        else { return false }
+        return root.elements(forLocalName: "response", uri: dav).isEmpty
+    }
+
+    /// The item's file ID on the server.
+    /// A file created on this Mac has none stored until a listing refreshes it. Its item ID is the zero-padded file ID followed by the server's instance ID, which can begin with digits, so the parent folder's IDs tell where the file ID ends.
+    private func serverFileId(cancellation: NetworkOperationCancellation) async -> String? {
+        guard metadata.fileId.isEmpty else { return metadata.fileId }
+        guard let parent = await readSourceFile(at: metadata.serverUrl, cancellation: cancellation, taskHandler: { _ in }).file,
+              let parentFileId = Int(parent.fileId)
+        else { return nil }
+        let paddedParentFileId = String(format: "%08ld", parentFileId)
+        guard parent.ocId.hasPrefix(paddedParentFileId) else { return nil }
+        let instanceId = parent.ocId.dropFirst(paddedParentFileId.count)
+        guard !instanceId.isEmpty,
+              metadata.ocId.hasSuffix(instanceId),
+              let fileId = Int(metadata.ocId.dropLast(instanceId.count))
+        else { return nil }
+        return String(fileId)
+    }
+
     private func recoverMove(
         from sourcePath: String,
         to destinationPath: String,
@@ -1223,6 +1277,17 @@ public extension Item {
         let firstSyncUpload = changedFields.contains(.contents)
             && baseVersion.contentVersion == NSFileProviderItemVersion.beforeFirstSyncComponent
             && modifiedItem.metadata.uploadRecovery == nil
+
+        // A listing cannot reconcile an edit whose server file is gone. As a conflict copy under its own name, the edit uploads as a new file on the next attempt.
+        if changedFields.contains(.contents),
+           modifiedItem.metadata.requiresUploadListing,
+           await modifiedItem.serverFileIsGone(progress: progress),
+           dbManager.keepPendingUploadAsNewFileWhileModifying(modifiedItem.metadata)
+        {
+            logger.info("Keeping the edit of a file the server no longer has as a new file.", [.item: modifiedItem.itemIdentifier, .name: modifiedItem.filename])
+            modifiedItem.signalUploadReconciliation(for: domain)
+            return (nil, Self.uploadVerificationRetryError(progress: progress))
+        }
 
         if changedFields.contains(.contents),
            changedFields.contains(.filename)
