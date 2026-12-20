@@ -1282,8 +1282,8 @@ struct EnumeratorPersistenceTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func aMaterializedRejectedEditFetchesOnlyItsConfirmedServerCopy(fetchParent: Bool) async throws {
+    @Test(arguments: [false, true], [nil, "W/\"later-server-version\"", "\"later-server-version-gzip\""] as [String?])
+    func aMaterializedRejectedEditFetchesOnlyItsConfirmedServerCopy(fetchParent: Bool, responseETag: String?) async throws {
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
         original.downloaded = true
         manager.addItemMetadata(original)
@@ -1320,6 +1320,8 @@ struct EnumeratorPersistenceTests {
             remoteInterface: remote,
             dbManager: manager
         )
+        // Web servers that compress the answer weaken its ETag or append the encoding to it.
+        remote.conditionalDownloadETag = responseETag
         let (url, fetched, error) = await item.fetchContents(dbManager: manager)
         #expect(error == nil)
         #expect(fetched?.itemIdentifier == item.itemIdentifier)
@@ -2234,6 +2236,19 @@ struct EnumeratorPersistenceTests {
 
         let retried = try await retryEditAfterReopening(contents, from: pending)
         #expect(retried.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: ["W/\"file-v2\"", "\"file-v2-gzip\""])
+    func uploadRetryVerifiesContentsDownloadedWithACompressedETag(responseETag: String) async throws {
+        let contents = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(contents)
+        remote.conditionalDownloadETag = responseETag
+
+        let retried = try await retryEditAfterReopening(contents, from: pending)
+        #expect(retried.etag == "file-v2")
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
         #expect(remote.uploadOperationCount == 1)
     }
 

@@ -80,17 +80,13 @@ public extension Item {
         if ifMatch != nil, error.isNotFoundError {
             return .staleRemoteRead
         }
-        if error == .success, let ifMatch {
+        if error == .success, ifMatch != nil {
+            // Compression can change the ETag header, so a complete 200 answer to If-Match alone confirms the version.
             let completeDownloadStatus = 200
             guard let httpResponse = response?.response,
                   httpResponse.statusCode == completeDownloadStatus,
                   httpResponse.value(forHTTPHeaderField: "Content-Range") == nil
             else { return .staleRemoteRead }
-            if let receivedETag = httpResponse.value(forHTTPHeaderField: "ETag"),
-               !receivedETag.utf8.elementsEqual(ifMatch.utf8)
-            {
-                return .staleRemoteRead
-            }
         }
         return error
     }
