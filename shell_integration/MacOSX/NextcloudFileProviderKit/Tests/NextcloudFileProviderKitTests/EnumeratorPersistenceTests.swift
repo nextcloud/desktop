@@ -1576,6 +1576,30 @@ struct EnumeratorPersistenceTests {
         #expect(remote.lastMoveRemotePathSource == nil)
     }
 
+    @Test(arguments: [false, true])
+    func retryKeepsTheOriginalIdentityWhenTheParentDisappears(replaced: Bool) async throws {
+        let root = try #require(folder.parent)
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Pending local edit".utf8)
+        root.removeChild(folder)
+        if replaced {
+            folder.removeChild(file)
+            folder.identifier = "replacement"
+            root.addChild(folder)
+        }
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        _ = try await uploadEdit(metadata: original, contents: contents)
+        remote.uploadError = nil
+        let waiting = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(waiting.requiresUploadListing)
+
+        let (_, retryError) = try await uploadEdit(metadata: waiting, contents: contents)
+
+        #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(manager.itemMetadata(ocId: original.ocId) == waiting)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
     @Test(arguments: DeletedFile.allCases)
     func anEditOfAFileDeletedOnTheServerUploadsAsANewFile(deletedFile: DeletedFile) async throws {
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
