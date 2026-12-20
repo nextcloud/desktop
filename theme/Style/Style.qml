@@ -220,6 +220,7 @@ QtObject {
     property int activityListButtonIconSize: 18
     property int minimumActivityItemHeight: 24
 
+    readonly property real fileDetailsSecondaryTextOpacity: 0.75
     readonly property int fileDetailsThumbnailSize: 64
     readonly property int segmentedTabMinimumWidth: 96
     // Opacity of list separators and similar hairlines, drawn in the text colour

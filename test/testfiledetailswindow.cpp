@@ -589,6 +589,19 @@ private Q_SLOTS:
 
     void headerFallsBackToFileIconAndFollowsPalette()
     {
+        const auto originalPalette = QGuiApplication::palette();
+        const auto restorePalette = qScopeGuard([originalPalette] {
+            QGuiApplication::setPalette(originalPalette);
+        });
+        auto palette = originalPalette;
+        palette.setColor(QPalette::Base, QColor(42, 42, 42));
+        palette.setColor(QPalette::Window, QColor(53, 53, 53));
+        palette.setColor(QPalette::Button, QColor(127, 127, 127));
+        palette.setColor(QPalette::PlaceholderText, QColor(44, 44, 44));
+        palette.setColor(QPalette::WindowText, Qt::white);
+        palette.setColor(QPalette::Text, Qt::white);
+        QGuiApplication::setPalette(palette);
+
         FakeFolder fakeFolder{FileInfo{}};
         const auto manager = AccountManager::instance();
         const auto state = manager->addAccount(fakeFolder.account());
@@ -630,6 +643,22 @@ private Q_SLOTS:
         constexpr auto expectedBackgroundRole = QPalette::Base;
 #endif
         QCOMPARE(page->property("backgroundColor").value<QColor>(), fileDetailsWindow->property("palette").value<QPalette>().color(expectedBackgroundRole));
+        const auto status = findItem(contentItem, u"fileDetailsSyncStatus"_s);
+        QVERIFY(status);
+        const auto color = status->property("color").value<QColor>();
+        QCOMPARE(color.rgb(), palette.text().color().rgb());
+        QVERIFY(color.alphaF() > 0.5);
+        for (const auto &name : {u"fileDetailsActivityTab"_s, u"fileDetailsSharingTab"_s}) {
+            const auto tab = findItem(contentItem, name);
+            QVERIFY(tab);
+            const auto background = tab->property("background").value<QQuickItem *>();
+            const auto label = tab->property("contentItem").value<QQuickItem *>();
+            QVERIFY(background && label);
+            const auto selected = tab->property("checked").toBool();
+            QCOMPARE(label->property("color").value<QColor>(), palette.color(selected ? QPalette::Text : QPalette::WindowText));
+            const auto fill = background->property("color").value<QColor>();
+            QCOMPARE(fill, selected ? palette.color(QPalette::Base) : QColor(Qt::transparent));
+        }
     }
 
 private:
