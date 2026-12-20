@@ -23,6 +23,7 @@
 #include "testhelper.h"
 #include "theme.h"
 
+#include <QBuffer>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQuickItem>
@@ -192,7 +193,8 @@ private Q_SLOTS:
         QCOMPARE(details.syncStatusString(), u"Synced"_s);
         QVERIFY(details.lockExpireString().contains(u"Alice"_s));
         QVERIFY(!details.isFolder());
-        QCOMPARE(details.thumbnailUrl(), u"image://tray-image-provider/file-preview/%1/4294967297"_s.arg(state->account()->id()));
+        QCOMPARE(details.thumbnailUrl(),
+                 u"image://tray-image-provider/file-preview/%1/4294967297"_s.arg(state->account()->uuid().toString(QUuid::WithoutBraces)));
 
         item.remove(u"lockExpiry"_s);
         item.insert(u"directory"_s, u"true"_s);
@@ -310,6 +312,11 @@ private Q_SLOTS:
     void thumbnailUrlRequestsServerPreview()
     {
         QUrl previewUrl;
+        auto image = QImage(8, 8, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QBuffer preview;
+        QVERIFY(preview.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&preview, "PNG"));
         FakeFolder otherFolder{FileInfo{}};
         FakeFolder fakeFolder{FileInfo{}};
         const auto manager = AccountManager::instance();
@@ -324,9 +331,10 @@ private Q_SLOTS:
         const auto accountUrl = fakeFolder.account()->url();
         QCOMPARE(otherFolder.account()->url(), accountUrl);
 
-        fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+        fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
             if (request.url().path().endsWith(u"/core/preview"_s)) {
                 previewUrl = request.url();
+                return new FakePayloadReply(operation, request, preview.data(), &fakeFolder.syncEngine());
             }
             return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
         });
@@ -339,6 +347,11 @@ private Q_SLOTS:
         QCOMPARE(query.queryItemValue(u"x"_s), u"256"_s);
         QCOMPARE(query.queryItemValue(u"y"_s), u"256"_s);
         QCOMPARE(query.queryItemValue(u"a"_s), u"true"_s);
+        const auto window = visibleFileDetailsWindow(fakeFolder.localPath() + reportPath);
+        QVERIFY(window);
+        const auto thumbnail = findItem(window->contentItem(), u"fileDetailsThumbnailImage"_s);
+        QVERIFY(thumbnail);
+        QTRY_VERIFY(thumbnail->isVisible());
     }
 
     void removingAccountCancelsOutstandingPreview()
