@@ -4,6 +4,7 @@
  */
 
 #include "configfile.h"
+#include "gui/accountmanager.h"
 #include "gui/activity/sortedactivitylistmodel.h"
 #include "gui/activity/syncstatussummary.h"
 #include "gui/fileactivitylistmodel.h"
@@ -26,6 +27,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrlQuery>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -104,6 +106,7 @@ private Q_SLOTS:
     void activityRequestOpensFileDetailsWithUnifiedSharing()
     {
         const auto folderMan = FolderMan::instance();
+        auto requestedFileIds = QStringList{};
         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
         const auto cleanup = qScopeGuard([folderMan] {
             const auto windows = QGuiApplication::topLevelWindows();
@@ -114,7 +117,10 @@ private Q_SLOTS:
         });
 
         // The dialogs load activities and shares in the background; no server responses are needed here.
-        fakeFolder.setServerOverride([this](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+        fakeFolder.setServerOverride([this, &requestedFileIds](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            if (request.url().path().endsWith(u"/sharing/api/v1/shares"_s)) {
+                requestedFileIds.append(QUrlQuery(request.url()).queryItemValue(u"filterSourceTypeValue"_s));
+            }
             return new FakeErrorReply(operation, request, this, notFoundStatusCode);
         });
 
@@ -139,7 +145,7 @@ private Q_SLOTS:
         record._etag = "etag"_ba;
         QVERIFY(folder->journalDb()->setFileRecord(record));
 
-        const auto localPath = fakeFolder.localPath() + u"A/a1"_s;
+        const auto localPath = QString(fakeFolder.localPath() + u"A/a1"_s);
         const auto fileDetailsWindowType = u"FileDetailsWindow"_s;
         const auto shareDialogType = u"ShareDialog"_s;
         const auto tray = Systray::instance();
@@ -177,7 +183,40 @@ private Q_SLOTS:
         QCOMPARE(visibleWindowsForPath(localPath, shareDialogType), shareDialogs);
         QVERIFY(activityTab->property("checked").toBool());
 
-        shareDialogs.constFirst()->close();
+        const auto secondPath = QString(fakeFolder.localPath() + u"A/a2"_s);
+        tray->createShareDialog(secondPath, u"99"_s);
+        const auto otherDialogs = visibleWindowsForPath(secondPath, shareDialogType);
+        QCOMPARE(otherDialogs.size(), 1);
+        record._fileId = "43oc123xyz987e"_ba;
+        QVERIFY(folder->journalDb()->setFileRecord(record));
+        tray->createShareDialog(localPath);
+        const auto replacement = visibleWindowsForPath(localPath, shareDialogType);
+        QCOMPARE(replacement.size(), 1);
+        QVERIFY(replacement.constFirst() != shareDialogs.constFirst());
+        QCOMPARE(replacement.constFirst()->property("fileId").toString(), u"43"_s);
+        QCOMPARE(requestedFileIds, QStringList({u"42"_s, u"99"_s, u"43"_s}));
+        QCOMPARE(visibleWindowsForPath(secondPath, shareDialogType), otherDialogs);
+#ifdef BUILD_FILE_PROVIDER_MODULE
+        FakeFolder providerFolder{FileInfo { }};
+        const auto domain = u"replacement-domain"_s;
+        providerFolder.account()->setFileProviderDomainIdentifier(domain);
+        providerFolder.setServerOverride([this](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakeErrorReply(operation, request, this, notFoundStatusCode);
+        });
+        const auto state = AccountManager::instance()->addAccount(providerFolder.account());
+        const auto removeAccount = qScopeGuard([state] {
+            AccountManager::instance()->removeAccountState(state);
+        });
+        tray->slotShowFileProviderUnifiedSharingDialog(u"43"_s, localPath, u"/A/a1"_s, domain);
+        const auto finderDialogs = visibleWindowsForPath(localPath, shareDialogType);
+        QCOMPARE(finderDialogs.size(), 1);
+        QCOMPARE(finderDialogs.constFirst()->property("account").value<AccountPtr>(), providerFolder.account());
+        QCOMPARE(visibleWindowsForPath(secondPath, shareDialogType), otherDialogs);
+        finderDialogs.constFirst()->close();
+#else
+        replacement.constFirst()->close();
+#endif
+        otherDialogs.constFirst()->close();
         tray->createShareDialog(localPath);
         const auto reopenedShareDialogs = visibleWindowsForPath(localPath, shareDialogType);
         QCOMPARE(reopenedShareDialogs.size(), 1);
