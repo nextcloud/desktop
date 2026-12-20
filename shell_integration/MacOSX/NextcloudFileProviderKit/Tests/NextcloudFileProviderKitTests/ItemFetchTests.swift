@@ -207,7 +207,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     func testAbandonedUploadFetchRejectsADifferentItemWithTheSameETag() async throws {
         let (item, remote, file) = makeFetchItem()
         defer { removeDownloadedContents(remoteInterface: remote) }
-        let uploading = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(item.metadata, status: .uploading))
+        let uploading = try XCTUnwrap(try Self.dbManager.beginContentUpload(ocId: item.metadata.ocId, destinationURL: item.metadata.remotePath(), baseVersion: Data(item.metadata.etag.utf8)))
         let abandoned = try XCTUnwrap(Self.dbManager.recordUploadFailure(
             uploading,
             errorDescription: "The server reply was lost.",
@@ -1404,12 +1404,12 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         )
         XCTAssertNotNil(modified)
         XCTAssertEqual((modificationError as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: directory.identifier))
+        XCTAssertTrue(try Self.dbManager.excludedFromSyncMarkerExists(ocId: directory.identifier))
 
         let deletionError = await package.delete(dbManager: Self.dbManager)
 
         XCTAssertNil(deletionError)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: directory.identifier))
+        XCTAssertFalse(try Self.dbManager.excludedFromSyncMarkerExists(ocId: directory.identifier))
         XCTAssertTrue(try XCTUnwrap(Self.dbManager.itemMetadata(ocId: directory.identifier)).deleted)
         for child in directory.children {
             XCTAssertTrue(try XCTUnwrap(Self.dbManager.itemMetadata(ocId: child.identifier)).deleted)
@@ -1659,7 +1659,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             do {
                 XCTAssertTrue(dbManager.beginItemModification(ocId: itemId))
                 defer { dbManager.endItemModification(ocId: itemId) }
-                let activeUpload = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+                let activeUpload = try XCTUnwrap(try dbManager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
 
                 let (url, _, error) = await item.fetchContents(dbManager: dbManager)
 
@@ -1761,7 +1761,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         let original = child.toNKFile().toItemMetadata()
         let dbManager = Self.dbManager
         dbManager.addItemMetadata(original)
-        let attempt = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try XCTUnwrap(try dbManager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         let newBytes = Data("Newer contents".utf8)
         let newETag = "newer-etag"
         let originalDirectoryPath = directory.remotePath

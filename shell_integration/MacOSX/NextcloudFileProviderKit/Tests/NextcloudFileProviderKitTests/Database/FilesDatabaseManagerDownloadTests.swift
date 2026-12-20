@@ -75,12 +75,17 @@ extension DatabaseTestSuites {
             child.fileProviderContentVersion = "local-content-version"
             manager.addItemMetadata(child)
 
-            let deletion = try #require(manager.depth1ReadUpdateItemMetadatas(
+            let deletion = try manager.reconcileDepth1Read(
                 account: account.ncKitAccount,
                 serverUrl: parent.remotePath(),
                 updatedMetadatas: [parent],
-                keepExistingDownloadState: true
-            ))
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: true,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: Date()
+            ).changes
             #expect(deletion.deleted.map(\.ocId) == [child.ocId])
             #expect(try #require(manager.itemMetadata(ocId: child.ocId)).deleted)
 
@@ -90,12 +95,17 @@ extension DatabaseTestSuites {
             received.visitedDirectory = false
             received.lockToken = nil
             received.fileProviderContentVersion = ""
-            let read = try #require(manager.depth1ReadUpdateItemMetadatas(
+            let read = try manager.reconcileDepth1Read(
                 account: account.ncKitAccount,
                 serverUrl: parent.remotePath(),
                 updatedMetadatas: [parent, received],
-                keepExistingDownloadState: true
-            ))
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: true,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: Date()
+            ).changes
             #expect(read.updated.isEmpty)
             #expect(read.created.isEmpty)
             #expect(read.deleted.isEmpty)
@@ -107,12 +117,17 @@ extension DatabaseTestSuites {
             #expect(stored.lockToken == child.lockToken)
             #expect(stored.fileProviderContentVersion == child.fileProviderContentVersion)
 
-            let repeated = try #require(manager.depth1ReadUpdateItemMetadatas(
+            let repeated = try manager.reconcileDepth1Read(
                 account: account.ncKitAccount,
                 serverUrl: parent.remotePath(),
                 updatedMetadatas: [parent, received],
-                keepExistingDownloadState: true
-            ))
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: true,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: Date()
+            ).changes
             #expect(repeated.updated.isEmpty)
         }
 
@@ -131,12 +146,17 @@ extension DatabaseTestSuites {
             received.downloaded = false
             received.keepDownloaded = false
             received.fileProviderContentVersion = ""
-            let changes = try #require(manager.depth1ReadUpdateItemMetadatas(
+            let changes = try manager.reconcileDepth1Read(
                 account: DatabaseTestSuites.account.ncKitAccount,
                 serverUrl: directory.remotePath(),
                 updatedMetadatas: [received],
-                keepExistingDownloadState: true
-            ))
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: true,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: Date()
+            ).changes
             #expect(changes.updated.isEmpty)
             #expect(changes.created.isEmpty)
             #expect(changes.deleted.isEmpty)
@@ -163,12 +183,17 @@ extension DatabaseTestSuites {
                     received.deleted = false
                     received.status = Status.normal.rawValue
                     received.sessionError = ""
-                    let changes = try #require(manager.depth1ReadUpdateItemMetadatas(
+                    let changes = try manager.reconcileDepth1Read(
                         account: DatabaseTestSuites.account.ncKitAccount,
                         serverUrl: metadata.serverUrl,
                         updatedMetadatas: [received],
-                        keepExistingDownloadState: true
-                    ))
+                        keepExistingDownloadState: true,
+                        preserveDeletedTarget: false,
+                        recordVisit: true,
+                        listedWithoutStoredRow: [],
+                        storedAtListingStart: nil,
+                        readStartedAt: Date()
+                    ).changes
                     #expect(changes.updated.isEmpty)
                     let stored = try #require(manager.itemMetadata(ocId: metadata.ocId))
                     #expect(stored.deleted)

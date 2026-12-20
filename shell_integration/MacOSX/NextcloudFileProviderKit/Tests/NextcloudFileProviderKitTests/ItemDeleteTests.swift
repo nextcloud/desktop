@@ -198,7 +198,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         rootItem.children = [remoteItem]
         let metadata = remoteItem.toItemMetadata(account: Self.account)
         Self.dbManager.addItemMetadata(metadata)
-        let abandoned = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(metadata, status: .uploading))
+        let abandoned = try XCTUnwrap(try Self.dbManager.beginContentUpload(ocId: metadata.ocId, destinationURL: metadata.remotePath(), baseVersion: Data(metadata.etag.utf8)))
         let item = Item(
             metadata: abandoned,
             parentItemIdentifier: .rootContainer,
@@ -585,7 +585,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(error)
         XCTAssertTrue(rootItem.children.contains { $0.identifier == remoteBundle.identifier })
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: metadata.ocId)?.deleted, true)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: metadata.ocId))
+        XCTAssertFalse(try Self.dbManager.excludedFromSyncMarkerExists(ocId: metadata.ocId))
 
         let read = await Enumerator.readServerUrl(rootItem.remotePath, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())
         XCTAssertNil(read.error)
@@ -1368,7 +1368,7 @@ struct ItemDeleteDAVRequestTests {
     }
 
     @Test(arguments: [502, 504, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed], DeletionFailure.allCases)
-    func retriesTransientDeletionFailure(_ code: Int, operation: DeletionFailure) async {
+    func retriesTransientDeletionFailure(_ code: Int, operation: DeletionFailure) async throws {
         let root = MockRemoteItem.rootItem(account: account)
         let trash = MockRemoteItem.rootTrashItem(account: account)
         let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
@@ -1401,7 +1401,7 @@ struct ItemDeleteDAVRequestTests {
         }
         #expect(remote.lastDeleteRemotePath == (operation == .excludedRenameLookup ? nil : cached.remotePath()))
         #expect(manager.itemMetadata(ocId: cached.ocId)?.deleted == false)
-        #expect(!manager.isItemExcludedFromSync(ocId: cached.ocId))
+        #expect(try !manager.excludedFromSyncMarkerExists(ocId: cached.ocId))
         #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
     }
 
@@ -1416,7 +1416,7 @@ struct ItemDeleteDAVRequestTests {
     }
 
     @Test(arguments: ExcludedRename.allCases)
-    func renameToExcludedName(_ scenario: ExcludedRename) async {
+    func renameToExcludedName(_ scenario: ExcludedRename) async throws {
         let root = MockRemoteItem.rootItem(account: account)
         let trash = MockRemoteItem.rootTrashItem(account: account)
         let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: trash)
@@ -1473,7 +1473,7 @@ struct ItemDeleteDAVRequestTests {
         let shouldSendDelete = scenario == .success || scenario == .changed || scenario == .precondition
         #expect(remote.lastDeleteRemotePath == (shouldSendDelete ? cached.remotePath() : nil))
         #expect(remote.lastDeleteIfMatchHeader == (shouldSendDelete ? "\"same-version\"" : nil))
-        #expect(manager.isItemExcludedFromSync(ocId: cached.ocId) == completed)
+        #expect(try manager.excludedFromSyncMarkerExists(ocId: cached.ocId) == completed)
         #expect(root.children.isEmpty == completed)
         #expect(manager.remoteFileChunks(uploadId: chunk.remoteChunkStoreFolderName)?.count == (completed ? 0 : 1))
         if completed {
