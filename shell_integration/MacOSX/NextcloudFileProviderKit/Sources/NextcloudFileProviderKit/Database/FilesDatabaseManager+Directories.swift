@@ -103,19 +103,23 @@ public extension FilesDatabaseManager {
     ///   strict-pinned item is refused by the framework with -2008 NonEvictable
     ///   (#9891). Pinning propagates the flag to every descendant, so this also
     ///   excludes items strict-pinned via an ancestor.
-    /// The `+ "/"` on the prefix branch keeps a sibling like `.../folderX` from
-    /// matching the directory `.../folder`.
+    /// The `+ "/"` on the range below the directory keeps a sibling like
+    /// `.../folderX` from matching the directory `.../folder`.
+    ///
+    /// The files in the directory and those below it are looked up separately,
+    /// so each lookup carries the whole condition of the index of evictable
+    /// files and SQLite can search that index.
     ///
     func hasEvictableDescendantFile(directoryMetadata: SendableItemMetadata) -> Bool {
         let directoryServerUrl = fullServerPathUrl(for: directoryMetadata)
 
         return read("Could not look up evictable descendants of a directory.", [.url: directoryServerUrl]) { db in
-            try !ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.isEvictableFile
-                        && ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: true)
-                )
-                .isEmpty(db)
+            try [
+                ItemMetadataRecord.hasServerUrl(equalTo: directoryServerUrl, includingDescendants: false),
+                ItemMetadataRecord.hasServerUrl(below: directoryServerUrl)
+            ].contains { location in
+                try !ItemMetadataRecord.filter(ItemMetadataRecord.isEvictableFile && location).isEmpty(db)
+            }
         } ?? false
     }
 
