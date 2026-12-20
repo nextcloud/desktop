@@ -68,12 +68,12 @@ struct PendingWorkingSetScanTests {
             let active = add("active.txt", id: "active", to: root)
             manager.addItemMetadata(active.toItemMetadata(account: account))
             let activeMetadata = try #require(manager.itemMetadata(ocId: active.identifier))
-            _ = try #require(manager.setStatusForItemMetadata(activeMetadata, status: .uploading))
+            _ = try #require(try manager.beginContentUpload(ocId: activeMetadata.ocId, destinationURL: activeMetadata.remotePath(), baseVersion: Data(activeMetadata.etag.utf8)))
         }
         let toTrash = add("pending.txt", id: "trash-pending", to: root)
         manager.addItemMetadata(toTrash.toItemMetadata(account: account))
         let cached = try #require(manager.itemMetadata(ocId: toTrash.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(cached, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: cached.ocId, destinationURL: cached.remotePath(), baseVersion: Data(cached.etag.utf8)))
         let pendingItem = Item(
             metadata: pending,
             parentItemIdentifier: .rootContainer,
@@ -124,7 +124,7 @@ struct PendingWorkingSetScanTests {
         recordVisit(originalFolder, in: manager)
         manager.addItemMetadata(file.toItemMetadata(account: account))
         let originalFile = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(originalFile, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: originalFile.ocId, destinationURL: originalFile.remotePath(), baseVersion: Data(originalFile.etag.utf8)))
         let originalPath = originalFolder.remotePath
         let destination = root.remotePath + "/new"
         let (_, _, moveError) = await remote.move(

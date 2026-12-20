@@ -115,7 +115,7 @@ struct RealmStoreImporterTests {
         #expect(live.shareType == [0, 3])
         #expect(manager.normalizedLocationForTesting(ocId: "live")?.fileName == "résumé.pdf".precomposedStringWithCanonicalMapping)
         #expect(manager.itemMetadata(ocId: "gone")?.deleted == true)
-        #expect(manager.isItemExcludedFromSync(ocId: "excluded"))
+        #expect(try manager.excludedFromSyncMarkerExists(ocId: "excluded"))
         #expect(manager.remoteFileChunks(uploadId: "upload-1")?.map(\.fileName) == ["1", "2"])
         #expect(manager.pendingChunkUploadCleanupIdentifiers() == ["cleanup-1"])
         #expect(try manager.writer.read { db in try PendingCreateUploadRecord.fetchCount(db) } == 0)

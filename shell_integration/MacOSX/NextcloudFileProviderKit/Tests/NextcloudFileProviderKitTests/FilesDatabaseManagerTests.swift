@@ -336,12 +336,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         metadata.downloaded = true
         metadata.uploaded = true
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [metadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.created.isEmpty, false, "Should create new metadatas")
         XCTAssertEqual(result?.updated.isEmpty, true, "No metadata should be updated")
@@ -349,12 +354,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         // Now test we are receiving the updated basic metadatas correctly.
         metadata.etag = "new and shiny"
 
-        let result2 = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result2 = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [metadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result2?.created.isEmpty, true, "Should create no new metadatas")
         XCTAssertEqual(result2?.updated.isEmpty, false, "Metadata should be updated")
@@ -365,12 +375,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         metadata.downloaded = false
         metadata.etag = "new and shiny, but keeping original download state"
 
-        let result3 = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result3 = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [metadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result3?.created.isEmpty, true, "Should create no new metadatas")
         XCTAssertEqual(result3?.updated.isEmpty, false, "Metadata should be updated")
@@ -411,12 +426,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         renamedParent.serverUrl = account.davFilesUrl + "/" + newContainerFolder.fileName
         renamedParent.etag = "etag-changed"
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [rootMetadata, renamedParent],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         // Ensure rename took place
         XCTAssertEqual(result?.created.isEmpty, true)
@@ -458,10 +478,11 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                 incoming.fileProviderContentVersion = "incoming-content-version"
                 incoming.size = original.size + 1
 
-                let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
+                let changes = try Self.dbManager.reconcileDepth1Read(
                     account: Self.account.ncKitAccount, serverUrl: folder.remotePath(),
-                    updatedMetadatas: [folder, incoming], keepExistingDownloadState: true
-                ))
+                    updatedMetadatas: [folder, incoming], keepExistingDownloadState: true,
+                    preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()
+                ).changes
 
                 var expected = incoming
                 expected.downloaded = true
@@ -505,10 +526,11 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                 incoming.etag = "new-etag"
             }
 
-            let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
+            let changes = try Self.dbManager.reconcileDepth1Read(
                 account: Self.account.ncKitAccount, serverUrl: folder.remotePath(),
-                updatedMetadatas: [folder, incoming], keepExistingDownloadState: true
-            ))
+                updatedMetadatas: [folder, incoming], keepExistingDownloadState: true,
+                preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()
+            ).changes
 
             XCTAssertTrue(changes.updated.isEmpty)
             XCTAssertTrue(changes.created.isEmpty)
@@ -549,10 +571,11 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             incoming.fileProviderContentVersion = "incoming-version"
             incoming.size = existing.size + 1
 
-            let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
+            let changes = try Self.dbManager.reconcileDepth1Read(
                 account: Self.account.ncKitAccount, serverUrl: incoming.remotePath(),
-                updatedMetadatas: [incoming], keepExistingDownloadState: true
-            ))
+                updatedMetadatas: [incoming], keepExistingDownloadState: true,
+                preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()
+            ).changes
 
             var expected = incoming
             expected.downloaded = true
@@ -595,10 +618,11 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     incoming.size = existing.size + 1
                 }
 
-                let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
+                let changes = try Self.dbManager.reconcileDepth1Read(
                     account: Self.account.ncKitAccount, serverUrl: incoming.remotePath(),
-                    updatedMetadatas: [incoming], keepExistingDownloadState: true
-                ))
+                    updatedMetadatas: [incoming], keepExistingDownloadState: true,
+                    preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()
+                ).changes
 
                 var expected = existing
                 expected.visitedDirectory = true
@@ -624,10 +648,11 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
             incoming.uploaded = true
             incoming.etag = "new-etag"
 
-            let changes = try XCTUnwrap(Self.dbManager.depth1ReadUpdateItemMetadatas(
+            let changes = try Self.dbManager.reconcileDepth1Read(
                 account: Self.account.ncKitAccount, serverUrl: incoming.remotePath(),
-                updatedMetadatas: [incoming], keepExistingDownloadState: true
-            ))
+                updatedMetadatas: [incoming], keepExistingDownloadState: true,
+                preserveDeletedTarget: false, recordVisit: true, listedWithoutStoredRow: [], storedAtListingStart: nil, readStartedAt: Date()
+            ).changes
 
             var expected = incoming
             expected.keepDownloaded = parentPinned
@@ -658,12 +683,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         incoming.status = Status.normal.rawValue
         incoming.etag = "new-etag"
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [incoming],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.updated.isEmpty, true, "Transit items should not be updated")
         XCTAssertEqual(result?.created.isEmpty, true)
@@ -683,35 +713,22 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         transit.status = Status.downloading.rawValue
         Self.dbManager.addItemMetadata(transit)
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.updated.isEmpty, true)
         XCTAssertEqual(result?.created.isEmpty, true)
         XCTAssertEqual(result?.deleted.isEmpty, false)
         XCTAssertEqual(result?.deleted.first?.ocId, transit.ocId)
-    }
-
-    func testSetStatusForItemMetadata() throws {
-        // Create and add a test metadata to the database
-        var metadata = SendableItemMetadata.rawRow(ocId: "unique-id-123")
-        metadata.status = Status.normal.rawValue
-
-        try Self.dbManager.insertForTesting(metadata)
-
-        let expectedStatus = Status.uploadError
-        let updatedMetadata = Self.dbManager.setStatusForItemMetadata(
-            metadata, status: expectedStatus
-        )
-        XCTAssertEqual(
-            updatedMetadata?.status,
-            expectedStatus.rawValue,
-            "Status should be updated to \(expectedStatus)"
-        )
     }
 
     func testAddItemMetadata() {
@@ -791,11 +808,16 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         // Simulate updated metadata that leads to a deletion
         let updatedMetadatas = [existingMetadata1, existingMetadata3] // Only include 2 of the 3
 
-        _ = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        _ = try Self.dbManager.reconcileDepth1Read(
             account: "TestAccount",
             serverUrl: "https://example.com",
             updatedMetadatas: updatedMetadatas,
-            keepExistingDownloadState: true
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
         )
 
         let remainingMetadatas = Self.dbManager.itemMetadatas(
@@ -844,12 +866,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         try Self.dbManager.insertForTesting(parent)
         try Self.dbManager.insertForTesting(existingMetadata)
 
-        let results = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let results = try? Self.dbManager.reconcileDepth1Read(
             account: "TestAccount",
             serverUrl: "https://example.com/Parent",
             updatedMetadatas: [updatedParent, updatedMetadata, newMetadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(results?.created.count, 1, "Should create one new metadata")
         XCTAssertEqual(results?.updated.count, 2, "Should update two existing metadata")
@@ -900,12 +927,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         // and it doesn't know about 'NewLocalFile.txt' yet.
         let updatedMetadatasFromServer = [rootMetadata]
 
-        let results = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let results = try? Self.dbManager.reconcileDepth1Read(
             account: testAccount,
             serverUrl: testServerUrl,
             updatedMetadatas: updatedMetadatasFromServer,
-            keepExistingDownloadState: true // Value doesn't strictly matter for this test logic
-        )
+            keepExistingDownloadState: true, // Value doesn't strictly matter for this test logic
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         // --- Assertion ---
         let remainingMetadatas = Self.dbManager.allItemMetadatasForTesting()
@@ -1393,12 +1425,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         updatedMetadata.etag = "new-etag"
         updatedMetadata.keepDownloaded = false // This would be the case when converting from NKFile
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [updatedMetadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.created.isEmpty, true, "Should create no new metadatas")
         XCTAssertEqual(result?.updated.isEmpty, false, "Should update existing metadata")
@@ -1432,12 +1469,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         updatedMetadata.keepDownloaded = false // This would be the case when converting from NKFile
         updatedMetadata.downloaded = false // Set to false to test keepDownloaded retention
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [updatedMetadata],
-            keepExistingDownloadState: false // Even when not keeping download state
-        )
+            keepExistingDownloadState: false, // Even when not keeping download state
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.updated.isEmpty, false, "Should update existing metadata")
 
@@ -1464,14 +1506,19 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         readTargetMetadata.keepDownloaded = false // Would be false when created from NKFile
         readTargetMetadata.downloaded = false
 
-        // This simulates the path in depth1ReadUpdateItemMetadatas where readTargetMetadata
+        // This simulates the path in reconcileDepth1Read where readTargetMetadata
         // is processed and existing properties should be retained
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [readTargetMetadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         let updatedMetadata = try XCTUnwrap(result?.updated.first)
         XCTAssertTrue(updatedMetadata.keepDownloaded, "keepDownloaded should be retained in read target metadata")
@@ -1487,12 +1534,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         newMetadata.etag = "initial-etag"
         newMetadata.keepDownloaded = false
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [newMetadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.created.isEmpty, false, "Should create new metadata")
         XCTAssertEqual(result?.updated.isEmpty, true, "Should not update any metadata")
@@ -1526,12 +1578,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         newChild.etag = "child-etag"
         newChild.keepDownloaded = false
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: parentRemotePath,
             updatedMetadatas: [parentFolder, newChild],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         let createdChild = try XCTUnwrap(result?.created.first(where: { $0.ocId == "fresh-child" }))
         XCTAssertTrue(createdChild.keepDownloaded, "keepDownloaded should be inherited from pinned parent for new items")
@@ -1642,12 +1699,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         updatedItem3.etag = "new-3"
         updatedItem3.keepDownloaded = false
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl.appending("/pf"),
             updatedMetadatas: [updatedParentFolder, updatedItem1, updatedItem2, updatedItem3],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.updated.count, 4, "Should update all four items")
 
@@ -1792,12 +1854,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         updatedMetadata.etag = "new-etag"
         updatedMetadata.keepDownloaded = false // This would be the case when converting from NKFile
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [updatedMetadata],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         XCTAssertEqual(result?.created.isEmpty, true, "Should create no new metadatas")
         XCTAssertEqual(result?.updated.isEmpty, false, "Should update existing metadata")
@@ -2061,11 +2128,16 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         freshDir.directory = true
         freshDir.uploaded = true
 
-        _ = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        _ = try Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [rootMetadata, freshDir],
-            keepExistingDownloadState: true
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
         )
 
         let storedOld = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "oldOcId"))
@@ -2094,12 +2166,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         var fresh = SendableItemMetadata(ocId: "freshOcId", fileName: "upload-in-progress.bin", account: account)
         fresh.uploaded = true
 
-        let changes = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let changes = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl,
             updatedMetadatas: [rootMetadata, fresh],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         let storedInFlight = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "uploading"))
         XCTAssertFalse(storedInFlight.deleted)
@@ -2568,6 +2645,8 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         pending.status = Status.uploadError.rawValue
         pending.uploaded = false
         pending.session = UploadRecovery.conflict(needsRefresh: true).makeSessionIdentifier()
+        // The edit was rejected after the listing's read started.
+        pending.syncTime = Date().addingTimeInterval(60)
         db.addItemMetadata(pending)
         var replacement = SendableItemMetadata(ocId: "replacement", fileName: pending.fileName, account: Self.account)
         replacement.uploaded = true
@@ -2884,12 +2963,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     private func readRoot(listing children: SendableItemMetadata..., rootPermissions: String = "RGDNVCK") -> ChangeSet? {
         let root = folder(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue, fileName: "/", permissions: rootPermissions, etag: "root-v1")
 
-        return Self.dbManager.depth1ReadUpdateItemMetadatas(
+        return try? Self.dbManager.reconcileDepth1Read(
             account: Self.account.ncKitAccount,
             serverUrl: Self.account.davFilesUrl,
             updatedMetadatas: [root] + children,
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
     }
 
     private func reconcileRoot(
@@ -2911,12 +2995,17 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
     }
 
     private func readFolder(_ target: SendableItemMetadata) -> ChangeSet? {
-        Self.dbManager.depth1ReadUpdateItemMetadatas(
+        try? Self.dbManager.reconcileDepth1Read(
             account: Self.account.ncKitAccount,
             serverUrl: Self.account.davFilesUrl + "/" + target.fileName,
             updatedMetadatas: [target],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
     }
 
     ///
