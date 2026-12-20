@@ -112,11 +112,20 @@ public:
     static void revealPreservedData(QString path)
     {
         dispatch_async(dispatch_get_main_queue(), ^{
-            QMessageBox::warning(nullptr,
-                                 FileProviderSettingsController::tr("Unsynchronized Content"),
-                                 FileProviderSettingsController::tr("Some of your locally changed items were not uploaded yet but will be preserved."));
-            NSURL *const url = [NSURL fileURLWithPath:path.toNSString() isDirectory:YES];
-            [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
+            // A nested event loop here would hold back later main-queue blocks, such as the end of a domain reset.
+            const auto messageBox =
+                new QMessageBox(QMessageBox::Warning,
+                                FileProviderSettingsController::tr("Unsynchronized Content"),
+                                FileProviderSettingsController::tr("Some of your locally changed items were not uploaded yet but will be preserved."),
+                                QMessageBox::Ok);
+            messageBox->setAttribute(Qt::WA_DeleteOnClose);
+            QObject::connect(messageBox, &QMessageBox::finished, messageBox, [path] {
+                NSURL *const url = [NSURL fileURLWithPath:path.toNSString() isDirectory:YES];
+                [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
+            });
+            messageBox->open();
+            // The client is rarely the active app, and open() alone leaves the dialog behind the active app's windows.
+            [((__bridge NSView *)reinterpret_cast<void *>(messageBox->winId())).window orderFrontRegardless];
         });
     }
 
