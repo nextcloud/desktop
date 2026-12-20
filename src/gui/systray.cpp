@@ -820,11 +820,9 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
 
     const auto unifiedSharingAvailable = folder->accountState()->account()->capabilities().unifiedSharingAvailable();
     const auto opensUnifiedSharing = opensUnifiedSharingDialog(page, unifiedSharingAvailable, resolvedFileId);
-    if (raiseFileDetailDialogs(opensUnifiedSharing ? _unifiedSharingDialogs : _fileDetailDialogs, localPath)) {
+    if (!opensUnifiedSharing && raiseFileDetailDialogs(_fileDetailDialogs, localPath)) {
         qCDebug(lcSystray) << "Reopening an existing file details dialog for " << localPath;
-        if (!opensUnifiedSharing) {
-            Q_EMIT showFileDetailsPage(localPath, page);
-        }
+        Q_EMIT showFileDetailsPage(localPath, page);
         return;
     }
 
@@ -887,6 +885,17 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
 {
     if (!_trayEngine) {
         qCWarning(lcSystray) << "Could not open unified sharing dialog for" << localPath << "as no tray engine was available";
+        return;
+    }
+
+    // A window retained while sharing another file can now refer to a replacement at this path.
+    for (const auto dialog : std::as_const(_unifiedSharingDialogs)) {
+        if (dialog && dialog->property("localPath").toString() == localPath
+            && (dialog->property("account").value<AccountPtr>() != account || dialog->property("fileId").toString() != fileId)) {
+            dialog->close();
+        }
+    }
+    if (raiseFileDetailDialogs(_unifiedSharingDialogs, localPath)) {
         return;
     }
 
@@ -977,11 +986,6 @@ void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId,
                                                        const QString &remoteItemPath,
                                                        const QString &fileProviderDomainIdentifier)
 {
-    if (raiseFileDetailDialogs(_unifiedSharingDialogs, localPath)) {
-        qCDebug(lcSystray) << "Reopening an existing unified sharing dialog for" << localPath;
-        return;
-    }
-
     const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
     if (!accountState) {
         qCWarning(lcSystray) << "Could not open unified sharing dialog for" << localPath << "no account found for domain identifier"
