@@ -557,10 +557,15 @@ extension FilesDatabaseManager {
             let movedServerUrl = oldServerUrl.replacingOccurrences(
                 of: oldDirectoryServerUrl, with: newDirectoryServerUrl
             )
+            // The row keeps its parent and name, so the system sees no change, unless clearing a lock token changes its capabilities and version.
+            let unchangedSince = try childItem.lockToken == nil ? revision(ocId: childItem.ocId, in: db) : nil
             childItem.updateLocation(serverUrl: movedServerUrl, fileName: childItem.fileName)
             childItem.lockToken = nil
             childItem.syncTime = Date()
             try childItem.upsertRow(db)
+            if let unchangedSince {
+                try carryReportedMark(ocId: childItem.ocId, unchangedSince: unchangedSince, in: db)
+            }
             movedChildren.append(childItem.metadata)
             logger.debug(
                 """
