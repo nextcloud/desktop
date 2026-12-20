@@ -182,6 +182,22 @@ final class KeychainLoginKeychainTests: Sendable {
         #expect(ext.keychain.getPassword(for: account) == original.password)
     }
 
+    @Test func failedKeychainWritePublishesTheFirstAccount() {
+        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
+        let ext = FileProviderExtension(domain: domain)
+        defer { UserDefaults.standard.removeObject(forKey: service) }
+        let first = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "")
+
+        let error = ext.publishAccount(first, generation: ext.setupGeneration, userAgent: "FileProvider-test")
+
+        #expect(error == nil)
+        #expect(ext.ncAccount == first)
+        #expect(ext.config.serverUrl == first.serverUrl)
+        #expect(ext.config.user == first.username)
+        #expect(ext.config.userId == first.id)
+        #expect(LoginKeychainFixture.count(service: service) == 0)
+    }
+
     @Test func deletePasswordRequestRepliesAfterDeletion() throws {
         try plantDecoy()
         let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
