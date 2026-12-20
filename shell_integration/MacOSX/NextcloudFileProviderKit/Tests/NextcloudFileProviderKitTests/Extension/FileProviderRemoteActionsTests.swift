@@ -56,7 +56,7 @@ struct FileProviderRemoteActionsTests {
             #expect(throws: NSFileProviderError.self) {
                 try FileProviderExtension.routeSharing(
                     copy, account: account, localPath: "/" + copy.fileName,
-                    domainIdentifier: domain.identifier.rawValue, unified: unified, app: app
+                    domainIdentifier: domain.identifier.rawValue, unified: unified, legacyEnabled: true, app: app
                 )
             }
         }

@@ -962,9 +962,13 @@ void Systray::slotShowFileProviderLegacySharingDialog(const QVariantMap &item, c
     const auto state = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
     const auto localPath = item.value(u"localPath"_s).toString();
     const auto remotePath = item.value(u"remotePath"_s).toString();
-    if (!_trayEngine || !state || !state->account() || !state->account()->capabilities().shareAPI() || !QDir::isAbsolutePath(localPath)
-        || !remotePath.startsWith(u'/') || remotePath.size() < 2 || QDir::cleanPath(remotePath) != remotePath || item.value(u"fileId"_s).toLongLong() <= 0) {
+    if (!_trayEngine || !state || !state->account() || !QDir::isAbsolutePath(localPath) || !remotePath.startsWith(u'/') || remotePath.size() < 2
+        || QDir::cleanPath(remotePath) != remotePath || item.value(u"fileId"_s).toLongLong() <= 0) {
         qCWarning(lcSystray) << "Cannot open File Provider sharing for domain" << domainIdentifier;
+        return;
+    }
+    if (!state->account()->capabilities().shareAPI()) {
+        showMessage(tr("Sharing is disabled"), tr("This item cannot be shared."), QSystemTrayIcon::Warning);
         return;
     }
     // A replacement at the same Finder path can have a different server identity.

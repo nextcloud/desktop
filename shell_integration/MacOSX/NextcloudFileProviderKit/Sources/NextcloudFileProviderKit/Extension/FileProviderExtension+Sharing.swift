@@ -31,13 +31,13 @@ extension FileProviderExtension {
         try Task.checkCancellation()
         try Self.routeSharing(
             metadata, account: account, localPath: url.path, domainIdentifier: domain.identifier.rawValue,
-            unified: capabilities?.sharing != nil, app: app
+            unified: capabilities?.sharing != nil, legacyEnabled: capabilities?.filesSharing?.apiEnabled == true, app: app
         )
     }
 
     static func routeSharing(
         _ metadata: SendableItemMetadata, account: Account, localPath: String,
-        domainIdentifier: String, unified: Bool, app: any AppProtocol
+        domainIdentifier: String, unified: Bool, legacyEnabled: Bool, app: any AppProtocol
     ) throws {
         guard metadata.account == account.ncKitAccount, metadata.allowsRemoteActions, !localPath.isEmpty,
               let id = Int64(metadata.fileId), id > 0
@@ -54,7 +54,7 @@ extension FileProviderExtension {
             )
             return
         }
-        guard let item = legacySharingItem(metadata, account: account, localPath: localPath),
+        guard legacyEnabled, let item = legacySharingItem(metadata, account: account, localPath: localPath),
               app.presentLegacySharing?(item, forDomainIdentifier: domainIdentifier) != nil
         else {
             throw CocoaError(.featureUnsupported)
