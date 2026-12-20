@@ -1607,6 +1607,7 @@ struct EnumeratorPersistenceTests {
         if deletedFile == .createdHere {
             folder.identifier = "00000007123abc"
             folder.fileId = "7"
+            manager.addItemMetadata(folder.toItemMetadata(account: account))
             original.ocId = "00000042123abc"
             original.fileId = ""
             original.apply(fileName: "created.txt")
