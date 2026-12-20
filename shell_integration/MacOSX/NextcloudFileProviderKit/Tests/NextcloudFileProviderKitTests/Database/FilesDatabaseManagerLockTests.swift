@@ -5,7 +5,6 @@ import Foundation
 import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudKit
-import os
 import Testing
 
 extension DatabaseTestSuites {
@@ -154,28 +153,48 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: "Old.docx")?.deleted == true)
         }
 
-        @Test func applyingALockUsesTheLocationIndex() throws {
-            _ = seed()
-            let lookupSQL = OSAllocatedUnfairLock<String?>(initialState: nil)
-            manager.writer.writeWithoutTransaction { db in
-                db.trace { event in
-                    if case let .statement(statement) = event, statement.sql.hasPrefix(#"SELECT * FROM "itemMetadata" WHERE"#) {
-                        let sql = statement.expandedSQL
-                        lookupSQL.withLock { $0 = sql }
-                    }
-                }
+        @Test func lockLookupsSearchTheLocationIndex() throws {
+            let folderCount = 10
+            let filesPerFolder = 200
+            let otherRows = folderCount * filesPerFolder
+            let files = (0 ..< otherRows).map { index in
+                DatabaseTestSuites.makeFile(
+                    ocId: "file-\(index)",
+                    fileName: "File \(index % filesPerFolder).docx",
+                    serverUrl: parentUrl + "/Folder \(index / filesPerFolder)"
+                )
             }
-            defer { manager.writer.writeWithoutTransaction { $0.trace(options: []) } }
+            try #require(manager.persistPaginatedMetadata(target: nil, children: files)?.count == otherRows)
+            let target = seed()
 
-            try #require(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: "Report.docx"))
-            let sql = try #require(lookupSQL.withLock { $0 })
-            let plan = try manager.writer.read { db in
-                try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql)
-                    .map { $0["detail"] as String }
-                    .joined(separator: " | ")
+            let applying = try StatementProfiles.capture(on: { manager.writer.writeWithoutTransaction($0) }) {
+                try #require(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: target.fileName))
             }
-            #expect(plan.contains("itemMetadata_on_location"), "Plan: \(plan)")
-            #expect(!plan.contains("SCAN itemMetadata"), "Plan: \(plan)")
+            let clearing = try StatementProfiles.capture(on: { manager.writer.writeWithoutTransaction($0) }) {
+                try #require(try manager.clearLock(rawServerUrl: parentUrl, rawFileName: target.fileName))
+            }
+            let reading = try StatementProfiles.capture(on: { try manager.writer.read($0) }) {
+                try #require(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: target.fileName)?.ocId == target.ocId)
+            }
+
+            for (operation, statements) in [
+                ("applyLock", applying),
+                ("clearLock", clearing),
+                ("itemMetadata", reading)
+            ] {
+                let lookups = statements.filter { $0.sql.hasPrefix("SELECT") && $0.sql.contains(#"FROM "itemMetadata""#) }
+                try #require(lookups.count == 1, "Expected one target lookup for \(operation)")
+                let lookup = lookups[0]
+                let plan = try manager.writer.read { db in
+                    try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + lookup.sql)
+                        .map { $0["detail"] as String }
+                        .joined(separator: " | ")
+                }
+                let report = "\(operation) took \(lookup.steps) steps, plan \(plan): \(lookup.sql)"
+                #expect(plan.contains("itemMetadata_on_location"), "\(report)")
+                #expect(!plan.contains("SCAN itemMetadata"), "\(report)")
+                #expect(lookup.steps < otherRows, "\(report)")
+            }
         }
     }
 }
