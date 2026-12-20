@@ -60,6 +60,9 @@ Page {
                     break;
                 case Systray.FileDetailsPage.Sharing:
                     swipeView.currentIndex = shareViewLoader.swipeIndex;
+                    if (root.providerItem && shareViewLoader.item) {
+                        shareViewLoader.item.retryProviderLookup()
+                    }
                     break;
                 }
             }

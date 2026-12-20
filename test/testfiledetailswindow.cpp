@@ -218,6 +218,72 @@ private Q_SLOTS:
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
+    void providerLookupRetriesOnReopen_data()
+    {
+        QTest::addColumn<bool>("allowed");
+        QTest::newRow("shareable") << true;
+        QTest::newRow("denied") << false;
+    }
+
+    void providerLookupRetriesOnReopen()
+    {
+        QFETCH(bool, allowed);
+        auto requests = 0;
+        FakeFolder fakeFolder{FileInfo { }};
+        const auto manager = AccountManager::instance();
+        const auto domain = u"retry-provider-domain"_s;
+        fakeFolder.account()->setFileProviderDomainIdentifier(domain);
+        fakeFolder.account()->setCapabilities({{ u"files_sharing"_s, QVariantMap { { u"api_enabled"_s, true } } }});
+        const auto state = manager->addAccount(fakeFolder.account());
+        const auto removeAccount = qScopeGuard([&] {
+            manager->removeAccountState(state);
+        });
+        const auto cleanup = setUpReportFolder(fakeFolder);
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
+        const auto item = QVariantMap{
+            {u"localPath"_s, localPath},
+            {u"remotePath"_s, u"/Documents/report.pdf"_s},
+            {u"fileId"_s, u"42"_s},
+        };
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *body) -> QNetworkReply * {
+            if (request.attribute(QNetworkRequest::CustomVerbAttribute).toByteArray() != "PROPFIND"_ba || !request.url().path().endsWith(reportPath) || !body
+                || !body->peek(body->bytesAvailable()).contains("share-permissions")) {
+                return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+            }
+            if (++requests == 1) {
+                return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), 503);
+            }
+            const auto permissions = allowed ? SharePermissionShare : SharePermissionRead;
+            const auto xml =
+                uR"(<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:ocs="http://open-collaboration-services.org/ns">
+                <d:response><d:propstat><d:prop><oc:fileid>42</oc:fileid><ocs:share-permissions>%1</ocs:share-permissions></d:prop>
+                <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>)"_s.arg(permissions);
+            return new FakePropfindReply(xml.toUtf8(), operation, request, &fakeFolder.syncEngine());
+        });
+
+        const auto tray = Systray::instance();
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        const auto window = visibleFileDetailsWindow(localPath);
+        QVERIFY(window);
+        const auto model = window->findChild<ShareModel *>();
+        const auto disabled = findItem(window->contentItem(), u"sharingNotPossibleView"_s);
+        QVERIFY(model && disabled);
+        QTRY_VERIFY(model->providerLookupFailed());
+        QCOMPARE(requests, 1);
+        QVERIFY(!model->canShare());
+        QVERIFY(!disabled->property("active").toBool());
+
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        QCOMPARE(visibleFileDetailsWindow(localPath), window);
+        QTRY_VERIFY(!model->fetchOngoing());
+        QCOMPARE(requests, 2);
+        QVERIFY(!model->providerLookupFailed());
+        QCOMPARE(model->canShare(), allowed);
+        QCOMPARE(disabled->property("active").toBool(), !allowed);
+        tray->slotShowFileProviderLegacySharingDialog(item, domain);
+        QCOMPARE(requests, 2);
+    }
+
     void providerSharingOpensCombinedWindowWithoutSyncFolder()
     {
         FakeFolder fakeFolder{FileInfo { }};

@@ -154,6 +154,13 @@ private Q_SLOTS:
         replaced.setProviderItem(item);
         QTRY_COMPARE(error.count(), 1);
         QCOMPARE(error.first().first().toInt(), 409);
+        QVERIFY(replaced.providerLookupFailed());
+        QVERIFY(!replaced.canShare());
+        QCOMPARE(replaced.rowCount(), 0);
+
+        replaced.setProviderItem(item);
+        QTRY_COMPARE(error.count(), 2);
+        QCOMPARE(error.last().first().toInt(), 409);
         QVERIFY(!replaced.canShare());
         QCOMPARE(replaced.rowCount(), 0);
     }

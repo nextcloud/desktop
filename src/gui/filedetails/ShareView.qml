@@ -73,6 +73,15 @@ ColumnLayout {
 
     property StackView rootStackView: StackView {}
 
+    function retryProviderLookup(): void {
+        if (root.providerItem && root.shareModel.providerLookupFailed) {
+            errorBox.text = ""
+            errorBox.visible = false
+            root.waitingForSharesToChange = true
+            root.shareModel.setProviderItem(root.providerItem)
+        }
+    }
+
     Dialog {
         id: shareRequiresPasswordDialog
 
@@ -297,13 +306,14 @@ ColumnLayout {
 
     Loader {
         id: sharingNotPossibleView
+        objectName: "sharingNotPossibleView"
 
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.leftMargin: root.horizontalPadding
         Layout.rightMargin: root.horizontalPadding
 
-        active: !root.sharingPossible && !(root.providerItem && shareModel.fetchOngoing)
+        active: !root.sharingPossible && !(root.providerItem && (shareModel.fetchOngoing || shareModel.providerLookupFailed))
         visible: active
 
         sourceComponent: Column {
