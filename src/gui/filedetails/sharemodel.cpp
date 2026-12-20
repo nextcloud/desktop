@@ -208,6 +208,7 @@ void ShareModel::resetData()
     _manager.clear();
     _shares.clear();
     _fetchOngoing = false;
+    _providerLookupFailed = false;
     _hasInitialShareFetchCompleted = false;
     _sharees.clear();
     _displayShareOwner = false;
@@ -231,6 +232,10 @@ void ShareModel::resetData()
 
 void ShareModel::setProviderItem(const QVariantMap &item)
 {
+    if (_providerLookupFailed && item == _providerItem) {
+        updateData();
+        return;
+    }
     _providerItem = item;
     setLocalPath(item.value(u"localPath"_s).toString());
 }
@@ -347,8 +352,9 @@ void ShareModel::updateData()
                                            << "http://owncloud.org/ns:owner-display-name");
     job->setTimeout(10 * 1000);
     connect(job, &PropfindJob::result, this, &ShareModel::slotPropfindReceived);
-    connect(job, &PropfindJob::finishedWithError, this, [&](const QNetworkReply *reply) {
+    connect(job, &PropfindJob::finishedWithError, this, [this](const QNetworkReply *reply) {
         qCWarning(lcShareModel) << "Propfind for" << _sharePath << "failed";
+        _providerLookupFailed = !_providerItem.isEmpty();
         _fetchOngoing = false;
         Q_EMIT fetchOngoingChanged();
         Q_EMIT serverError(reply->error(), reply->errorString());
@@ -468,19 +474,27 @@ void ShareModel::handleLinkShare()
 
 void ShareModel::slotPropfindReceived(const QVariantMap &result)
 {
+    const auto receivedPermissions = result.value(u"share-permissions"_s);
+    auto validPermissions = false;
+    const auto permissions = receivedPermissions.toInt(&validPermissions);
+    const auto identityChanged = !_providerItem.isEmpty() && result.value(u"fileid"_s).toLongLong() != _numericFileId.toLongLong();
+    _providerLookupFailed = !_providerItem.isEmpty() && (identityChanged || !validPermissions || permissions < 0);
     _fetchOngoing = false;
     Q_EMIT fetchOngoingChanged();
 
-    if (!_providerItem.isEmpty() && result.value(u"fileid"_s).toLongLong() != _numericFileId.toLongLong()) {
+    if (identityChanged) {
         Q_EMIT serverError(409, tr("The file has changed. Reopen sharing from Finder."));
         return;
     }
+    if (_providerLookupFailed) {
+        Q_EMIT serverError(0, tr("Could not check sharing permissions."));
+        return;
+    }
 
-    const QVariant receivedPermissions = result["share-permissions"];
     if (!receivedPermissions.toString().isEmpty()) {
         const auto oldCanShare = canShare();
 
-        _maxSharingPermissions = static_cast<SharePermissions>(receivedPermissions.toInt());
+        _maxSharingPermissions = static_cast<SharePermissions>(permissions);
         Q_EMIT sharePermissionsChanged();
         qCInfo(lcShareModel) << "Received sharing permissions for" << _sharePath << _maxSharingPermissions;
 
@@ -1394,6 +1408,11 @@ bool ShareModel::userGroupSharingEnabled() const
 bool ShareModel::fetchOngoing() const
 {
     return _fetchOngoing;
+}
+
+bool ShareModel::providerLookupFailed() const
+{
+    return _providerLookupFailed;
 }
 
 bool ShareModel::hasInitialShareFetchCompleted() const
