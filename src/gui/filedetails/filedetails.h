@@ -71,6 +71,8 @@ private Q_SLOTS:
     void slotFileStatusChanged(const QString &systemFileName, OCC::SyncFileStatus fileStatus);
 
 private:
+    void refreshFileRecord();
+
     QString _localPath;
 
     QFileInfo _fileInfo;
@@ -83,6 +85,7 @@ private:
     QString _lockExpireString;
     SyncFileStatus _syncStatus;
     QMetaObject::Connection _fileStatusConnection;
+    QMetaObject::Connection _folderDestroyedConnection;
     QTimer _filelockStateUpdateTimer;
 
     QLocale _locale;

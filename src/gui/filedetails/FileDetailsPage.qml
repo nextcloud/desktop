@@ -131,6 +131,7 @@ Page {
 
                 EnforcedPlainTextLabel {
                     id: syncStatusLabel
+                    objectName: "fileDetailsSyncStatus"
 
                     Layout.fillWidth: true
 
