@@ -15,6 +15,7 @@
 #include "gui/filedetails/sortedsharemodel.h"
 #include "gui/folderman.h"
 #include "gui/systray.h"
+#include "gui/tray/asyncimageresponse.h"
 #include "gui/tray/usermodel.h"
 #include "syncengine.h"
 #include "syncenginetestutils.h"
@@ -338,6 +339,39 @@ private Q_SLOTS:
         QCOMPARE(query.queryItemValue(u"x"_s), u"256"_s);
         QCOMPARE(query.queryItemValue(u"y"_s), u"256"_s);
         QCOMPARE(query.queryItemValue(u"a"_s), u"true"_s);
+    }
+
+    void removingAccountCancelsOutstandingPreview()
+    {
+        auto pending = QPointer<FakeHangingReply>{};
+        FakeFolder fakeFolder{FileInfo{}};
+        const auto manager = AccountManager::instance();
+        auto state = QPointer<AccountState>(manager->addAccount(fakeFolder.account()));
+        const auto cleanup = qScopeGuard([&] {
+            if (state) {
+                manager->removeAccountState(state);
+            }
+        });
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation operation, QNetworkRequest request, QIODevice *) -> QNetworkReply * {
+            if (request.url().path().endsWith(u"/core/preview"_s)) {
+                // This fake otherwise simulates a timeout on the next event loop turn.
+                request.setTransferTimeout(0);
+                pending = new FakeHangingReply(operation, request, &fakeFolder.syncEngine());
+                return pending;
+            }
+            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+        });
+
+        const auto path = u"file-preview/%1/42"_s.arg(fakeFolder.account()->uuid().toString(QUuid::WithoutBraces));
+        AsyncImageResponse response(path, {});
+        QSignalSpy finished(&response, &QQuickImageResponse::finished);
+        QTRY_VERIFY(pending);
+        QCOMPARE(pending->thread(), manager->thread());
+        QCOMPARE(finished.count(), 0);
+        manager->removeAccountState(state);
+        QVERIFY(pending);
+        QCOMPARE(pending->error(), QNetworkReply::OperationCanceledError);
+        QTRY_COMPARE(finished.count(), 1);
     }
 
     void thumbnailUrlIsEmptyAfterTheFolderWasRemoved()
