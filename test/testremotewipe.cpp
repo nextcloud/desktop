@@ -8,17 +8,21 @@
  */
 
 #include <QSettings>
+#include <QUuid>
 #include <QtTest>
 #include <qglobal.h>
+#include <qt6keychain/keychain.h>
 
 #include "remotewipe.h"
 #include "accountmanager.h"
 
-#include "folderman.h"
 #include "account.h"
 #include "accountstate.h"
 #include "configfile.h"
+#include "creds/webflowcredentials.h"
+#include "folderman.h"
 #include "logger.h"
+#include "theme.h"
 
 #include "testhelper.h"
 
@@ -290,6 +294,55 @@ private Q_SLOTS:
         QCOMPARE(AccountManager::instance()->accounts().size(), 0);
         // local folder should now be gone
         QVERIFY2(!localFolderExists(), "Local sync folder should be removed after wiping");
+    }
+
+    void testRemoteWipeWithMissingKeychainEntries()
+    {
+        using namespace Qt::StringLiterals;
+        // Unique keys, user and server keep the test away from real keychain entries.
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        // Reading a missing entry checks that the keychain answers without writing to it.
+        auto *const probe = new QKeychain::ReadPasswordJob(Theme::instance()->appName());
+        probe->setKey(u"remote-wipe-probe-%1"_s.arg(id));
+        QSignalSpy probed(probe, &QKeychain::Job::finished);
+        probe->start();
+        if (!probed.wait() || probe->error() != QKeychain::EntryNotFound) {
+            QSKIP("The system keychain is unavailable or does not answer.");
+        }
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ConfigFile::setConfDir(dir.path());
+        const auto user = u"remote-wipe-%1"_s.arg(id);
+        const auto account = AccountManager::createAccount();
+        account->setUrl(QUrl(u"https://%1.invalid"_s.arg(id)));
+        account->setCredentials(new WebFlowCredentials(user, u"password"_s));
+        // Signing out reloads the user name from the account settings.
+        account->setCredentialSetting(u"user"_s, user);
+        auto *const accountState = AccountManager::instance()->addAccount(account);
+        auto *const remoteWipe = FakeAccountState::remoteWipe(accountState);
+        auto *const network = new FakeQNAM({});
+        network->setOverride([this](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            const auto check = request.url().path().endsWith("/index.php/core/wipe/check"_L1);
+            return new FakeJsonReply(op, request, this, 200, QJsonDocument::fromJson(check ? R"({"wipe": true})" : "[]"));
+        });
+        remoteWipe->_networkManager->deleteLater();
+        network->setParent(remoteWipe);
+        remoteWipe->_networkManager = network;
+        auto fileProviderWiped = false;
+        remoteWipe->_wipeFileProvider = [&](AccountState *state) {
+            fileProviderWiped = state == accountState;
+            return true;
+        };
+
+        accountState->signOutByUi();
+        QSignalSpy acknowledged(remoteWipe, &RemoteWipe::acknowledgementFinished);
+        remoteWipe->startCheckJobWithAppPassword(u"app-password"_s);
+        // Keychain operations can take seconds on a busy machine.
+        QTRY_COMPARE_WITH_TIMEOUT(acknowledged.size(), 1, 30s);
+        QVERIFY(acknowledged.first().first().toBool());
+        QVERIFY(fileProviderWiped);
+        QVERIFY(!AccountManager::instance()->accountState(account));
     }
 };
 
