@@ -307,7 +307,7 @@ private Q_SLOTS:
         QSignalSpy probed(probe, &QKeychain::Job::finished);
         probe->start();
         if (!probed.wait() || probe->error() != QKeychain::EntryNotFound) {
-            QSKIP("The system keychain is unavailable or does not answer (on macOS, run through ctest or set QT_EVENT_DISPATCHER_CORE_FOUNDATION=1)");
+            QSKIP("The system keychain is unavailable or does not answer.");
         }
 
         QTemporaryDir dir;
