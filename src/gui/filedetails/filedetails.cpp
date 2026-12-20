@@ -194,11 +194,11 @@ QString FileDetails::thumbnailUrl() const
         return {};
     }
     const auto account = state->account();
-    if (!account || account->id().isEmpty() || fileId.isEmpty()) {
+    if (!account || account->uuid().isNull() || fileId.isEmpty()) {
         return {};
     }
 
-    return u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->id(), QString::fromLatin1(fileId));
+    return u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->uuid().toString(QUuid::WithoutBraces), QString::fromLatin1(fileId));
 }
 
 QString FileDetails::syncStatusString() const

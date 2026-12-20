@@ -6,12 +6,17 @@
 #include "asyncimageresponse.h"
 #include "trayimageutils.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QIcon>
 #include <QMimeDatabase>
+#include <QNetworkReply>
 #include <QPainter>
+#include <QPromise>
 #include <QSvgRenderer>
 #include <QUrlQuery>
+#include <memory>
 
 #include "accountmanager.h"
 #include "common/utility.h"
@@ -22,14 +27,18 @@ namespace {
 
 OCC::AccountPtr resolveFilePreview(const QString &imagePath, QUrl &iconUrl)
 {
-    const auto parts = imagePath.split(u'/');
+    const auto parts = QUrl(imagePath).path().split(u'/');
     if (parts.size() != 3 || parts[1].isEmpty() || parts[2].isEmpty()) {
         return {};
     }
 
+    const auto uuid = QUuid::fromString(parts[1]);
+    if (uuid.isNull()) {
+        return {};
+    }
     const auto accounts = OCC::AccountManager::instance()->accounts();
     for (const auto &state : accounts) {
-        if (!state || !state->account() || state->account()->id() != parts[1]) {
+        if (!state || !state->account() || state->account()->uuid() != uuid) {
             continue;
         }
         constexpr auto thumbnailPixelSize = 256;
@@ -111,18 +120,19 @@ void AsyncImageResponse::processNextImage()
         return;
     }
 
-    OCC::AccountPtr accountInRequestedServer = nullptr;
-
-    auto iconUrl = QUrl(imagePath);
     if (imagePath.startsWith(u"file-preview/"_s)) {
-        accountInRequestedServer = resolveFilePreview(imagePath, iconUrl);
-    } else {
-        const auto accountsList = OCC::AccountManager::instance()->accounts();
-        for (const auto &account : accountsList) {
-            if (account && account->account() && imagePath.startsWith(account->account()->url().toString())) {
-                accountInRequestedServer = account->account();
-                break;
-            }
+        ++_index;
+        requestFilePreview(imagePath);
+        return;
+    }
+
+    OCC::AccountPtr accountInRequestedServer = nullptr;
+    const auto iconUrl = QUrl(imagePath);
+    const auto accountsList = OCC::AccountManager::instance()->accounts();
+    for (const auto &account : accountsList) {
+        if (account && account->account() && imagePath.startsWith(account->account()->url().toString())) {
+            accountInRequestedServer = account->account();
+            break;
         }
     }
 
@@ -135,14 +145,14 @@ void AsyncImageResponse::processNextImage()
     // for some reason trying to use `accountInRequestedServer` causes clang 21 to crash for me :(
     // Hold the QNAM alive via its QSharedPointer for the whole request: resetNetworkAccessManager()
     // (e.g. on wake from sleep) reassigns the account's QNAM and deleteLater()s the old one, which
-    // would otherwise take our in-flight reply with it and crash processNetworkReply() on another
+    // would otherwise take our in-flight reply with it and crash readAll() on another
     // thread. reply->deleteLater() below breaks the resulting QNAM<->reply<->lambda ref cycle.
     const auto accountQnam = accountInRequestedServer->sharedNetworkAccessManager();
     QMetaObject::invokeMethod(accountQnam.data(), [this, accountInRequestedServer, accountQnam, iconUrl]() -> void {
         const auto reply = accountInRequestedServer->sendRawRequest("GET"_ba, iconUrl);
         connect(reply, &QNetworkReply::finished, this, [this, reply, accountQnam]() -> void {
             QMetaObject::invokeMethod(this, [this, reply, accountQnam]() -> void {
-                processNetworkReply(reply);
+                processImageData(reply->readAll());
                 reply->deleteLater();
             });
         });
@@ -150,14 +160,48 @@ void AsyncImageResponse::processNextImage()
     ++_index;
 }
 
-void AsyncImageResponse::processNetworkReply(QNetworkReply *reply)
+void AsyncImageResponse::requestFilePreview(const QString &imagePath)
 {
-    if (!reply) {
-        setImageAndEmitFinished();
-        return;
-    }
+    // Keep the account list and the reply on the application thread. Only bytes
+    // cross back to the image provider, even if the network manager is replaced.
+    const auto promise = std::make_shared<QPromise<QByteArray>>();
+    promise->start();
+    const auto watcher = new QFutureWatcher<QByteArray>(this);
+    connect(watcher, &QFutureWatcher<QByteArray>::finished, this, [this, watcher] {
+        processImageData(watcher->future().resultCount() ? watcher->result() : QByteArray{});
+    });
+    watcher->setFuture(promise->future());
 
-    const QByteArray imageData = reply->readAll();
+    QMetaObject::invokeMethod(
+        QCoreApplication::instance(),
+        [imagePath, promise] {
+            auto url = QUrl{};
+            const auto account = resolveFilePreview(imagePath, url);
+            if (!account || !account->networkAccessManager() || !url.isValid() || url.scheme().isEmpty()) {
+                promise->finish();
+                return;
+            }
+            auto request = QNetworkRequest{};
+            request.setTransferTimeout();
+            const auto reply = account->sendRawRequest("GET"_ba, url, request);
+            connect(OCC::AccountManager::instance(), &OCC::AccountManager::accountRemoved, reply, [reply, uuid = account->uuid()](OCC::AccountState *state) {
+                if (state->account()->uuid() == uuid) {
+                    reply->abort();
+                }
+            });
+            connect(reply, &QNetworkReply::finished, reply, [reply, promise] {
+                if (reply->error() == QNetworkReply::NoError) {
+                    promise->addResult(reply->readAll());
+                }
+                promise->finish();
+                reply->deleteLater();
+            });
+        },
+        Qt::QueuedConnection);
+}
+
+void AsyncImageResponse::processImageData(const QByteArray &imageData)
+{
     // server returns "[]" for some some file previews (have no idea why), so, we use another image
     // from the list if available
     if (imageData.isEmpty() || imageData == "[]"_ba) {

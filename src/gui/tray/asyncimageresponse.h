@@ -5,10 +5,9 @@
 
 #pragma once
 
+#include <QFileIconProvider>
 #include <QImage>
 #include <QQuickImageProvider>
-#include <QFileIconProvider>
-#include <QNetworkReply>
 
 class AsyncImageResponse : public QQuickImageResponse
 {
@@ -19,7 +18,8 @@ public:
 
 private:
     void processNextImage();
-    void processNetworkReply(QNetworkReply *reply);
+    void requestFilePreview(const QString &imagePath);
+    void processImageData(const QByteArray &imageData);
 
     QImage _image;
     QStringList _imagePaths;
