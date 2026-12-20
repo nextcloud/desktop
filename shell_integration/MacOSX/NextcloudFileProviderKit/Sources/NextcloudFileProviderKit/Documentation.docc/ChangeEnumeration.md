@@ -130,6 +130,11 @@ A write which changes state the framework must learn about through
 enumeration therefore stamps a `syncTime` after the anchor, as the lock state
 does, or is followed by a hand-over which marks the row.
 
+An anchor dated later than the current time was handed out before the clock
+was set back. The rows written since carry earlier stamps, and so do the rows
+whose stamps from the future the database set back to the current time, so
+the derivation then considers every row.
+
 ## Working-set scan
 
 ``Enumerator/scanMaterialisedItemsForRemoteChanges()`` finds the remote

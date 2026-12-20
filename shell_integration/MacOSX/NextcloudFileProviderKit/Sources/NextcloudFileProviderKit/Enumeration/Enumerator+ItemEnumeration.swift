@@ -137,8 +137,14 @@ extension Enumerator {
             }
             // Read before the first page records the visit.
             let visitsForTheFirstTime = cursor.index == 0 && dbManager.itemMetadata(enumeratedItemIdentifier)?.visitedDirectory == false
-            // Rows a page writes carry a `syncTime` no earlier than this moment, even when the clock is set back meanwhile, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing.
+            // Read before the listing start, so the last page notices a correction at any point after it.
+            let syncTimeCorrection = cursor.index == 0 ? dbManager.syncTimeCorrection : cursor.syncTimeCorrection
+            // Rows a page writes carry a `syncTime` no earlier than this moment, so the last page can tell the children no page returned. A continuation from a build which did not record it reconciles nothing. Neither does one which finds the clock set back to before it: the store sets stamps from the future back to the current time, those of the earlier pages included, and the remaining pages stamp none from the future.
             var listingStart: Date? = cursor.index == 0 ? Date() : cursor.startedAt
+            if let start = listingStart, start > Date() {
+                logger.info("Concluding no deletion: the clock was set back to before the listing started.", [.url: serverUrl])
+                listingStart = nil
+            }
 
             // Check server version to determine if pagination should be enabled.
             // Pagination was fixed in Nextcloud 31 (server bug: https://github.com/nextcloud/server/issues/53674)
@@ -285,6 +291,7 @@ extension Enumerator {
             nextPage?.remoteState = listingState
             nextPage?.generation = generation
             nextPage?.hasDeferredRemoteChanges = hasDeferredRemoteChanges ? true : nil
+            nextPage?.syncTimeCorrection = syncTimeCorrection
             nextPage?.conflictCopyListingStartedAt = conflictCopyListingStartedAt
             nextPage?.conflictCopyScope = conflictCopyPageScope
 
@@ -361,7 +368,7 @@ extension Enumerator {
                     // reconciles the directory, because recording it would leave the scan skipping a directory whose
                     // tail no listing has seen.
                     if listingReachedTheEnd {
-                        reconciled = dropChildrenNotListed(since: listingStart, isCancelled: isCancelled)
+                        reconciled = dropChildrenNotListed(since: listingStart, syncTimeCorrection: syncTimeCorrection, isCancelled: isCancelled)
                             && !isCancelled()
                             && reconcileEnumeratedDirectory(stateAtListingStart: listingState)
                     } else {
@@ -502,6 +509,7 @@ extension Enumerator {
         token: String?,
         generation: UUID?,
         hasDeferredRemoteChanges: Bool,
+        syncTimeCorrection: UUID?,
         conflictCopyListingStartedAt: Date?,
         conflictCopiesAfter: String?,
         conflictCopyScope: Data?
@@ -509,12 +517,12 @@ extension Enumerator {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil)
+            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil)
+            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil)
         }
 
         return (
@@ -526,6 +534,7 @@ extension Enumerator {
             response.token,
             response.generation,
             response.hasDeferredRemoteChanges == true,
+            response.syncTimeCorrection,
             response.conflictCopyListingStartedAt,
             response.conflictCopiesAfter,
             response.conflictCopyScope
@@ -677,13 +686,15 @@ extension Enumerator {
     ///
     /// A paginated listing writes each page as it arrives and cannot compare a page with the stored rows, unlike the depth-1 write of the other paths. The system drops the items the listing did not return from the container, and so does the store now, which otherwise would keep them as live, materialised rows.
     ///
+    /// - Parameter syncTimeCorrection: The store's ``FilesDatabaseManager/syncTimeCorrection`` read before the listing started, `nil` for a continuation which did not record it.
     /// - Parameter isCancelled: Returns `true` when the listing was cancelled or superseded and deletion must stop.
-    /// - Returns: Whether the stale children were tombstoned. Returns `false` if the write fails or is cancelled.
-    private func dropChildrenNotListed(since listingStart: Date, isCancelled: @Sendable @escaping () -> Bool) -> Bool {
+    /// - Returns: Whether the stale children were tombstoned. Returns `false` if the write fails or is cancelled, the listing started later than now, or the store may have set stamps back since it started.
+    private func dropChildrenNotListed(since listingStart: Date, syncTimeCorrection: UUID?, isCancelled: @Sendable @escaping () -> Bool) -> Bool {
         guard let dropped = dbManager.deleteChildrenNotListed(
             of: serverUrl,
             account: account.ncKitAccount,
             since: listingStart,
+            syncTimeCorrection: syncTimeCorrection,
             expectedDirectoryOcId: enumeratedItemIdentifier.rawValue,
             isCancelled: isCancelled
         ) else {
