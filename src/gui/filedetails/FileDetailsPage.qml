@@ -105,6 +105,7 @@ Page {
                 id: headerTextLayout
 
                 readonly property bool showFileLockedString: root.fileDetails.lockExpireString !== ""
+                readonly property color secondaryTextColor: Qt.alpha(Qt.platform.os === "osx" ? root.palette.windowText : root.palette.text, Style.fileDetailsSecondaryTextOpacity)
 
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
@@ -128,7 +129,7 @@ Page {
                     Layout.fillWidth: true
 
                     text: `${root.fileDetails.sizeString} · ${root.fileDetails.lastChangedString}`
-                    color: palette.placeholderText
+                    color: headerTextLayout.secondaryTextColor
                     wrapMode: Text.Wrap
                 }
 
@@ -139,7 +140,7 @@ Page {
                     Layout.fillWidth: true
 
                     text: root.fileDetails.syncStatusString
-                    color: palette.placeholderText
+                    color: headerTextLayout.secondaryTextColor
                     wrapMode: Text.Wrap
                     visible: text !== ""
                 }
@@ -150,7 +151,7 @@ Page {
                     Layout.fillWidth: true
 
                     text: root.fileDetails.lockExpireString
-                    color: palette.placeholderText
+                    color: headerTextLayout.secondaryTextColor
                     wrapMode: Text.Wrap
                     visible: headerTextLayout.showFileLockedString
                 }

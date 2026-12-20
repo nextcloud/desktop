@@ -48,7 +48,7 @@ ItemDelegate {
             id: activityContent
 
             adaptiveTextColor: root.activeFocus ? palette.highlightedText : palette.text
-            secondaryTextColor: root.activeFocus || !root.systemListStyle ? adaptiveTextColor : palette.placeholderText
+            secondaryTextColor: root.activeFocus || !root.systemListStyle ? adaptiveTextColor : Qt.alpha(adaptiveTextColor, Style.fileDetailsSecondaryTextOpacity)
             systemListStyle: root.systemListStyle
 
             Layout.fillWidth: true
