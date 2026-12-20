@@ -561,12 +561,15 @@ public final class FilesDatabaseManager: Sendable {
 
     /// Commit the accepted content version and transfer state for the attempt that sent the edit.
     ///
-    /// - Parameter verifiedRemotePath: If supplied, the current row must still match the path verified on the server.
+    /// - Parameters:
+    ///   - verifiedRemotePath: The path checked on the server, if the upload required verification.
+    ///   - publishedConflictCopyParent: The parent of a copy already listed at the verified path under its server ID.
     func recordSuccessfulUpload(
         _ attempted: SendableItemMetadata,
         remotePath: String? = nil,
         uploadedOcId: String?,
         verifiedRemotePath: String? = nil,
+        publishedConflictCopyParent: NSFileProviderItemIdentifier? = nil,
         etag: String,
         modificationDate: Date,
         size: Int64
@@ -588,6 +591,34 @@ public final class FilesDatabaseManager: Sendable {
                     }
                 } else if let uploadedOcId, !uploadedOcId.isEmpty, uploadedOcId != current.ocId {
                     throw UploadReconciliationError.awaitingListing
+                }
+                if let publishedConflictCopyParent {
+                    guard current.isPendingConflictCopy,
+                          current.remotePath().utf8.elementsEqual(attempted.remotePath().utf8),
+                          let acceptedId = current.uploadRecovery?.conflictCopyReceipt?.ocId,
+                          let verifiedRemotePath,
+                          let existing = try itemMetadata(ocId: acceptedId, in: db),
+                          !existing.deleted,
+                          !existing.directory,
+                          existing.account == current.account,
+                          existing.status == Status.normal.rawValue,
+                          existing.uploaded,
+                          existing.remotePath().utf8.elementsEqual(verifiedRemotePath.utf8),
+                          existing.size == size,
+                          let cachedETag = etagForConditionalWrite(existing.etag),
+                          cachedETag.utf8.elementsEqual(etag.utf8)
+                    else { throw CocoaError(.fileWriteUnknown) }
+                    if publishedConflictCopyParent == .rootContainer {
+                        guard account.matchesDAVResponsePath(existing.serverUrl, to: account.davFilesUrl, sourceMetadata: existing)
+                        else { throw CocoaError(.fileWriteUnknown) }
+                    } else {
+                        try checkLiveListingDirectory(ocId: publishedConflictCopyParent.rawValue, path: existing.serverUrl, in: db)
+                    }
+                    // The published row already owns the server ID and its local transfer state.
+                    try current.updateChanges(db) {
+                        Self.retirePendingUpload(&$0, at: Date())
+                    }
+                    return existing.metadata
                 }
                 if let verifiedRemotePath {
                     guard matchesUploadPath(verifiedRemotePath, item: current) else { throw NSFileProviderError(.cannotSynchronize) }
@@ -1994,17 +2025,6 @@ public final class FilesDatabaseManager: Sendable {
         item.chunkUploadId = nil
         item.session = nil
         item.syncTime = date
-    }
-
-    /// Check whether the database records the receipt's server file at another path so a retry won't recreate the copy at its old path.
-    func conflictCopyWasPublishedAtAnotherPath(_ pending: SendableItemMetadata) -> Bool {
-        guard pending.isPendingConflictCopy,
-              let acceptedId = pending.uploadRecovery?.conflictCopyReceipt?.ocId,
-              let existing = itemMetadata(ocId: acceptedId),
-              !existing.deleted,
-              existing.account == pending.account
-        else { return false }
-        return !existing.hasSameLocation(as: pending)
     }
 
     /// Mark the pending upload as deleted while holding the item reservation. The row must still match `expected`.
