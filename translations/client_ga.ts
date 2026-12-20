@@ -2829,7 +2829,7 @@ Féadfaidh sé seo a bheith ina fhadhb le do leabharlanna OpenSSL.</translation>
         <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Sínigh isteach mar %1, le do thoil, chun an cuntas seo a athcheangal.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="259"/>
@@ -3680,12 +3680,12 @@ D&apos;úsáideoirí ardleibhéil: d&apos;fhéadfadh an cheist seo a bheith bain
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>D’fhéadfadh do chóras %1 a thosú go huathoibríoch fós, mar shampla trí ghníomhachtú D-Bus nó trí sheirbhís úsáideora systemd.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Faigh tuilleadh eolais</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="196"/>
@@ -4838,12 +4838,12 @@ Má shonraítear comhad logála nó eolaire ar an líne ordaithe, beidh an tsonr
     <message>
         <location filename="../src/libsync/discovery.cpp" line="500"/>
         <source>The filename is not allowed on the server.</source>
-        <translation type="unfinished"/>
+        <translation>Ní cheadaítear ainm an chomhaid ar an bhfreastalaí.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2177"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
-        <translation type="unfinished"/>
+        <translation>Déantar neamhaird de toisc go bhfuil sé eisiata faoi &quot;Roghnaigh cad ba cheart a shioncronú&quot;</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="503"/>
@@ -6080,7 +6080,7 @@ D&apos;fhreagair an freastalaí le hearráid: % 2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="619"/>
         <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
-        <translation type="unfinished"/>
+        <translation>Níorbh fhéidir na socruithe &quot;Roghnaigh cad ba cheart a shioncronú&quot; a léamh ón mbunachar sonraí áitiúil</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1488"/>

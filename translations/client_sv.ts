@@ -3680,12 +3680,12 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>Systemet kan fortfarande starta %1 automatiskt, till exempel via D-Bus-aktivering eller en systemd-användartjänst.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>Läs mer</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="196"/>
