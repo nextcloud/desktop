@@ -11,6 +11,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QTimer>
 
 #include "gui/accountmanager.h"
 #include "gui/folderman.h"
@@ -32,6 +33,12 @@ static_assert(__has_feature(objc_arc), "fileprovidersettingscontroller_mac requi
 namespace {
 // NSUserDefaults entries
 constexpr auto enabledAccountsSettingsKey = "enabledAccounts";
+
+// Each retry of a failed reset waits twice as long as the previous one, up to the longest delay.
+// All delays add up to about 3 minutes, to give a slow domain removal time to finish.
+constexpr auto firstResetRetryDelay = std::chrono::seconds(1);
+constexpr auto longestResetRetryDelay = std::chrono::seconds(30);
+constexpr auto maxResetRetries = 10;
 
 } // namespace
 
@@ -297,7 +304,7 @@ public:
             for (const auto &accountState : accountStates) {
                 const auto account = accountState->account();
 
-                // A pending reset retries by domain identifier after the next successful connection check.
+                // A pending reset retries by domain identifier, on a timer and after the next successful connection check.
                 if (!account || account->fileProviderDomainNeedsReset()) {
                     continue;
                 }
@@ -508,6 +515,11 @@ void FileProviderSettingsController::setVfsEnabledForAccount(const QString &user
 
 void FileProviderSettingsController::resetVfsForAccount(QString domainIdentifier)
 {
+    attemptResetVfsForAccount(domainIdentifier, 0);
+}
+
+void FileProviderSettingsController::attemptResetVfsForAccount(QString domainIdentifier, int retry)
+{
     const auto state = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
     if (!state || !fileProviderModeEnabled() || !ConfigFile().fileProviderDomainsAppSandboxMigrationCompleted()) {
         return;
@@ -528,9 +540,9 @@ void FileProviderSettingsController::resetVfsForAccount(QString domainIdentifier
             this,
             &FileProviderSettingsController::operationInProgressChanged,
             this,
-            [this, currentAccount, domainIdentifier] {
+            [this, currentAccount, domainIdentifier, retry] {
                 if (currentAccount()) {
-                    resetVfsForAccount(domainIdentifier);
+                    attemptResetVfsForAccount(domainIdentifier, retry);
                 }
             },
             Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
@@ -541,6 +553,26 @@ void FileProviderSettingsController::resetVfsForAccount(QString domainIdentifier
     const auto displayName = state->account()->shortcutName();
     const auto controller = this;
     const auto domainManager = FileProvider::instance()->domainManager();
+    // A connected account runs no full connection check, which would retry a failed reset after a DAV change.
+    const auto retryLater = [controller, currentAccount, domainIdentifier, retry] {
+        const auto account = currentAccount();
+        if (!account || !account->fileProviderDomainNeedsReset() || controller->_pendingResetRetries.contains(domainIdentifier)) {
+            return;
+        }
+        if (retry == maxResetRetries) {
+            qCWarning(lcFileProviderSettingsController) << "Giving up resetting file provider domain" << domainIdentifier << "after" << retry << "retries.";
+            return;
+        }
+        const auto delay = std::min(firstResetRetryDelay * (1 << retry), longestResetRetryDelay);
+        qCInfo(lcFileProviderSettingsController) << "Retrying reset of file provider domain" << domainIdentifier << "in" << delay;
+        controller->_pendingResetRetries.insert(domainIdentifier);
+        QTimer::singleShot(delay, controller, [controller, currentAccount, domainIdentifier, retry] {
+            controller->_pendingResetRetries.remove(domainIdentifier);
+            if (currentAccount()) {
+                controller->attemptResetVfsForAccount(domainIdentifier, retry + 1);
+            }
+        });
+    };
     // Domain removal and registration block while waiting for macOS. Only the main thread
     // may check whether the account still owns this domain and uses the confirmed DAV root.
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -560,6 +592,7 @@ void FileProviderSettingsController::resetVfsForAccount(QString domainIdentifier
                 controller->setOperationInProgress(false, {});
             });
             if (!shouldAdd) {
+                retryLater();
                 return;
             }
             // Registration can outlive the account or another DAV change. Discard an
@@ -572,8 +605,9 @@ void FileProviderSettingsController::resetVfsForAccount(QString domainIdentifier
                 return;
             }
 
-            // Keep the previous binding so the next successful connectivity check can retry.
+            // Keep the previous binding so a later attempt can register the replacement.
             if (replacement.isEmpty() && account->fileProviderDomainNeedsReset()) {
+                retryLater();
                 return;
             }
 
