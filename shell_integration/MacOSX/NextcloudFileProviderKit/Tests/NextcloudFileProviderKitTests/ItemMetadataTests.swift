@@ -57,14 +57,17 @@ struct ItemMetadataTests {
         metadata.downloaded = false
         let app = SyncStatusCapturingAppProxy()
 
-        func route(unified: Bool) throws {
+        func route(unified: Bool, legacyEnabled: Bool = true) throws {
             try FileProviderExtension.routeSharing(
                 metadata, account: account, localPath: "/Cloud/A & B",
-                domainIdentifier: "domain", unified: unified, app: app
+                domainIdentifier: "domain", unified: unified, legacyEnabled: legacyEnabled, app: app
             )
         }
 
-        try route(unified: true)
+        #expect(throws: CocoaError(.featureUnsupported)) { try route(unified: false, legacyEnabled: false) }
+        #expect(app.legacyItems.isEmpty)
+        #expect(app.unifiedFileIds.isEmpty)
+        try route(unified: true, legacyEnabled: false)
         #expect(app.unifiedFileIds == ["42"])
         #expect(app.legacyItems.isEmpty)
         try route(unified: false)
