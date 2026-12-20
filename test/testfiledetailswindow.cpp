@@ -23,6 +23,7 @@
 #include "theme.h"
 
 #include <QGuiApplication>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
@@ -31,6 +32,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrlQuery>
+#include <utility>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -57,10 +59,7 @@ QQuickItem *findItem(QQuickItem *item, const QString &objectName)
     return nullptr;
 }
 
-/** @brief Creates the local report file, answers every server request with an error and returns a guard that closes all windows and folders.
- *
- * The guard waits for the header images to finish loading first, so that no image provider thread outlives the test.
- */
+/** @brief Creates the local report, rejects server requests and closes the fixture's windows on exit. */
 auto setUpReportFolder(FakeFolder &fakeFolder)
 {
     fakeFolder.localModifier().mkdir(u"Documents"_s);
@@ -71,22 +70,30 @@ auto setUpReportFolder(FakeFolder &fakeFolder)
         return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
     });
 
-    return qScopeGuard([] {
-        const auto windows = QGuiApplication::topLevelWindows();
-        for (const auto window : windows) {
-            if (const auto quickWindow = qobject_cast<QQuickWindow *>(window)) {
-                for (const auto &imageName : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
-                    if (const auto image = findItem(quickWindow->contentItem(), imageName)) {
-                        const auto finishedLoading = QTest::qWaitFor([image] {
-                            return image->property("status").toInt() != imageLoadingStatus;
-                        });
-                        if (!finishedLoading) {
-                            qWarning() << imageName << "is still loading while its window closes";
-                        }
-                    }
+    return qScopeGuard([folderPath = fakeFolder.localPath()] {
+        // Waiting for an image also processes deferred deletion of replaced windows.
+        auto windows = QList<QPointer<QQuickWindow>>{};
+        const auto topLevels = QGuiApplication::topLevelWindows();
+        for (const auto window : topLevels) {
+            if (window->property("localPath").toString().startsWith(folderPath)) {
+                windows.append(qobject_cast<QQuickWindow *>(window));
+            }
+        }
+        for (const auto &window : std::as_const(windows)) {
+            for (const auto &name : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
+                if (!window) {
+                    break;
+                }
+                const auto image = QPointer<QQuickItem>(findItem(window->contentItem(), name));
+                if (!QTest::qWaitFor([image] {
+                        return !image || image->property("status").toInt() != imageLoadingStatus;
+                    })) {
+                    QTest::qFail(qPrintable(name + u" did not finish loading"_s), __FILE__, __LINE__);
                 }
             }
-            window->close();
+            if (window) {
+                window->close();
+            }
         }
         FolderMan::instance()->unloadAndDeleteAllFolders();
     });
@@ -234,7 +241,7 @@ private Q_SLOTS:
         tray->slotShowFileProviderLegacySharingDialog(item, u"missing"_s);
         QVERIFY(!visibleFileDetailsWindow(localPath));
         tray->slotShowFileProviderLegacySharingDialog(item, domain);
-        const auto window = visibleFileDetailsWindow(localPath);
+        const auto window = QPointer<QQuickWindow>(visibleFileDetailsWindow(localPath));
         QVERIFY(window);
         QVERIFY(window->title().contains(u"online-only.pdf"_s));
         const auto content = window->contentItem();
@@ -248,17 +255,18 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(activity, "clicked"));
         QVERIFY(activity->property("checked").toBool());
         tray->slotShowFileProviderLegacySharingDialog(item, domain);
-        QCOMPARE(visibleFileDetailsWindow(localPath), window);
+        QCOMPARE(visibleFileDetailsWindow(localPath), window.data());
         QVERIFY(sharing->property("checked").toBool());
 
         auto replacement = item;
         replacement.insert(u"fileId"_s, u"43"_s);
         tray->slotShowFileProviderLegacySharingDialog(replacement, domain);
         const auto updated = visibleFileDetailsWindow(localPath);
-        QVERIFY(updated && updated != window);
+        QVERIFY(updated && updated != window.data());
         const auto newThumbnail = findItem(updated->contentItem(), u"fileDetailsThumbnailImage"_s);
         QVERIFY(newThumbnail);
         QVERIFY(newThumbnail->property("source").toUrl().path().endsWith(u"/43"_s));
+        QTRY_VERIFY(window.isNull());
     }
 #endif
 
