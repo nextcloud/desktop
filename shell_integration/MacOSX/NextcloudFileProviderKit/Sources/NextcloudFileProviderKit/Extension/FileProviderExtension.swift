@@ -941,7 +941,8 @@ import OSLog
             return .missingAccountInformation
         }
 
-        guard keychain.savePassword(account.password, for: account.username) else {
+        // A failed write keeps a published account in place, but must not leave the extension without any account.
+        guard keychain.savePassword(account.password, for: account.username) || ncAccount == nil else {
             return .credentialStorageUnavailable
         }
 
