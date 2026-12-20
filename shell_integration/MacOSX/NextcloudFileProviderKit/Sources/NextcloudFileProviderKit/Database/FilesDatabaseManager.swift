@@ -1574,15 +1574,7 @@ public final class FilesDatabaseManager: Sendable {
             let name = Self.conflictCopyName(storedAtPath.fileName, reserving: reservedNames)
             reservedNames.insert(Self.conflictNameKey(name))
             var copy = storedAtPath
-            copy.updateLocation(serverUrl: storedAtPath.serverUrl, fileName: name)
-            copy.fileNameView = name
-            copy.name = name
-            copy.lock = false
-            copy.lockToken = nil
-            copy.session = nil
-            copy.status = Status.uploadConflictCopy.rawValue
-            copy.uploaded = false
-            copy.syncTime = Date()
+            Self.makeConflictCopy(&copy, named: name, at: Date())
             copies[storedAtPath.ocId] = copy.metadata
             if differentItem {
                 predecessors[incoming.ocId, default: []].insert(storedAtPath.ocId)
@@ -1996,6 +1988,19 @@ public final class FilesDatabaseManager: Sendable {
         item.syncTime = date
     }
 
+    /// Make the pending edit a local conflict copy named `name`, so that its next upload creates a new server file.
+    private static func makeConflictCopy(_ item: inout ItemMetadataRecord, named name: String, at date: Date) {
+        item.updateLocation(serverUrl: item.serverUrl, fileName: name)
+        item.fileNameView = name
+        item.name = name
+        item.lock = false
+        item.lockToken = nil
+        item.session = nil
+        item.status = Status.uploadConflictCopy.rawValue
+        item.uploaded = false
+        item.syncTime = date
+    }
+
     /// Check whether the database records the receipt's server file at another path so a retry won't recreate the copy at its old path.
     func conflictCopyWasPublishedAtAnotherPath(_ pending: SendableItemMetadata) -> Bool {
         guard pending.isPendingConflictCopy,
@@ -2018,6 +2023,23 @@ public final class FilesDatabaseManager: Sendable {
                 Self.retirePendingUpload(&$0, at: Date())
             }
         }
+    }
+
+    /// Make the pending edit a conflict copy under its own name while holding the item reservation, so that its next upload creates a new server file. The row must still match `expected` and wait for a listing.
+    ///
+    /// - Returns: Whether the row became a conflict copy.
+    func keepPendingUploadAsNewFileWhileModifying(_ expected: SendableItemMetadata) -> Bool {
+        write("Could not keep the pending edit as a new file.", [.item: expected.ocId]) { db in
+            guard var item = try itemMetadata(ocId: expected.ocId, in: db),
+                  item.requiresUploadListing,
+                  item.metadata == expected
+            else { return false }
+            let name = item.fileName
+            try item.updateChanges(db) {
+                Self.makeConflictCopy(&$0, named: name, at: Date())
+            }
+            return true
+        } ?? false
     }
 
     /// Persist `metadata`, evicting any other live row at its logical address first.

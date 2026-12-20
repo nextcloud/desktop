@@ -700,6 +700,15 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// When set, trash listings return this error without reading the mock trash tree.
     public var trashListingError: NKError?
 
+    /// The status of the reply to a search by file ID. Another success status answers without entries, as NextcloudKit reads a reply which is no multistatus, and an error status fails the search.
+    public var fileIdSearchStatusCode = 207
+
+    /// The body of a successful reply to a search by file ID, which then has no entries, as NextcloudKit reads a body it cannot parse or turn into a file. Without it, a multistatus reply lists the item with the file ID, if any, in the form the server writes.
+    public var fileIdSearchResponseBody: Data?
+
+    /// The file ID of the most recent search by file ID.
+    public private(set) var lastSearchedFileId: String?
+
     /// Optional hook invoked after a delete path is captured and before the mock applies it.
     public var deleteCallHandler: (() -> Void)?
 
@@ -1625,6 +1634,47 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 }
                 return generateReturn(files: files)
         }
+    }
+
+    /// Look up the item with the file ID below the files root, as the server's search does.
+    public func getFileFromFileIdAsync(
+        fileId: String? = nil,
+        link _: String? = nil,
+        account: String,
+        options _: NKRequestOptions = .init(),
+        taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
+    ) async -> (account: String, file: NKFile?, responseData: AFDataResponse<Data>?, error: NKError) {
+        lastSearchedFileId = fileId
+        guard 200 ..< 300 ~= fileIdSearchStatusCode else {
+            return (account, nil, nil, NKError(statusCode: fileIdSearchStatusCode, fallbackDescription: "Search failed"))
+        }
+        func search(_ item: MockRemoteItem) -> MockRemoteItem? {
+            item.identifier == fileId ? item : item.children.lazy.compactMap(search).first
+        }
+        var found: MockRemoteItem?
+        var body = Data()
+        if let fileIdSearchResponseBody {
+            body = fileIdSearchResponseBody
+        } else if fileIdSearchStatusCode == 207 {
+            found = rootItem.flatMap(search)
+            let namespaces = #"xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns""#
+            let multistatus = found.map { "<d:multistatus \(namespaces)><d:response><d:href>\($0.remotePath)</d:href></d:response></d:multistatus>" } ?? "<d:multistatus \(namespaces)/>"
+            body = Data("<?xml version=\"1.0\"?>\n\(multistatus)\n".utf8)
+        }
+        let response = AFDataResponse<Data>(
+            request: nil,
+            response: HTTPURLResponse(
+                url: URL(string: (mockedAccounts[account]?.serverUrl ?? "") + "/remote.php/dav")!,
+                statusCode: fileIdSearchStatusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: nil
+            ),
+            data: body,
+            metrics: nil,
+            serializationDuration: 0,
+            result: .success(body)
+        )
+        return (account, found?.toNKFile(), response, .success)
     }
 
     public func delete(
