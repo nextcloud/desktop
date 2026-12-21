@@ -700,7 +700,7 @@
     <message>
         <location filename="../src/libsync/filesystem.cpp" line="519"/>
         <source>Error removing &quot;%1&quot;: %2</source>
-        <translation>Kunde inte radera &quot;%1&quot;: %2</translation>
+        <translation>Det gick inte att ta bort ”%1”: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/filesystem.cpp" line="587"/>
@@ -1640,108 +1640,108 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <translation>Kontot anslöts.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1347"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1348"/>
         <source>Will require %1 of storage</source>
         <translation>Kräver %1 lagringsutrymme</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1530"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1531"/>
         <source>%1 free space</source>
         <comment>%1 gets replaced with the size and a matching unit. Example: 3 MB or 5 GB</comment>
         <translation>%1 ledigt utrymme</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1540"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1541"/>
         <source>There isn&apos;t enough free space in the local folder!</source>
         <translation>Det finns inte tillräckligt med ledigt utrymme i den lokala mappen!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1557"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1558"/>
         <source>Please choose a local sync folder.</source>
         <translation>Välj en lokal synkroniseringsmapp.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1562"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1563"/>
         <source>Please choose an empty local sync folder.</source>
         <translation>Välj en tom lokal synkroniseringsmapp.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1627"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1628"/>
         <source>Could not create local folder %1</source>
         <translation>Kunde inte skapa lokal mapp %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1641"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1642"/>
         <source>Checking remote folder</source>
         <translation>Kontrollerar fjärrmappen</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1687"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1688"/>
         <source>No remote folder specified!</source>
         <translation>Ingen fjärrmapp har angetts!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1697"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1698"/>
         <source>Error: %1</source>
         <translation>Fel: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1703"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1704"/>
         <source>Creating remote folder</source>
         <translation>Skapar fjärrmapp</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1722"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1723"/>
         <source>The folder creation resulted in HTTP error code %1</source>
         <translation>Skapande av mapp resulterade i HTTP felkod %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1724"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1725"/>
         <source>The remote folder creation failed because the provided credentials are wrong. Please go back and check your credentials.</source>
         <translation>Fjärrmappen kunde inte skapas eftersom de angivna inloggningsuppgifterna är felaktiga. Gå tillbaka och kontrollera uppgifterna.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1726"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1727"/>
         <source>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</source>
         <translation>Misslyckades skapa fjärrmapp %1 med fel &lt;tt&gt;%2&lt;/tt&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1776"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1777"/>
         <source>Account setup failed while creating the sync folder.</source>
         <translation>Kontokonfigurationen misslyckades när synkroniseringsmappen skapades.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1788"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1789"/>
         <source>Could not create the sync folder.</source>
         <translation>Det gick inte att skapa synkroniseringsmappen.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1894"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1899"/>
         <source>Local Sync Folder</source>
         <translation>Lokal mapp för synkronisering</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2174"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2184"/>
         <source>Select a certificate</source>
         <translation>Välj ett certifikat</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2181"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2191"/>
         <source>Certificate files (*.p12 *.pfx)</source>
         <translation>Certifikatfiler (*.p12 *.pfx)</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2194"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2204"/>
         <source>Could not access the selected certificate file.</source>
         <translation>Det gick inte att öppna den valda certifikatfilen.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2199"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2209"/>
         <source>The selected certificate file is empty.</source>
         <translation>Den valda certifikatfilen är tom.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2233"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2243"/>
         <source>Could not load certificate. Maybe wrong password?</source>
         <translation>Kunde inte läsa in certifikatet. Felaktigt lösenord?</translation>
     </message>
@@ -1960,7 +1960,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
-        <translation>Inga assistentuppgiftstyper som stöds returnerades.</translation>
+        <translation>Inga typer av assistentuppgifter som stöds hämtades.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
@@ -2826,34 +2826,35 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
 <context>
     <name>OCC::Flow2Auth</name>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="279"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
         <translation>Logga in som %1 för att återansluta det här kontot.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="259"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="309"/>
         <source>The returned server URL does not start with HTTPS despite the login URL started with HTTPS. Login will not be possible because this might be a security issue. Please contact your administrator.</source>
         <translation>Den returnerade server-URL:n börjar inte med HTTPS trots att inloggnings-URL:n började med HTTPS. Inloggning kommer inte att vara möjlig eftersom detta kan vara ett säkerhetsproblem. Kontakta din administratör.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="270"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="320"/>
         <source>The server is temporarily unavailable because it is in maintenance mode. Please try again once maintenance has finished.</source>
         <translation>Servern är tillfälligt otillgänglig eftersom den är i underhållsläge. Försök igen när underhållet har avslutats.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="274"/>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="282"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="273"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="324"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="332"/>
         <source>An unexpected error occurred when trying to access the server. Please try to access it again later or contact your server administrator if the issue continues.</source>
         <translation>Ett oväntat fel inträffade vid försök att komma åt servern. Försök igen senare eller kontakta serveradministratören om problemet kvarstår.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="287"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="337"/>
         <source>We couldn&apos;t parse the server response. Please try connecting again later or contact your server administrator if the issue continues.</source>
         <translation>Vi kunde inte tolka serversvaret. Försök att ansluta igen senare eller kontakta serveradministratören om problemet kvarstår.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="291"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="341"/>
         <source>The server did not reply with the expected data. Please try connecting again later or contact your server administrator if the issue continues.</source>
         <translation>Servern svarade inte som förväntat. Försök att ansluta igen senare eller kontakta serveradministratören om problemet kvarstår.</translation>
     </message>
@@ -4056,12 +4057,12 @@ Objekt där radering är tillåtet raderas om de förhindrar att en mapp tas bor
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="134"/>
         <source>Add Ignore Pattern</source>
-        <translation>Lägg till ignorera mönster</translation>
+        <translation>Lägg till ignoreringsmönster</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="135"/>
         <source>Add a new ignore pattern:</source>
-        <translation>Lägg till ett nytt ignorera mönster:</translation>
+        <translation>Lägg till ett nytt ignoreringsmönster:</translation>
     </message>
 </context>
 <context>
@@ -4734,7 +4735,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="898"/>
         <source>Symbolic links are not supported in syncing.</source>
-        <translation>Symboliska länkar kan ej synkroniseras.</translation>
+        <translation>Symboliska länkar stöds inte vid synkronisering.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="424"/>
@@ -4942,7 +4943,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2274"/>
         <source>Not allowed to remove, restoring</source>
-        <translation>Borttagning tillåts ej, återställer</translation>
+        <translation>Borttagning tillåts inte, återställer</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2447"/>
@@ -5621,7 +5622,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
         <translation>Delningsmeny</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1311"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1313"/>
         <source>I shared something with you</source>
         <translation>Jag delade något med dig</translation>
     </message>
@@ -5755,8 +5756,8 @@ Servern svarade med fel: %2</translation>
         <translation>Filåtgärder</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1327"/>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1576"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1329"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1578"/>
         <source>Activity</source>
         <extracomment>Name of the Activity file action.</extracomment>
         <translation>Aktivitet</translation>
@@ -5767,17 +5768,17 @@ Servern svarade med fel: %2</translation>
         <translation>Lämna denna delning</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this file is not allowed</source>
         <translation>Vidaredelning av denna fil är inte tillåtet</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this folder is not allowed</source>
         <translation>Vidaredelning av denna mapp är inte tillåtet</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1423"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1425"/>
         <source>Encrypt</source>
         <translation>Kryptera</translation>
     </message>
@@ -5792,12 +5793,12 @@ Servern svarade med fel: %2</translation>
         <translation>Lås upp fil</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1453"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1455"/>
         <source>Locked by %1</source>
         <translation>Låst av %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1457"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1459"/>
         <source>Expires in %1 minutes</source>
         <comment>remaining time before lock expires</comment>
         <translation><numerusform>Går ut om %1 minut</numerusform><numerusform>Går ut om %1 minuter</numerusform></translation>
@@ -5825,7 +5826,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="233"/>
         <source>Delete local changes</source>
-        <translation>Radera lokala ändringar</translation>
+        <translation>Ta bort lokala ändringar</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="234"/>
@@ -5833,7 +5834,7 @@ Servern svarade med fel: %2</translation>
         <translation>Flytta och ladda upp …</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1629"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1631"/>
         <source>Delete</source>
         <translation>Ta bort</translation>
     </message>
@@ -7151,7 +7152,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="543"/>
         <source>You made too many requests. Please wait and try again. If you keep seeing this, your server administrator can help.</source>
-        <translation>Du har gjort för många förfrågningar. Vänta och försök igen. Om problemet kvarstår kan din serveradministratör hjälpa dig.</translation>
+        <translation>Du har skickat för många begäranden. Vänta och försök igen. Om problemet kvarstår kan din serveradministratör hjälpa dig.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="546"/>
@@ -8158,7 +8159,7 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/gui/UserStatusWindow.qml" line="127"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="219"/>
         <source>Do not disturb</source>
-        <translation>Stör ej</translation>
+        <translation>Stör inte</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="128"/>

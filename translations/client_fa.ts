@@ -4,7 +4,7 @@
     <message>
         <location filename="../src/gui/wizard/browserreauthcontroller.cpp" line="133"/>
         <source>Unable to open the Browser, please copy the link to your Browser.</source>
-        <translation type="unfinished"/>
+        <translation>باز کردن مرورگر ممکن نبود، لطفاً پیوند را در مرورگر خود کپی کنید.</translation>
     </message>
 </context>
 <context>
@@ -12,89 +12,89 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="136"/>
         <source>Secure connection failed</source>
-        <translation>Secure connection failed</translation>
+        <translation>اتصال امن ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="139"/>
         <source>Connect to %1?</source>
-        <translation>Connect to %1?</translation>
+        <translation>به %1 متصل شوید؟</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="149"/>
         <source>The secure connection failed. You can retry without encryption, or add a client certificate and try again.</source>
-        <translation>The secure connection failed. You can retry without encryption, or add a client certificate and try again.</translation>
+        <translation>اتصال امن ناموفق بود. می‌توانید بدون رمزگذاری دوباره تلاش کنید، یا یک گواهی کلاینت اضافه کنید و دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="150"/>
         <source>The secure connection failed. You can add a client certificate and try again.</source>
-        <translation>The secure connection failed. You can add a client certificate and try again.</translation>
+        <translation>اتصال امن ناموفق بود. می‌توانید یک گواهی کلاینت اضافه کنید و دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="171"/>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="283"/>
         <location filename="../src/gui/wizard/qml/BrowserAuthFooter.qml" line="20"/>
         <source>Cancel</source>
-        <translation>Cancel</translation>
+        <translation>لغو</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="181"/>
         <source>Connect without TLS</source>
-        <translation>Connect without TLS</translation>
+        <translation>اتصال بدون TLS</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="193"/>
         <source>Use client certificate</source>
-        <translation>Use client certificate</translation>
+        <translation>استفاده از گواهی کلاینت</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="284"/>
         <source>Back</source>
-        <translation>Back</translation>
+        <translation>بازگشت</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="297"/>
         <source>Set up later</source>
-        <translation>Set up later</translation>
+        <translation>راه‌اندازی در زمانی دیگر</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="320"/>
         <source>Sign up</source>
-        <translation>Sign up</translation>
+        <translation>ثبت‌نام</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="332"/>
         <source>Self-host</source>
-        <translation>Self-host</translation>
+        <translation>میزبانی شخصی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="347"/>
         <source>Proxy settings</source>
-        <translation>Proxy settings</translation>
+        <translation>تنظیمات پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthFooter.qml" line="27"/>
         <source>Copy link</source>
-        <translation>Copy link</translation>
+        <translation>کپی پیوند</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthFooter.qml" line="37"/>
         <source>Open</source>
-        <translation>Open</translation>
+        <translation>باز کردن</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="398"/>
         <source>Connect</source>
-        <translation>Connect</translation>
+        <translation>اتصال</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="400"/>
         <source>Done</source>
-        <translation>Done</translation>
+        <translation>انجام‌شده</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="402"/>
         <source>Log in</source>
-        <translation>Log in</translation>
+        <translation>ورود</translation>
     </message>
 </context>
 <context>
@@ -103,12 +103,12 @@
         <location filename="../src/gui/activity/qml/ActivitiesWindow.qml" line="20"/>
         <location filename="../src/gui/accountsettings.cpp" line="162"/>
         <source>Activities</source>
-        <translation type="unfinished"/>
+        <translation>فعالیت‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivitiesWindow.qml" line="136"/>
         <source>New activities</source>
-        <translation type="unfinished"/>
+        <translation>فعالیت‌های جدید</translation>
     </message>
 </context>
 <context>
@@ -116,12 +116,12 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityFileMenu.qml" line="25"/>
         <source>File details</source>
-        <translation type="unfinished"/>
+        <translation>جزئیات فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivityFileMenu.qml" line="32"/>
         <source>File actions</source>
-        <translation type="unfinished"/>
+        <translation>عملیات فایل</translation>
     </message>
 </context>
 <context>
@@ -129,7 +129,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityFileMenuButton.qml" line="34"/>
         <source>Open file details</source>
-        <translation type="unfinished"/>
+        <translation>باز کردن جزئیات فایل</translation>
     </message>
 </context>
 <context>
@@ -164,7 +164,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="156"/>
         <source>Scroll to top</source>
-        <translation>Scroll to top</translation>
+        <translation>رفتن به بالا</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="185"/>
@@ -178,17 +178,17 @@
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="32"/>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="35"/>
         <source>Advanced options</source>
-        <translation>Advanced options</translation>
+        <translation>گزینه‌های پیشرفته</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="44"/>
         <source>Ask before syncing folders larger than</source>
-        <translation>Ask before syncing folders larger than</translation>
+        <translation>پیش از همگام‌سازی پوشه‌های بزرگ‌تر از این اندازه سؤال شود</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="62"/>
         <source>Large folder threshold</source>
-        <translation>Large folder threshold</translation>
+        <translation>آستانه پوشه بزرگ</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="64"/>
@@ -198,12 +198,12 @@
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="71"/>
         <source>Ask before syncing external storage</source>
-        <translation>Ask before syncing external storage</translation>
+        <translation>پیش از همگام‌سازی فضای ذخیره‌سازی خارجی سؤال شود</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="90"/>
         <source>Done</source>
-        <translation>Done</translation>
+        <translation>انجام‌شده</translation>
     </message>
 </context>
 <context>
@@ -211,22 +211,22 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="44"/>
         <source>New conversation</source>
-        <translation type="unfinished"/>
+        <translation>گفتگوی جدید</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="70"/>
         <source>Reload conversations</source>
-        <translation type="unfinished"/>
+        <translation>بارگذاری مجدد گفتگوها</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="100"/>
         <source>Assistant is thinking…</source>
-        <translation type="unfinished"/>
+        <translation>دستیار در حال فکر کردن است…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="110"/>
         <source>Retry response generation</source>
-        <translation type="unfinished"/>
+        <translation>تلاش مجدد برای تولید پاسخ</translation>
     </message>
 </context>
 <context>
@@ -234,12 +234,12 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="24"/>
         <source>No conversation selected</source>
-        <translation type="unfinished"/>
+        <translation>هیچ گفتگویی انتخاب نشده است</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="27"/>
         <source>Selected conversation</source>
-        <translation type="unfinished"/>
+        <translation>گفتگوی انتخاب‌شده</translation>
     </message>
 </context>
 <context>
@@ -248,22 +248,22 @@
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="37"/>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="40"/>
         <source>Delete assistant task?</source>
-        <translation type="unfinished"/>
+        <translation>وظیفه دستیار حذف شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="49"/>
         <source>This removes the task from the server.</source>
-        <translation type="unfinished"/>
+        <translation>این کار وظیفه را از سرور حذف می‌کند.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="66"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>منصرف شدن</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="73"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>حذف</translation>
     </message>
 </context>
 <context>
@@ -271,7 +271,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantMessageList.qml" line="50"/>
         <source>Start a conversation with Nextcloud Assistant.</source>
-        <translation type="unfinished"/>
+        <translation>گفتگویی را با دستیار Nextcloud شروع کنید.</translation>
     </message>
 </context>
 <context>
@@ -280,17 +280,17 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskDelegate.qml" line="27"/>
         <source>%1 · %2</source>
         <extracomment>%1 is the assistant task status and %2 is the task's date and time in the locale's short format.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 · %2</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskDelegate.qml" line="60"/>
         <source>Retry</source>
-        <translation type="unfinished"/>
+        <translation>تلاش مجدد</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskDelegate.qml" line="67"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>حذف</translation>
     </message>
 </context>
 <context>
@@ -298,7 +298,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskList.qml" line="52"/>
         <source>No assistant tasks for this type.</source>
-        <translation type="unfinished"/>
+        <translation>هیچ وظیفه دستیاری برای این نوع وجود ندارد.</translation>
     </message>
 </context>
 <context>
@@ -307,7 +307,7 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskTypeDelegate.qml" line="101"/>
         <source>Select assistant task type %1</source>
         <extracomment>%1 is the name of an assistant task type, for example &quot;Chat&quot;.</extracomment>
-        <translation type="unfinished"/>
+        <translation>انتخاب نوع وظیفه دستیار %1</translation>
     </message>
 </context>
 <context>
@@ -316,27 +316,27 @@
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="24"/>
         <location filename="../src/gui/accountsettings.cpp" line="164"/>
         <source>Assistant</source>
-        <translation type="unfinished"/>
+        <translation>دستیار</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="65"/>
         <source>Type a message</source>
-        <translation type="unfinished"/>
+        <translation>پیامی بنویسید</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="66"/>
         <source>Describe the task</source>
-        <translation type="unfinished"/>
+        <translation>وظیفه را شرح دهید</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="138"/>
         <source>AI can make mistakes. Review generated content before using it.</source>
-        <translation type="unfinished"/>
+        <translation>هوش مصنوعی ممکن است اشتباه کند. پیش از استفاده، محتوای تولیدشده را بررسی کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="76"/>
         <source>Send</source>
-        <translation type="unfinished"/>
+        <translation>ارسال</translation>
     </message>
 </context>
 <context>
@@ -344,32 +344,32 @@
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Connect public share</source>
-        <translation>Connect public share</translation>
+        <translation>اتصال به اشتراک عمومی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Enter credentials</source>
-        <translation>Enter credentials</translation>
+        <translation>وارد کردن اطلاعات ورود</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="31"/>
         <source>Enter the share password if the link is password protected.</source>
-        <translation>Enter the share password if the link is password protected.</translation>
+        <translation>اگر پیوند با رمز عبور محافظت می‌شود، رمز عبور اشتراک را وارد کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="32"/>
         <source>Enter the username and password for this server.</source>
-        <translation>Enter the username and password for this server.</translation>
+        <translation>نام کاربری و رمز عبور این سرور را وارد کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="44"/>
         <source>Username</source>
-        <translation>Username</translation>
+        <translation>نام کاربری</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="54"/>
         <source>Password</source>
-        <translation>Password</translation>
+        <translation>رمز عبور</translation>
     </message>
 </context>
 <context>
@@ -377,7 +377,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthPage.qml" line="36"/>
         <source>Switch to your browser</source>
-        <translation>Switch to your browser</translation>
+        <translation>به مرورگر خود بروید</translation>
     </message>
 </context>
 <context>
@@ -409,37 +409,37 @@
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="35"/>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="38"/>
         <source>Client certificate</source>
-        <translation>Client certificate</translation>
+        <translation>گواهی کلاینت</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="46"/>
         <source>Select a PKCS#12 certificate file and enter its password.</source>
-        <translation>Select a PKCS#12 certificate file and enter its password.</translation>
+        <translation>یک فایل گواهی PKCS#12 انتخاب کنید و رمز عبور آن را وارد کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="59"/>
         <source>Certificate file</source>
-        <translation>Certificate file</translation>
+        <translation>فایل گواهی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="65"/>
         <source>Choose</source>
-        <translation>Choose</translation>
+        <translation>انتخاب</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="72"/>
         <source>Certificate password</source>
-        <translation>Certificate password</translation>
+        <translation>رمز عبور گواهی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="96"/>
         <source>Cancel</source>
-        <translation>Cancel</translation>
+        <translation>لغو</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="106"/>
         <source>Connect</source>
-        <translation>Connect</translation>
+        <translation>اتصال</translation>
     </message>
 </context>
 <context>
@@ -495,12 +495,12 @@
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="239"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
-        <translation>Open %1 Desktop</translation>
+        <translation>باز کردن %1 دسکتاپ</translation>
     </message>
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="246"/>
         <source>Open in Browser</source>
-        <translation type="unfinished"/>
+        <translation>باز کردن در مرورگر</translation>
     </message>
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="258"/>
@@ -539,13 +539,13 @@
         <location filename="../src/libsync/configfile.cpp" line="794"/>
         <source>Managed by your organization</source>
         <comment>User label when setting is enforced and cannot be changed.</comment>
-        <translation type="unfinished"/>
+        <translation>مدیریت‌شده توسط سازمان شما</translation>
     </message>
     <message>
         <location filename="../src/libsync/configfile.cpp" line="796"/>
         <source>Managed by your system administrator</source>
         <comment>User label when setting is enforced and cannot be changed.</comment>
-        <translation type="unfinished"/>
+        <translation>مدیریت‌شده توسط مدیر سیستم شما</translation>
     </message>
 </context>
 <context>
@@ -566,22 +566,22 @@
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="17"/>
         <source>Delete share?</source>
-        <translation type="unfinished"/>
+        <translation>اشتراک حذف شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="21"/>
         <source>This removes the share and its access for all recipients.</source>
-        <translation type="unfinished"/>
+        <translation>این کار اشتراک و دسترسی همه گیرندگان به آن را حذف می‌کند.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="28"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>حذف</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="34"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>منصرف شدن</translation>
     </message>
 </context>
 <context>
@@ -597,7 +597,7 @@
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="71"/>
         <source>Search emoji</source>
-        <translation type="unfinished"/>
+        <translation>جستجوی اموجی</translation>
     </message>
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
@@ -607,7 +607,7 @@
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
         <source>No emojis found</source>
-        <translation type="unfinished"/>
+        <translation>هیچ اموجی‌ای یافت نشد</translation>
     </message>
 </context>
 <context>
@@ -615,7 +615,7 @@
     <message>
         <location filename="../src/gui/tray/EncryptionTokenDiscoveryDialog.qml" line="90"/>
         <source>Discovering the certificates stored on your USB token</source>
-        <translation>Discovering the certificates stored on your USB token</translation>
+        <translation>در حال شناسایی گواهی‌های ذخیره‌شده روی توکن USB شما</translation>
     </message>
 </context>
 <context>
@@ -631,28 +631,28 @@
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="25"/>
         <source>%1 (required)</source>
-        <translation type="unfinished"/>
+        <translation>%1 (الزامی)</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="103"/>
         <source>YYYY-MM-DD</source>
-        <translation type="unfinished"/>
+        <translation>YYYY-MM-DD</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="133"/>
         <source>Enter a valid date within the allowed range.</source>
-        <translation type="unfinished"/>
+        <translation>تاریخ معتبری در بازه مجاز وارد کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="288"/>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="347"/>
         <source>This value is shorter than the minimum length.</source>
-        <translation type="unfinished"/>
+        <translation>این مقدار کوتاه‌تر از حداقل طول است.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="363"/>
         <source>This setting is not supported by this version of the desktop client.</source>
-        <translation type="unfinished"/>
+        <translation>این تنظیم در این نسخه از کلاینت دسکتاپ پشتیبانی نمی‌شود.</translation>
     </message>
 </context>
 <context>
@@ -660,7 +660,7 @@
     <message>
         <location filename="../src/gui/integration/FileActionsWindow.qml" line="33"/>
         <source>File actions for %1</source>
-        <translation>File actions for %1</translation>
+        <translation>عملیات فایل برای %1</translation>
     </message>
 </context>
 <context>
@@ -692,7 +692,7 @@
     <message>
         <location filename="../src/gui/macOS/ui/FileProviderFileDelegate.qml" line="88"/>
         <source>Delete</source>
-        <translation>Delete</translation>
+        <translation>حذف</translation>
     </message>
 </context>
 <context>
@@ -749,52 +749,52 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="49"/>
         <source>Apply labels</source>
-        <translation type="unfinished"/>
+        <translation>اعمال برچسب‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="201"/>
         <source>Assign labels to the file to manage its sensitivity, retention, and legal hold policies.</source>
-        <translation type="unfinished"/>
+        <translation>برای مدیریت سیاست‌های حساسیت، نگهداری و توقیف قانونی فایل، به آن برچسب اختصاص دهید.</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
         <source>Sensitivity labels</source>
-        <translation type="unfinished"/>
+        <translation>برچسب‌های حساسیت</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="246"/>
         <source>Retention labels</source>
-        <translation type="unfinished"/>
+        <translation>برچسب‌های نگهداری</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="273"/>
         <source>Legal hold labels</source>
-        <translation type="unfinished"/>
+        <translation>برچسب‌های توقیف قانونی</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="321"/>
         <source>Reset</source>
-        <translation type="unfinished"/>
+        <translation>بازنشانی</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="326"/>
         <source>Apply</source>
-        <translation type="unfinished"/>
+        <translation>اعمال</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="229"/>
         <source>Select sensitivity label</source>
-        <translation type="unfinished"/>
+        <translation>انتخاب برچسب حساسیت</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="256"/>
         <source>Select retention label</source>
-        <translation type="unfinished"/>
+        <translation>انتخاب برچسب نگهداری</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="282"/>
         <source>Select legal hold label</source>
-        <translation type="unfinished"/>
+        <translation>انتخاب برچسب توقیف قانونی</translation>
     </message>
 </context>
 <context>
@@ -802,7 +802,7 @@
     <message>
         <location filename="../src/gui/localnetworkpermission.cpp" line="21"/>
         <source>Local Network access is disabled. Enable it to connect to the server.</source>
-        <translation type="unfinished"/>
+        <translation>دسترسی به شبکه محلی غیرفعال است. برای اتصال به سرور آن را فعال کنید.</translation>
     </message>
 </context>
 <context>
@@ -810,7 +810,7 @@
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="799"/>
         <source>Assistant</source>
-        <translation type="unfinished"/>
+        <translation>دستیار</translation>
     </message>
 </context>
 <context>
@@ -818,37 +818,37 @@
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="20"/>
         <source>Undo</source>
-        <translation type="unfinished"/>
+        <translation>واگرد</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="26"/>
         <source>Redo</source>
-        <translation type="unfinished"/>
+        <translation>ازنو</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="34"/>
         <source>Cut</source>
-        <translation type="unfinished"/>
+        <translation>برش</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="40"/>
         <source>Copy</source>
-        <translation type="unfinished"/>
+        <translation>کپی</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="46"/>
         <source>Paste</source>
-        <translation type="unfinished"/>
+        <translation>جای‌گذاری</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="52"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>حذف</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="60"/>
         <source>Select All</source>
-        <translation type="unfinished"/>
+        <translation>انتخاب همه</translation>
     </message>
 </context>
 <context>
@@ -856,17 +856,17 @@
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="359"/>
         <source>The server took too long to respond. Check your connection and try syncing again. If it still doesn’t work, reach out to your server administrator.</source>
-        <translation>The server took too long to respond. Check your connection and try syncing again. If it still doesn’t work, reach out to your server administrator.</translation>
+        <translation>سرور بیش از حد در پاسخ دادن تأخیر داشت. اتصال خود را بررسی کنید و دوباره همگام‌سازی کنید. اگر باز هم کار نکرد، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="365"/>
         <source>An unexpected error occurred. Please try syncing again or contact your server administrator if the issue continues.</source>
-        <translation>An unexpected error occurred. Please try syncing again or contact your server administrator if the issue continues.</translation>
+        <translation>خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره همگام‌سازی کنید یا در صورت ادامه مشکل با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="613"/>
         <source>The server enforces strict transport security and does not accept untrusted certificates.</source>
-        <translation>The server enforces strict transport security and does not accept untrusted certificates.</translation>
+        <translation>سرور امنیت سخت‌گیرانه انتقال را اعمال می‌کند و گواهی‌های نامعتبر را نمی‌پذیرد.</translation>
     </message>
 </context>
 <context>
@@ -874,7 +874,7 @@
     <message>
         <location filename="../src/libsync/account.cpp" line="263"/>
         <source>Public Share Link</source>
-        <translation>Public Share Link</translation>
+        <translation>پیوند اشتراک عمومی</translation>
     </message>
     <message>
         <location filename="../src/libsync/account.cpp" line="1142"/>
@@ -898,8 +898,8 @@
         <location filename="../src/gui/accountmanager.cpp" line="219"/>
         <source>An account was detected from a legacy desktop client.
 Should the account be imported?</source>
-        <translation>An account was detected from a legacy desktop client.
-Should the account be imported?</translation>
+        <translation>یک حساب از کلاینت دسکتاپ قدیمی شناسایی شد.
+آیا حساب وارد شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="221"/>
@@ -910,17 +910,17 @@ Should the account be imported?</translation>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="222"/>
         <source>Import</source>
-        <translation>Import</translation>
+        <translation>وارد کردن</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="223"/>
         <source>Skip</source>
-        <translation>Skip</translation>
+        <translation>رد شدن</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="358"/>
         <source>Could not import accounts from legacy client configuration.</source>
-        <translation>Could not import accounts from legacy client configuration.</translation>
+        <translation>وارد کردن حساب‌ها از پیکربندی کلاینت قدیمی ممکن نبود.</translation>
     </message>
 </context>
 <context>
@@ -928,17 +928,17 @@ Should the account be imported?</translation>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="165"/>
         <source>Classic sync</source>
-        <translation>Classic sync</translation>
+        <translation>همگام‌سازی کلاسیک</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="200"/>
         <source>File Provider is enabled, but this account still has classic sync folders. The Finder integration stays unavailable until this is resolved.</source>
-        <translation type="unfinished"/>
+        <translation>File Provider فعال است، اما این حساب هنوز پوشه‌های همگام‌سازی کلاسیک دارد. تا زمانی که این مشکل برطرف نشود، یکپارچگی با Finder در دسترس نخواهد بود.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="216"/>
         <source>Resolve…</source>
-        <translation type="unfinished"/>
+        <translation>برطرف کردن…</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="286"/>
@@ -965,24 +965,24 @@ Should the account be imported?</translation>
         <location filename="../src/gui/accountsettings.cpp" line="177"/>
         <location filename="../src/gui/accountsettings.cpp" line="1319"/>
         <source>Connection settings</source>
-        <translation>Connection settings</translation>
+        <translation>تنظیمات اتصال</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="575"/>
         <source>If this account&apos;s files appear stuck, missing, or out of sync in Finder, reset its File Provider storage. Unsynced local changes are preserved.</source>
-        <translation type="unfinished"/>
+        <translation>اگر فایل‌های این حساب در Finder گیر کرده، ناپدید شده یا ناهمگام به نظر می‌رسند، فضای ذخیره‌سازی File Provider آن را بازنشانی کنید. تغییرات محلی همگام‌نشده حفظ می‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="591"/>
         <location filename="../src/gui/accountsettings.cpp" line="2071"/>
         <source>Reset File Provider Domain</source>
-        <translation type="unfinished"/>
+        <translation>بازنشانی دامنه File Provider</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="640"/>
         <location filename="../src/gui/accountsettings.cpp" line="1533"/>
         <source>Log out, log back in, or remove this account from the client.</source>
-        <translation type="unfinished"/>
+        <translation>از حساب خارج شوید، دوباره وارد شوید یا این حساب را از کلاینت حذف کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="656"/>
@@ -994,7 +994,7 @@ Should the account be imported?</translation>
         <location filename="../src/gui/accountsettings.ui" line="669"/>
         <location filename="../src/gui/accountsettings.cpp" line="1530"/>
         <source>Remove account</source>
-        <translation type="unfinished"/>
+        <translation>حذف حساب</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="338"/>
@@ -1032,7 +1032,7 @@ Should the account be imported?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="99"/>
         <source>End-to-end Encryption</source>
-        <translation>End-to-end Encryption</translation>
+        <translation>رمزگذاری سرتاسری</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="98"/>
@@ -1048,18 +1048,18 @@ Should the account be imported?</translation>
         <location filename="../src/gui/accountsettings.cpp" line="102"/>
         <source>This will encrypt your folder and all files within it. These files will no longer be accessible without your encryption mnemonic key. 
 &lt;b&gt;This process is not reversible. Are you sure you want to proceed?&lt;/b&gt;</source>
-        <translation>This will encrypt your folder and all files within it. These files will no longer be accessible without your encryption mnemonic key. 
-&lt;b&gt;This process is not reversible. Are you sure you want to proceed?&lt;/b&gt;</translation>
+        <translation>این کار پوشه شما و همه فایل‌های درون آن را رمزگذاری می‌کند. این فایل‌ها بدون کلید یادیار رمزگذاری شما دیگر قابل دسترسی نخواهند بود. 
+&lt;b&gt;این فرایند برگشت‌پذیر نیست. آیا مطمئن هستید که می‌خواهید ادامه دهید؟&lt;/b&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="348"/>
         <source>End-to-end encryption has not been initialized on this account.</source>
-        <translation>End-to-end encryption has not been initialized on this account.</translation>
+        <translation>رمزگذاری سرتاسری در این حساب راه‌اندازی نشده است.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="375"/>
         <source>Forget encryption setup</source>
-        <translation>Forget encryption setup</translation>
+        <translation>فراموش کردن راه‌اندازی رمزگذاری</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="385"/>
@@ -1069,7 +1069,7 @@ Should the account be imported?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="391"/>
         <source>Encryption is set-up. Remember to &lt;b&gt;Encrypt&lt;/b&gt; a folder to end-to-end encrypt any new files added to it.</source>
-        <translation>Encryption is set-up. Remember to &lt;b&gt;Encrypt&lt;/b&gt; a folder to end-to-end encrypt any new files added to it.</translation>
+        <translation>رمزگذاری راه‌اندازی شد. به یاد داشته باشید یک پوشه را &lt;b&gt;رمزگذاری&lt;/b&gt; کنید تا فایل‌های جدید افزوده‌شده به آن به‌صورت سرتاسری رمزگذاری شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="424"/>
@@ -1079,24 +1079,24 @@ Should the account be imported?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="485"/>
         <source>Please wait for the folder to sync before trying to encrypt it.</source>
-        <translation>Please wait for the folder to sync before trying to encrypt it.</translation>
+        <translation>لطفاً پیش از تلاش برای رمزگذاری پوشه، صبر کنید تا همگام‌سازی آن انجام شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="487"/>
         <source>The folder has a minor sync problem. Encryption of this folder will be possible once it has synced successfully</source>
-        <translation>The folder has a minor sync problem. Encryption of this folder will be possible once it has synced successfully</translation>
+        <translation>پوشه یک مشکل جزئی همگام‌سازی دارد. رمزگذاری این پوشه پس از همگام‌سازی موفق آن ممکن خواهد بود</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="489"/>
         <source>The folder has a sync error. Encryption of this folder will be possible once it has synced successfully</source>
-        <translation>The folder has a sync error. Encryption of this folder will be possible once it has synced successfully</translation>
+        <translation>پوشه خطای همگام‌سازی دارد. رمزگذاری این پوشه پس از همگام‌سازی موفق آن ممکن خواهد بود</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="500"/>
         <source>You cannot encrypt this folder because the end-to-end encryption is not set-up yet on this device.
 Would you like to do this now?</source>
-        <translation>You cannot encrypt this folder because the end-to-end encryption is not set-up yet on this device.
-Would you like to do this now?</translation>
+        <translation>نمی‌توانید این پوشه را رمزگذاری کنید، زیرا رمزگذاری سرتاسری هنوز در این دستگاه راه‌اندازی نشده است.
+آیا می‌خواهید اکنون این کار را انجام دهید؟</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="524"/>
@@ -1183,7 +1183,7 @@ Wait for the new sync, then encrypt it.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="941"/>
         <source>&lt;p&gt;Could not add the folder sync connection for &lt;i&gt;%1&lt;/i&gt;.&lt;/p&gt;</source>
-        <translation type="unfinished"/>
+        <translation>&lt;p&gt;افزودن اتصال همگام‌سازی پوشه برای &lt;i&gt;%1&lt;/i&gt; ممکن نبود.&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="964"/>
@@ -1198,33 +1198,33 @@ Wait for the new sync, then encrypt it.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1007"/>
         <source>Grant access to sync folder</source>
-        <translation>Grant access to sync folder</translation>
+        <translation>اعطای دسترسی به پوشه همگام‌سازی</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1016"/>
         <source>Wrong Folder</source>
-        <translation>Wrong Folder</translation>
+        <translation>پوشه اشتباه</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1017"/>
         <source>Please select the original sync folder: %1</source>
-        <translation>Please select the original sync folder: %1</translation>
+        <translation>لطفاً پوشه همگام‌سازی اصلی را انتخاب کنید: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1023"/>
         <location filename="../src/gui/accountsettings.cpp" line="1031"/>
         <source>Bookmark Error</source>
-        <translation>Bookmark Error</translation>
+        <translation>خطای نشانک</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1024"/>
         <source>Could not create a security bookmark for the folder. Please try again.</source>
-        <translation>Could not create a security bookmark for the folder. Please try again.</translation>
+        <translation>ایجاد نشانک امنیتی برای پوشه ممکن نبود. لطفاً دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1031"/>
         <source>Could not resolve the security bookmark. Please try again.</source>
-        <translation>Could not resolve the security bookmark. Please try again.</translation>
+        <translation>تشخیص نشانک امنیتی ممکن نبود. لطفاً دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1133"/>
@@ -1257,22 +1257,22 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1230"/>
         <source>To protect your Cryptographic Identity, we encrypt it with a mnemonic of 12 dictionary words. Please note it down and keep it safe. You will need it to set-up the synchronization of encrypted folders on your other devices.</source>
-        <translation>To protect your Cryptographic Identity, we encrypt it with a mnemonic of 12 dictionary words. Please note it down and keep it safe. You will need it to set-up the synchronization of encrypted folders on your other devices.</translation>
+        <translation>برای محافظت از هویت رمزنگاری شما، آن را با یک عبارت یادیار شامل ۱۲ واژه رمزگذاری می‌کنیم. لطفاً آن را یادداشت کنید و در جای امنی نگه دارید. برای راه‌اندازی همگام‌سازی پوشه‌های رمزگذاری‌شده در دستگاه‌های دیگرتان به آن نیاز خواهید داشت.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1258"/>
         <source>Forget the end-to-end encryption on this device</source>
-        <translation>Forget the end-to-end encryption on this device</translation>
+        <translation>فراموش کردن رمزگذاری سرتاسری در این دستگاه</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1259"/>
         <source>Do you want to forget the end-to-end encryption settings for %1 on this device?</source>
-        <translation>Do you want to forget the end-to-end encryption settings for %1 on this device?</translation>
+        <translation>آیا می‌خواهید تنظیمات رمزگذاری سرتاسری %1 را در این دستگاه فراموش کنید؟</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1260"/>
         <source>Forgetting end-to-end encryption will remove the sensitive data and all the encrypted files from this device.&lt;br&gt;However, the encrypted files will remain on the server and all your other devices, if configured.</source>
-        <translation>Forgetting end-to-end encryption will remove the sensitive data and all the encrypted files from this device.&lt;br&gt;However, the encrypted files will remain on the server and all your other devices, if configured.</translation>
+        <translation>فراموش کردن رمزگذاری سرتاسری، داده‌های حساس و همه فایل‌های رمزگذاری‌شده را از این دستگاه حذف می‌کند.&lt;br&gt;با این حال، فایل‌های رمزگذاری‌شده در سرور و در صورت پیکربندی، در همه دستگاه‌های دیگر شما باقی می‌مانند.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1365"/>
@@ -1294,7 +1294,7 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/accountsettings.cpp" line="1482"/>
         <source>Connected to %1 (%2).</source>
         <extracomment>%1 is the server and user description. %2 is the storage usage description.</extracomment>
-        <translation>Connected to %1 (%2).</translation>
+        <translation>به %1 (%2) متصل شد.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1529"/>
@@ -1305,17 +1305,17 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1530"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>ترک اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1532"/>
         <source>Remove this public share connection from the client.</source>
-        <translation type="unfinished"/>
+        <translation>این اتصال اشتراک عمومی را از کلاینت حذف کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1720"/>
         <source>Migrate certificate to a new one</source>
-        <translation>Migrate certificate to a new one</translation>
+        <translation>انتقال گواهی به گواهی جدید</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1827"/>
@@ -1325,32 +1325,32 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1902"/>
         <source>End-to-end encryption has been initialized on this account with another device.&lt;br&gt;Enter the unique mnemonic to have the encrypted folders synchronize on this device as well.</source>
-        <translation>End-to-end encryption has been initialized on this account with another device.&lt;br&gt;Enter the unique mnemonic to have the encrypted folders synchronize on this device as well.</translation>
+        <translation>رمزگذاری سرتاسری در این حساب با دستگاه دیگری راه‌اندازی شده است.&lt;br&gt;عبارت یادیار یکتا را وارد کنید تا پوشه‌های رمزگذاری‌شده در این دستگاه نیز همگام‌سازی شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1975"/>
         <source>This account supports end-to-end encryption, but it needs to be set up first.</source>
-        <translation>This account supports end-to-end encryption, but it needs to be set up first.</translation>
+        <translation>این حساب از رمزگذاری سرتاسری پشتیبانی می‌کند، اما ابتدا باید راه‌اندازی شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="2057"/>
         <source>This resets the File Provider for %1 to its initial state. Use it when this account&apos;s files appear stuck, missing, or out of sync in Finder.</source>
-        <translation type="unfinished"/>
+        <translation>این کار File Provider را برای %1 به حالت اولیه بازنشانی می‌کند. زمانی از آن استفاده کنید که فایل‌های این حساب در Finder گیر کرده، ناپدید شده یا ناهمگام به نظر می‌رسند.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="2061"/>
         <source>The location will briefly disappear from and reappear in Finder. Any local changes that have not been uploaded yet are preserved and revealed in a folder in Finder.</source>
-        <translation type="unfinished"/>
+        <translation>این مکان برای مدت کوتاهی از Finder ناپدید شده و دوباره ظاهر می‌شود. هر تغییر محلی که هنوز آپلود نشده است حفظ شده و در پوشه‌ای در Finder نمایش داده می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="2066"/>
         <source>Reset File Provider Domain for this account?</source>
-        <translation type="unfinished"/>
+        <translation>دامنه File Provider برای این حساب بازنشانی شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1970"/>
         <source>The File Provider extension does not support end-to-end encryption yet.</source>
-        <translation type="unfinished"/>
+        <translation>افزونه File Provider هنوز از رمزگذاری سرتاسری پشتیبانی نمی‌کند.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1977"/>
@@ -1448,7 +1448,7 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1504"/>
         <source>Unable to connect to %1.</source>
-        <translation>Unable to connect to %1.</translation>
+        <translation>اتصال به %1 ممکن نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1509"/>
@@ -1458,7 +1458,7 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1518"/>
         <source>You need to accept the terms of service at %1.</source>
-        <translation>You need to accept the terms of service at %1.</translation>
+        <translation>باید شرایط استفاده از خدمات را در %1 بپذیرید.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1523"/>
@@ -1534,7 +1534,7 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="176"/>
         <source>Need the user to accept the terms of service</source>
-        <translation>Need the user to accept the terms of service</translation>
+        <translation>کاربر باید شرایط استفاده از خدمات را بپذیرد</translation>
     </message>
     <message>
         <location filename="../src/gui/accountstate.cpp" line="178"/>
@@ -1547,203 +1547,203 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="330"/>
         <source>Will require local storage</source>
-        <translation>Will require local storage</translation>
+        <translation>به فضای ذخیره‌سازی محلی نیاز خواهد داشت</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="780"/>
         <source>Proxy settings are incomplete.</source>
-        <translation>Proxy settings are incomplete.</translation>
+        <translation>تنظیمات پروکسی ناقص است.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="787"/>
         <source>Server address does not seem to be valid</source>
-        <translation>Server address does not seem to be valid</translation>
+        <translation>نشانی سرور معتبر به نظر نمی‌رسد</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="808"/>
         <source>Username must not be empty.</source>
-        <translation>Username must not be empty.</translation>
+        <translation>نام کاربری نباید خالی باشد.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="814"/>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1136"/>
         <source>Checking account access</source>
-        <translation>Checking account access</translation>
+        <translation>در حال بررسی دسترسی حساب</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="892"/>
         <source>Checking server address</source>
-        <translation>Checking server address</translation>
+        <translation>در حال بررسی نشانی سرور</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="961"/>
         <source>Preparing browser login</source>
-        <translation>Preparing browser login</translation>
+        <translation>در حال آماده‌سازی ورود از طریق مرورگر</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="982"/>
         <source>Invalid URL</source>
-        <translation>Invalid URL</translation>
+        <translation>نشانی اینترنتی نامعتبر</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="984"/>
         <source>Failed to connect to %1 at %2:
 %3</source>
-        <translation>Failed to connect to %1 at %2:
+        <translation>اتصال به %1 در %2 ناموفق بود:
 %3</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1000"/>
         <source>Timeout while trying to connect to %1 at %2.</source>
-        <translation>Timeout while trying to connect to %1 at %2.</translation>
+        <translation>مهلت زمانی هنگام تلاش برای اتصال به %1 در %2 به پایان رسید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1087"/>
         <source>Unable to open the Browser, please copy the link to your Browser.</source>
-        <translation>Unable to open the Browser, please copy the link to your Browser.</translation>
+        <translation>باز کردن مرورگر ممکن نیست، لطفاً پیوند را در مرورگر خود کپی کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1112"/>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1117"/>
         <source>Waiting for authorization</source>
-        <translation>Waiting for authorization</translation>
+        <translation>در انتظار مجوزدهی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1122"/>
         <source>Starting authorization</source>
-        <translation>Starting authorization</translation>
+        <translation>در حال شروع مجوزدهی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1127"/>
         <source>Link copied to clipboard.</source>
-        <translation>Link copied to clipboard.</translation>
+        <translation>پیوند در کلیپ‌بورد کپی شد.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1182"/>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1212"/>
         <source>There was an invalid response to an authenticated WebDAV request</source>
-        <translation>There was an invalid response to an authenticated WebDAV request</translation>
+        <translation>پاسخ نامعتبری به یک درخواست WebDAV احراز هویت‌شده دریافت شد</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1199"/>
         <source>The authenticated request to the server was redirected to &quot;%1&quot;. The URL is bad, the server is misconfigured.</source>
-        <translation>The authenticated request to the server was redirected to &quot;%1&quot;. The URL is bad, the server is misconfigured.</translation>
+        <translation>درخواست احراز هویت‌شده به سرور به «%1» هدایت شد. نشانی اینترنتی نادرست است یا سرور به‌درستی پیکربندی نشده است.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1207"/>
         <source>Access forbidden by server. To verify that you have proper access, open the service in your browser.</source>
-        <translation>Access forbidden by server. To verify that you have proper access, open the service in your browser.</translation>
+        <translation>دسترسی توسط سرور ممنوع شد. برای اطمینان از داشتن دسترسی مناسب، سرویس را در مرورگر خود باز کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1225"/>
         <source>Account connected.</source>
-        <translation>Account connected.</translation>
+        <translation>حساب متصل شد.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1347"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1348"/>
         <source>Will require %1 of storage</source>
-        <translation>Will require %1 of storage</translation>
+        <translation>به %1 فضای ذخیره‌سازی نیاز خواهد داشت</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1530"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1531"/>
         <source>%1 free space</source>
         <comment>%1 gets replaced with the size and a matching unit. Example: 3 MB or 5 GB</comment>
-        <translation>%1 free space</translation>
+        <translation>%1 فضای آزاد</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1540"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1541"/>
         <source>There isn&apos;t enough free space in the local folder!</source>
-        <translation>There isn&apos;t enough free space in the local folder!</translation>
+        <translation>فضای خالی کافی در پوشه محلی وجود ندارد!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1557"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1558"/>
         <source>Please choose a local sync folder.</source>
-        <translation>Please choose a local sync folder.</translation>
+        <translation>لطفاً یک پوشه همگام‌سازی محلی انتخاب کنید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1562"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1563"/>
         <source>Please choose an empty local sync folder.</source>
-        <translation>Please choose an empty local sync folder.</translation>
+        <translation>لطفاً یک پوشه همگام‌سازی محلی خالی انتخاب کنید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1627"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1628"/>
         <source>Could not create local folder %1</source>
-        <translation>Could not create local folder %1</translation>
+        <translation>ایجاد پوشه محلی %1 ممکن نبود</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1641"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1642"/>
         <source>Checking remote folder</source>
-        <translation>Checking remote folder</translation>
+        <translation>در حال بررسی پوشه راه دور</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1687"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1688"/>
         <source>No remote folder specified!</source>
-        <translation>No remote folder specified!</translation>
+        <translation>هیچ پوشه راه دوری مشخص نشده است!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1697"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1698"/>
         <source>Error: %1</source>
-        <translation>Error: %1</translation>
+        <translation>خطا: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1703"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1704"/>
         <source>Creating remote folder</source>
-        <translation>Creating remote folder</translation>
+        <translation>در حال ایجاد پوشه راه دور</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1722"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1723"/>
         <source>The folder creation resulted in HTTP error code %1</source>
-        <translation>The folder creation resulted in HTTP error code %1</translation>
+        <translation>ایجاد پوشه به کد خطای HTTP %1 منجر شد</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1724"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1725"/>
         <source>The remote folder creation failed because the provided credentials are wrong. Please go back and check your credentials.</source>
-        <translation>The remote folder creation failed because the provided credentials are wrong. Please go back and check your credentials.</translation>
+        <translation>ایجاد پوشه راه دور ناموفق بود، زیرا اطلاعات ورود ارائه‌شده نادرست است. لطفاً بازگردید و اطلاعات ورود خود را بررسی کنید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1726"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1727"/>
         <source>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</source>
-        <translation>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</translation>
+        <translation>ایجاد پوشه راه دور %1 با خطای &lt;tt&gt;%2&lt;/tt&gt; ناموفق بود.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1776"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1777"/>
         <source>Account setup failed while creating the sync folder.</source>
-        <translation>Account setup failed while creating the sync folder.</translation>
+        <translation>راه‌اندازی حساب هنگام ایجاد پوشه همگام‌سازی ناموفق بود.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1788"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1789"/>
         <source>Could not create the sync folder.</source>
-        <translation>Could not create the sync folder.</translation>
+        <translation>ایجاد پوشه همگام‌سازی ممکن نبود.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1894"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1899"/>
         <source>Local Sync Folder</source>
-        <translation>Local Sync Folder</translation>
+        <translation>پوشه همگام‌سازی محلی</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2174"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2184"/>
         <source>Select a certificate</source>
-        <translation>Select a certificate</translation>
+        <translation>انتخاب گواهی</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2181"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2191"/>
         <source>Certificate files (*.p12 *.pfx)</source>
-        <translation>Certificate files (*.p12 *.pfx)</translation>
+        <translation>فایل‌های گواهی (*.p12 *.pfx)</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2194"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2204"/>
         <source>Could not access the selected certificate file.</source>
-        <translation>Could not access the selected certificate file.</translation>
+        <translation>دسترسی به فایل گواهی انتخاب‌شده ممکن نبود.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2199"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2209"/>
         <source>The selected certificate file is empty.</source>
-        <translation type="unfinished"/>
+        <translation>فایل گواهی انتخاب‌شده خالی است.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2233"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2243"/>
         <source>Could not load certificate. Maybe wrong password?</source>
-        <translation>Could not load certificate. Maybe wrong password?</translation>
+        <translation>بارگیری گواهی ممکن نبود. شاید رمز عبور اشتباه است؟</translation>
     </message>
 </context>
 <context>
@@ -1769,7 +1769,7 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="50"/>
         <source>Ask for confirmation before synchronizing new folders larger than</source>
-        <translation>Ask for confirmation before synchronizing new folders larger than</translation>
+        <translation>پیش از همگام‌سازی پوشه‌های جدید بزرگ‌تر از این اندازه تأیید گرفته شود</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="70"/>
@@ -1780,53 +1780,53 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="105"/>
         <source>Notify when synchronised folders grow larger than specified limit</source>
-        <translation>Notify when synchronised folders grow larger than specified limit</translation>
+        <translation>اطلاع‌رسانی هنگامی که پوشه‌های همگام‌سازی‌شده از حد مشخص‌شده بزرگ‌تر شوند</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="139"/>
         <source>Automatically disable synchronisation of folders that overcome limit</source>
-        <translation>Automatically disable synchronisation of folders that overcome limit</translation>
+        <translation>غیرفعال‌سازی خودکار همگام‌سازی پوشه‌هایی که از حد مجاز فراتر می‌روند</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="193"/>
         <source>Server poll interval</source>
-        <translation>Server poll interval</translation>
+        <translation>فاصله زمانی بررسی سرور</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="210"/>
         <source>seconds (if &lt;a href=&quot;https://github.com/nextcloud/notify_push&quot;&gt;Client Push&lt;/a&gt; is unavailable)</source>
-        <translation>seconds (if &lt;a href=&quot;https://github.com/nextcloud/notify_push&quot;&gt;Client Push&lt;/a&gt; is unavailable)</translation>
+        <translation>ثانیه (اگر &lt;a href=&quot;https://github.com/nextcloud/notify_push&quot;&gt;Client Push&lt;/a&gt; در دسترس نباشد)</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="250"/>
         <source>Ask for confirmation before synchronizing external storages</source>
-        <translation>Ask for confirmation before synchronizing external storages</translation>
+        <translation>پیش از همگام‌سازی فضاهای ذخیره‌سازی خارجی تأیید گرفته شود</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="291"/>
         <source>Move removed files to trash</source>
-        <translation>Move removed files to trash</translation>
+        <translation>انتقال فایل‌های حذف‌شده به سطل زباله</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="353"/>
         <source>With Virtual Files, files and folders may be permanently deleted from this device if they cannot be moved to the trash.</source>
-        <translation type="unfinished"/>
+        <translation>با فایل‌های مجازی، اگر فایل‌ها و پوشه‌ها به سطل زباله منتقل نشوند، ممکن است برای همیشه از این دستگاه حذف شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="391"/>
         <source>Show sync folders in &amp;Explorer&apos;s navigation pane</source>
-        <translation>Show sync folders in &amp;Explorer&apos;s navigation pane</translation>
+        <translation>نمایش پوشه‌های همگام‌سازی در پنل پیمایش &amp;Explorer</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="430"/>
         <source>Edit &amp;Ignored Files</source>
-        <translation>Edit &amp;Ignored Files</translation>
+        <translation>ویرایش فایل‌های &amp;نادیده‌گرفته‌شده</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="437"/>
         <location filename="../src/gui/advancedsettings.cpp" line="426"/>
         <source>Create Debug Archive</source>
-        <translation>Create Debug Archive</translation>
+        <translation>ایجاد بایگانی اشکال‌زدایی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="309"/>
@@ -1834,22 +1834,22 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/settingsdialog.cpp" line="182"/>
         <source>Advanced</source>
         <extracomment>Name of the Advanced settings feature.</extracomment>
-        <translation>Advanced</translation>
+        <translation>پیشرفته</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="434"/>
         <source>Zip Archives</source>
-        <translation>Zip Archives</translation>
+        <translation>بایگانی‌های Zip</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="447"/>
         <source>Debug Archive Created</source>
-        <translation>Debug Archive Created</translation>
+        <translation>بایگانی اشکال‌زدایی ایجاد شد</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="448"/>
         <source>Redact information deemed sensitive before sharing! Debug archive created at %1</source>
-        <translation>Redact information deemed sensitive before sharing! Debug archive created at %1</translation>
+        <translation>پیش از اشتراک‌گذاری، اطلاعات حساس را حذف کنید! بایگانی اشکال‌زدایی در %1 ایجاد شد</translation>
     </message>
 </context>
 <context>
@@ -1896,35 +1896,35 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/application.cpp" line="725"/>
         <source>%1 accounts</source>
         <comment>number of accounts imported</comment>
-        <translation>%1 accounts</translation>
+        <translation>%1 حساب</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="726"/>
         <source>1 account</source>
-        <translation>1 account</translation>
+        <translation>1 حساب</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="728"/>
         <source>%1 folders</source>
         <comment>number of folders imported</comment>
-        <translation>%1 folders</translation>
+        <translation>%1 پوشه</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="729"/>
         <source>1 folder</source>
-        <translation>1 folder</translation>
+        <translation>1 پوشه</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="731"/>
         <source>Legacy import</source>
-        <translation>Legacy import</translation>
+        <translation>وارد کردن از نسخه قدیمی</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="732"/>
         <source>Imported %1 and %2 from a legacy desktop client.
 %3</source>
         <comment>number of accounts and folders imported. list of users.</comment>
-        <translation>Imported %1 and %2 from a legacy desktop client.
+        <translation>%1 و %2 از کلاینت دسکتاپ قدیمی وارد شدند.
 %3</translation>
     </message>
     <message>
@@ -1944,39 +1944,39 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="219"/>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="337"/>
         <source>Assistant is not available for this account.</source>
-        <translation type="unfinished"/>
+        <translation>دستیار برای این حساب در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="342"/>
         <source>Assistant is already processing a request.</source>
-        <translation type="unfinished"/>
+        <translation>دستیار در حال پردازش یک درخواست است.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="431"/>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="451"/>
         <source>No response yet. Please try again later.</source>
-        <translation type="unfinished"/>
+        <translation>هنوز پاسخی دریافت نشده است. لطفاً بعداً دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
-        <translation type="unfinished"/>
+        <translation>هیچ نوع وظیفه دستیار پشتیبانی‌شده‌ای برگردانده نشد.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
         <source>Assistant task scheduled.</source>
-        <translation type="unfinished"/>
+        <translation>وظیفه دستیار زمان‌بندی شد.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="770"/>
         <source>Scheduling assistant task…</source>
-        <translation type="unfinished"/>
+        <translation>در حال زمان‌بندی وظیفه دستیار…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="840"/>
         <source>Assistant request failed (%1).</source>
         <extracomment>%1 is the HTTP status code returned by the server.</extracomment>
-        <translation type="unfinished"/>
+        <translation>درخواست دستیار ناموفق بود (%1).</translation>
     </message>
 </context>
 <context>
@@ -1984,27 +1984,27 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="106"/>
         <source>Unknown</source>
-        <translation type="unfinished"/>
+        <translation>نامشخص</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="108"/>
         <source>Scheduled</source>
-        <translation type="unfinished"/>
+        <translation>زمان‌بندی‌شده</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="110"/>
         <source>In progress</source>
-        <translation type="unfinished"/>
+        <translation>در حال انجام</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="112"/>
         <source>Completed</source>
-        <translation type="unfinished"/>
+        <translation>تکمیل‌شده</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="114"/>
         <source>Failed</source>
-        <translation type="unfinished"/>
+        <translation>ناموفق</translation>
     </message>
 </context>
 <context>
@@ -2013,7 +2013,7 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/assistant/assistanttasktypemodel.cpp" line="98"/>
         <source>Chat</source>
         <extracomment>Name of the Chat assistant task type.</extracomment>
-        <translation type="unfinished"/>
+        <translation>گفتگو</translation>
     </message>
 </context>
 <context>
@@ -2045,12 +2045,12 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/libsync/basepropagateremotedeleteencrypted.cpp" line="86"/>
         <source>&quot;%1 Failed to unlock encrypted folder %2&quot;.</source>
         <extracomment>%1 is the HTTP status code. %2 is the encrypted folder identifier.</extracomment>
-        <translation>&quot;%1 Failed to unlock encrypted folder %2&quot;.</translation>
+        <translation>&quot;%1 قفل پوشه رمزگذاری‌شده %2 باز نشد&quot;.</translation>
     </message>
     <message>
         <location filename="../src/libsync/basepropagateremotedeleteencrypted.cpp" line="128"/>
         <source>Wrong HTTP code returned by server. Expected 204, but received &quot;%1 %2&quot;.</source>
-        <translation>Wrong HTTP code returned by server. Expected 204, but received &quot;%1 %2&quot;.</translation>
+        <translation>سرور کد HTTP اشتباهی برگرداند. انتظار 204 می‌رفت، اما «%1 %2» دریافت شد.</translation>
     </message>
 </context>
 <context>
@@ -2058,23 +2058,23 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="94"/>
         <source>File %1 can not be downloaded because of a local file name clash!</source>
-        <translation>File %1 can not be downloaded because of a local file name clash!</translation>
+        <translation>فایل %1 به دلیل تداخل نام با یک فایل محلی قابل دانلود نیست!</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="116"/>
         <source>Unable to update metadata of new file %1.</source>
         <comment>error with update metadata of new Win VFS file</comment>
-        <translation>Unable to update metadata of new file %1.</translation>
+        <translation>به‌روزرسانی فراداده فایل جدید %1 ممکن نیست.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="139"/>
         <source>Error updating metadata: %1</source>
-        <translation>Error updating metadata: %1</translation>
+        <translation>خطا در به‌روزرسانی فراداده: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="142"/>
         <source>The file %1 is currently in use</source>
-        <translation>The file %1 is currently in use</translation>
+        <translation>فایل %1 در حال حاضر در حال استفاده است</translation>
     </message>
 </context>
 <context>
@@ -2087,7 +2087,7 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="182"/>
         <source>File contains leading or trailing spaces and couldn&apos;t be renamed</source>
-        <translation>File contains leading or trailing spaces and couldn&apos;t be renamed</translation>
+        <translation>نام فایل دارای فاصله در ابتدا یا انتها است و تغییر نام آن ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="200"/>
@@ -2305,22 +2305,22 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/libsync/clientsideencryption.cpp" line="1166"/>
         <source>Input PIN code</source>
         <comment>Please keep it short and shorter than &quot;Enter Certificate USB Token PIN:&quot;</comment>
-        <translation>Input PIN code</translation>
+        <translation>کد PIN را وارد کنید</translation>
     </message>
     <message>
         <location filename="../src/libsync/clientsideencryption.cpp" line="1167"/>
         <source>Enter Certificate USB Token PIN:</source>
-        <translation>Enter Certificate USB Token PIN:</translation>
+        <translation>PIN توکن USB گواهی را وارد کنید:</translation>
     </message>
     <message>
         <location filename="../src/libsync/clientsideencryption.cpp" line="1185"/>
         <source>Invalid PIN. Login failed</source>
-        <translation>Invalid PIN. Login failed</translation>
+        <translation>PIN نامعتبر است. ورود ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/libsync/clientsideencryption.cpp" line="1186"/>
         <source>Login to the token failed after providing the user PIN. It may be invalid or wrong. Please try again!</source>
-        <translation>Login to the token failed after providing the user PIN. It may be invalid or wrong. Please try again!</translation>
+        <translation>ورود به توکن پس از وارد کردن PIN کاربر ناموفق بود. ممکن است نامعتبر یا اشتباه باشد. لطفاً دوباره تلاش کنید!</translation>
     </message>
     <message>
         <location filename="../src/libsync/clientsideencryption.cpp" line="2262"/>
@@ -2462,7 +2462,7 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/connectionvalidator.cpp" line="48"/>
         <source>No %1 account configured</source>
         <comment>The placeholder will be the application name. Please keep it</comment>
-        <translation>No %1 account configured</translation>
+        <translation>هیچ حساب %1 پیکربندی نشده است</translation>
     </message>
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="191"/>
@@ -2503,18 +2503,18 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="627"/>
         <source>The server returned an unexpected response that couldn’t be read. Please reach out to your server administrator.”</source>
-        <translation>The server returned an unexpected response that couldn’t be read. Please reach out to your server administrator.”</translation>
+        <translation>سرور پاسخ غیرمنتظره‌ای برگرداند که قابل خواندن نبود. لطفاً با مدیر سرور تماس بگیرید.”</translation>
     </message>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="658"/>
         <location filename="../src/libsync/discoveryphase.cpp" line="712"/>
         <source>Encrypted metadata setup error!</source>
-        <translation>Encrypted metadata setup error!</translation>
+        <translation>خطا در راه‌اندازی فراداده رمزگذاری‌شده!</translation>
     </message>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="691"/>
         <source>Encrypted metadata setup error: initial signature from server is empty.</source>
-        <translation>Encrypted metadata setup error: initial signature from server is empty.</translation>
+        <translation>خطا در راه‌اندازی فراداده رمزگذاری‌شده: امضای اولیه دریافتی از سرور خالی است.</translation>
     </message>
 </context>
 <context>
@@ -2621,7 +2621,7 @@ This action will abort any currently running synchronization.</translation>
         <location filename="../src/gui/editlocallyjob.cpp" line="524"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="538"/>
         <source>Lock has no expiry. You can unlock this file manually once you are finished editing.</source>
-        <translation type="unfinished"/>
+        <translation>قفل تاریخ انقضا ندارد. پس از پایان ویرایش می‌توانید قفل این فایل را به‌صورت دستی باز کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="527"/>
@@ -2650,12 +2650,12 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/editlocallymanager.cpp" line="113"/>
         <source>Could not validate the request to open a file from server.</source>
-        <translation>Could not validate the request to open a file from server.</translation>
+        <translation>اعتبارسنجی درخواست باز کردن فایل از سرور ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallymanager.cpp" line="114"/>
         <source>Please try again.</source>
-        <translation>Please try again.</translation>
+        <translation>لطفاً دوباره تلاش کنید.</translation>
     </message>
 </context>
 <context>
@@ -2663,34 +2663,34 @@ This action will abort any currently running synchronization.</translation>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="83"/>
         <source>Invalid token received.</source>
-        <translation>Invalid token received.</translation>
+        <translation>توکن نامعتبر دریافت شد.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="83"/>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="90"/>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="96"/>
         <source>Please try again.</source>
-        <translation>Please try again.</translation>
+        <translation>لطفاً دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="90"/>
         <source>Invalid file path was provided.</source>
-        <translation>Invalid file path was provided.</translation>
+        <translation>مسیر فایل ارائه‌شده نامعتبر است.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="96"/>
         <source>Could not find an account for local editing.</source>
-        <translation>Could not find an account for local editing.</translation>
+        <translation>حسابی برای ویرایش محلی یافت نشد.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="120"/>
         <source>Could not start editing locally.</source>
-        <translation>Could not start editing locally.</translation>
+        <translation>شروع ویرایش محلی ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="121"/>
         <source>An error occurred trying to verify the request to edit locally.</source>
-        <translation>An error occurred trying to verify the request to edit locally.</translation>
+        <translation>هنگام تأیید درخواست ویرایش محلی خطایی رخ داد.</translation>
     </message>
 </context>
 <context>
@@ -2713,29 +2713,29 @@ This can be an issue with your OpenSSL libraries.</translation>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="185"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="218"/>
         <source>Error fetching metadata.</source>
-        <translation>Error fetching metadata.</translation>
+        <translation>خطا در دریافت فراداده.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="125"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="131"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="232"/>
         <source>Error locking folder.</source>
-        <translation>Error locking folder.</translation>
+        <translation>خطا در قفل کردن پوشه.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="158"/>
         <source>Error fetching encrypted folder ID.</source>
-        <translation>Error fetching encrypted folder ID.</translation>
+        <translation>خطا در دریافت شناسه پوشه رمزگذاری‌شده.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="200"/>
         <source>Error parsing or decrypting metadata.</source>
-        <translation>Error parsing or decrypting metadata.</translation>
+        <translation>خطا در تجزیه یا رمزگشایی فراداده.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="343"/>
         <source>Failed to upload metadata</source>
-        <translation>Failed to upload metadata</translation>
+        <translation>بارگذاری فراداده ناموفق بود</translation>
     </message>
 </context>
 <context>
@@ -2744,38 +2744,38 @@ This can be an issue with your OpenSSL libraries.</translation>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="260"/>
         <source>Your account is offline %1.</source>
         <comment>account url</comment>
-        <translation>Your account is offline %1.</translation>
+        <translation>حساب شما آفلاین است %1.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="269"/>
         <source>The file ID is empty for %1.</source>
         <comment>file name</comment>
-        <translation>The file ID is empty for %1.</translation>
+        <translation>شناسه فایل برای %1 خالی است.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="277"/>
         <source>The file type for %1 is not valid.</source>
         <comment>file name</comment>
-        <translation>The file type for %1 is not valid.</translation>
+        <translation>نوع فایل برای %1 معتبر نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="289"/>
         <source>No file actions were returned by the server for %1 files.</source>
         <comment>file mimetype, e.g text/plain files</comment>
         <extracomment>TRANSLATOR Placeholder contains file MIME type</extracomment>
-        <translation>No file actions were returned by the server for %1 files.</translation>
+        <translation>سرور هیچ عملیات فایلی برای فایل‌های %1 برنگرداند.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="372"/>
         <source>%1 did not succeed, please try again later. If you need help, contact your server administrator.</source>
         <comment>file action error message</comment>
-        <translation>%1 did not succeed, please try again later. If you need help, contact your server administrator.</translation>
+        <translation>%1 موفق نبود، لطفاً بعداً دوباره تلاش کنید. اگر به کمک نیاز دارید، با مدیر سرور خود تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="388"/>
         <source>%1 done.</source>
         <comment>file action success message</comment>
-        <translation>%1 done.</translation>
+        <translation>%1 انجام شد.</translation>
     </message>
 </context>
 <context>
@@ -2808,54 +2808,55 @@ This can be an issue with your OpenSSL libraries.</translation>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="128"/>
         <source>%1 month(s) ago</source>
         <comment>months elapsed since file last modified</comment>
-        <translation><numerusform>%1 month ago</numerusform><numerusform>%1 months ago</numerusform></translation>
+        <translation><numerusform>%1 ماه پیش</numerusform><numerusform>%1 ماه پیش</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="131"/>
         <source>%1 year(s) ago</source>
         <comment>years elapsed since file last modified</comment>
-        <translation><numerusform>%1 year ago</numerusform><numerusform>%1 years ago</numerusform></translation>
+        <translation><numerusform>%1 سال پیش</numerusform><numerusform>%1 سال پیش</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
         <source>Locked by %1 - Expires in %2 minute(s)</source>
         <comment>remaining time before lock expires</comment>
-        <translation><numerusform>Locked by %1 - Expires in %2 minute</numerusform><numerusform>Locked by %1 - Expires in %2 minutes</numerusform></translation>
+        <translation><numerusform>قفل‌شده توسط %1 - انقضا در %2 دقیقه</numerusform><numerusform>قفل‌شده توسط %1 - انقضا در %2 دقیقه</numerusform></translation>
     </message>
 </context>
 <context>
     <name>OCC::Flow2Auth</name>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="279"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation type="unfinished"/>
+        <translation>لطفاً برای اتصال مجدد این حساب، با %1 وارد شوید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="259"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="309"/>
         <source>The returned server URL does not start with HTTPS despite the login URL started with HTTPS. Login will not be possible because this might be a security issue. Please contact your administrator.</source>
         <translation>The returned server URL does not start with HTTPS despite the login URL started with HTTPS. Login will not be possible because this might be a security issue. Please contact your administrator.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="270"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="320"/>
         <source>The server is temporarily unavailable because it is in maintenance mode. Please try again once maintenance has finished.</source>
-        <translation>The server is temporarily unavailable because it is in maintenance mode. Please try again once maintenance has finished.</translation>
+        <translation>سرور به دلیل قرار داشتن در حالت نگهداری موقتاً در دسترس نیست. لطفاً پس از پایان نگهداری دوباره تلاش کنید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="274"/>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="282"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="273"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="324"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="332"/>
         <source>An unexpected error occurred when trying to access the server. Please try to access it again later or contact your server administrator if the issue continues.</source>
-        <translation>An unexpected error occurred when trying to access the server. Please try to access it again later or contact your server administrator if the issue continues.</translation>
+        <translation>هنگام دسترسی به سرور خطای غیرمنتظره‌ای رخ داد. لطفاً بعداً دوباره تلاش کنید یا در صورت ادامه مشکل با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="287"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="337"/>
         <source>We couldn&apos;t parse the server response. Please try connecting again later or contact your server administrator if the issue continues.</source>
-        <translation>We couldn&apos;t parse the server response. Please try connecting again later or contact your server administrator if the issue continues.</translation>
+        <translation>نتوانستیم پاسخ سرور را تجزیه کنیم. لطفاً بعداً دوباره برای اتصال تلاش کنید یا در صورت ادامه مشکل با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="291"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="341"/>
         <source>The server did not reply with the expected data. Please try connecting again later or contact your server administrator if the issue continues.</source>
-        <translation>The server did not reply with the expected data. Please try connecting again later or contact your server administrator if the issue continues.</translation>
+        <translation>سرور داده مورد انتظار را برنگرداند. لطفاً بعداً دوباره برای اتصال تلاش کنید یا در صورت ادامه مشکل با مدیر سرور تماس بگیرید.</translation>
     </message>
 </context>
 <context>
@@ -2886,22 +2887,22 @@ This can be an issue with your OpenSSL libraries.</translation>
     <message numerus="yes">
         <location filename="../src/gui/folder.cpp" line="517"/>
         <source>%1 and %n other file(s) have been removed.</source>
-        <translation><numerusform>%1 and %n other file have been removed.</numerusform><numerusform>%1 and %n other files have been removed.</numerusform></translation>
+        <translation><numerusform>%1 و %n فایل دیگر حذف شدند.</numerusform><numerusform>%1 و %n فایل دیگر حذف شدند.</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="244"/>
         <source>Please choose a different location. The folder %1 doesn&apos;t exist.</source>
-        <translation>Please choose a different location. The folder %1 doesn&apos;t exist.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. پوشه %1 وجود ندارد.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="246"/>
         <source>Please choose a different location. %1 isn&apos;t a valid folder.</source>
-        <translation>Please choose a different location. %1 isn&apos;t a valid folder.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 پوشه معتبری نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="248"/>
         <source>Please choose a different location. %1 isn&apos;t a readable folder.</source>
-        <translation>Please choose a different location. %1 isn&apos;t a readable folder.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 پوشه‌ای قابل خواندن نیست.</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/folder.cpp" line="524"/>
@@ -3041,45 +3042,45 @@ This means that the synchronization client might not upload local changes immedi
     <message>
         <location filename="../src/gui/folder.cpp" line="1724"/>
         <source>Virtual file download failed with code &quot;%1&quot;, status &quot;%2&quot; and error message &quot;%3&quot;</source>
-        <translation>Virtual file download failed with code &quot;%1&quot;, status &quot;%2&quot; and error message &quot;%3&quot;</translation>
+        <translation>دانلود فایل مجازی با کد «%1»، وضعیت «%2» و پیام خطای «%3» ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1820"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
-        <translation>A large number of files in the server have been deleted.
-Please confirm if you&apos;d like to proceed with these deletions.
-Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</translation>
+        <translation>تعداد زیادی از فایل‌های روی سرور حذف شده‌اند.
+لطفاً تأیید کنید که آیا می‌خواهید این حذف‌ها انجام شوند.
+به‌عنوان جایگزین، می‌توانید همه فایل‌های حذف‌شده را با بارگذاری از پوشه &apos;%1&apos; به سرور بازیابی کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1821"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
-        <translation>A large number of files in your local &apos;%1&apos; folder have been deleted.
-Please confirm if you&apos;d like to proceed with these deletions.
-Alternatively, you can restore all deleted files by downloading them from the server.</translation>
+        <translation>تعداد زیادی از فایل‌های پوشه محلی &apos;%1&apos; شما حذف شده‌اند.
+لطفاً تأیید کنید که آیا می‌خواهید این حذف‌ها انجام شوند.
+به‌عنوان جایگزین، می‌توانید همه فایل‌های حذف‌شده را با دانلود از سرور بازیابی کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1822"/>
         <source>Remove all files?</source>
-        <translation>Remove all files?</translation>
+        <translation>همه فایل‌ها حذف شوند؟</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1826"/>
         <source>Proceed with Deletion</source>
-        <translation>Proceed with Deletion</translation>
+        <translation>ادامه حذف</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1827"/>
         <source>Restore Files to Server</source>
-        <translation>Restore Files to Server</translation>
+        <translation>بازیابی فایل‌ها به سرور</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1827"/>
         <source>Restore Files from Server</source>
-        <translation>Restore Files from Server</translation>
+        <translation>بازیابی فایل‌ها از سرور</translation>
     </message>
 </context>
 <context>
@@ -3126,12 +3127,12 @@ Alternatively, you can restore all deleted files by downloading them from the se
         <location filename="../src/gui/folderman.cpp" line="1850"/>
         <source>Are you sure you want to leave the share %1?</source>
         <extracomment>%1 is the local path of the incoming share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>آیا مطمئن هستید که می‌خواهید اشتراک %1 را ترک کنید؟</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1851"/>
         <source>Leave share</source>
-        <translation type="unfinished"/>
+        <translation>ترک اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="1991"/>
@@ -3151,32 +3152,32 @@ Alternatively, you can restore all deleted files by downloading them from the se
     <message>
         <location filename="../src/gui/folderman.cpp" line="2007"/>
         <source>Syncing %1 of %2 (A few seconds left)</source>
-        <translation>Syncing %1 of %2 (A few seconds left)</translation>
+        <translation>در حال همگام‌سازی %1 از %2 (چند ثانیه باقی‌مانده)</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2010"/>
         <source>Syncing %1 of %2 (%3 left)</source>
-        <translation>Syncing %1 of %2 (%3 left)</translation>
+        <translation>در حال همگام‌سازی %1 از %2 (%3 باقی‌مانده)</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2013"/>
         <source>Syncing %1 of %2</source>
-        <translation>Syncing %1 of %2</translation>
+        <translation>در حال همگام‌سازی %1 از %2</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2019"/>
         <source>Syncing %1 (A few seconds left)</source>
-        <translation>Syncing %1 (A few seconds left)</translation>
+        <translation>در حال همگام‌سازی %1 (چند ثانیه باقی‌مانده)</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2021"/>
         <source>Syncing %1 (%2 left)</source>
-        <translation>Syncing %1 (%2 left)</translation>
+        <translation>در حال همگام‌سازی %1 (%2 باقی‌مانده)</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2024"/>
         <source>Syncing %1</source>
-        <translation>Syncing %1</translation>
+        <translation>در حال همگام‌سازی %1</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2029"/>
@@ -3206,41 +3207,41 @@ Alternatively, you can restore all deleted files by downloading them from the se
     <message>
         <location filename="../src/gui/folderman.cpp" line="2063"/>
         <source>Please choose a different location. The selected folder isn&apos;t valid.</source>
-        <translation>Please choose a different location. The selected folder isn&apos;t valid.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. پوشه انتخاب‌شده معتبر نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2071"/>
         <location filename="../src/gui/folderman.cpp" line="2150"/>
         <source>Please choose a different location. %1 is already being used as a sync folder.</source>
-        <translation>Please choose a different location. %1 is already being used as a sync folder.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 هم‌اکنون به‌عنوان پوشه همگام‌سازی استفاده می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2080"/>
         <source>Please choose a different location. The path %1 doesn&apos;t exist.</source>
-        <translation>Please choose a different location. The path %1 doesn&apos;t exist.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. مسیر %1 وجود ندارد.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2084"/>
         <source>Please choose a different location. The path %1 isn&apos;t a folder.</source>
-        <translation>Please choose a different location. The path %1 isn&apos;t a folder.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. مسیر %1 یک پوشه نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2092"/>
         <location filename="../src/gui/folderman.cpp" line="2097"/>
         <source>Please choose a different location. You don&apos;t have enough permissions to write to %1.</source>
         <comment>folder location</comment>
-        <translation>Please choose a different location. You don&apos;t have enough permissions to write to %1.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. مجوز کافی برای نوشتن در %1 ندارید.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2157"/>
         <source>Please choose a different location. %1 is already contained in a folder used as a sync folder.</source>
-        <translation>Please choose a different location. %1 is already contained in a folder used as a sync folder.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 هم‌اکنون درون پوشه‌ای قرار دارد که به‌عنوان پوشه همگام‌سازی استفاده می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2172"/>
         <source>Please choose a different location. %1 is already being used as a sync folder for %2.</source>
         <comment>folder location, server url</comment>
-        <translation>Please choose a different location. %1 is already being used as a sync folder for %2.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 هم‌اکنون به‌عنوان پوشه همگام‌سازی برای %2 استفاده می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2330"/>
@@ -3248,10 +3249,10 @@ Alternatively, you can restore all deleted files by downloading them from the se
 This setup can cause data loss and it is no longer supported.
 To resolve this issue: please remove %1 from one of the accounts and create a new sync folder.
 For advanced users: this issue might be related to multiple sync database files found in one folder. Please check %1 for outdated and unused .sync_*.db files and remove them.</source>
-        <translation>The folder %1 is linked to multiple accounts.
-This setup can cause data loss and it is no longer supported.
-To resolve this issue: please remove %1 from one of the accounts and create a new sync folder.
-For advanced users: this issue might be related to multiple sync database files found in one folder. Please check %1 for outdated and unused .sync_*.db files and remove them.</translation>
+        <translation>پوشه %1 به چند حساب پیوند داده شده است.
+این پیکربندی ممکن است باعث از دست رفتن داده شود و دیگر پشتیبانی نمی‌شود.
+برای رفع این مشکل: لطفاً %1 را از یکی از حساب‌ها حذف کنید و یک پوشه همگام‌سازی جدید ایجاد کنید.
+برای کاربران پیشرفته: این مشکل ممکن است به وجود چند فایل پایگاه داده همگام‌سازی در یک پوشه مربوط باشد. لطفاً %1 را برای فایل‌های .sync_*.db قدیمی و استفاده‌نشده بررسی و آن‌ها را حذف کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2048"/>
@@ -3261,7 +3262,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderman.cpp" line="433"/>
         <source>Please open the app settings to grant access to the sync folders.</source>
-        <translation>Please open the app settings to grant access to the sync folders.</translation>
+        <translation>لطفاً تنظیمات برنامه را باز کنید تا به پوشه‌های همگام‌سازی دسترسی بدهید.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2055"/>
@@ -3282,7 +3283,7 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/folderstatusdelegate.cpp" line="324"/>
         <location filename="../src/gui/folderstatusdelegate.cpp" line="467"/>
         <source>Grant access</source>
-        <translation>Grant access</translation>
+        <translation>اعطای دسترسی</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusdelegate.cpp" line="348"/>
@@ -3323,7 +3324,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="256"/>
         <source>Due to recent security improvements, the client no longer has access to the folder. Your approval is required one time to restore access. Please select the synchronization folder root.</source>
-        <translation>Due to recent security improvements, the client no longer has access to the folder. Your approval is required one time to restore access. Please select the synchronization folder root.</translation>
+        <translation>به دلیل بهبودهای امنیتی اخیر، کلاینت دیگر به پوشه دسترسی ندارد. برای بازگرداندن دسترسی، یک بار به تأیید شما نیاز است. لطفاً ریشه پوشه همگام‌سازی را انتخاب کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="263"/>
@@ -3338,12 +3339,12 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="326"/>
         <source>Synchronizing virtual files in local folder</source>
-        <translation>Synchronizing virtual files in local folder</translation>
+        <translation>در حال همگام‌سازی فایل‌های مجازی در پوشه محلی</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="328"/>
         <source>Synchronizing files in local folder</source>
-        <translation>Synchronizing files in local folder</translation>
+        <translation>در حال همگام‌سازی فایل‌ها در پوشه محلی</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1007"/>
@@ -3358,7 +3359,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1018"/>
         <source>Syncing local and remote changes</source>
-        <translation>Syncing local and remote changes</translation>
+        <translation>در حال همگام‌سازی تغییرات محلی و راه دور</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1068"/>
@@ -3370,12 +3371,12 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/folderstatusmodel.cpp" line="1074"/>
         <source>Download %1/s</source>
         <extracomment>Example text: &quot;Download 24Kb/s&quot; (%1 is replaced by 24Kb (translated))</extracomment>
-        <translation>Download %1/s</translation>
+        <translation>دانلود %1/s</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1142"/>
         <source>File %1 of %2</source>
-        <translation>File %1 of %2</translation>
+        <translation>فایل %1 از %2</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="245"/>
@@ -3402,7 +3403,7 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/folderstatusmodel.cpp" line="1084"/>
         <source>Upload %1/s</source>
         <extracomment>Example text: &quot;Upload 24Kb/s&quot; (%1 is replaced by 24Kb (translated))</extracomment>
-        <translation>Upload %1/s</translation>
+        <translation>بارگذاری %1/s</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1086"/>
@@ -3442,12 +3443,12 @@ For advanced users: this issue might be related to multiple sync database files 
     <message numerus="yes">
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
         <source>Waiting for %n other folder(s) …</source>
-        <translation><numerusform>Waiting for %n other folder …</numerusform><numerusform>Waiting for %n other folders …</numerusform></translation>
+        <translation><numerusform>در انتظار %n پوشه دیگر …</numerusform><numerusform>در انتظار %n پوشه دیگر …</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
         <source>About to start syncing</source>
-        <translation>About to start syncing</translation>
+        <translation>در آستانه شروع همگام‌سازی</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1200"/>
@@ -3544,12 +3545,12 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/folderwizard.cpp" line="544"/>
         <location filename="../src/gui/folderwizard.cpp" line="556"/>
         <source>Please choose a different location. %1 is already being synced to %2.</source>
-        <translation>Please choose a different location. %1 is already being synced to %2.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 هم‌اکنون با %2 همگام‌سازی می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="551"/>
         <source>You are already syncing the subfolder %1 at %2.</source>
-        <translation>You are already syncing the subfolder %1 at %2.</translation>
+        <translation>شما هم‌اکنون زیرپوشه %1 را در %2 همگام‌سازی می‌کنید.</translation>
     </message>
 </context>
 <context>
@@ -3574,7 +3575,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="689"/>
         <source>Virtual files are not supported at the selected location</source>
-        <translation>Virtual files are not supported at the selected location</translation>
+        <translation>فایل‌های مجازی در مکان انتخاب‌شده پشتیبانی نمی‌شوند</translation>
     </message>
 </context>
 <context>
@@ -3620,7 +3621,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.ui" line="281"/>
         <source>Show Chat Notifications</source>
-        <translation>Show Chat Notifications</translation>
+        <translation>نمایش اعلان‌های گفتگو</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="247"/>
@@ -3640,17 +3641,17 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.ui" line="190"/>
         <source>Enable &amp;File Provider</source>
-        <translation type="unfinished"/>
+        <translation>فعال‌سازی &amp;File Provider</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="221"/>
         <source>Files appear in Finder under the &quot;Locations&quot; section and do not use local storage space; contents download automatically when you open a file. Applies to all accounts and replaces classic sync folders and their Finder integration.</source>
-        <translation type="unfinished"/>
+        <translation>فایل‌ها در Finder زیر بخش «Locations» نمایش داده می‌شوند و از فضای ذخیره‌سازی محلی استفاده نمی‌کنند؛ محتوای هر فایل هنگام باز کردن آن به‌طور خودکار دانلود می‌شود. این تنظیم برای همه حساب‌ها اعمال می‌شود و جایگزین پوشه‌های همگام‌سازی کلاسیک و یکپارچگی آن‌ها با Finder می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="349"/>
         <source>Show &amp;Quota Warning Notifications</source>
-        <translation>Show &amp;Quota Warning Notifications</translation>
+        <translation>نمایش اعلان‌های هشدار &amp;سهمیه</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="44"/>
@@ -3660,7 +3661,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="48"/>
         <source>Show chat notification dialogs.</source>
-        <translation>Show chat notification dialogs.</translation>
+        <translation>نمایش پنجره‌های اعلان گفتگو.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="52"/>
@@ -3670,7 +3671,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="55"/>
         <source>Show notification when quota usage exceeds 80%.</source>
-        <translation>Show notification when quota usage exceeds 80%.</translation>
+        <translation>نمایش اعلان هنگامی که استفاده از سهمیه از 80% فراتر رود.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="60"/>
@@ -3680,52 +3681,52 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="67"/>
         <source>Your system may still start %1 automatically, for example through D-Bus activation or a systemd user service.</source>
-        <translation type="unfinished"/>
+        <translation>سیستم شما ممکن است همچنان %1 را به‌طور خودکار اجرا کند، برای مثال از طریق فعال‌سازی D-Bus یا یک سرویس کاربری systemd.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="72"/>
         <source>Learn more</source>
-        <translation type="unfinished"/>
+        <translation>بیشتر بدانید</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="196"/>
         <source>Login Item Requires Approval</source>
-        <translation>Login Item Requires Approval</translation>
+        <translation>مورد ورود به تأیید نیاز دارد</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="197"/>
         <source>The login item has been registered but needs your approval to become active. Please open System Settings → General → Login Items and enable %1 there.</source>
-        <translation>The login item has been registered but needs your approval to become active. Please open System Settings → General → Login Items and enable %1 there.</translation>
+        <translation>مورد ورود ثبت شده است اما برای فعال شدن به تأیید شما نیاز دارد. لطفاً System Settings → General → Login Items را باز کنید و %1 را در آنجا فعال کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="267"/>
         <source>Unknown account</source>
-        <translation type="unfinished"/>
+        <translation>حساب نامشخص</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="274"/>
         <source>File Provider will be enabled for all accounts. Your files will appear in Finder under the &quot;Locations&quot; section. Accounts added later will also be set up as File Providers.</source>
-        <translation type="unfinished"/>
+        <translation>File Provider برای همه حساب‌ها فعال خواهد شد. فایل‌های شما در Finder زیر بخش «Locations» نمایش داده می‌شوند. حساب‌هایی که بعداً اضافه شوند نیز به‌عنوان File Provider راه‌اندازی خواهند شد.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="283"/>
         <source>This removes classic sync folder connections from the following accounts:</source>
-        <translation type="unfinished"/>
+        <translation>این کار اتصال‌های پوشه همگام‌سازی کلاسیک را از حساب‌های زیر حذف می‌کند:</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="287"/>
         <source>Synced files stay on your computer, but they will no longer be kept up to date and settings such as selective sync are discarded.</source>
-        <translation type="unfinished"/>
+        <translation>فایل‌های همگام‌شده روی رایانه شما باقی می‌مانند، اما دیگر به‌روز نگه داشته نمی‌شوند و تنظیماتی مانند همگام‌سازی انتخابی کنار گذاشته می‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="291"/>
         <source>Enable File Provider?</source>
-        <translation type="unfinished"/>
+        <translation>File Provider فعال شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="296"/>
         <source>Enable File Provider</source>
-        <translation type="unfinished"/>
+        <translation>فعال‌سازی File Provider</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="297"/>
@@ -3736,22 +3737,22 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="308"/>
         <source>File Provider will be turned off for all accounts, and your files will no longer be available in Finder under the &quot;Locations&quot; section.</source>
-        <translation type="unfinished"/>
+        <translation>File Provider برای همه حساب‌ها خاموش می‌شود و فایل‌های شما دیگر در Finder زیر بخش «Locations» در دسترس نخواهند بود.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="310"/>
         <source>Items that were not uploaded yet will be preserved and shown to you. Classic sync folders are not set up again automatically — you can add folder sync connections afterwards in each account&apos;s settings.</source>
-        <translation type="unfinished"/>
+        <translation>مواردی که هنوز آپلود نشده‌اند حفظ شده و به شما نمایش داده می‌شوند. پوشه‌های همگام‌سازی کلاسیک به‌طور خودکار دوباره راه‌اندازی نمی‌شوند — پس از آن می‌توانید اتصال‌های همگام‌سازی پوشه را در تنظیمات هر حساب اضافه کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="313"/>
         <source>Disable File Provider?</source>
-        <translation type="unfinished"/>
+        <translation>File Provider غیرفعال شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="318"/>
         <source>Disable File Provider</source>
-        <translation type="unfinished"/>
+        <translation>غیرفعال‌سازی File Provider</translation>
     </message>
 </context>
 <context>
@@ -3786,12 +3787,12 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/sharing/unifiedshare.cpp" line="75"/>
         <source>View only</source>
-        <translation type="unfinished"/>
+        <translation>فقط مشاهده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/unifiedshare.cpp" line="78"/>
         <source>Can edit</source>
-        <translation type="unfinished"/>
+        <translation>امکان ویرایش</translation>
     </message>
 </context>
 <context>
@@ -3799,35 +3800,35 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="172"/>
         <source>The server did not generate a valid public-link identifier.</source>
-        <translation type="unfinished"/>
+        <translation>سرور شناسه معتبری برای پیوند عمومی ایجاد نکرد.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="178"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="181"/>
         <source>Could not create the public link.</source>
-        <translation type="unfinished"/>
+        <translation>ایجاد پیوند عمومی ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="217"/>
         <source>Could not retrieve the internal link.</source>
-        <translation type="unfinished"/>
+        <translation>دریافت پیوند داخلی ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="263"/>
         <source>The server returned an invalid share.</source>
-        <translation type="unfinished"/>
+        <translation>سرور اشتراک نامعتبری برگرداند.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="272"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="275"/>
         <source>Could not create the share.</source>
-        <translation type="unfinished"/>
+        <translation>ایجاد اشتراک ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="320"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="324"/>
         <source>Could not delete the share.</source>
-        <translation type="unfinished"/>
+        <translation>حذف اشتراک ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="353"/>
@@ -3835,30 +3836,30 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="763"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="766"/>
         <source>Could not add the recipient.</source>
-        <translation type="unfinished"/>
+        <translation>افزودن گیرنده ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="384"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="387"/>
         <source>Could not remove the recipient.</source>
-        <translation type="unfinished"/>
+        <translation>حذف گیرنده ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="412"/>
         <source>The server did not generate a valid sharing link.</source>
-        <translation type="unfinished"/>
+        <translation>سرور پیوند اشتراک‌گذاری معتبری ایجاد نکرد.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="423"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="426"/>
         <source>Could not update the sharing link.</source>
-        <translation type="unfinished"/>
+        <translation>به‌روزرسانی پیوند اشتراک‌گذاری ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="431"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="434"/>
         <source>Could not generate a sharing link.</source>
-        <translation type="unfinished"/>
+        <translation>ایجاد پیوند اشتراک‌گذاری ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="464"/>
@@ -3866,30 +3867,30 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="571"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="579"/>
         <source>Could not update the permissions.</source>
-        <translation type="unfinished"/>
+        <translation>به‌روزرسانی مجوزها ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="528"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="536"/>
         <source>Could not update the recipient permissions.</source>
-        <translation type="unfinished"/>
+        <translation>به‌روزرسانی مجوزهای گیرنده ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="612"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="616"/>
         <source>Could not update the sharing setting.</source>
-        <translation type="unfinished"/>
+        <translation>به‌روزرسانی تنظیم اشتراک‌گذاری ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="666"/>
         <source>The server did not activate the share.</source>
-        <translation type="unfinished"/>
+        <translation>سرور اشتراک را فعال نکرد.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="669"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="672"/>
         <source>Could not send the share.</source>
-        <translation type="unfinished"/>
+        <translation>ارسال اشتراک ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="713"/>
@@ -3898,18 +3899,18 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="757"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="774"/>
         <source>The newly created share is no longer available.</source>
-        <translation type="unfinished"/>
+        <translation>اشتراک تازه ایجادشده دیگر در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="735"/>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="738"/>
         <source>Could not attach the item to the share.</source>
-        <translation type="unfinished"/>
+        <translation>پیوست کردن مورد به اشتراک ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="834"/>
         <source>Could not save all changes to the share.</source>
-        <translation type="unfinished"/>
+        <translation>ذخیره همه تغییرات اشتراک ممکن نبود.</translation>
     </message>
 </context>
 <context>
@@ -3940,13 +3941,13 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/libsync/hydrationjob.cpp" line="37"/>
         <source>Failed to find fileId: %1 in db</source>
-        <translation type="unfinished"/>
+        <translation>یافتن fileId: %1 در پایگاه داده ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/libsync/hydrationjob.cpp" line="63"/>
         <source>Unexpected file size transferred. Expected %1 received %2</source>
         <extracomment>%1: expected file size in bytes, %2: actual file size in bytes</extracomment>
-        <translation type="unfinished"/>
+        <translation>اندازه فایل انتقال‌یافته غیرمنتظره است. انتظار می‌رفت %1، اما %2 دریافت شد</translation>
     </message>
 </context>
 <context>
@@ -3964,7 +3965,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
         <source>Global exclusion list for all accounts and synchronized folders</source>
-        <translation type="unfinished"/>
+        <translation>فهرست استثنای سراسری برای همه حساب‌ها و پوشه‌های همگام‌شده</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="72"/>
@@ -3979,13 +3980,13 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
-        <translation type="unfinished"/>
+        <translation>تنظیمات نادیده‌گیری پوشه</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
-        <translation type="unfinished"/>
+        <translation>این الگوها برای «%1» اعمال می‌شوند. &lt;a href=&quot;%2&quot;&gt;تنظیمات استثنای سراسری&lt;/a&gt; نیز اعمال می‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="98"/>
@@ -4028,7 +4029,11 @@ For advanced users: this issue might be related to multiple sync database files 
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation type="unfinished"/>
+        <translation>فایل‌ها یا پوشه‌هایی که با یک الگو مطابقت دارند همگام‌سازی نخواهند شد.
+
+برای تطبیق فقط پوشه‌ها، الگو را با / تمام کنید. برای مثال، Cache/ همه پوشه‌هایی با نام Cache را در هر عمقی، به همراه محتوای آن‌ها، نادیده می‌گیرد.
+
+مواردی که حذف آن‌ها مجاز است، اگر مانع حذف یک پوشه شوند، حذف خواهند شد. این برای فراداده مفید است.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
@@ -4065,77 +4070,77 @@ Items where deletion is allowed will be deleted if they prevent a directory from
     <message>
         <location filename="../src/gui/infosettings.ui" line="51"/>
         <source>Desktop client x.x.x</source>
-        <translation>Desktop client x.x.x</translation>
+        <translation>کلاینت دسکتاپ x.x.x</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="74"/>
         <source>Usage Documentation</source>
-        <translation>Usage Documentation</translation>
+        <translation>مستندات استفاده</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="81"/>
         <source>Legal Notice</source>
-        <translation>Legal Notice</translation>
+        <translation>اطلاعیه حقوقی</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="152"/>
         <source>Update channel</source>
-        <translation>Update channel</translation>
+        <translation>کانال به‌روزرسانی</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="172"/>
         <source>Restore &amp;Default</source>
-        <translation>Restore &amp;Default</translation>
+        <translation>بازگردانی &amp;پیش‌فرض</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="193"/>
         <source>&amp;Automatically check for updates</source>
-        <translation>&amp;Automatically check for updates</translation>
+        <translation>&amp;بررسی خودکار به‌روزرسانی‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="216"/>
         <source>&amp;Restart &amp;&amp; Update</source>
-        <translation>&amp;Restart &amp;&amp; Update</translation>
+        <translation>&amp;راه‌اندازی مجدد &amp;&amp; به‌روزرسانی</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="229"/>
         <source>Check Now</source>
-        <translation>Check Now</translation>
+        <translation>بررسی اکنون</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="111"/>
         <source>Restore to &amp;%1</source>
-        <translation>Restore to &amp;%1</translation>
+        <translation>بازگردانی به &amp;%1</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="156"/>
         <location filename="../src/gui/infosettings.cpp" line="182"/>
         <source>Connected to an enterprise system. Update channel (%1) cannot be changed.</source>
-        <translation>Connected to an enterprise system. Update channel (%1) cannot be changed.</translation>
+        <translation>به یک سامانه سازمانی متصل است. کانال به‌روزرسانی (%1) قابل تغییر نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="218"/>
         <source>stable</source>
         <extracomment>Name of the stable update channel.</extracomment>
-        <translation>stable</translation>
+        <translation>پایدار</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="223"/>
         <source>beta</source>
         <extracomment>Name of the beta update channel.</extracomment>
-        <translation>beta</translation>
+        <translation>بتا</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="228"/>
         <source>daily</source>
         <extracomment>Name of the daily update channel.</extracomment>
-        <translation>daily</translation>
+        <translation>روزانه</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="233"/>
         <source>enterprise</source>
         <extracomment>Name of the enterprise update channel.</extracomment>
-        <translation>enterprise</translation>
+        <translation>سازمانی</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="268"/>
@@ -4144,10 +4149,10 @@ Items where deletion is allowed will be deleted if they prevent a directory from
 
 Downgrading versions is not possible immediately: changing from beta to stable means waiting for the new stable version.</source>
         <comment>list of available update channels to non enterprise users and downgrading warning</comment>
-        <translation>- beta: contains versions with new features that may not be tested thoroughly
-- daily: contains versions created daily only for testing and development
+        <translation>- beta: شامل نسخه‌هایی با ویژگی‌های جدید است که ممکن است به‌طور کامل آزمایش نشده باشند
+- daily: شامل نسخه‌هایی است که روزانه فقط برای آزمایش و توسعه ساخته می‌شوند
 
-Downgrading versions is not possible immediately: changing from beta to stable means waiting for the new stable version.</translation>
+بازگشت به نسخه قدیمی‌تر بلافاصله ممکن نیست: تغییر از beta به stable به معنای انتظار برای نسخه stable جدید است.</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="273"/>
@@ -4155,14 +4160,14 @@ Downgrading versions is not possible immediately: changing from beta to stable m
 
 Downgrading versions is not possible immediately: changing from stable to enterprise means waiting for the new enterprise version.</source>
         <comment>list of available update channels to enterprise users and downgrading warning</comment>
-        <translation>- enterprise: contains stable versions for customers.
+        <translation>- enterprise: شامل نسخه‌های پایدار برای مشتریان است.
 
-Downgrading versions is not possible immediately: changing from stable to enterprise means waiting for the new enterprise version.</translation>
+بازگشت به نسخه قدیمی‌تر بلافاصله ممکن نیست: تغییر از stable به enterprise به معنای انتظار برای نسخه enterprise جدید است.</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="280"/>
         <source>Changing update channel?</source>
-        <translation>Changing update channel?</translation>
+        <translation>کانال به‌روزرسانی تغییر کند؟</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="281"/>
@@ -4170,19 +4175,19 @@ Downgrading versions is not possible immediately: changing from stable to enterp
 - stable: contains tested versions considered reliable
 </source>
         <comment>starts list of available update channels, stable is always available</comment>
-        <translation>The channel determines which upgrades will be offered to install:
-- stable: contains tested versions considered reliable
+        <translation>کانال تعیین می‌کند کدام ارتقاها برای نصب پیشنهاد شوند:
+- پایدار: شامل نسخه‌های آزمایش‌شده‌ای که قابل اعتماد هستند
 </translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="287"/>
         <source>Change update channel</source>
-        <translation>Change update channel</translation>
+        <translation>تغییر کانال به‌روزرسانی</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="288"/>
         <source>Cancel</source>
-        <translation>Cancel</translation>
+        <translation>لغو</translation>
     </message>
 </context>
 <context>
@@ -4225,32 +4230,32 @@ Downgrading versions is not possible immediately: changing from stable to enterp
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="94"/>
         <source>The following characters are not allowed on the system: \ / : ? * &quot;  &lt; &gt; | leading/trailing spaces</source>
-        <translation>The following characters are not allowed on the system: \ / : ? * &quot;  &lt; &gt; | leading/trailing spaces</translation>
+        <translation>نویسه‌های زیر در سامانه مجاز نیستند: \ / : ? * &quot;  &lt; &gt; | فاصله در ابتدا/انتها</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="98"/>
         <source>The file &quot;%1&quot; could not be synced because the name contains characters which are not allowed on the server.</source>
-        <translation>The file &quot;%1&quot; could not be synced because the name contains characters which are not allowed on the server.</translation>
+        <translation>فایل «%1» همگام‌سازی نشد، زیرا نام آن دارای نویسه‌هایی است که در سرور مجاز نیستند.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="109"/>
         <source>The following characters are not allowed: %1</source>
-        <translation>The following characters are not allowed: %1</translation>
+        <translation>نویسه‌های زیر مجاز نیستند: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="112"/>
         <source>The following basenames are not allowed: %1</source>
-        <translation>The following basenames are not allowed: %1</translation>
+        <translation>نام‌های پایه زیر مجاز نیستند: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="115"/>
         <source>The following filenames are not allowed: %1</source>
-        <translation>The following filenames are not allowed: %1</translation>
+        <translation>نام‌های فایل زیر مجاز نیستند: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="118"/>
         <source>The following file extensions are not allowed: %1</source>
-        <translation>The following file extensions are not allowed: %1</translation>
+        <translation>پسوندهای فایل زیر مجاز نیستند: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="128"/>
@@ -4313,12 +4318,12 @@ Downgrading versions is not possible immediately: changing from stable to enterp
     <message>
         <location filename="../src/gui/legacyaccountselectiondialog.cpp" line="21"/>
         <source>Legacy import</source>
-        <translation>Legacy import</translation>
+        <translation>وارد کردن از نسخه قدیمی</translation>
     </message>
     <message>
         <location filename="../src/gui/legacyaccountselectiondialog.cpp" line="24"/>
         <source>Select the accounts to import from the legacy configuration:</source>
-        <translation>Select the accounts to import from the legacy configuration:</translation>
+        <translation>حساب‌هایی را که باید از پیکربندی قدیمی وارد شوند انتخاب کنید:</translation>
     </message>
 </context>
 <context>
@@ -4356,9 +4361,9 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
 Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
 If enabled, logs will be written to %1</source>
-        <translation>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
-Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
-If enabled, logs will be written to %1</translation>
+        <translation>کلاینت می‌تواند گزارش‌های اشکال‌زدایی را در یک پوشه موقت بنویسد. این گزارش‌ها برای تشخیص مشکلات بسیار مفیدند.
+از آنجا که فایل‌های گزارش ممکن است بزرگ شوند، کلاینت برای هر بار همگام‌سازی فایل جدیدی ایجاد می‌کند و فایل‌های قدیمی‌تر را فشرده می‌کند. همچنین فایل‌های گزارش را پس از چند ساعت حذف می‌کند تا فضای دیسک زیادی مصرف نشود.
+در صورت فعال بودن، گزارش‌ها در %1 نوشته می‌شوند</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="58"/>
@@ -4369,7 +4374,8 @@ If enabled, logs will be written to %1</translation>
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
+        <translation>این تنظیم پس از راه‌اندازی مجدد کلاینت حفظ می‌شود.
+فایل یا پوشه لاگ مشخص‌شده در خط فرمان بر این تنظیم اولویت دارد.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.cpp" line="80"/>
@@ -4396,32 +4402,32 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="34"/>
         <source>Could not start editing locally.</source>
-        <translation>Could not start editing locally.</translation>
+        <translation>شروع ویرایش محلی ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="34"/>
         <source>An error occurred during setup.</source>
-        <translation>An error occurred during setup.</translation>
+        <translation>هنگام راه‌اندازی خطایی رخ داد.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="40"/>
         <source>Could not find a file for local editing. Make sure its path is valid and it is synced locally.</source>
-        <translation>Could not find a file for local editing. Make sure its path is valid and it is synced locally.</translation>
+        <translation>فایلی برای ویرایش محلی یافت نشد. مطمئن شوید مسیر آن معتبر است و به‌صورت محلی همگام‌سازی شده است.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="69"/>
         <source>Could not get file ID.</source>
-        <translation>Could not get file ID.</translation>
+        <translation>دریافت شناسه فایل ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="77"/>
         <source>Could not get file identifier.</source>
-        <translation>Could not get file identifier.</translation>
+        <translation>دریافت شناسه فایل ممکن نبود.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="77"/>
         <source>The file identifier is empty.</source>
-        <translation>The file identifier is empty.</translation>
+        <translation>شناسه فایل خالی است.</translation>
     </message>
 </context>
 <context>
@@ -4515,17 +4521,17 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/networksettings.ui" line="258"/>
         <source>Note: proxy settings have no effects for accounts on localhost</source>
-        <translation>Note: proxy settings have no effects for accounts on localhost</translation>
+        <translation>توجه: تنظیمات پروکسی بر حساب‌های روی localhost تأثیری ندارد</translation>
     </message>
     <message>
         <location filename="../src/gui/networksettings.ui" line="283"/>
         <source>Manually specify proxy</source>
-        <translation>Manually specify proxy</translation>
+        <translation>تعیین دستی پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/networksettings.ui" line="41"/>
         <source>No proxy</source>
-        <translation>No proxy</translation>
+        <translation>بدون پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/networksettings.ui" line="342"/>
@@ -4589,7 +4595,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="147"/>
         <source>Downloading %1 …</source>
-        <translation>Downloading %1 …</translation>
+        <translation>در حال دانلود %1 …</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="149"/>
@@ -4624,12 +4630,12 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="173"/>
         <source>You are using the %1 update channel. Your installation is the latest version.</source>
-        <translation>You are using the %1 update channel. Your installation is the latest version.</translation>
+        <translation>شما از کانال به‌روزرسانی %1 استفاده می‌کنید. نسخه نصب‌شده شما جدیدترین نسخه است.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="177"/>
         <source>No updates available. Your installation is the latest version.</source>
-        <translation>No updates available. Your installation is the latest version.</translation>
+        <translation>به‌روزرسانی در دسترس نیست. نسخه نصب‌شده شما جدیدترین نسخه است.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="197"/>
@@ -4643,17 +4649,17 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="201"/>
         <source>Unable to claim the sync root for files on demand, the folder is already claimed by %1</source>
         <extracomment>%1: system user name who is the owner of the sync root directory</extracomment>
-        <translation type="unfinished"/>
+        <translation>امکان در اختیار گرفتن ریشه همگام‌سازی برای فایل‌های درخواستی وجود ندارد، این پوشه قبلاً توسط %1 در اختیار گرفته شده است</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="204"/>
         <source>Unable to retrieve registration info. Error: %1</source>
-        <translation type="unfinished"/>
+        <translation>دریافت اطلاعات ثبت ممکن نبود. خطا: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="466"/>
         <source>Cannot dehydrate a placeholder because the file changed</source>
-        <translation type="unfinished"/>
+        <translation>به دلیل تغییر فایل، حذف محتوای محلی جای‌نما ممکن نیست</translation>
     </message>
 </context>
 <context>
@@ -4661,37 +4667,37 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="289"/>
         <source>Failed to read /proc/self/mountinfo</source>
-        <translation type="unfinished"/>
+        <translation>خواندن /proc/self/mountinfo ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="302"/>
         <source>Failed to unmount the OpenVFS mount %1 Error:%2</source>
-        <translation type="unfinished"/>
+        <translation>جدا کردن اتصال OpenVFS %1 ناموفق بود. خطا:%2</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support extended attributes.</source>
-        <translation type="unfinished"/>
+        <translation>سیستم فایل %1 از ویژگی‌های گسترش‌یافته پشتیبانی نمی‌کند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="311"/>
         <source>The filesystem for %1 does not support xattributes.</source>
-        <translation type="unfinished"/>
+        <translation>سیستم فایل %1 از xattributes پشتیبانی نمی‌کند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="314"/>
         <source>The sync path is already claimed by %1</source>
-        <translation type="unfinished"/>
+        <translation>مسیر همگام‌سازی از قبل توسط %1 در اختیار گرفته شده است</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="318"/>
         <source>OpenVFS executable not found, please install it</source>
-        <translation type="unfinished"/>
+        <translation>فایل اجرایی OpenVFS پیدا نشد، لطفاً آن را نصب کنید</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="324"/>
         <source>Failed to find the OpenVFS config file, please check your installation.</source>
-        <translation type="unfinished"/>
+        <translation>فایل پیکربندی OpenVFS پیدا نشد، لطفاً نصب خود را بررسی کنید.</translation>
     </message>
 </context>
 <context>
@@ -4734,7 +4740,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/discovery.cpp" line="424"/>
         <source>File is locked by another application.</source>
-        <translation>File is locked by another application.</translation>
+        <translation>فایل توسط برنامه دیگری قفل شده است.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="427"/>
@@ -4750,18 +4756,18 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/discovery.cpp" line="443"/>
         <source>Folder names containing the character &quot;%1&quot; are not supported on this file system.</source>
         <comment>%1: the invalid character</comment>
-        <translation>Folder names containing the character &quot;%1&quot; are not supported on this file system.</translation>
+        <translation>نام پوشه‌هایی که دارای نویسه «%1» هستند در این سامانه فایل پشتیبانی نمی‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="444"/>
         <source>File names containing the character &quot;%1&quot; are not supported on this file system.</source>
         <comment>%1: the invalid character</comment>
-        <translation>File names containing the character &quot;%1&quot; are not supported on this file system.</translation>
+        <translation>نام فایل‌هایی که دارای نویسه «%1» هستند در این سامانه فایل پشتیبانی نمی‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="447"/>
         <source>Folder name contains at least one invalid character</source>
-        <translation>Folder name contains at least one invalid character</translation>
+        <translation>نام پوشه حداقل یک نویسه نامعتبر دارد</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="448"/>
@@ -4771,12 +4777,12 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/discovery.cpp" line="451"/>
         <source>Folder name is a reserved name on this file system.</source>
-        <translation>Folder name is a reserved name on this file system.</translation>
+        <translation>نام پوشه در این سامانه فایل یک نام رزروشده است.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="452"/>
         <source>File name is a reserved name on this file system.</source>
-        <translation>File name is a reserved name on this file system.</translation>
+        <translation>نام فایل در این سامانه فایل یک نام رزروشده است.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="458"/>
@@ -4789,7 +4795,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/discovery.cpp" line="475"/>
         <location filename="../src/libsync/discovery.cpp" line="517"/>
         <source>Cannot be renamed or uploaded.</source>
-        <translation>Cannot be renamed or uploaded.</translation>
+        <translation>امکان تغییر نام یا بارگذاری وجود ندارد.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="465"/>
@@ -4834,32 +4840,32 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/discovery.cpp" line="500"/>
         <source>The filename is not allowed on the server.</source>
-        <translation type="unfinished"/>
+        <translation>این نام فایل روی سرور مجاز نیست.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2177"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
-        <translation type="unfinished"/>
+        <translation>نادیده گرفته شد، زیرا در «انتخاب موارد همگام‌سازی» مستثنا شده است</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="503"/>
         <source>Reason: the entire filename is forbidden.</source>
-        <translation>Reason: the entire filename is forbidden.</translation>
+        <translation>دلیل: کل نام فایل ممنوع است.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="506"/>
         <source>Reason: the filename has a forbidden base name (filename start).</source>
-        <translation>Reason: the filename has a forbidden base name (filename start).</translation>
+        <translation>دلیل: نام فایل نام پایه ممنوعی دارد (ابتدای نام فایل).</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="509"/>
         <source>Reason: the file has a forbidden extension (.%1).</source>
-        <translation>Reason: the file has a forbidden extension (.%1).</translation>
+        <translation>دلیل: فایل پسوند ممنوعی دارد (.%1).</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="512"/>
         <source>Reason: the filename contains a forbidden character (%1).</source>
-        <translation>Reason: the filename contains a forbidden character (%1).</translation>
+        <translation>دلیل: نام فایل نویسه ممنوعی دارد (%1).</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="672"/>
@@ -4870,13 +4876,13 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/discovery.cpp" line="875"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
-        <translation>Folder is not accessible on the server.</translation>
+        <translation>پوشه در سرور در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="876"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
-        <translation>File is not accessible on the server.</translation>
+        <translation>فایل در سرور در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1337"/>
@@ -4886,22 +4892,22 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1353"/>
         <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>Upload of %1 exceeds %2 of space left in personal files.</translation>
+        <translation>بارگذاری %1 از فضای باقی‌مانده %2 در فایل‌های شخصی فراتر می‌رود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1356"/>
         <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>Upload of %1 exceeds %2 of space left in folder %3.</translation>
+        <translation>بارگذاری %1 از فضای باقی‌مانده %2 در پوشه %3 فراتر می‌رود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1372"/>
         <source>Could not upload file, because it is open in &quot;%1&quot;.</source>
-        <translation>Could not upload file, because it is open in &quot;%1&quot;.</translation>
+        <translation>بارگذاری فایل ممکن نبود، زیرا در «%1» باز است.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1408"/>
         <source>Could not read local file. It will be checked again on a later sync.</source>
-        <translation type="unfinished"/>
+        <translation>خواندن فایل محلی ممکن نبود. در همگام‌سازی بعدی دوباره بررسی می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1437"/>
@@ -4917,7 +4923,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2112"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
-        <translation>Cannot modify encrypted item because the selected certificate is not valid.</translation>
+        <translation>به دلیل نامعتبر بودن گواهی انتخاب‌شده، امکان تغییر مورد رمزگذاری‌شده وجود ندارد.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2211"/>
@@ -4950,7 +4956,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1504"/>
         <source>Could not delete file %1 from local DB</source>
-        <translation>Could not delete file %1 from local DB</translation>
+        <translation>حذف فایل %1 از پایگاه داده محلی ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1524"/>
@@ -4965,13 +4971,13 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1598"/>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1604"/>
         <source>The folder %1 cannot be made read-only: %2</source>
-        <translation>The folder %1 cannot be made read-only: %2</translation>
+        <translation>پوشه %1 را نمی‌توان فقط‌خواندنی کرد: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1567"/>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1604"/>
         <source>unknown exception</source>
-        <translation>unknown exception</translation>
+        <translation>استثنای ناشناخته</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1611"/>
@@ -4989,7 +4995,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="468"/>
         <source>Could not get file %1 from local DB</source>
-        <translation>Could not get file %1 from local DB</translation>
+        <translation>دریافت فایل %1 از پایگاه داده محلی ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="485"/>
@@ -5064,7 +5070,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/owncloudpropagator.cpp" line="237"/>
         <source>%1. Restoration failed: %2</source>
         <comment>%1 is the generic error string, the file restoration error (%2) will be appended here</comment>
-        <translation>%1. Restoration failed: %2</translation>
+        <translation>%1. بازیابی ناموفق بود: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="304"/>
@@ -5094,12 +5100,12 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/propagatorjobs.cpp" line="342"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="348"/>
         <source>The folder %1 cannot be made read-only: %2</source>
-        <translation>The folder %1 cannot be made read-only: %2</translation>
+        <translation>پوشه %1 را نمی‌توان فقط‌خواندنی کرد: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="348"/>
         <source>unknown exception</source>
-        <translation>unknown exception</translation>
+        <translation>استثنای ناشناخته</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="381"/>
@@ -5123,7 +5129,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/propagatorjobs.cpp" line="219"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="229"/>
         <source>Temporary error when removing local item removed from server.</source>
-        <translation>Temporary error when removing local item removed from server.</translation>
+        <translation>خطای موقت هنگام حذف مورد محلی‌ای که از سرور حذف شده است.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="238"/>
@@ -5136,7 +5142,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="455"/>
         <source>Folder %1 cannot be renamed because of a local file or folder name clash!</source>
-        <translation>Folder %1 cannot be renamed because of a local file or folder name clash!</translation>
+        <translation>پوشه %1 به دلیل تداخل نام با یک فایل یا پوشه محلی قابل تغییر نام نیست!</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="463"/>
@@ -5147,7 +5153,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/propagatorjobs.cpp" line="563"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="652"/>
         <source>Could not get file %1 from local DB</source>
-        <translation>Could not get file %1 from local DB</translation>
+        <translation>دریافت فایل %1 از پایگاه داده محلی ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="576"/>
@@ -5212,12 +5218,12 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="220"/>
         <source>Failed to create encrypted folder.</source>
-        <translation type="unfinished"/>
+        <translation>ایجاد پوشه رمزگذاری‌شده ناموفق بود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="259"/>
         <source>Failed to encrypt a folder %1</source>
-        <translation>Failed to encrypt a folder %1</translation>
+        <translation>رمزگذاری پوشه %1 ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="282"/>
@@ -5257,7 +5263,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="259"/>
         <source>Could not get file %1 from local DB</source>
-        <translation>Could not get file %1 from local DB</translation>
+        <translation>دریافت فایل %1 از پایگاه داده محلی ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="271"/>
@@ -5342,7 +5348,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/propagateuploadng.cpp" line="365"/>
         <source>File is locked preventing syncing it</source>
         <comment>Generic warning message when a locked file cannot be synced</comment>
-        <translation>File is locked preventing syncing it</translation>
+        <translation>فایل قفل است و از همگام‌سازی آن جلوگیری می‌کند</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateuploadng.cpp" line="461"/>
@@ -5373,13 +5379,13 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
-        <translation>Folder is not accessible on the server.</translation>
+        <translation>پوشه در سرور در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
-        <translation>File is not accessible on the server.</translation>
+        <translation>فایل در سرور در دسترس نیست.</translation>
     </message>
 </context>
 <context>
@@ -5388,7 +5394,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/libsync/propagateuploadv1.cpp" line="142"/>
         <source>File is locked preventing syncing it</source>
         <comment>Generic warning message when a locked file cannot be synced</comment>
-        <translation>File is locked preventing syncing it</translation>
+        <translation>فایل قفل است و از همگام‌سازی آن جلوگیری می‌کند</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateuploadv1.cpp" line="235"/>
@@ -5517,7 +5523,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/gui/settingsdialog.cpp" line="184"/>
         <source>Info</source>
         <extracomment>Name of the Info settings page.</extracomment>
-        <translation>Info</translation>
+        <translation>اطلاعات</translation>
     </message>
     <message>
         <location filename="../src/gui/settingsdialog.cpp" line="377"/>
@@ -5531,7 +5537,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/sharemanager.cpp" line="696"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation>خطا</translation>
     </message>
 </context>
 <context>
@@ -5539,17 +5545,17 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="559"/>
         <source>%1 days</source>
-        <translation>%1 days</translation>
+        <translation>%1 روز</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="561"/>
         <source>%1 day</source>
-        <translation>%1 day</translation>
+        <translation>%1 روز</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="562"/>
         <source>Today</source>
-        <translation>Today</translation>
+        <translation>امروز</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="738"/>
@@ -5580,7 +5586,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="943"/>
         <source>Could not find local folder for %1</source>
-        <translation>Could not find local folder for %1</translation>
+        <translation>پوشه محلی برای %1 یافت نشد</translation>
     </message>
 </context>
 <context>
@@ -5616,7 +5622,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>هم‌رسانی فهرست بافتاری</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1311"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1313"/>
         <source>I shared something with you</source>
         <translation>چیزی را با شما هم‌رساندم</translation>
     </message>
@@ -5638,77 +5644,77 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="238"/>
         <source>Lock File</source>
-        <translation type="unfinished"/>
+        <translation>قفل کردن فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="239"/>
         <source>Unlock File</source>
-        <translation type="unfinished"/>
+        <translation>باز کردن قفل فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="240"/>
         <source>Share Options</source>
-        <translation type="unfinished"/>
+        <translation>گزینه‌های اشتراک‌گذاری</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="241"/>
         <source>Open in Browser</source>
-        <translation type="unfinished"/>
+        <translation>باز کردن در مرورگر</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="242"/>
         <source>Copy Internal Link</source>
-        <translation type="unfinished"/>
+        <translation>کپی پیوند داخلی</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="243"/>
         <source>File Actions</source>
-        <translation type="unfinished"/>
+        <translation>عملیات فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="244"/>
         <source>Leave This Share</source>
-        <translation type="unfinished"/>
+        <translation>ترک این اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="245"/>
         <source>Apply Labels</source>
-        <translation type="unfinished"/>
+        <translation>اعمال برچسب‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="246"/>
         <source>Resolve Conflict …</source>
-        <translation type="unfinished"/>
+        <translation>حل تعارض …</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="247"/>
         <source>Move and Rename …</source>
-        <translation type="unfinished"/>
+        <translation>انتقال و تغییر نام …</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="248"/>
         <source>Move, Rename and Upload …</source>
-        <translation type="unfinished"/>
+        <translation>انتقال، تغییر نام و آپلود …</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="249"/>
         <source>Delete Local Changes</source>
-        <translation type="unfinished"/>
+        <translation>حذف تغییرات محلی</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="250"/>
         <source>Move and Upload …</source>
-        <translation type="unfinished"/>
+        <translation>انتقال و آپلود …</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="251"/>
         <source>Copy Private Link to Clipboard</source>
-        <translation type="unfinished"/>
+        <translation>کپی پیوند خصوصی در کلیپ‌بورد</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="252"/>
         <source>Send Private Link by Email …</source>
-        <translation type="unfinished"/>
+        <translation>ارسال پیوند خصوصی با ایمیل …</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="687"/>
@@ -5747,11 +5753,11 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="227"/>
         <source>File actions</source>
-        <translation>File actions</translation>
+        <translation>عملیات فایل</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1327"/>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1576"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1329"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1578"/>
         <source>Activity</source>
         <extracomment>Name of the Activity file action.</extracomment>
         <translation>Activity</translation>
@@ -5762,17 +5768,17 @@ Server replied with error: %2</translation>
         <translation>Leave this share</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this file is not allowed</source>
         <translation>بازهم‌رسانی این پرونده مجاز نیست</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this folder is not allowed</source>
         <translation>بازهم‌رسانی این شاخه مجاز نیست</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1423"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1425"/>
         <source>Encrypt</source>
         <translation>Encrypt</translation>
     </message>
@@ -5787,20 +5793,20 @@ Server replied with error: %2</translation>
         <translation>Unlock file</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1453"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1455"/>
         <source>Locked by %1</source>
         <translation>Locked by %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1457"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1459"/>
         <source>Expires in %1 minutes</source>
         <comment>remaining time before lock expires</comment>
-        <translation><numerusform>Expires in %1 minute</numerusform><numerusform>Expires in %1 minutes</numerusform></translation>
+        <translation><numerusform>انقضا در %1 دقیقه</numerusform><numerusform>انقضا در %1 دقیقه</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="229"/>
         <source>Apply labels</source>
-        <translation type="unfinished"/>
+        <translation>اعمال برچسب‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="230"/>
@@ -5828,7 +5834,7 @@ Server replied with error: %2</translation>
         <translation>Move and upload …</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1629"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1631"/>
         <source>Delete</source>
         <translation>حذف</translation>
     </message>
@@ -6075,7 +6081,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="619"/>
         <source>Unable to read the &quot;Choose what to sync&quot; settings from the local database</source>
-        <translation type="unfinished"/>
+        <translation>خواندن تنظیمات «انتخاب موارد همگام‌سازی» از پایگاه داده محلی ممکن نیست</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1488"/>
@@ -6133,7 +6139,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/common/syncjournaldb.cpp" line="1073"/>
         <source>Failed to connect database.</source>
-        <translation type="unfinished"/>
+        <translation>اتصال به پایگاه داده ناموفق بود.</translation>
     </message>
 </context>
 <context>
@@ -6150,18 +6156,18 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="149"/>
         <location filename="../src/gui/tray/usermodel.cpp" line="1559"/>
         <source>You need to accept the terms of service</source>
-        <translation>You need to accept the terms of service</translation>
+        <translation>باید شرایط استفاده از خدمات را بپذیرید</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="160"/>
         <location filename="../src/gui/tray/usermodel.cpp" line="1551"/>
         <source>Reauthorization required</source>
-        <translation>Reauthorization required</translation>
+        <translation>مجوزدهی مجدد لازم است</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="161"/>
         <source>Please grant access to your sync folders</source>
-        <translation>Please grant access to your sync folders</translation>
+        <translation>لطفاً به پوشه‌های همگام‌سازی خود دسترسی بدهید</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="222"/>
@@ -6184,12 +6190,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="239"/>
         <source>Checking folder changes</source>
-        <translation>Checking folder changes</translation>
+        <translation>در حال بررسی تغییرات پوشه</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="241"/>
         <source>Syncing changes</source>
-        <translation>Syncing changes</translation>
+        <translation>در حال همگام‌سازی تغییرات</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="250"/>
@@ -6232,7 +6238,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="467"/>
         <source>No synchronisation configured</source>
-        <translation>No synchronisation configured</translation>
+        <translation>هیچ همگام‌سازی پیکربندی نشده است</translation>
     </message>
 </context>
 <context>
@@ -6254,7 +6260,7 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/systray.cpp" line="588"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
-        <translation>Open %1 Desktop</translation>
+        <translation>باز کردن %1 دسکتاپ</translation>
     </message>
     <message>
         <location filename="../src/gui/systray.cpp" line="591"/>
@@ -6299,7 +6305,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="923"/>
         <source>Quit</source>
-        <translation type="unfinished"/>
+        <translation>خروج</translation>
     </message>
 </context>
 <context>
@@ -6308,7 +6314,7 @@ Server replied with error: %2</translation>
         <location filename="../src/libsync/theme.cpp" line="471"/>
         <source>%1 Desktop Client Version %2</source>
         <comment>%1 is application name. %2 is the human version string.</comment>
-        <translation type="unfinished"/>
+        <translation>کلاینت دسکتاپ %1 نسخه %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="688"/>
@@ -6330,12 +6336,12 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/search/unifiedsearchpeoplemodel.cpp" line="130"/>
         <location filename="../src/gui/search/unifiedsearchpeoplemodel.cpp" line="156"/>
         <source>People search is unavailable.</source>
-        <translation type="unfinished"/>
+        <translation>جستجوی افراد در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchpeoplemodel.cpp" line="192"/>
         <source>Could not load people. Try again.</source>
-        <translation type="unfinished"/>
+        <translation>بارگیری افراد ممکن نبود. دوباره تلاش کنید.</translation>
     </message>
 </context>
 <context>
@@ -6347,93 +6353,93 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="320"/>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="617"/>
         <source>Search is unavailable while this account is offline.</source>
-        <translation type="unfinished"/>
+        <translation>تا زمانی که این حساب آفلاین است، جستجو در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="613"/>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="660"/>
         <source>Failed to fetch search providers.</source>
-        <translation type="unfinished"/>
+        <translation>دریافت ارائه‌دهندگان جستجو ناموفق بود.</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="737"/>
         <source>No search providers are available.</source>
-        <translation type="unfinished"/>
+        <translation>هیچ ارائه‌دهنده جستجویی در دسترس نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="771"/>
         <source>Search cleared</source>
-        <translation type="unfinished"/>
+        <translation>جستجو پاک شد</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="811"/>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1314"/>
         <source>Searching</source>
-        <translation type="unfinished"/>
+        <translation>در حال جستجو</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1033"/>
         <source>Partial matches</source>
-        <translation type="unfinished"/>
+        <translation>تطابق‌های جزئی</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1302"/>
         <source>Search failed for all available sources. Please try again.</source>
-        <translation type="unfinished"/>
+        <translation>جستجو در همه منابع موجود ناموفق بود. لطفاً دوباره تلاش کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1325"/>
         <source>%1 results in %2</source>
         <extracomment>%1 is the number of search results. %2 is the search provider name, for example &quot;Files&quot;.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 نتیجه در %2</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1327"/>
         <source>No matching results</source>
-        <translation type="unfinished"/>
+        <translation>نتیجه منطبقی یافت نشد</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1330"/>
         <source>%1 results. Some sources are unavailable.</source>
         <extracomment>%1 is the number of search results.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 نتیجه. برخی منابع در دسترس نیستند.</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1333"/>
         <source>%1 results</source>
         <extracomment>%1 is the number of search results.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 نتیجه</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1507"/>
         <source>Today</source>
-        <translation type="unfinished"/>
+        <translation>امروز</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1510"/>
         <source>Last 7 days</source>
-        <translation type="unfinished"/>
+        <translation>7 روز گذشته</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1513"/>
         <source>Last 30 days</source>
-        <translation type="unfinished"/>
+        <translation>30 روز گذشته</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1517"/>
         <source>This year</source>
-        <translation type="unfinished"/>
+        <translation>امسال</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1521"/>
         <source>Last year</source>
-        <translation type="unfinished"/>
+        <translation>سال گذشته</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1542"/>
         <source>%1 – %2</source>
         <extracomment>%1 is the start date and %2 is the end date of a custom search date range. Both use the locale's short date format.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 – %2</translation>
     </message>
 </context>
 <context>
@@ -6441,17 +6447,17 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="123"/>
         <source>Failed to update folder metadata.</source>
-        <translation>Failed to update folder metadata.</translation>
+        <translation>به‌روزرسانی فراداده پوشه ناموفق بود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="146"/>
         <source>Failed to unlock encrypted folder.</source>
-        <translation>Failed to unlock encrypted folder.</translation>
+        <translation>باز کردن قفل پوشه رمزگذاری‌شده ناموفق بود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="156"/>
         <source>Failed to finalize item.</source>
-        <translation>Failed to finalize item.</translation>
+        <translation>نهایی‌سازی مورد ناموفق بود.</translation>
     </message>
 </context>
 <context>
@@ -6467,27 +6473,27 @@ Server replied with error: %2</translation>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="194"/>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="253"/>
         <source>Error updating metadata for a folder %1</source>
-        <translation>Error updating metadata for a folder %1</translation>
+        <translation>خطا در به‌روزرسانی فراداده پوشه %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="83"/>
         <source>Could not fetch public key for user %1</source>
-        <translation>Could not fetch public key for user %1</translation>
+        <translation>دریافت کلید عمومی کاربر %1 ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="90"/>
         <source>Could not find root encrypted folder for folder %1</source>
-        <translation>Could not find root encrypted folder for folder %1</translation>
+        <translation>پوشه رمزگذاری‌شده ریشه برای پوشه %1 یافت نشد</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="111"/>
         <source>Could not add or remove user %1 to access folder %2</source>
-        <translation>Could not add or remove user %1 to access folder %2</translation>
+        <translation>افزودن یا حذف کاربر %1 برای دسترسی به پوشه %2 ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="231"/>
         <source>Failed to unlock a folder.</source>
-        <translation>Failed to unlock a folder.</translation>
+        <translation>باز کردن قفل پوشه ناموفق بود.</translation>
     </message>
 </context>
 <context>
@@ -6495,43 +6501,43 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="426"/>
         <source>End-to-end certificate needs to be migrated to a new one</source>
-        <translation>End-to-end certificate needs to be migrated to a new one</translation>
+        <translation>گواهی سرتاسری باید به گواهی جدیدی منتقل شود</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="428"/>
         <source>Trigger the migration</source>
-        <translation>Trigger the migration</translation>
+        <translation>آغاز انتقال</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/tray/usermodel.cpp" line="525"/>
         <source>%n notification(s)</source>
-        <translation><numerusform>%n notification</numerusform><numerusform>%n notifications</numerusform></translation>
+        <translation><numerusform>%n اعلان</numerusform><numerusform>%n اعلان</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="768"/>
         <location filename="../src/gui/tray/usermodel.cpp" line="807"/>
         <source>“%1” was not synchronized</source>
-        <translation>“%1” was not synchronized</translation>
+        <translation>«%1» همگام‌سازی نشد</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="809"/>
         <source>Insufficient storage on the server. The file requires %1 but only %2 are available.</source>
-        <translation>Insufficient storage on the server. The file requires %1 but only %2 are available.</translation>
+        <translation>فضای ذخیره‌سازی سرور کافی نیست. فایل به %1 نیاز دارد اما فقط %2 در دسترس است.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="812"/>
         <source>Insufficient storage on the server. The file requires %1.</source>
-        <translation>Insufficient storage on the server. The file requires %1.</translation>
+        <translation>فضای ذخیره‌سازی سرور کافی نیست. فایل به %1 نیاز دارد.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="815"/>
         <source>Insufficient storage on the server.</source>
-        <translation>Insufficient storage on the server.</translation>
+        <translation>فضای ذخیره‌سازی سرور کافی نیست.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="851"/>
         <source>There is insufficient space available on the server for some uploads.</source>
-        <translation>There is insufficient space available on the server for some uploads.</translation>
+        <translation>فضای کافی در سرور برای برخی بارگذاری‌ها وجود ندارد.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="867"/>
@@ -6548,27 +6554,27 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1435"/>
         <source>Rename file</source>
-        <translation>Rename file</translation>
+        <translation>تغییر نام فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1543"/>
         <source>Sync conflicts</source>
-        <translation type="unfinished"/>
+        <translation>تعارض‌های همگام‌سازی</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1686"/>
         <source>Public Share Link</source>
-        <translation>Public Share Link</translation>
+        <translation>پیوند اشتراک عمومی</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1903"/>
         <source>Quota is updated; %1 percent of the total space is used.</source>
-        <translation>Quota is updated; %1 percent of the total space is used.</translation>
+        <translation>سهمیه به‌روزرسانی شد؛ %1 درصد از کل فضا استفاده شده است.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1923"/>
         <source>Quota Warning - %1 percent or more storage in use</source>
-        <translation>Quota Warning - %1 percent or more storage in use</translation>
+        <translation>هشدار سهمیه - %1 درصد یا بیشتر از فضای ذخیره‌سازی استفاده شده است</translation>
     </message>
 </context>
 <context>
@@ -6596,12 +6602,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2375"/>
         <source>Leave share</source>
-        <translation>Leave share</translation>
+        <translation>ترک اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2375"/>
         <source>Remove account</source>
-        <translation>Remove account</translation>
+        <translation>حذف حساب</translation>
     </message>
 </context>
 <context>
@@ -6677,17 +6683,17 @@ Server replied with error: %2</translation>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="506"/>
         <source>%n minute(s)</source>
-        <translation><numerusform>%n minute</numerusform><numerusform>%n minutes</numerusform></translation>
+        <translation><numerusform>%n دقیقه</numerusform><numerusform>%n دقیقه</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="509"/>
         <source>%n hour(s)</source>
-        <translation><numerusform>%n hour</numerusform><numerusform>%n hours</numerusform></translation>
+        <translation><numerusform>%n ساعت</numerusform><numerusform>%n ساعت</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="512"/>
         <source>%n day(s)</source>
-        <translation><numerusform>%n day</numerusform><numerusform>%n days</numerusform></translation>
+        <translation><numerusform>%n روز</numerusform><numerusform>%n روز</numerusform></translation>
     </message>
 </context>
 <context>
@@ -6695,17 +6701,17 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/common/vfs.cpp" line="70"/>
         <source>Please choose a different location. %1 is a drive. It doesn&apos;t support virtual files.</source>
-        <translation>Please choose a different location. %1 is a drive. It doesn&apos;t support virtual files.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 یک درایو است و از فایل‌های مجازی پشتیبانی نمی‌کند.</translation>
     </message>
     <message>
         <location filename="../src/common/vfs.cpp" line="74"/>
         <source>Please choose a different location. %1 isn&apos;t a NTFS file system. It doesn&apos;t support virtual files.</source>
-        <translation>Please choose a different location. %1 isn&apos;t a NTFS file system. It doesn&apos;t support virtual files.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 سامانه فایل NTFS نیست و از فایل‌های مجازی پشتیبانی نمی‌کند.</translation>
     </message>
     <message>
         <location filename="../src/common/vfs.cpp" line="78"/>
         <source>Please choose a different location. %1 is a network drive. It doesn&apos;t support virtual files.</source>
-        <translation>Please choose a different location. %1 is a network drive. It doesn&apos;t support virtual files.</translation>
+        <translation>لطفاً مکان دیگری انتخاب کنید. %1 یک درایو شبکه است و از فایل‌های مجازی پشتیبانی نمی‌کند.</translation>
     </message>
 </context>
 <context>
@@ -6713,37 +6719,37 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="14"/>
         <source>Download error</source>
-        <translation>Download error</translation>
+        <translation>خطای دانلود</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="23"/>
         <source>Error downloading</source>
-        <translation>Error downloading</translation>
+        <translation>خطا در دانلود</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="39"/>
         <source>Could not be downloaded</source>
-        <translation>Could not be downloaded</translation>
+        <translation>دانلود ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="61"/>
         <source>&gt; More details</source>
-        <translation>&gt; More details</translation>
+        <translation>&gt; جزئیات بیشتر</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="68"/>
         <source>More details</source>
-        <translation>More details</translation>
+        <translation>جزئیات بیشتر</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.cpp" line="17"/>
         <source>Error downloading %1</source>
-        <translation>Error downloading %1</translation>
+        <translation>خطا در دانلود %1</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.cpp" line="18"/>
         <source>%1 could not be downloaded.</source>
-        <translation>%1 could not be downloaded.</translation>
+        <translation>%1 دانلود نشد.</translation>
     </message>
 </context>
 <context>
@@ -6802,12 +6808,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="327"/>
         <source>Terms of service</source>
-        <translation>Terms of service</translation>
+        <translation>شرایط استفاده از خدمات</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="328"/>
         <source>Your account %1 requires you to accept the terms of service of your server. You will be redirected to %2 to acknowledge that you have read it and agrees with it.</source>
-        <translation>Your account %1 requires you to accept the terms of service of your server. You will be redirected to %2 to acknowledge that you have read it and agrees with it.</translation>
+        <translation>حساب %1 شما نیاز دارد که شرایط استفاده از خدمات سرور خود را بپذیرید. به %2 هدایت خواهید شد تا تأیید کنید که آن را خوانده‌اید و با آن موافقید.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="519"/>
@@ -6818,22 +6824,22 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="523"/>
         <source>macOS VFS for %1: Sync is running.</source>
-        <translation>macOS VFS for %1: Sync is running.</translation>
+        <translation>VFS macOS برای %1: همگام‌سازی در حال اجرا است.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="526"/>
         <source>macOS VFS for %1: Last sync was successful.</source>
-        <translation>macOS VFS for %1: Last sync was successful.</translation>
+        <translation>VFS macOS برای %1: آخرین همگام‌سازی موفق بود.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="529"/>
         <source>macOS VFS for %1: A problem was encountered.</source>
-        <translation>macOS VFS for %1: A problem was encountered.</translation>
+        <translation>VFS macOS برای %1: مشکلی پیش آمد.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="532"/>
         <source>macOS VFS for %1: An error was encountered.</source>
-        <translation>macOS VFS for %1: An error was encountered.</translation>
+        <translation>VFS macOS برای %1: خطایی رخ داد.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="598"/>
@@ -6848,17 +6854,17 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="852"/>
         <source>Select new location …</source>
-        <translation type="unfinished"/>
+        <translation>انتخاب مکان جدید …</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="924"/>
         <source>Internal link copied</source>
-        <translation>Internal link copied</translation>
+        <translation>پیوند داخلی کپی شد</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="924"/>
         <source>The internal link has been copied to the clipboard.</source>
-        <translation>The internal link has been copied to the clipboard.</translation>
+        <translation>پیوند داخلی در کلیپ‌بورد کپی شد.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="431"/>
@@ -6889,77 +6895,77 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="77"/>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="80"/>
         <source>Proxy settings</source>
-        <translation>Proxy settings</translation>
+        <translation>تنظیمات پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="88"/>
         <source>No proxy</source>
-        <translation>No proxy</translation>
+        <translation>بدون پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="98"/>
         <source>Use system proxy</source>
-        <translation>Use system proxy</translation>
+        <translation>استفاده از پروکسی سیستم</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="108"/>
         <source>Manually specify proxy</source>
-        <translation>Manually specify proxy</translation>
+        <translation>تعیین دستی پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="123"/>
         <source>HTTP(S) proxy</source>
-        <translation>HTTP(S) proxy</translation>
+        <translation>پروکسی HTTP(S)</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="123"/>
         <source>SOCKS5 proxy</source>
-        <translation>SOCKS5 proxy</translation>
+        <translation>پروکسی SOCKS5</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="127"/>
         <source>Proxy type</source>
-        <translation>Proxy type</translation>
+        <translation>نوع پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="138"/>
         <source>Hostname of proxy server</source>
-        <translation>Hostname of proxy server</translation>
+        <translation>نام میزبان سرور پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="150"/>
         <source>Proxy port</source>
-        <translation>Proxy port</translation>
+        <translation>درگاه پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="159"/>
         <source>Proxy server requires authentication</source>
-        <translation>Proxy server requires authentication</translation>
+        <translation>سرور پروکسی به احراز هویت نیاز دارد</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="175"/>
         <source>Username for proxy server</source>
-        <translation>Username for proxy server</translation>
+        <translation>نام کاربری سرور پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="182"/>
         <source>Password for proxy server</source>
-        <translation>Password for proxy server</translation>
+        <translation>رمز عبور سرور پروکسی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="191"/>
         <source>Note: proxy settings have no effects for accounts on localhost</source>
-        <translation>Note: proxy settings have no effects for accounts on localhost</translation>
+        <translation>توجه: تنظیمات پروکسی بر حساب‌های روی localhost تأثیری ندارد</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="208"/>
         <source>Cancel</source>
-        <translation>Cancel</translation>
+        <translation>لغو</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="215"/>
         <source>Done</source>
-        <translation>Done</translation>
+        <translation>انجام‌شده</translation>
     </message>
 </context>
 <context>
@@ -6990,13 +6996,13 @@ Server replied with error: %2</translation>
         <location filename="../src/common/utility.cpp" line="418"/>
         <source>1min</source>
         <comment>one minute after activity date and time</comment>
-        <translation>1min</translation>
+        <translation>1 دقیقه</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="421"/>
         <source>%nmin</source>
         <comment>delay in minutes after an activity</comment>
-        <translation><numerusform>%nmin</numerusform><numerusform>%nmin</numerusform></translation>
+        <translation><numerusform>%n دقیقه</numerusform><numerusform>%n دقیقه</numerusform></translation>
     </message>
     <message>
         <location filename="../src/common/utility.cpp" line="425"/>
@@ -7018,19 +7024,19 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/advancedsettings.cpp" line="151"/>
         <location filename="../src/gui/advancedsettings.cpp" line="203"/>
         <source>Failed to create debug archive</source>
-        <translation>Failed to create debug archive</translation>
+        <translation>ایجاد بایگانی اشکال‌زدایی ناموفق بود</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="152"/>
         <location filename="../src/gui/advancedsettings.cpp" line="204"/>
         <source>Could not create debug archive in selected location!</source>
-        <translation>Could not create debug archive in selected location!</translation>
+        <translation>ایجاد بایگانی اشکال‌زدایی در مکان انتخاب‌شده ممکن نبود!</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="346"/>
         <source>Answer</source>
         <extracomment>Action for answering an incoming Talk call.</extracomment>
-        <translation>Answer</translation>
+        <translation>پاسخ</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1364"/>
@@ -7060,142 +7066,142 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/filesystem.cpp" line="576"/>
         <source>Error deleting the file</source>
-        <translation>Error deleting the file</translation>
+        <translation>خطا در حذف فایل</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/cfapi/cfapiwrapper.cpp" line="62"/>
         <source>Paths beginning with &apos;#&apos; character are not supported in VFS mode.</source>
-        <translation>Paths beginning with &apos;#&apos; character are not supported in VFS mode.</translation>
+        <translation>مسیرهایی که با نویسه &apos;#&apos; شروع می‌شوند در حالت VFS پشتیبانی نمی‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="498"/>
         <source>We couldn’t process your request. Please try syncing again later. If this keeps happening, contact your server administrator for help.</source>
-        <translation>We couldn’t process your request. Please try syncing again later. If this keeps happening, contact your server administrator for help.</translation>
+        <translation>نتوانستیم درخواست شما را پردازش کنیم. لطفاً بعداً دوباره همگام‌سازی کنید. اگر این مشکل تکرار شد، برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="501"/>
         <source>You need to sign in to continue. If you have trouble with your credentials, please reach out to your server administrator.</source>
-        <translation>You need to sign in to continue. If you have trouble with your credentials, please reach out to your server administrator.</translation>
+        <translation>برای ادامه باید وارد شوید. اگر با اطلاعات ورود خود مشکل دارید، لطفاً با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="504"/>
         <source>You don’t have access to this resource. If you think this is a mistake, please contact your server administrator.</source>
-        <translation>You don’t have access to this resource. If you think this is a mistake, please contact your server administrator.</translation>
+        <translation>شما به این منبع دسترسی ندارید. اگر فکر می‌کنید اشتباهی رخ داده است، لطفاً با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="507"/>
         <source>We couldn’t find what you were looking for. It might have been moved or deleted. If you need help, contact your server administrator.</source>
-        <translation>We couldn’t find what you were looking for. It might have been moved or deleted. If you need help, contact your server administrator.</translation>
+        <translation>آنچه دنبالش بودید یافت نشد. ممکن است جابه‌جا یا حذف شده باشد. اگر به کمک نیاز دارید، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="510"/>
         <source>It seems you are using a proxy that required authentication. Please check your proxy settings and credentials. If you need help, contact your server administrator.</source>
-        <translation>It seems you are using a proxy that required authentication. Please check your proxy settings and credentials. If you need help, contact your server administrator.</translation>
+        <translation>به نظر می‌رسد از پروکسی‌ای استفاده می‌کنید که نیاز به احراز هویت دارد. لطفاً تنظیمات پروکسی و اطلاعات ورود خود را بررسی کنید. اگر به کمک نیاز دارید، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="513"/>
         <source>The request is taking longer than usual. Please try syncing again. If it still doesn’t work, reach out to your server administrator.</source>
-        <translation>The request is taking longer than usual. Please try syncing again. If it still doesn’t work, reach out to your server administrator.</translation>
+        <translation>درخواست بیش از حد معمول طول می‌کشد. لطفاً دوباره همگام‌سازی کنید. اگر باز هم کار نکرد، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="516"/>
         <source>Server files changed while you were working. Please try syncing again. Contact your server administrator if the issue persists.</source>
-        <translation>Server files changed while you were working. Please try syncing again. Contact your server administrator if the issue persists.</translation>
+        <translation>فایل‌های سرور در حین کار شما تغییر کردند. لطفاً دوباره همگام‌سازی کنید. اگر مشکل ادامه داشت، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="519"/>
         <source>This folder or file isn’t available anymore. If you need assistance, please contact your server administrator.</source>
-        <translation>This folder or file isn’t available anymore. If you need assistance, please contact your server administrator.</translation>
+        <translation>این پوشه یا فایل دیگر در دسترس نیست. اگر به کمک نیاز دارید، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="522"/>
         <source>The request could not be completed because some required conditions were not met. Please try syncing again later. If you need assistance, please contact your server administrator.</source>
-        <translation>The request could not be completed because some required conditions were not met. Please try syncing again later. If you need assistance, please contact your server administrator.</translation>
+        <translation>درخواست تکمیل نشد، زیرا برخی شرایط لازم برآورده نشده بود. لطفاً بعداً دوباره همگام‌سازی کنید. اگر به کمک نیاز دارید، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="525"/>
         <source>The file is too big to upload. You might need to choose a smaller file or contact your server administrator for assistance.</source>
-        <translation>The file is too big to upload. You might need to choose a smaller file or contact your server administrator for assistance.</translation>
+        <translation>فایل برای بارگذاری بیش از حد بزرگ است. ممکن است لازم باشد فایل کوچک‌تری انتخاب کنید یا برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="528"/>
         <source>The address used to make the request is too long for the server to handle. Please try shortening the information you’re sending or contact your server administrator for assistance.</source>
-        <translation>The address used to make the request is too long for the server to handle. Please try shortening the information you’re sending or contact your server administrator for assistance.</translation>
+        <translation>نشانی استفاده‌شده برای درخواست برای پردازش توسط سرور بیش از حد طولانی است. لطفاً اطلاعات ارسالی را کوتاه‌تر کنید یا برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="531"/>
         <source>This file type isn’t supported. Please contact your server administrator for assistance.</source>
-        <translation>This file type isn’t supported. Please contact your server administrator for assistance.</translation>
+        <translation>این نوع فایل پشتیبانی نمی‌شود. لطفاً برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="534"/>
         <source>The server couldn’t process your request because some information was incorrect or incomplete. Please try syncing again later, or contact your server administrator for assistance.</source>
-        <translation>The server couldn’t process your request because some information was incorrect or incomplete. Please try syncing again later, or contact your server administrator for assistance.</translation>
+        <translation>سرور نتوانست درخواست شما را پردازش کند، زیرا برخی اطلاعات نادرست یا ناقص بود. لطفاً بعداً دوباره همگام‌سازی کنید یا برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="537"/>
         <source>The resource you are trying to access is currently locked and cannot be modified. Please try changing it later, or contact your server administrator for assistance.</source>
-        <translation>The resource you are trying to access is currently locked and cannot be modified. Please try changing it later, or contact your server administrator for assistance.</translation>
+        <translation>منبعی که می‌خواهید به آن دسترسی پیدا کنید در حال حاضر قفل است و قابل تغییر نیست. لطفاً بعداً دوباره تلاش کنید یا برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="540"/>
         <source>This request could not be completed because it is missing some required conditions. Please try again later, or contact your server administrator for help.</source>
-        <translation>This request could not be completed because it is missing some required conditions. Please try again later, or contact your server administrator for help.</translation>
+        <translation>این درخواست تکمیل نشد، زیرا برخی شرایط لازم را ندارد. لطفاً بعداً دوباره تلاش کنید یا برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="543"/>
         <source>You made too many requests. Please wait and try again. If you keep seeing this, your server administrator can help.</source>
-        <translation>You made too many requests. Please wait and try again. If you keep seeing this, your server administrator can help.</translation>
+        <translation>درخواست‌های بیش از حدی ارسال کردید. لطفاً صبر کنید و دوباره تلاش کنید. اگر این پیام همچنان نمایش داده شد، مدیر سرور می‌تواند کمک کند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="546"/>
         <source>Something went wrong on the server. Please try syncing again later, or contact your server administrator if the issue persists.</source>
-        <translation>Something went wrong on the server. Please try syncing again later, or contact your server administrator if the issue persists.</translation>
+        <translation>مشکلی در سرور پیش آمد. لطفاً بعداً دوباره همگام‌سازی کنید یا اگر مشکل ادامه داشت، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="549"/>
         <source>The server does not recognize the request method. Please contact your server administrator for help.</source>
-        <translation>The server does not recognize the request method. Please contact your server administrator for help.</translation>
+        <translation>سرور روش درخواست را تشخیص نمی‌دهد. لطفاً برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="552"/>
         <source>We’re having trouble connecting to the server. Please try again soon. If the issue persists, your server administrator can help you.</source>
-        <translation>We’re having trouble connecting to the server. Please try again soon. If the issue persists, your server administrator can help you.</translation>
+        <translation>در اتصال به سرور مشکل داریم. لطفاً به‌زودی دوباره تلاش کنید. اگر مشکل ادامه داشت، مدیر سرور می‌تواند به شما کمک کند.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="555"/>
         <source>The server is busy right now. Please try connecting again in a few minutes or contact your server administrator if it’s urgent.</source>
-        <translation>The server is busy right now. Please try connecting again in a few minutes or contact your server administrator if it’s urgent.</translation>
+        <translation>سرور در حال حاضر مشغول است. لطفاً چند دقیقه دیگر دوباره برای اتصال تلاش کنید یا در صورت فوریت با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="558"/>
         <source>It’s taking too long to connect to the server. Please try again later. If you need help, contact your server administrator.</source>
-        <translation>It’s taking too long to connect to the server. Please try again later. If you need help, contact your server administrator.</translation>
+        <translation>اتصال به سرور بیش از حد طول می‌کشد. لطفاً بعداً دوباره تلاش کنید. اگر به کمک نیاز دارید، با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="561"/>
         <source>The server does not support the version of the connection being used. Contact your server administrator for help.</source>
-        <translation>The server does not support the version of the connection being used. Contact your server administrator for help.</translation>
+        <translation>سرور از نسخه اتصال مورد استفاده پشتیبانی نمی‌کند. برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="564"/>
         <source>The server does not have enough space to complete your request. Please check how much quota your user has by contacting your server administrator.</source>
-        <translation>The server does not have enough space to complete your request. Please check how much quota your user has by contacting your server administrator.</translation>
+        <translation>سرور فضای کافی برای تکمیل درخواست شما ندارد. لطفاً با تماس با مدیر سرور، میزان سهمیه کاربر خود را بررسی کنید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="567"/>
         <source>Your network needs extra authentication. Please check your connection. Contact your server administrator for help if the issue persists.</source>
-        <translation>Your network needs extra authentication. Please check your connection. Contact your server administrator for help if the issue persists.</translation>
+        <translation>شبکه شما به احراز هویت اضافی نیاز دارد. لطفاً اتصال خود را بررسی کنید. اگر مشکل ادامه داشت، برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="570"/>
         <source>You don’t have permission to access this resource. If you believe this is an error, contact your server administrator to ask for assistance.</source>
-        <translation>You don’t have permission to access this resource. If you believe this is an error, contact your server administrator to ask for assistance.</translation>
+        <translation>شما مجوز دسترسی به این منبع را ندارید. اگر فکر می‌کنید این یک خطاست، برای کمک با مدیر سرور تماس بگیرید.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="573"/>
         <source>An unexpected error occurred. Please try syncing again or contact your server administrator if the issue continues.</source>
-        <translation>An unexpected error occurred. Please try syncing again or contact your server administrator if the issue continues.</translation>
+        <translation>خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره همگام‌سازی کنید یا در صورت ادامه مشکل با مدیر سرور تماس بگیرید.</translation>
     </message>
 </context>
 <context>
@@ -7203,17 +7209,17 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/RecipientPermissionDialog.qml" line="51"/>
         <source>Permissions for %1</source>
-        <translation type="unfinished"/>
+        <translation>مجوزهای %1</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/RecipientPermissionDialog.qml" line="51"/>
         <source>Recipient permissions</source>
-        <translation type="unfinished"/>
+        <translation>مجوزهای گیرنده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/RecipientPermissionDialog.qml" line="90"/>
         <source>Close</source>
-        <translation type="unfinished"/>
+        <translation>بستن</translation>
     </message>
 </context>
 <context>
@@ -7221,12 +7227,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/RecipientSearchField.qml" line="48"/>
         <source>Search for recipients</source>
-        <translation type="unfinished"/>
+        <translation>جستجوی گیرندگان</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/RecipientSearchField.qml" line="48"/>
         <source>Sharing is not available for this folder</source>
-        <translation type="unfinished"/>
+        <translation>اشتراک‌گذاری برای این پوشه در دسترس نیست</translation>
     </message>
 </context>
 <context>
@@ -7240,7 +7246,7 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/ResolveConflictsDialog.qml" line="53"/>
         <source>%1 files in conflict</source>
         <comment>indicate the number of conflicts to resolve</comment>
-        <translation><numerusform>%1 file in conflict</numerusform><numerusform>%1 files in conflict</numerusform></translation>
+        <translation><numerusform>%1 فایل دارای تداخل</numerusform><numerusform>%1 فایل دارای تداخل</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/ResolveConflictsDialog.qml" line="60"/>
@@ -7276,49 +7282,49 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/accountsettings.cpp" line="165"/>
         <source>Search</source>
         <extracomment>Name of the Search feature.</extracomment>
-        <translation type="unfinished"/>
+        <translation>جستجو</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="125"/>
         <source>Search is available when this account is connected</source>
-        <translation type="unfinished"/>
+        <translation>جستجو زمانی در دسترس است که این حساب متصل باشد</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="126"/>
         <source>Search files, messages, events …</source>
-        <translation type="unfinished"/>
+        <translation>جستجوی فایل‌ها، پیام‌ها، رویدادها …</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="171"/>
         <source>Remove %1 filter</source>
         <extracomment>%1 is an active search filter label, such as a provider name, date range, or person name.</extracomment>
-        <translation type="unfinished"/>
+        <translation>حذف فیلتر %1</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="195"/>
         <location filename="../src/gui/search/SearchWindow.qml" line="264"/>
         <source>Retry</source>
-        <translation type="unfinished"/>
+        <translation>تلاش دوباره</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="228"/>
         <source>Search results</source>
-        <translation type="unfinished"/>
+        <translation>نتایج جستجو</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="263"/>
         <source>Some sources unavailable</source>
-        <translation type="unfinished"/>
+        <translation>برخی منابع در دسترس نیستند</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="271"/>
         <source>Less from connected services</source>
-        <translation type="unfinished"/>
+        <translation>موارد کمتر از سرویس‌های متصل</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="271"/>
         <source>More from connected services</source>
-        <translation type="unfinished"/>
+        <translation>موارد بیشتر از سرویس‌های متصل</translation>
     </message>
 </context>
 <context>
@@ -7326,22 +7332,22 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="23"/>
         <source>Log in to %1</source>
-        <translation>Log in to %1</translation>
+        <translation>ورود به %1</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="32"/>
         <source>Enter the link to your %1 web interface from the browser or the link to a folder shared with you.</source>
-        <translation>Enter the link to your %1 web interface from the browser or the link to a folder shared with you.</translation>
+        <translation>پیوند رابط وب %1 خود را از مرورگر یا پیوند پوشه‌ای که با شما به اشتراک گذاشته شده است وارد کنید.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="175"/>
         <source>Log in</source>
-        <translation>Log in</translation>
+        <translation>ورود</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="190"/>
         <source>Server address</source>
-        <translation>Server address</translation>
+        <translation>نشانی سرور</translation>
     </message>
 </context>
 <context>
@@ -7349,7 +7355,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareAdvancedSettingsPage.qml" line="71"/>
         <source>No advanced settings are available for this share.</source>
-        <translation type="unfinished"/>
+        <translation>هیچ تنظیمات پیشرفته‌ای برای این اشتراک در دسترس نیست.</translation>
     </message>
 </context>
 <context>
@@ -7365,37 +7371,37 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="118"/>
         <source>Changes to this share are applied immediately.</source>
-        <translation type="unfinished"/>
+        <translation>تغییرات این اشتراک بلافاصله اعمال می‌شوند.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="128"/>
         <source>Delete share</source>
-        <translation type="unfinished"/>
+        <translation>حذف اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="140"/>
         <source>Close</source>
-        <translation type="unfinished"/>
+        <translation>بستن</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="146"/>
         <source>Cancelling…</source>
-        <translation type="unfinished"/>
+        <translation>در حال لغو…</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="146"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>لغو</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="154"/>
         <source>Saving…</source>
-        <translation type="unfinished"/>
+        <translation>در حال ذخیره…</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="154"/>
         <source>Save</source>
-        <translation type="unfinished"/>
+        <translation>ذخیره</translation>
     </message>
 </context>
 <context>
@@ -7444,7 +7450,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="459"/>
         <source>Password protection</source>
-        <translation>Password protection</translation>
+        <translation>محافظت با رمز عبور</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="569"/>
@@ -7459,7 +7465,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="700"/>
         <source>Enter a note for the recipient</source>
-        <translation>Enter a note for the recipient</translation>
+        <translation>یادداشتی برای گیرنده وارد کنید</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="721"/>
@@ -7484,52 +7490,52 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="108"/>
         <source>Added by %1</source>
-        <translation type="unfinished"/>
+        <translation>افزوده‌شده توسط %1</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="127"/>
         <source>Configure recipient permissions</source>
-        <translation type="unfinished"/>
+        <translation>پیکربندی مجوزهای گیرنده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="148"/>
         <source>Copy recipient link</source>
-        <translation type="unfinished"/>
+        <translation>کپی پیوند گیرنده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="164"/>
         <source>Regenerate recipient link</source>
-        <translation type="unfinished"/>
+        <translation>تولید دوباره پیوند گیرنده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="164"/>
         <source>Generate recipient link</source>
-        <translation type="unfinished"/>
+        <translation>تولید پیوند گیرنده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="182"/>
         <source>Remove recipient</source>
-        <translation type="unfinished"/>
+        <translation>حذف گیرنده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="212"/>
         <source>Can view</source>
-        <translation type="unfinished"/>
+        <translation>امکان مشاهده</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="216"/>
         <source>Can edit</source>
-        <translation type="unfinished"/>
+        <translation>امکان ویرایش</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="220"/>
         <source>Custom permissions</source>
-        <translation type="unfinished"/>
+        <translation>مجوزهای سفارشی</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="262"/>
         <source>Sharing settings</source>
-        <translation type="unfinished"/>
+        <translation>تنظیمات اشتراک‌گذاری</translation>
     </message>
 </context>
 <context>
@@ -7538,57 +7544,57 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="43"/>
         <source>Share &quot;%1&quot;</source>
         <extracomment>%1 is the name of the item. &quot;Share&quot; is a verb.</extracomment>
-        <translation type="unfinished"/>
+        <translation>اشتراک‌گذاری «%1»</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="36"/>
         <source>File</source>
         <extracomment>Generic fallback name for a shared item when its name is unavailable.</extracomment>
-        <translation type="unfinished"/>
+        <translation>فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="65"/>
         <source>Share settings</source>
         <extracomment>&quot;Share&quot; is a noun referring to the share whose settings are shown.</extracomment>
-        <translation type="unfinished"/>
+        <translation>تنظیمات اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="79"/>
         <source>Share with %1</source>
         <extracomment>%1 is a list of recipient names. &quot;Share&quot; is a verb.</extracomment>
-        <translation type="unfinished"/>
+        <translation>اشتراک‌گذاری با %1</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="82"/>
         <source>New share</source>
         <extracomment>&quot;Share&quot; is a noun referring to a newly created share.</extracomment>
-        <translation type="unfinished"/>
+        <translation>اشتراک جدید</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation type="unfinished"/>
+        <translation>پیوند در کلیپ‌بورد کپی شد</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="204"/>
         <source>Back to share details</source>
-        <translation type="unfinished"/>
+        <translation>بازگشت به جزئیات اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="204"/>
         <source>Back to shares</source>
-        <translation type="unfinished"/>
+        <translation>بازگشت به اشتراک‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="224"/>
         <source>Sharing settings</source>
-        <translation type="unfinished"/>
+        <translation>تنظیمات اشتراک‌گذاری</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="256"/>
         <source>Advanced sharing settings</source>
-        <translation type="unfinished"/>
+        <translation>تنظیمات پیشرفته اشتراک‌گذاری</translation>
     </message>
 </context>
 <context>
@@ -7596,28 +7602,28 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareListPage.qml" line="78"/>
         <source>Creating share…</source>
-        <translation type="unfinished"/>
+        <translation>در حال ایجاد اشتراک…</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareListPage.qml" line="150"/>
         <source>Internal link</source>
-        <translation type="unfinished"/>
+        <translation>پیوند داخلی</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareListPage.qml" line="151"/>
         <source>For people who already have access</source>
-        <translation type="unfinished"/>
+        <translation>برای افرادی که از قبل دسترسی دارند</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareListPage.qml" line="153"/>
         <source>Copy internal link</source>
-        <translation type="unfinished"/>
+        <translation>کپی پیوند داخلی</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareListPage.qml" line="164"/>
         <location filename="../src/gui/sharing/ShareListPage.qml" line="167"/>
         <source>Create public link</source>
-        <translation type="unfinished"/>
+        <translation>ایجاد پیوند عمومی</translation>
     </message>
 </context>
 <context>
@@ -7626,44 +7632,44 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/sharing/ShareRow.qml" line="49"/>
         <source>Share link</source>
         <extracomment>&quot;Share link&quot; is a noun phrase referring to a public link that grants access to the shared item.</extracomment>
-        <translation type="unfinished"/>
+        <translation>پیوند اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="56"/>
         <source>Unfinished share</source>
         <extracomment>&quot;Unfinished share&quot; is a noun phrase referring to a share entry that has not been sent yet.</extracomment>
-        <translation type="unfinished"/>
+        <translation>اشتراک ناتمام</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="59"/>
         <source>Share</source>
         <extracomment>&quot;Share&quot; is a noun referring to a share entry without a recipient name.</extracomment>
-        <translation type="unfinished"/>
+        <translation>اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="69"/>
         <source>Not active — select to finish</source>
-        <translation type="unfinished"/>
+        <translation>غیرفعال — برای تکمیل انتخاب کنید</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/sharing/ShareRow.qml" line="74"/>
         <source>%n recipient(s)</source>
-        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
+        <translation><numerusform>%n گیرنده</numerusform><numerusform>%n گیرنده</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="91"/>
         <source>Copy public link</source>
-        <translation type="unfinished"/>
+        <translation>کپی پیوند عمومی</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="104"/>
         <source>Configure share</source>
-        <translation type="unfinished"/>
+        <translation>پیکربندی اشتراک</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="120"/>
         <source>Delete share</source>
-        <translation type="unfinished"/>
+        <translation>حذف اشتراک</translation>
     </message>
 </context>
 <context>
@@ -7681,12 +7687,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="148"/>
         <source>Shared with you by %1</source>
-        <translation>Shared with you by %1</translation>
+        <translation>توسط %1 با شما به اشتراک گذاشته شد</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="154"/>
         <source>Expires in %1</source>
-        <translation>Expires in %1</translation>
+        <translation>انقضا در %1</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="304"/>
@@ -7714,7 +7720,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareeSearchField.qml" line="40"/>
         <source>Sharing is not available for this folder</source>
-        <translation>Sharing is not available for this folder</translation>
+        <translation>اشتراک‌گذاری برای این پوشه در دسترس نیست</translation>
     </message>
 </context>
 <context>
@@ -7722,47 +7728,47 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="96"/>
         <source>Virtual files</source>
-        <translation>Virtual files</translation>
+        <translation>فایل‌های مجازی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="96"/>
         <source>File Provider</source>
-        <translation type="unfinished"/>
+        <translation>ارائه‌دهنده فایل</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="96"/>
         <source>Virtual files (beta)</source>
-        <translation type="unfinished"/>
+        <translation>فایل‌های مجازی (بتا)</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="98"/>
         <source>Download files on-demand. This feature is in an early preview. Recommended only for testing.</source>
-        <translation type="unfinished"/>
+        <translation>دانلود فایل‌ها در صورت نیاز. این ویژگی در مرحله پیش‌نمایش اولیه است. فقط برای آزمایش توصیه می‌شود.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="99"/>
         <source>Download files on-demand</source>
-        <translation>Download files on-demand</translation>
+        <translation>دانلود فایل‌ها در صورت نیاز</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="107"/>
         <source>Synchronize everything</source>
-        <translation>Synchronize everything</translation>
+        <translation>همگام‌سازی همه چیز</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="116"/>
         <source>Choose what to sync</source>
-        <translation>Choose what to sync</translation>
+        <translation>انتخاب موارد برای همگام‌سازی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="130"/>
         <source>Local sync folder</source>
-        <translation>Local sync folder</translation>
+        <translation>پوشه همگام‌سازی محلی</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="162"/>
         <source>Choose</source>
-        <translation>Choose</translation>
+        <translation>انتخاب</translation>
     </message>
 </context>
 <context>
@@ -7780,12 +7786,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/activity/qml/SyncStatus.qml" line="141"/>
         <source>Open browser</source>
-        <translation>Open browser</translation>
+        <translation>باز کردن مرورگر</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/SyncStatus.qml" line="152"/>
         <source>Open settings</source>
-        <translation>Open settings</translation>
+        <translation>باز کردن تنظیمات</translation>
     </message>
 </context>
 <context>
@@ -7806,47 +7812,47 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="596"/>
         <source>No apps available</source>
-        <translation type="unfinished"/>
+        <translation>هیچ برنامه‌ای در دسترس نیست</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="636"/>
         <source>Notifications</source>
-        <translation type="unfinished"/>
+        <translation>اعلان‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="660"/>
         <source>Open</source>
-        <translation type="unfinished"/>
+        <translation>باز کردن</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="673"/>
         <source>Recent activity</source>
-        <translation type="unfinished"/>
+        <translation>فعالیت اخیر</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="680"/>
         <source>No recent activity</source>
-        <translation type="unfinished"/>
+        <translation>فعالیت اخیری وجود ندارد</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="698"/>
         <source>More activity…</source>
-        <translation type="unfinished"/>
+        <translation>فعالیت‌های بیشتر…</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="767"/>
         <source>Resolve: %1</source>
-        <translation type="unfinished"/>
+        <translation>حل کردن: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="774"/>
         <source>User status</source>
-        <translation type="unfinished"/>
+        <translation>وضعیت کاربر</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="807"/>
         <source>Search</source>
-        <translation type="unfinished"/>
+        <translation>جستجو</translation>
     </message>
 </context>
 <context>
@@ -7855,7 +7861,7 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="737"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="790"/>
         <source>Local folder</source>
-        <translation type="unfinished"/>
+        <translation>پوشه محلی</translation>
     </message>
 </context>
 <context>
@@ -7863,7 +7869,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="814"/>
         <source>Apps</source>
-        <translation type="unfinished"/>
+        <translation>برنامه‌ها</translation>
     </message>
 </context>
 <context>
@@ -7871,38 +7877,38 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="22"/>
         <source>Custom date range</source>
-        <translation type="unfinished"/>
+        <translation>بازه تاریخ سفارشی</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="34"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>لغو</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="40"/>
         <source>Apply</source>
-        <translation type="unfinished"/>
+        <translation>اعمال</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="52"/>
         <source>Start date (YYYY-MM-DD)</source>
-        <translation type="unfinished"/>
+        <translation>تاریخ شروع (YYYY-MM-DD)</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="59"/>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="70"/>
         <source>YYYY-MM-DD</source>
-        <translation type="unfinished"/>
+        <translation>YYYY-MM-DD</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="63"/>
         <source>End date (YYYY-MM-DD)</source>
-        <translation type="unfinished"/>
+        <translation>تاریخ پایان (YYYY-MM-DD)</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="75"/>
         <source>Enter valid dates with the start date before the end date.</source>
-        <translation type="unfinished"/>
+        <translation>تاریخ‌های معتبر وارد کنید، به‌طوری که تاریخ شروع پیش از تاریخ پایان باشد.</translation>
     </message>
 </context>
 <context>
@@ -7910,12 +7916,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchDetailHeader.qml" line="28"/>
         <source>Back</source>
-        <translation type="unfinished"/>
+        <translation>بازگشت</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchDetailHeader.qml" line="35"/>
         <source>Back to all search results</source>
-        <translation type="unfinished"/>
+        <translation>بازگشت به همه نتایج جستجو</translation>
     </message>
 </context>
 <context>
@@ -7924,79 +7930,79 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="51"/>
         <source>Type</source>
         <extracomment>Search filter for selecting a result provider type.</extracomment>
-        <translation type="unfinished"/>
+        <translation>نوع</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="58"/>
         <source>Filter by type</source>
-        <translation type="unfinished"/>
+        <translation>فیلتر بر اساس نوع</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="103"/>
         <source>Date</source>
         <extracomment>Search filter for restricting results by date.</extracomment>
-        <translation type="unfinished"/>
+        <translation>تاریخ</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="111"/>
         <source>Filter by date</source>
-        <translation type="unfinished"/>
+        <translation>فیلتر بر اساس تاریخ</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="112"/>
         <source>No search source supports date filtering</source>
-        <translation type="unfinished"/>
+        <translation>هیچ منبع جستجویی از فیلتر تاریخ پشتیبانی نمی‌کند</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="123"/>
         <source>Today</source>
-        <translation type="unfinished"/>
+        <translation>امروز</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="127"/>
         <source>Last 7 days</source>
-        <translation type="unfinished"/>
+        <translation>7 روز گذشته</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="131"/>
         <source>Last 30 days</source>
-        <translation type="unfinished"/>
+        <translation>30 روز گذشته</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="135"/>
         <source>This year</source>
-        <translation type="unfinished"/>
+        <translation>امسال</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="139"/>
         <source>Last year</source>
-        <translation type="unfinished"/>
+        <translation>سال گذشته</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="144"/>
         <source>Custom range …</source>
-        <translation type="unfinished"/>
+        <translation>بازه سفارشی …</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="148"/>
         <source>Clear date</source>
-        <translation type="unfinished"/>
+        <translation>پاک کردن تاریخ</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="160"/>
         <source>People</source>
         <extracomment>Search filter for restricting results to a person.</extracomment>
-        <translation type="unfinished"/>
+        <translation>افراد</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="168"/>
         <source>Filter by person</source>
-        <translation type="unfinished"/>
+        <translation>فیلتر بر اساس فرد</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="169"/>
         <source>No search source supports people filtering</source>
-        <translation type="unfinished"/>
+        <translation>هیچ منبع جستجویی از فیلتر افراد پشتیبانی نمی‌کند</translation>
     </message>
 </context>
 <context>
@@ -8009,12 +8015,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="85"/>
         <source>Clear search</source>
-        <translation type="unfinished"/>
+        <translation>پاک کردن جستجو</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="86"/>
         <source>Keeps the active filters</source>
-        <translation type="unfinished"/>
+        <translation>فیلترهای فعال حفظ می‌شوند</translation>
     </message>
 </context>
 <context>
@@ -8022,12 +8028,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchPeoplePopup.qml" line="45"/>
         <source>Search people</source>
-        <translation type="unfinished"/>
+        <translation>جستجوی افراد</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchPeoplePopup.qml" line="57"/>
         <source>Retry</source>
-        <translation type="unfinished"/>
+        <translation>تلاش دوباره</translation>
     </message>
 </context>
 <context>
@@ -8035,7 +8041,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchPlaceholderView.qml" line="31"/>
         <source>Start typing to search</source>
-        <translation>Start typing to search</translation>
+        <translation>برای جستجو شروع به تایپ کنید</translation>
     </message>
 </context>
 <context>
@@ -8044,27 +8050,27 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="84"/>
         <source>More from %1  →</source>
         <extracomment>%1 is the name of a search provider, for example &quot;Files&quot;.</extracomment>
-        <translation type="unfinished"/>
+        <translation>موارد بیشتر از %1  →</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="131"/>
         <source>Partial matches</source>
-        <translation type="unfinished"/>
+        <translation>تطابق‌های جزئی</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="194"/>
         <source>Loading more results …</source>
-        <translation type="unfinished"/>
+        <translation>در حال بارگیری نتایج بیشتر …</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
         <source>Retry loading more results</source>
-        <translation type="unfinished"/>
+        <translation>تلاش دوباره برای بارگیری نتایج بیشتر</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
         <source>Load more results</source>
-        <translation type="unfinished"/>
+        <translation>بارگیری نتایج بیشتر</translation>
     </message>
 </context>
 <context>
@@ -8113,12 +8119,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/urischemehandler.cpp" line="124"/>
         <source>Could not handle link</source>
-        <translation type="unfinished"/>
+        <translation>رسیدگی به پیوند ممکن نبود</translation>
     </message>
     <message>
         <location filename="../src/gui/urischemehandler.cpp" line="192"/>
         <source>Adding another account is not allowed in this client.</source>
-        <translation type="unfinished"/>
+        <translation>افزودن حساب دیگر در این کلاینت مجاز نیست.</translation>
     </message>
 </context>
 <context>
@@ -8127,79 +8133,79 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/UserStatusWindow.qml" line="22"/>
         <location filename="../src/gui/accountsettings.cpp" line="163"/>
         <source>Online status</source>
-        <translation type="unfinished"/>
+        <translation>وضعیت آنلاین</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="99"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="213"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="225"/>
         <source>Online</source>
-        <translation type="unfinished"/>
+        <translation>آنلاین</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="108"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="215"/>
         <source>Away</source>
-        <translation type="unfinished"/>
+        <translation>غایب</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="118"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="217"/>
         <source>Busy</source>
-        <translation type="unfinished"/>
+        <translation>مشغول</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="127"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="219"/>
         <source>Do not disturb</source>
-        <translation type="unfinished"/>
+        <translation>مزاحم نشوید</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="128"/>
         <source>Mute all notifications</source>
-        <translation type="unfinished"/>
+        <translation>بی‌صدا کردن همه اعلان‌ها</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="139"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="221"/>
         <source>Invisible</source>
-        <translation type="unfinished"/>
+        <translation>نامرئی</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="140"/>
         <source>Appear offline</source>
-        <translation type="unfinished"/>
+        <translation>نمایش به‌صورت آفلاین</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="156"/>
         <source>Status message</source>
-        <translation type="unfinished"/>
+        <translation>پیام وضعیت</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="182"/>
         <source>Choose emoji</source>
-        <translation type="unfinished"/>
+        <translation>انتخاب اموجی</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="204"/>
         <source>What is your status?</source>
-        <translation type="unfinished"/>
+        <translation>وضعیت شما چیست؟</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="290"/>
         <location filename="../src/gui/UserStatusWindow.qml" line="311"/>
         <source>Clear status after</source>
-        <translation type="unfinished"/>
+        <translation>پاک کردن وضعیت پس از</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="343"/>
         <source>Clear status message</source>
-        <translation type="unfinished"/>
+        <translation>پاک کردن پیام وضعیت</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="354"/>
         <source>Set status message</source>
-        <translation type="unfinished"/>
+        <translation>تنظیم پیام وضعیت</translation>
     </message>
 </context>
 <context>
@@ -8208,7 +8214,7 @@ Server replied with error: %2</translation>
         <location filename="../src/gui/UserStatusWindowPredefinedStatusRow.qml" line="30"/>
         <source>%1, resets after %2</source>
         <extracomment>%1 is the status text and %2 is a time string.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1، پس از %2 بازنشانی می‌شود</translation>
     </message>
 </context>
 <context>
@@ -8241,32 +8247,32 @@ Server replied with error: %2</translation>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="289"/>
         <source>%n year(s)</source>
-        <translation><numerusform>%n year</numerusform><numerusform>%n years</numerusform></translation>
+        <translation><numerusform>%n سال</numerusform><numerusform>%n سال</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="290"/>
         <source>%n month(s)</source>
-        <translation><numerusform>%n month</numerusform><numerusform>%n months</numerusform></translation>
+        <translation><numerusform>%n ماه</numerusform><numerusform>%n ماه</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="291"/>
         <source>%n day(s)</source>
-        <translation><numerusform>%n day</numerusform><numerusform>%n days</numerusform></translation>
+        <translation><numerusform>%n روز</numerusform><numerusform>%n روز</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="292"/>
         <source>%n hour(s)</source>
-        <translation><numerusform>%n hour</numerusform><numerusform>%n hours</numerusform></translation>
+        <translation><numerusform>%n ساعت</numerusform><numerusform>%n ساعت</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="293"/>
         <source>%n minute(s)</source>
-        <translation><numerusform>%n minute</numerusform><numerusform>%n minutes</numerusform></translation>
+        <translation><numerusform>%n دقیقه</numerusform><numerusform>%n دقیقه</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="294"/>
         <source>%n second(s)</source>
-        <translation><numerusform>%n second</numerusform><numerusform>%n seconds</numerusform></translation>
+        <translation><numerusform>%n ثانیه</numerusform><numerusform>%n ثانیه</numerusform></translation>
     </message>
 </context>
 <context>
@@ -8293,7 +8299,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/WindowAccountHeader.qml" line="63"/>
         <source>Account avatar</source>
-        <translation type="unfinished"/>
+        <translation>آواتار حساب</translation>
     </message>
 </context>
 <context>
@@ -8315,7 +8321,7 @@ Server replied with error: %2</translation>
         <location filename="../src/libsync/theme.cpp" line="669"/>
         <source>&lt;p&gt;&lt;small&gt;Built from Git revision &lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt; on %3, %4 using Qt %5, %6&lt;/small&gt;&lt;/p&gt;</source>
         <extracomment>%1 is the full Git commit URL. %2 is the abbreviated Git revision. %3 is the build date. %4 is the build time. %5 is the Qt version. %6 is the TLS library version.</extracomment>
-        <translation>&lt;p&gt;&lt;small&gt;Built from Git revision &lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt; on %3, %4 using Qt %5, %6&lt;/small&gt;&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;&lt;small&gt;ساخته‌شده از نسخه Git &lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt; در %3، %4 با استفاده از Qt %5، %6&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -8384,12 +8390,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="54"/>
         <source>Updated local virtual files metadata</source>
-        <translation>Updated local virtual files metadata</translation>
+        <translation>فراداده فایل‌های مجازی محلی به‌روزرسانی شد</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="56"/>
         <source>Updated end-to-end encryption metadata</source>
-        <translation>Updated end-to-end encryption metadata</translation>
+        <translation>فراداده رمزگذاری سرتاسری به‌روزرسانی شد</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="59"/>
@@ -8400,42 +8406,42 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="73"/>
         <source>Downloading</source>
-        <translation>Downloading</translation>
+        <translation>در حال دانلود</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="75"/>
         <source>Uploading</source>
-        <translation>Uploading</translation>
+        <translation>در حال بارگذاری</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="78"/>
         <source>Deleting</source>
-        <translation>Deleting</translation>
+        <translation>در حال حذف</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="81"/>
         <source>Moving</source>
-        <translation>Moving</translation>
+        <translation>در حال انتقال</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="83"/>
         <source>Ignoring</source>
-        <translation>Ignoring</translation>
+        <translation>در حال نادیده گرفتن</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="88"/>
         <source>Updating local metadata</source>
-        <translation>Updating local metadata</translation>
+        <translation>در حال به‌روزرسانی فراداده محلی</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="90"/>
         <source>Updating local virtual files metadata</source>
-        <translation>Updating local virtual files metadata</translation>
+        <translation>در حال به‌روزرسانی فراداده فایل‌های مجازی محلی</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="92"/>
         <source>Updating end-to-end encryption metadata</source>
-        <translation>Updating end-to-end encryption metadata</translation>
+        <translation>در حال به‌روزرسانی فراداده رمزگذاری سرتاسری</translation>
     </message>
 </context>
 <context>
@@ -8443,12 +8449,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/theme.cpp" line="114"/>
         <source>Sync status is unknown</source>
-        <translation>Sync status is unknown</translation>
+        <translation>وضعیت همگام‌سازی نامشخص است</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="117"/>
         <source>Waiting to start syncing</source>
-        <translation>Waiting to start syncing</translation>
+        <translation>در انتظار شروع همگام‌سازی</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="120"/>
@@ -8458,27 +8464,27 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/libsync/theme.cpp" line="123"/>
         <source>Sync was successful</source>
-        <translation>Sync was successful</translation>
+        <translation>همگام‌سازی با موفقیت انجام شد</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="126"/>
         <source>Sync was successful but some files were ignored</source>
-        <translation>Sync was successful but some files were ignored</translation>
+        <translation>همگام‌سازی با موفقیت انجام شد اما برخی فایل‌ها نادیده گرفته شدند</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="129"/>
         <source>Error occurred during sync</source>
-        <translation>Error occurred during sync</translation>
+        <translation>هنگام همگام‌سازی خطایی رخ داد</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="132"/>
         <source>Error occurred during setup</source>
-        <translation>Error occurred during setup</translation>
+        <translation>هنگام راه‌اندازی خطایی رخ داد</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="138"/>
         <source>Stopping sync</source>
-        <translation>Stopping sync</translation>
+        <translation>در حال توقف همگام‌سازی</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="135"/>
@@ -8541,7 +8547,7 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="111"/>
         <source>Make Always Available Locally</source>
-        <translation type="unfinished"/>
+        <translation>همیشه به‌صورت محلی در دسترس باشد</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="119"/>
@@ -8551,12 +8557,12 @@ Server replied with error: %2</translation>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="121"/>
         <source>Free Up Local Space</source>
-        <translation type="unfinished"/>
+        <translation>آزادسازی فضای محلی</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="145"/>
         <source>Enable experimental feature?</source>
-        <translation>Enable experimental feature?</translation>
+        <translation>قابلیت آزمایشی فعال شود؟</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="146"/>
@@ -8567,23 +8573,23 @@ The virtual files mode is mutually exclusive with selective sync. Currently unse
 Switching to this mode will abort any currently running synchronization.
 
 This is a new, experimental mode. If you decide to use it, please report any issues that come up.</source>
-        <translation>When the &quot;virtual files&quot; mode is enabled no files will be downloaded initially. Instead, a tiny &quot;%1&quot; file will be created for each file that exists on the server. The contents can be downloaded by running these files or by using their context menu.
+        <translation>هنگامی که حالت «فایل‌های مجازی» فعال باشد، در ابتدا هیچ فایلی دانلود نمی‌شود. در عوض، برای هر فایل موجود در سرور یک فایل کوچک «%1» ایجاد می‌شود. محتوا را می‌توان با اجرای این فایل‌ها یا از طریق منوی زمینه آن‌ها دانلود کرد.
 
-The virtual files mode is mutually exclusive with selective sync. Currently unselected folders will be translated to online-only folders and your selective sync settings will be reset.
+حالت فایل‌های مجازی با همگام‌سازی گزینشی ناسازگار است. پوشه‌هایی که در حال حاضر انتخاب نشده‌اند به پوشه‌های فقط‌آنلاین تبدیل می‌شوند و تنظیمات همگام‌سازی گزینشی شما بازنشانی می‌شود.
 
-Switching to this mode will abort any currently running synchronization.
+تغییر به این حالت، هر همگام‌سازی در حال اجرا را متوقف می‌کند.
 
-This is a new, experimental mode. If you decide to use it, please report any issues that come up.</translation>
+این یک حالت جدید و آزمایشی است. اگر تصمیم به استفاده از آن گرفتید، لطفاً هر مشکلی را که پیش آمد گزارش دهید.</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="161"/>
         <source>Enable experimental placeholder mode</source>
-        <translation>Enable experimental placeholder mode</translation>
+        <translation>فعال‌سازی حالت آزمایشی جانگهدار</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="162"/>
         <source>Stay safe</source>
-        <translation>Stay safe</translation>
+        <translation>ایمن بمانید</translation>
     </message>
 </context>
 </TS>
