@@ -570,6 +570,7 @@ void Systray::showUserStatusWindow(int userIndex)
     _userStatusWindow->requestActivate();
 }
 
+#ifndef Q_OS_MACOS
 void Systray::setupContextMenu()
 {
     const auto oldContextMenu = _contextMenu.data();
@@ -584,43 +585,9 @@ void Systray::setupContextMenu()
     // will not work on GNOME, as the old menu will not be correctly replaced.
     setContextMenu(_contextMenu);
 
-    if (AccountManager::instance()->accounts().isEmpty()) {
-        _contextMenu->addAction(tr("Add account"), this, &Systray::openAccountWizard);
-    } else {
-        _contextMenu->addAction(
-            tr("Open %1 Desktop", "Open Nextcloud main window. Placeholer will be the application name. Please keep it.").arg(APPLICATION_NAME),
-            this,
-            [this] {
-                showActivitiesWindow();
-            });
-    }
-
-    auto pauseAction = _contextMenu->addAction(tr("Pause sync"), this, &Systray::slotPauseAllFolders);
-    auto resumeAction = _contextMenu->addAction(tr("Resume sync"), this, &Systray::slotUnpauseAllFolders);
-    _contextMenu->addAction(tr("Settings"), this, &Systray::openSettings);
-    _contextMenu->addAction(tr("Help"), this, &Systray::openHelp);
-    _contextMenu->addAction(tr("Exit %1").arg(Theme::instance()->appNameGUI()), this, &Systray::shutdown);
-
-    connect(_contextMenu, &QMenu::aboutToShow, [=] {
-        const auto folders = FolderMan::instance()->map();
-
-        const auto allPaused = std::all_of(std::cbegin(folders), std::cend(folders), [](Folder *f) {
-            return f->syncPaused();
-        });
-        const auto pauseText = folders.size() > 1 ? tr("Pause sync for all") : tr("Pause sync");
-        pauseAction->setText(pauseText);
-        pauseAction->setVisible(!allPaused);
-        pauseAction->setEnabled(!allPaused);
-
-        const auto anyPaused = std::any_of(std::cbegin(folders), std::cend(folders), [](Folder *f) {
-            return f->syncPaused();
-        });
-        const auto resumeText = folders.size() > 1 ? tr("Resume sync for all") : tr("Resume sync");
-        resumeAction->setText(resumeText);
-        resumeAction->setVisible(anyPaused);
-        resumeAction->setEnabled(anyPaused);
-    });
+    setupQtTrayContextMenu(_contextMenu, this);
 }
+#endif
 
 void Systray::destroyDialog(QQuickWindow *dialog) const
 {
