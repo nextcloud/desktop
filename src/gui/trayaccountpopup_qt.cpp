@@ -18,7 +18,6 @@
 #include <QAction>
 #include <QColor>
 #include <QCoreApplication>
-#include <QCursor>
 #include <QFontMetrics>
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -34,11 +33,9 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPointer>
-#include <QScreen>
 #include <QSize>
 #include <QStyle>
 #include <QSvgRenderer>
-#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -69,7 +66,6 @@ constexpr auto menuTextReservedWidth = 40;
 constexpr auto submenuIndicatorReservedWidth = 18;
 constexpr auto minimumElidedTextWidth = 32;
 
-static QPointer<QMenu> s_trayPopup;
 static QHash<QString, QIcon> s_remoteAppIconCache;
 
 void setMinimumMenuWidth(QMenu *menu)
@@ -93,11 +89,6 @@ QSize nativeMenuIconSize(const QMenu *menu)
         }
     }
     return QSize(iconSize, iconSize);
-}
-
-bool isWaylandPlatform()
-{
-    return QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
 }
 
 QImage imageFromImageData(const QByteArray &imageData, const QSize &requestedSize)
@@ -446,41 +437,13 @@ QAction *addSectionHeading(QMenu *menu, const QString &text)
     return action;
 }
 
-QPoint clampedMenuPosition(const QPoint &position, const QSize &menuSize, const QRect &availableGeometry)
-{
-    auto clampedPosition = position;
-    if (clampedPosition.x() + menuSize.width() > availableGeometry.right() + 1) {
-        clampedPosition.setX(availableGeometry.right() - menuSize.width() + 1);
-    }
-    if (clampedPosition.x() < availableGeometry.left()) {
-        clampedPosition.setX(availableGeometry.left());
-    }
-    if (clampedPosition.y() + menuSize.height() > availableGeometry.bottom() + 1) {
-        clampedPosition.setY(availableGeometry.bottom() - menuSize.height() + 1);
-    }
-    if (clampedPosition.y() < availableGeometry.top()) {
-        clampedPosition.setY(availableGeometry.top());
-    }
-    return clampedPosition;
-}
-
-void closeTrayPopup()
-{
-    if (s_trayPopup) {
-        s_trayPopup->close();
-    }
-}
-
 void openActivitiesForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showActivitiesWindow(userId);
 }
 
 void openLocalFolderForUser(const int userId)
 {
-    closeTrayPopup();
-
     const auto userModel = UserModel::instance();
     if (!userModel) {
         return;
@@ -504,8 +467,6 @@ void openLocalFolderForUser(const int userId)
 
 void reconnectUser(const int userId)
 {
-    closeTrayPopup();
-
     if (const auto userModel = UserModel::instance()) {
         userModel->login(userId);
     }
@@ -513,37 +474,25 @@ void reconnectUser(const int userId)
 
 void openUserStatusForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showUserStatusWindow(userId);
 }
 
 void openAssistantForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showAssistantWindow(userId);
 }
 
 void openSearchForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showSearchWindow(userId);
-}
-
-void openSettingsAfterTrayPopupCloses()
-{
-    closeTrayPopup();
-    QTimer::singleShot(0, Systray::instance(), [] {
-        Q_EMIT Systray::instance()->openSettings();
-    });
 }
 
 void openNotification(const int userId, const bool opensSettings)
 {
     if (opensSettings) {
-        openSettingsAfterTrayPopupCloses();
+        Q_EMIT Systray::instance()->openSettings();
         return;
     }
-    closeTrayPopup();
     Systray::instance()->showActivitiesWindow(userId);
 }
 
@@ -575,7 +524,6 @@ bool populateAppsMenu(QMenu *menu, const int userId)
         const auto action = addMenuAction(menu, appIcon, appName);
         fetchRemoteAppIcon(action, accountState, appIconUrl, appIconSize, appIconPalette);
         QObject::connect(action, &QAction::triggered, action, [appUrl] {
-            closeTrayPopup();
             TrayAccountAppsModel::instance()->openAppUrl(appUrl);
         });
     }
@@ -609,7 +557,6 @@ void populateNotificationActionsMenu(QMenu *menu, const int userId, const int ac
                 openActivitiesForUser(userId);
                 return;
             }
-            closeTrayPopup();
             UserModel::instance()->triggerNotificationAction(userId, activityIndex, actionIndex);
         });
     }
@@ -859,7 +806,6 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
         const auto addAccountAction =
             addMenuAction(menu, templateThemeIcon(QStringLiteral("add.svg"), menuIconSize, menuIconPalette), Systray::tr("Add account"));
         QObject::connect(addAccountAction, &QAction::triggered, addAccountAction, [] {
-            closeTrayPopup();
             Q_EMIT Systray::instance()->openAccountWizard();
         });
     }
@@ -872,7 +818,6 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
                                                      pausesSync ? Systray::tr("Pause sync for all") : Systray::tr("Resume sync for all"));
         syncControlAction->setObjectName(pausesSync ? QStringLiteral("trayPauseSyncAction") : QStringLiteral("trayResumeSyncAction"));
         QObject::connect(syncControlAction, &QAction::triggered, syncControlAction, [systray, pausesSync] {
-            closeTrayPopup();
             systray->setSyncIsPaused(pausesSync);
         });
     };
@@ -893,12 +838,11 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
 
     const auto settingsAction = addMenuAction(menu, templateThemeIcon(QStringLiteral("settings.svg"), menuIconSize, menuIconPalette), Systray::tr("Settings"));
     QObject::connect(settingsAction, &QAction::triggered, settingsAction, [] {
-        openSettingsAfterTrayPopupCloses();
+        Q_EMIT Systray::instance()->openSettings();
     });
 
     const auto helpAction = addMenuAction(menu, templateThemeIcon(QStringLiteral("info.svg"), menuIconSize, menuIconPalette), Systray::tr("Help"));
     QObject::connect(helpAction, &QAction::triggered, helpAction, [] {
-        closeTrayPopup();
         Q_EMIT Systray::instance()->openHelp();
     });
 
@@ -906,7 +850,6 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
                                           templateThemeIcon(QStringLiteral("close.svg"), menuIconSize, menuIconPalette),
                                           Systray::tr("Exit %1").arg(Theme::instance()->appNameGUI()));
     QObject::connect(exitAction, &QAction::triggered, exitAction, [] {
-        closeTrayPopup();
         Q_EMIT Systray::instance()->shutdown();
     });
 }
@@ -947,34 +890,6 @@ QVariantList trayMenuState(const QMenu *menu, const Systray *systray)
     return state;
 }
 
-QPoint trayPopupPosition(const QMenu *menu, const QRect &iconRect, const Systray::WindowPosition position)
-{
-    const auto cursorScreen = QGuiApplication::screenAt(QCursor::pos());
-    const auto trayScreen = iconRect.isValid() && !iconRect.isNull() ? QGuiApplication::screenAt(iconRect.center()) : nullptr;
-    const auto screen = trayScreen ? trayScreen : (cursorScreen ? cursorScreen : QGuiApplication::primaryScreen());
-    if (!screen) {
-        return QCursor::pos();
-    }
-
-    const auto availableGeometry = screen->availableGeometry();
-    const auto menuSize = menu->sizeHint();
-
-    if (position == Systray::WindowPosition::Center) {
-        const auto screenCenter = availableGeometry.center();
-        return clampedMenuPosition(screenCenter - QPoint(menuSize.width() / 2, menuSize.height() / 2), menuSize, availableGeometry);
-    }
-
-    const auto trayCenter = iconRect.isValid() && !iconRect.isNull() ? iconRect.center() : QCursor::pos();
-    auto positionPoint = QPoint(trayCenter.x() - menuSize.width() / 2, trayCenter.y());
-    if (trayCenter.y() < availableGeometry.center().y()) {
-        positionPoint.setY(availableGeometry.top());
-    } else {
-        positionPoint.setY(availableGeometry.bottom() - menuSize.height() + 1);
-    }
-
-    return clampedMenuPosition(positionPoint, menuSize, availableGeometry);
-}
-
 } // namespace
 
 void setupQtTrayContextMenu(QMenu *menu, Systray *systray)
@@ -1007,43 +922,6 @@ void setupQtTrayContextMenu(QMenu *menu, Systray *systray)
     QObject::connect(menu, &QObject::destroyed, systray, [systray] {
         systray->setTrayContextMenuVisible(false);
     });
-}
-
-bool showQtTrayPopup(Systray *systray, const QRect &iconRect, const Systray::WindowPosition position)
-{
-    if (!systray) {
-        return false;
-    }
-
-    // Wayland cannot create an arbitrary QWidget popup from a tray activation.
-    if (isWaylandPlatform()) {
-        systray->showWindow();
-        return false;
-    }
-
-    hideQtTrayPopup();
-
-    const auto menu = new QMenu();
-    s_trayPopup = menu;
-    populateTrayMenu(menu, systray);
-
-    QObject::connect(menu, &QMenu::aboutToHide, menu, [menu, systray] {
-        if (s_trayPopup == menu) {
-            s_trayPopup = nullptr;
-        }
-        systray->setIsOpen(false);
-        menu->deleteLater();
-    });
-
-    menu->popup(trayPopupPosition(menu, iconRect, position));
-    return true;
-}
-
-void hideQtTrayPopup()
-{
-    if (s_trayPopup) {
-        s_trayPopup->close();
-    }
 }
 
 } // namespace OCC
