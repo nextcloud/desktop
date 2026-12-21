@@ -5,6 +5,7 @@
 
 #include "account.h"
 #include "accountmanager.h"
+#include "activitylistmodeltestutils.h"
 #include "configfile.h"
 #include "foldermantestutils.h"
 #include "syncenginetestutils.h"
@@ -63,6 +64,21 @@ class TestTrayAccountMenuQt : public QObject
     static QMenu *accountMenu(const QMenu &menu)
     {
         return menu.actions().isEmpty() ? nullptr : menu.actions().first()->menu();
+    }
+
+    static QAction *notificationAction(const QMenu *menu, const QString &subject, const QString &label)
+    {
+        for (const auto entry : menu->actions()) {
+            if (!entry->menu() || !entry->text().startsWith(subject)) {
+                continue;
+            }
+            for (const auto action : entry->menu()->actions()) {
+                if (action->text() == label) {
+                    return action;
+                }
+            }
+        }
+        return nullptr;
     }
 
 private Q_SLOTS:
@@ -384,6 +400,63 @@ private Q_SLOTS:
         menu.setStyle(&style);
         QVERIFY(QMetaObject::invokeMethod(&menu, "aboutToShow"));
         QVERIFY(!firstAction);
+    }
+
+    void notificationActionAfterRefresh_data()
+    {
+        QTest::addColumn<bool>("dismiss");
+        QTest::addColumn<bool>("removed");
+        QTest::newRow("accept removed") << false << true;
+        QTest::newRow("dismiss removed") << true << true;
+        QTest::newRow("accept moved") << false << false;
+        QTest::newRow("dismiss moved") << true << false;
+    }
+
+    void notificationActionAfterRefresh()
+    {
+        QFETCH(bool, dismiss);
+        QFETCH(bool, removed);
+        QVERIFY(setConnectionStatus(ConnectionValidator::Connected));
+        const auto model = UserModel::instance()->user(0)->getActivityModel();
+        const auto cleanupNotifications = qScopeGuard([model] {
+            model->removeOutdatedNotifications({});
+        });
+        const auto addShare = [this, model](int id) {
+            auto share = ActivityListModelTestUtils::exampleNotificationActivity(_accountState->account()->displayName(), id);
+            share._subject = u"Share %1"_s.arg(id);
+            share._objectType = u"remote_share"_s;
+            auto accept = ActivityLink{};
+            accept._label = u"Accept"_s;
+            accept._verb = "POST";
+            accept._link = u"https://cloud.example.com/ocs/v2.php/apps/files_sharing/api/v1/remote_shares/pending/%1"_s.arg(id);
+            share._links.append(accept);
+            model->addNotificationToActivityList(share);
+            return share;
+        };
+        const auto first = addShare(41);
+        const auto second = addShare(42);
+        const auto &target = removed ? first : second;
+
+        auto menu = QMenu{};
+        setupQtTrayContextMenu(&menu, Systray::instance());
+        QVERIFY(QMetaObject::invokeMethod(&menu, "aboutToShow"));
+        const auto submenu = accountMenu(menu);
+        QVERIFY(submenu);
+        QVERIFY(!submenu->isVisible());
+        model->removeOutdatedNotifications({second});
+        QVERIFY(QMetaObject::invokeMethod(submenu, "aboutToShow"));
+
+        const auto label = dismiss ? QCoreApplication::translate("ActivityItemContent", "Dismiss") : target._links.first()._label;
+        const auto action = notificationAction(submenu, target._subject, label);
+        QVERIFY(action);
+        const auto requests = QSignalSpy(model, &ActivityListModel::sendNotificationRequest);
+        action->trigger();
+        QCOMPARE(requests.size(), removed ? 0 : 1);
+        if (!removed) {
+            const auto dismissUrl = u"https://cloud.example.com/ocs/v2.php/apps/notifications/api/v2/notifications/%1"_s.arg(second._id);
+            QCOMPARE(requests.first().at(1).toString(), dismiss ? dismissUrl : second._links.first()._link);
+            QCOMPARE(requests.first().at(2).toByteArray(), dismiss ? "DELETE" : "POST");
+        }
     }
 
     void contextMenuShowsTrayMenu()
