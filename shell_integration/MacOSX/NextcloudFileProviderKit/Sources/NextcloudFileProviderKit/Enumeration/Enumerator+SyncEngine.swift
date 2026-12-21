@@ -452,11 +452,8 @@ extension Enumerator {
         )
 
         let listedAgain = options.paginateToken == nil || nextPage?.token.map { $0 != options.paginateToken } == true
-        // A replacement token dates from this request, including when the request is a retry.
-        if isFollowUpPaginatedRequest {
-            nextPage?.cachedSince = listedAgain ? readStartedAt : cachedSince
-        }
-        let pageCachedSince = listedAgain ? nil : cachedSince
+        let pageCachedSince = isFollowUpPaginatedRequest && listedAgain ? readStartedAt : cachedSince
+        nextPage?.cachedSince = pageCachedSince
         if let expectedDirectoryOcId, isFollowUpPaginatedRequest, listedAgain {
             // A fresh offset response does not carry the target resource.
             let (target, error) = await readExactTarget(
