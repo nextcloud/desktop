@@ -1640,108 +1640,108 @@ Ova će radnja prekinuti bilo koju trenutačnu sinkronizaciju.</translation>
         <translation>Račun je povezan.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1347"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1348"/>
         <source>Will require %1 of storage</source>
         <translation>Zahtijevat će %1 prostora za pohranu</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1530"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1531"/>
         <source>%1 free space</source>
         <comment>%1 gets replaced with the size and a matching unit. Example: 3 MB or 5 GB</comment>
         <translation>%1 slobodnog prostora</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1540"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1541"/>
         <source>There isn&apos;t enough free space in the local folder!</source>
         <translation>U lokalnoj mapi nema dovoljno slobodnog prostora!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1557"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1558"/>
         <source>Please choose a local sync folder.</source>
         <translation>Odaberite lokalnu mapu za sinkronizaciju.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1562"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1563"/>
         <source>Please choose an empty local sync folder.</source>
         <translation>Odaberite praznu lokalnu mapu za sinkronizaciju.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1627"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1628"/>
         <source>Could not create local folder %1</source>
         <translation>Nije moguće stvoriti lokalnu mapu %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1641"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1642"/>
         <source>Checking remote folder</source>
         <translation>Provjera udaljene mape</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1687"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1688"/>
         <source>No remote folder specified!</source>
         <translation>Nije navedena udaljena mapa!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1697"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1698"/>
         <source>Error: %1</source>
         <translation>Pogreška: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1703"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1704"/>
         <source>Creating remote folder</source>
         <translation>Stvaranje udaljene mape</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1722"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1723"/>
         <source>The folder creation resulted in HTTP error code %1</source>
         <translation>Stvaranje mape rezultiralo je HTTP kodom pogreške %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1724"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1725"/>
         <source>The remote folder creation failed because the provided credentials are wrong. Please go back and check your credentials.</source>
         <translation>Stvaranje udaljene mape nije uspjelo jer su navedene vjerodajnice pogrešne. Vratite se i provjerite svoje vjerodajnice.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1726"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1727"/>
         <source>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</source>
         <translation>Stvaranje udaljene mape %1 nije uspjelo, pogreška &lt;tt&gt;%2&lt;/tt&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1776"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1777"/>
         <source>Account setup failed while creating the sync folder.</source>
         <translation>Postavljanje računa nije uspjelo tijekom stvaranja mape za sinkronizaciju.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1788"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1789"/>
         <source>Could not create the sync folder.</source>
         <translation>Nije moguće stvoriti mapu za sinkronizaciju.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1894"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1899"/>
         <source>Local Sync Folder</source>
         <translation>Lokalna mapa za sinkronizaciju</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2174"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2184"/>
         <source>Select a certificate</source>
         <translation>Odaberite certifikat</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2181"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2191"/>
         <source>Certificate files (*.p12 *.pfx)</source>
         <translation>Datoteke certifikata (*.p12 *.pfx)</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2194"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2204"/>
         <source>Could not access the selected certificate file.</source>
         <translation>Nije moguće pristupiti odabranoj datoteci certifikata.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2199"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2209"/>
         <source>The selected certificate file is empty.</source>
         <translation>Odabrana datoteka certifikata je prazna.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2233"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2243"/>
         <source>Could not load certificate. Maybe wrong password?</source>
         <translation>Nije moguće učitati certifikat. Možda je zaporka pogrešna?</translation>
     </message>
@@ -2826,34 +2826,35 @@ Možda se radi o pogrešci u radu OpenSSL biblioteka.</translation>
 <context>
     <name>OCC::Flow2Auth</name>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="279"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="259"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="309"/>
         <source>The returned server URL does not start with HTTPS despite the login URL started with HTTPS. Login will not be possible because this might be a security issue. Please contact your administrator.</source>
         <translation>URL vraćenog poslužitelja ne počinje s HTTPS unatoč tome što URL za prijavu počinje s HTTPS. Prijavljivanje će biti onemogućeno jer to predstavlja sigurnosni problem. Obratite se svom administratoru.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="270"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="320"/>
         <source>The server is temporarily unavailable because it is in maintenance mode. Please try again once maintenance has finished.</source>
         <translation>Poslužitelj je privremeno nedostupan jer je u načinu održavanja. Pokušajte ponovno nakon završetka održavanja.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="274"/>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="282"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="273"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="324"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="332"/>
         <source>An unexpected error occurred when trying to access the server. Please try to access it again later or contact your server administrator if the issue continues.</source>
         <translation>Došlo je do neočekivane pogreške pri pokušaju pristupa poslužitelju. Pokušajte ponovno kasnije ili kontaktirajte administratora poslužitelja ako se problem nastavi.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="287"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="337"/>
         <source>We couldn&apos;t parse the server response. Please try connecting again later or contact your server administrator if the issue continues.</source>
         <translation>Nije moguće obraditi odgovor poslužitelja. Pokušajte se ponovno povezati kasnije ili kontaktirajte administratora poslužitelja ako se problem nastavi.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="291"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="341"/>
         <source>The server did not reply with the expected data. Please try connecting again later or contact your server administrator if the issue continues.</source>
         <translation>Poslužitelj nije vratio očekivane podatke. Pokušajte se ponovno povezati kasnije ili kontaktirajte administratora poslužitelja ako se problem nastavi.</translation>
     </message>
@@ -5616,7 +5617,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>Dijeljenje kontekstnog izbornika</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1311"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1313"/>
         <source>I shared something with you</source>
         <translation>Dijelim nešto s vama</translation>
     </message>
@@ -5750,8 +5751,8 @@ Poslužitelj je vratio pogrešku: %2</translation>
         <translation>Radnje nad datotekom</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1327"/>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1576"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1329"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1578"/>
         <source>Activity</source>
         <extracomment>Name of the Activity file action.</extracomment>
         <translation>Aktivnost</translation>
@@ -5762,17 +5763,17 @@ Poslužitelj je vratio pogrešku: %2</translation>
         <translation>Napusti ovo dijeljenje</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this file is not allowed</source>
         <translation>Dijeljenje ove datoteke nije dopušteno</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this folder is not allowed</source>
         <translation>Ponovno dijeljenje ove mape nije dopušteno</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1423"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1425"/>
         <source>Encrypt</source>
         <translation>Šifriraj</translation>
     </message>
@@ -5787,12 +5788,12 @@ Poslužitelj je vratio pogrešku: %2</translation>
         <translation>Otključaj datoteku</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1453"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1455"/>
         <source>Locked by %1</source>
         <translation>Zaključao/la %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1457"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1459"/>
         <source>Expires in %1 minutes</source>
         <comment>remaining time before lock expires</comment>
         <translation><numerusform>Istječe za %1 minutu</numerusform><numerusform>Istječe za %1 minute</numerusform><numerusform>Istječe za %1 minuta</numerusform></translation>
@@ -5828,7 +5829,7 @@ Poslužitelj je vratio pogrešku: %2</translation>
         <translation>Premjesti i otpremi…</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1629"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1631"/>
         <source>Delete</source>
         <translation>Izbriši</translation>
     </message>
