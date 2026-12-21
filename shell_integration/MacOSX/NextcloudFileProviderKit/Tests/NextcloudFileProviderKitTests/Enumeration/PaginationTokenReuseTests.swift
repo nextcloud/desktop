@@ -167,6 +167,28 @@ struct PaginationTokenReuseTests {
         #expect(reported.map { $0.itemVersion?.contentVersion } == [Data("edited".utf8)])
     }
 
+    @Test func aReplacementPagePreservesNewerPermissionsWithTheSameETag() async throws {
+        let stored = try #require(manager.itemMetadata(ocId: "f3"))
+        try #require(stored.permissions != "R")
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        remoteInterface.omitsTokenOnFollowUpPages = false
+        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            guard depth == .target, path == folder.remotePath else { return }
+            var updated = stored
+            updated.permissions = "R"
+            updated.syncTime = Date()
+            manager.addItemMetadata(updated)
+            #expect(manager.itemMetadata(ocId: "f3")?.permissions == "R")
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.enumerateCallHandler = nil
+        let result = try #require(manager.itemMetadata(ocId: "f3"))
+        #expect(result.etag == stored.etag)
+        #expect(result.permissions == "R")
+    }
+
     @Test(arguments: [false, true])
     func aCachedPageKeepsOnlyUploadsNewerThanTheRetry(uploadDuringRetry: Bool) async throws {
         let item = try #require(folder.children.first { $0.identifier == "f5" })
