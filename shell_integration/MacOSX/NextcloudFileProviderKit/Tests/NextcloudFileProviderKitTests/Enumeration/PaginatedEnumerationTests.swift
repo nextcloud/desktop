@@ -346,6 +346,54 @@ struct PaginatedEnumerationTests {
         #expect(manager.itemMetadata(ocId: "shared")?.serverUrl == rootItem.remotePath, "The second mount stays where it is stored.")
     }
 
+    enum ChangeBetweenPages: CaseIterable {
+        case delete
+        case insert
+        case rename
+    }
+
+    @Test(arguments: ChangeBetweenPages.allCases, [false, true])
+    func aReplacementTokenKeepsEachChildOnOnePage(change: ChangeBetweenPages, retry: Bool) async throws {
+        seed(folder.toItemMetadata(account: account))
+        for name in ["g", "h", "i"] {
+            addRemoteFolder(name, named: name)
+        }
+        let expectedIDs = folder.children.map(\.identifier)
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // Page two starts a new listing, either directly or on the retry without a token.
+        if retry {
+            remoteInterface.failingTokenReads = 1
+        } else {
+            remoteInterface.omitsTokenOnFollowUpPages = false
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.omitsTokenOnFollowUpPages = true
+
+        // The first two pages covered the folder and f0 through f4. A fresh listing would shift f5.
+        let first = try #require(folder.children.first)
+        switch change {
+        case .delete:
+            folder.removeChild(first)
+        case .insert:
+            addRemoteFolder("new", named: "new")
+            let inserted = folder.children.removeLast()
+            folder.children.insert(inserted, at: 0)
+        case .rename:
+            first.move(to: folder, renamingTo: "z.txt")
+        }
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        let reportedIDs = observer.items.map { $0.itemIdentifier.rawValue }
+        #expect(observer.isComplete)
+        #expect(reportedIDs.sorted() == expectedIDs.sorted())
+        #expect(manager.itemMetadata(ocId: "f5")?.deleted == false)
+    }
+
     @Test func aListingWhoseCachedPagesOmitTheTokenReachesTheEnd() async throws {
         // The server answers follow-up pages from its pagination cache without a token or total header.
         remoteInterface.omitsTokenOnFollowUpPages = true

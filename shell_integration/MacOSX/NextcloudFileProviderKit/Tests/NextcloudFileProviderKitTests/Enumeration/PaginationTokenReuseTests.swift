@@ -81,6 +81,18 @@ struct PaginationTokenReuseTests {
         ))
     }
 
+    private func scanFolder() async {
+        let scan = await Enumerator.readServerUrl(
+            folder.remotePath,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            recordVisit: false,
+            log: FileProviderLogMock()
+        )
+        #expect(scan.error == nil)
+    }
+
     /// Store a server change through a working-set scan before requesting the remaining pages.
     private func enumerate(replaceTokenOnSecondPage: Bool = false, changingTheServer change: () -> Void) async throws -> MockEnumerationObserver {
         remoteInterface.servesFollowUpPagesFromTheFirstListing = true
@@ -93,8 +105,7 @@ struct PaginationTokenReuseTests {
         }
 
         change()
-        let scan = await Enumerator.readServerUrl(folder.remotePath, account: account, remoteInterface: remoteInterface, dbManager: manager, recordVisit: false, log: FileProviderLogMock())
-        #expect(scan.error == nil)
+        await scanFolder()
 
         while let page = observer.page {
             try await observer.enumerateItemsPage(page: page)
@@ -124,6 +135,54 @@ struct PaginationTokenReuseTests {
         #expect(manager.itemMetadata(ocId: "f5")?.fileName == "renamed.txt")
         let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f5" }
         #expect(reported.map(\.filename) == ["renamed.txt"])
+    }
+
+    @Test func aReplacementPagePicksUpAnEditMadeAfterThePreviousScan() async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f3" })
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        item.changeVersion(to: "scanned")
+        await scanFolder()
+        #expect(manager.itemMetadata(ocId: "f3")?.etag == "scanned")
+
+        item.changeVersion(to: "edited")
+        remoteInterface.omitsTokenOnFollowUpPages = false
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        #expect(manager.itemMetadata(ocId: "f3")?.etag == "edited")
+        let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f3" }
+        #expect(reported.map { $0.itemVersion?.contentVersion } == [Data("edited".utf8)])
+    }
+
+    @Test(arguments: [false, true])
+    func aCachedPageKeepsOnlyUploadsNewerThanTheRetry(uploadDuringRetry: Bool) async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f5" })
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try makeObserver()
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        let stored = try #require(manager.itemMetadata(ocId: "f5"))
+        let upload = try #require(try manager.beginContentUpload(ocId: stored.ocId, destinationURL: stored.remotePath(), baseVersion: Data(stored.etag.utf8)))
+        remoteInterface.failingTokenReads = 1
+        remoteInterface.enumerateCallHandler = { _, _, _, _, _, _, options, _ in
+            let isRetry = options.paginateToken == nil
+            guard options.paginate, isRetry == uploadDuringRetry else { return }
+            #expect(manager.recordSuccessfulUpload(upload, uploadedOcId: upload.ocId, etag: "uploaded", modificationDate: upload.date, size: upload.size) != nil)
+            if !uploadDuringRetry {
+                item.changeVersion(to: "edited")
+            }
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.enumerateCallHandler = nil
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+
+        let expectedVersion = uploadDuringRetry ? "uploaded" : "edited"
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false, true])
+        #expect(manager.itemMetadata(ocId: "f5")?.etag == expectedVersion)
+        let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f5" }
+        #expect(reported.map { $0.itemVersion?.contentVersion } == [Data(expectedVersion.utf8)])
     }
 
     @Test func aCachedPageKeepsADeletionStoredSinceTheListingStarted() async throws {
