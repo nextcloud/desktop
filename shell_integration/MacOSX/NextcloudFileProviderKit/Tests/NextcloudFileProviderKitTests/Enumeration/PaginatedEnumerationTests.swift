@@ -346,6 +346,48 @@ struct PaginatedEnumerationTests {
         #expect(manager.itemMetadata(ocId: "shared")?.serverUrl == rootItem.remotePath, "The second mount stays where it is stored.")
     }
 
+    @Test(arguments: [false, true])
+    func aReplacementPagePreservesAFolderRenamedWhileCheckingTheParent(retry: Bool) async throws {
+        seed(folder.toItemMetadata(account: account))
+        addRemoteFolder("sub", named: "old-name")
+        let subfolder = folder.children.removeLast()
+        folder.children.insert(subfolder, at: Self.pageSize)
+        seed(subfolder.toItemMetadata(account: account))
+        let child = DatabaseTestSuites.makeFile(ocId: "leaf", fileName: "leaf.txt", serverUrl: subfolder.remotePath, account: account)
+        seed(child)
+        remoteInterface.servesFollowUpPagesFromTheFirstListing = true
+        let observer = try MockEnumerationObserver(enumerator: makeEnumerator())
+        try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+
+        // The server has already returned page two when the client verifies the parent.
+        if retry {
+            remoteInterface.failingTokenReads = 1
+        } else {
+            remoteInterface.omitsTokenOnFollowUpPages = false
+        }
+        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
+            guard depth == .target, path == folder.remotePath else { return }
+            subfolder.move(to: folder, renamingTo: "new-name")
+            #expect(manager.renameDirectoryAndPropagateToChildren(ocId: "sub", newServerUrl: folder.remotePath, newFileName: "new-name") != nil)
+            #expect(manager.itemMetadata(ocId: "sub")?.fileName == "new-name")
+            #expect(manager.itemMetadata(ocId: "leaf")?.serverUrl == subfolder.remotePath)
+        }
+        try await observer.enumerateItemsPage(page: #require(observer.page))
+        remoteInterface.enumerateCallHandler = nil
+        remoteInterface.omitsTokenOnFollowUpPages = true
+        while let page = observer.page, !observer.isComplete {
+            try await observer.enumerateItemsPage(page: page)
+        }
+
+        try #require(subfolder.name == "new-name")
+        let reported = observer.items.filter { $0.itemIdentifier.rawValue == "sub" }.map(\.filename)
+        let stored = manager.itemMetadata(ocId: "sub")?.fileName
+        let storedParentPath = manager.itemMetadata(ocId: "leaf")?.serverUrl
+        #expect(stored == subfolder.name)
+        #expect(storedParentPath == subfolder.remotePath)
+        #expect(reported == [subfolder.name])
+    }
+
     @Test func aListingWhoseCachedPagesOmitTheTokenReachesTheEnd() async throws {
         // The server answers follow-up pages from its pagination cache without a token or total header.
         remoteInterface.omitsTokenOnFollowUpPages = true
