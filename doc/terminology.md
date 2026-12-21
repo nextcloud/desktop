@@ -78,6 +78,10 @@ File Provider uses its own vocabulary. Prefer these terms in the Swift package a
 | **enumeration** | A File Provider request that lists items or reports changes. |
 | **enumerator** | The object handling an enumeration request. |
 | **change batch** | A group of item changes delivered in one enumeration response. |
+| **paginated listing** | A folder listing the extension retrieves in pages. Each page contains a subset of the items in the folder. |
+| **cached result set** | The folder contents the server saved to answer later page requests. If the server reads the folder again between pages, the pages can reflect different points in time. |
+| **pagination token** | A value the server returns so the extension can request more pages from the same cached result set. |
+| **page cursor** | The information File Provider passes back to the extension to request the next page. It includes the page position and, when available, the server's pagination token. |
 | **materialized** | An item in File Provider's local materialized set. This can include a downloaded file or a visited directory. |
 | **downloaded** | The local file-content flag used for a File Provider file. |
 | **visitedDirectory** | A directory that has been enumerated locally; it does not mean the directory was downloaded. |
