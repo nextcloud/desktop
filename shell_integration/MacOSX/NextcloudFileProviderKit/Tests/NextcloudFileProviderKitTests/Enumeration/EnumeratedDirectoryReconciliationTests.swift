@@ -236,6 +236,29 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(second.paths == [""], "The scan reconciled the chain.")
     }
 
+    @Test func aDirectoryWhoseChildrenCannotBeReadIsLeftToTheScan() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let unvisited = makeFolder("u", in: a)
+        let g = makeFile("g", in: unvisited)
+        try await enumerate(rootItem)
+        var downloaded = g.toItemMetadata(account: account)
+        downloaded.downloaded = true
+        manager.addItemMetadata(downloaded)
+        // The listing's other reads leave out a tombstone of a file never uploaded, so only reading a's children fails.
+        var tombstone = DatabaseTestSuites.makeFile(ocId: "tombstone", fileName: "tombstone.txt", serverUrl: a.remotePath, account: account)
+        tombstone.deleted = true
+        manager.addItemMetadata(tombstone)
+        try manager.failItemMetadataReadsForTesting(ocId: tombstone.ocId)
+
+        try await enumerate(a)
+
+        #expect(stamp(a) == nil, "The children which could not be read hold one the scan has to list.")
+        // The failing row would fail the pass's own reads as well.
+        manager.removeItemMetadata(ocId: tombstone.ocId)
+        let next = try await pass()
+        #expect(next.paths == ["", "/a", "/a/u"])
+    }
+
     @Test func aMountPointIsLeftToTheScan() async throws {
         let mount = makeFolder("mount", in: rootItem)
         mount.mountType = "group"

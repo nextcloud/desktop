@@ -139,7 +139,7 @@ public extension Item {
     /// root itself or there was no pin tree).
     ///
     private func fragmentPathToRoot(manager: NSFileProviderManager) async throws {
-        let outcome = fragmentPathToRootInDatabase()
+        let outcome = try fragmentPathToRootInDatabase()
 
         // Cousins newly transitioned from `.inherited` (under a strict-pinned
         // ancestor) to an explicit pin must be told to the framework so it
@@ -197,27 +197,24 @@ public extension Item {
     /// Exposed at module scope so tests can verify the flag mutations
     /// without needing a registered file provider domain.
     ///
-    internal func fragmentPathToRootInDatabase() -> FragmentationOutcome {
-        // (ancestor, ocId of the child along the path) bottom-up.
-        var pinnedAncestorsAndPathChildren: [(ancestor: SendableItemMetadata, pathChildOcId: String)] = []
+    internal func fragmentPathToRootInDatabase() throws -> FragmentationOutcome {
+        // Read the whole path before clearing any inherited pins.
+        var pinnedAncestors: [(ancestor: SendableItemMetadata, cousins: [SendableItemMetadata])] = []
         var cursor = metadata
 
-        while let parent = dbManager.parentDirectoryMetadataForItem(cursor) {
-            guard parent.keepDownloaded else {
-                break
+        while let parent = dbManager.parentDirectoryMetadataForItem(cursor), parent.keepDownloaded {
+            guard let children = dbManager.immediateChildItems(directoryMetadata: parent) else {
+                throw NSFileProviderError(.cannotSynchronize)
             }
-
-            pinnedAncestorsAndPathChildren.append((ancestor: parent, pathChildOcId: cursor.ocId))
+            let cousins = children.filter { $0.ocId != cursor.ocId && !$0.keepDownloaded }
+            pinnedAncestors.append((parent, cousins))
             cursor = parent
         }
 
         var newlyPinnedCousins: [SendableItemMetadata] = []
 
-        for (ancestor, pathChildOcId) in pinnedAncestorsAndPathChildren {
-            // Pin every immediate child of this ancestor except the one along
-            // the path. Cousins already flagged are skipped to avoid noisy
-            // DB writes (and noisy framework signals downstream).
-            for cousin in dbManager.immediateChildItems(directoryMetadata: ancestor) where cousin.ocId != pathChildOcId && !cousin.keepDownloaded {
+        for (ancestor, cousins) in pinnedAncestors {
+            for cousin in cousins {
                 do {
                     _ = try dbManager.set(keepDownloaded: true, for: cousin)
                     newlyPinnedCousins.append(cousin)
@@ -235,7 +232,7 @@ public extension Item {
             }
         }
 
-        return FragmentationOutcome(unpinnedAncestors: pinnedAncestorsAndPathChildren.map(\.ancestor), newlyPinnedCousins: newlyPinnedCousins)
+        return FragmentationOutcome(unpinnedAncestors: pinnedAncestors.map(\.ancestor), newlyPinnedCousins: newlyPinnedCousins)
     }
 
     ///

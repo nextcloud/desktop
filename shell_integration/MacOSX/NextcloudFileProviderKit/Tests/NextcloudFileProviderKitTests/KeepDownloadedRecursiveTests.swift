@@ -228,7 +228,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager
         )
-        let outcome = deepFileItem.fragmentPathToRootInDatabase()
+        let outcome = try deepFileItem.fragmentPathToRootInDatabase()
 
         // The walk must touch both intermediate dir and root, immediate parent first.
         XCTAssertEqual(outcome.unpinnedAncestors.map(\.ocId), ["subfolder-1", "folder-1"])
@@ -264,6 +264,33 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             deepStored.keepDownloaded,
             "fragmentPathToRootInDatabase must not touch the target item."
         )
+    }
+
+    func testUnreadableChildrenLeaveAllPinnedAncestorsIntact() throws {
+        let manager = DatabaseTestSuites.makeManager(account: Self.account)
+        var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder")
+        folder.directory = true
+        folder.keepDownloaded = true
+        var nested = DatabaseTestSuites.makeFile(ocId: "nested", fileName: "nested", serverUrl: folder.remotePath())
+        nested.directory = true
+        nested.keepDownloaded = true
+        let sibling = DatabaseTestSuites.makeFile(ocId: "sibling", fileName: "sibling", serverUrl: folder.remotePath())
+        let file = DatabaseTestSuites.makeFile(ocId: "file", fileName: "file", serverUrl: nested.remotePath())
+        for row in [folder, nested, sibling, file] {
+            try manager.insertForTesting(row)
+        }
+        try manager.failItemMetadataReadsForTesting(ocId: sibling.ocId)
+        let item = Item(
+            metadata: file,
+            parentItemIdentifier: NSFileProviderItemIdentifier(nested.ocId),
+            account: Self.account,
+            remoteInterface: MockRemoteInterface(account: Self.account),
+            dbManager: manager
+        )
+
+        XCTAssertThrowsError(try item.fragmentPathToRootInDatabase())
+        XCTAssertTrue(try XCTUnwrap(manager.itemMetadata(ocId: nested.ocId)).keepDownloaded)
+        XCTAssertTrue(try XCTUnwrap(manager.itemMetadata(ocId: folder.ocId)).keepDownloaded)
     }
 
     ///
@@ -309,7 +336,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager
         )
-        let outcome = deepFileItem.fragmentPathToRootInDatabase()
+        let outcome = try deepFileItem.fragmentPathToRootInDatabase()
 
         // The late cousin must be reported as newly pinned and persisted with
         // the flag set, so once the path ancestors flip to `.inherited` the
@@ -348,7 +375,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager
         )
-        _ = deepFileItem.fragmentPathToRootInDatabase()
+        _ = try deepFileItem.fragmentPathToRootInDatabase()
         // Plus the deep file itself, as Item.set(keepDownloaded:domain:) would.
         _ = try Self.dbManager.set(keepDownloaded: false, for: deepFileMetadata)
 
@@ -395,7 +422,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
             remoteInterface: MockRemoteInterface(account: Self.account),
             dbManager: Self.dbManager
         )
-        let outcome = folderItem.fragmentPathToRootInDatabase()
+        let outcome = try folderItem.fragmentPathToRootInDatabase()
 
         XCTAssertTrue(
             outcome.unpinnedAncestors.isEmpty,
