@@ -81,12 +81,16 @@ struct PaginationTokenReuseTests {
         ))
     }
 
-    /// Enumerate the first page, apply a change to the server and store it with a fresh listing of the folder, as a working-set scan does, then enumerate the remaining pages from the server's cache.
-    private func enumerate(changingTheServerAfterTheFirstPage change: () -> Void) async throws -> MockEnumerationObserver {
-        remoteInterface.omitsTokenOnFollowUpPages = true
+    /// Store a server change through a working-set scan before requesting the remaining pages.
+    private func enumerate(replaceTokenOnSecondPage: Bool = false, changingTheServer change: () -> Void) async throws -> MockEnumerationObserver {
         remoteInterface.servesFollowUpPagesFromTheFirstListing = true
         let observer = try makeObserver()
         try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
+        if replaceTokenOnSecondPage {
+            remoteInterface.omitsTokenOnFollowUpPages = false
+            try await observer.enumerateItemsPage(page: #require(observer.page))
+            remoteInterface.omitsTokenOnFollowUpPages = true
+        }
 
         change()
         let scan = await Enumerator.readServerUrl(folder.remotePath, account: account, remoteInterface: remoteInterface, dbManager: manager, recordVisit: false, log: FileProviderLogMock())
@@ -107,6 +111,19 @@ struct PaginationTokenReuseTests {
         let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f3" }
         #expect(reported.map(\.filename) == ["renamed.txt"])
         #expect(observer.items.count == 7, "Every other child is listed as the cache holds it.")
+    }
+
+    @Test func aRenameSurvivesPaginationTokenExpiry() async throws {
+        let item = try #require(folder.children.first { $0.identifier == "f5" })
+
+        let observer = try await enumerate(replaceTokenOnSecondPage: true) {
+            item.move(to: folder, renamingTo: "renamed.txt")
+        }
+
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false])
+        #expect(manager.itemMetadata(ocId: "f5")?.fileName == "renamed.txt")
+        let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f5" }
+        #expect(reported.map(\.filename) == ["renamed.txt"])
     }
 
     @Test func aCachedPageKeepsADeletionStoredSinceTheListingStarted() async throws {
