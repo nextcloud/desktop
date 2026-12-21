@@ -68,14 +68,15 @@ struct PaginationTokenReuseTests {
 
     private func makeObserver(
         remote: MockRemoteInterface? = nil,
-        notifier: ChangeNotificationInterface? = nil
+        notifier: ChangeNotificationInterface? = nil,
+        pageSize: Int = Self.pageSize
     ) throws -> MockEnumerationObserver {
         try MockEnumerationObserver(enumerator: Enumerator(
             enumeratedItemIdentifier: NSFileProviderItemIdentifier(folder.identifier),
             account: account,
             remoteInterface: remote ?? remoteInterface,
             dbManager: manager,
-            pageSize: Self.pageSize,
+            pageSize: pageSize,
             changeNotificationInterface: notifier,
             log: FileProviderLogMock()
         ))
@@ -94,9 +95,13 @@ struct PaginationTokenReuseTests {
     }
 
     /// Store a server change through a working-set scan before requesting the remaining pages.
-    private func enumerate(replaceTokenOnSecondPage: Bool = false, changingTheServer change: () -> Void) async throws -> MockEnumerationObserver {
+    private func enumerate(
+        replaceTokenOnSecondPage: Bool = false,
+        pageSize: Int = Self.pageSize,
+        changingTheServer change: () -> Void
+    ) async throws -> MockEnumerationObserver {
         remoteInterface.servesFollowUpPagesFromTheFirstListing = true
-        let observer = try makeObserver()
+        let observer = try makeObserver(pageSize: pageSize)
         try await observer.enumerateItemsPage(page: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
         if replaceTokenOnSecondPage {
             remoteInterface.omitsTokenOnFollowUpPages = false
@@ -124,14 +129,20 @@ struct PaginationTokenReuseTests {
         #expect(observer.items.count == 7, "Every other child is listed as the cache holds it.")
     }
 
-    @Test func aRenameSurvivesPaginationTokenExpiry() async throws {
+    // With three entries per page f5 is on page three. With two it is on page four.
+    @Test(arguments: [3, 2])
+    func aRenameSurvivesPaginationTokenExpiry(pageSize: Int) async throws {
         let item = try #require(folder.children.first { $0.identifier == "f5" })
 
-        let observer = try await enumerate(replaceTokenOnSecondPage: true) {
+        let observer = try await enumerate(replaceTokenOnSecondPage: true, pageSize: pageSize) {
             item.move(to: folder, renamingTo: "renamed.txt")
         }
 
-        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false])
+        let tokens = remoteInterface.paginatedReadTokens
+        try #require(tokens.count >= 3)
+        let replacement = try #require(tokens[2])
+        #expect(replacement != tokens[1])
+        #expect(tokens.dropFirst(2).allSatisfy { $0 == replacement })
         #expect(manager.itemMetadata(ocId: "f5")?.fileName == "renamed.txt")
         let reported = observer.items.filter { $0.itemIdentifier.rawValue == "f5" }
         #expect(reported.map(\.filename) == ["renamed.txt"])
@@ -328,7 +339,7 @@ struct PaginationTokenReuseTests {
         try await observer.enumerateItems()
 
         #expect(observer.items.count == 7)
-        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false, false], "The retry and the remaining page both omit the token.")
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false, true], "The second page is requested once more, without the token.")
     }
 
     @Test func aPageWhichFailsAgainWithoutTheTokenEndsTheListingWithTheError() async throws {

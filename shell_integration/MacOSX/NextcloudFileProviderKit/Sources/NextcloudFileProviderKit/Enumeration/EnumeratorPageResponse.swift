@@ -8,8 +8,10 @@ struct EnumeratorPageResponse: Codable {
     let token: String? // Required by server to serve the next page of items
     let index: Int // Needed to calculate the offset for the next paginated request
     var total: Int? // Total item count, provided in the first non-offset paginated response
-    /// When the listing's first page was requested. Carried through the pages, so a page cut from the result set the server cached for the first one can tell which stored rows are newer, and the last page can tell which stored children no page returned.
+    /// When the first page was requested. Cleared when missing children can no longer be treated as deleted.
     var startedAt: Date?
+    /// When the client requested the listing behind this token. Defaults to ``startedAt`` for the original listing.
+    var cachedSince: Date?
     /// The directory's state, etag and permissions, as its first page reported it. Carried through the pages, so the last one records the directory as reconciled at the state its pages came from, not at whatever another listing stored meanwhile.
     var remoteState: String?
     var generation: UUID?

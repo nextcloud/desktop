@@ -300,7 +300,7 @@ extension Enumerator {
     /// This method supports paginated and non-paginated reads. Handled by the pageSettings argument.
     /// Paginated reads is used by enumerateItems, non-paginated reads is used by enumerateChanges.
     /// Pass the source row for stored URLs so a parser-normalized base can be checked against the row's account.
-    /// Pass the listing's start as `cachedSince` for a follow-up page the server can cut from the result set it cached for the first one: a row stored since then is newer than the page and stays as it is.
+    /// Pass the start of the listing behind the requested token as `cachedSince` to preserve newer local metadata.
     ///
     /// Paginated reads WILL NOT HANDLE REMOVAL OF REMOTELY DELETED ITEMS FROM THE LOCAL DATABASE.
     /// Paginated reads WILL ONLY REPORT THE FILES DISCOVERED REMOTELY.
@@ -444,7 +444,7 @@ extension Enumerator {
 
         // This will be nil if the page settings were also nil, as the server will not give us the
         // pagination-related headers.
-        let nextPage = EnumeratorPageResponse(
+        var nextPage = EnumeratorPageResponse(
             nkResponseData: data,
             index: (pageSettings?.index ?? 0) + 1,
             fallbackToken: pageSettings == nil ? nil : options.paginateToken,
@@ -452,6 +452,11 @@ extension Enumerator {
         )
 
         let listedAgain = options.paginateToken == nil || nextPage?.token.map { $0 != options.paginateToken } == true
+        // A replacement token dates from this request, including when the request is a retry.
+        if isFollowUpPaginatedRequest {
+            nextPage?.cachedSince = listedAgain ? readStartedAt : cachedSince
+        }
+        let pageCachedSince = listedAgain ? nil : cachedSince
         if let expectedDirectoryOcId, isFollowUpPaginatedRequest, listedAgain {
             // A fresh offset response does not carry the target resource.
             let (target, error) = await readExactTarget(
@@ -533,7 +538,7 @@ extension Enumerator {
                 dbManager: dbManager,
                 files: files,
                 pageIndex: pageSettings?.index,
-                cachedSince: cachedSince,
+                cachedSince: pageCachedSince,
                 listingStart: listingStart,
                 preserveDeletedTarget: fetchingDirectoryContents,
                 recordVisit: recordVisit,
@@ -558,7 +563,7 @@ extension Enumerator {
             let (metadatas, error) = handlePagedReadResults(
                 files: files,
                 pageIndex: pageIndex,
-                cachedSince: cachedSince,
+                cachedSince: pageCachedSince,
                 listingStart: listingStart,
                 dbManager: dbManager,
                 readStartedAt: readStartedAt,
