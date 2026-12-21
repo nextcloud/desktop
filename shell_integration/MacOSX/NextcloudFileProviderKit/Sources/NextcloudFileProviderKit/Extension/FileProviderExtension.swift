@@ -73,6 +73,8 @@ import OSLog
     var syncActions = Set<UUID>()
     var errorActions = Set<UUID>()
     var actionsLock = NSLock()
+    /// The last drained batch's outcome, protected by actionsLock and retained for idle XPC snapshots.
+    private var lastCompletedSyncBatchFailed = false
 
     // Serialization state for `setupDomainAccount(…)`. See the method for details.
     private let setupLock = NSLock()
@@ -951,6 +953,9 @@ import OSLog
         config.userId = account.id
         createUploadJournalCleanup.setDatabase(nil)
         ncKit.appendSession(account: account, userAgent: userAgent)
+        if ncAccount?.id != account.id || ncAccount?.serverUrl != account.serverUrl {
+            clearCompletedSyncBatchOutcome()
+        }
         ncAccount = account
 
         return nil
@@ -969,6 +974,7 @@ import OSLog
         setupGeneration += 1
         pendingAccount = nil
         ncAccount = nil
+        clearCompletedSyncBatchOutcome()
         createUploadJournalCleanup.setDatabase(nil)
 
         return keychain.deletePassword()
@@ -1160,6 +1166,10 @@ import OSLog
         }
     }
 
+    private func clearCompletedSyncBatchOutcome() {
+        actionsLock.withLock { lastCompletedSyncBatchFailed = false }
+    }
+
     func updatedSyncStateReporting(oldActions: Set<UUID>) {
         actionsLock.lock()
 
@@ -1174,7 +1184,8 @@ import OSLog
         if oldActions.isEmpty, !syncActions.isEmpty {
             argument = "SYNC_STARTED"
         } else if !oldActions.isEmpty, syncActions.isEmpty {
-            argument = errorActions.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
+            lastCompletedSyncBatchFailed = !errorActions.isEmpty
+            argument = lastCompletedSyncBatchFailed ? "SYNC_FAILED" : "SYNC_FINISHED"
             errorActions = []
         }
 
@@ -1194,14 +1205,13 @@ import OSLog
     ///
     /// Unlike ``updatedSyncStateReporting(oldActions:)``, which is edge-triggered and deliberately
     /// bails when sync activity has not changed, this always emits a report. The main app opens an
-    /// XPC connection to the extension on launch; at that point it needs the current resting state
-    /// — typically idle, i.e. "all good" — otherwise it falls back to the misleading
-    /// "Some files could not be synced!" message. See
+    /// XPC connection to the extension on launch. When idle, replay the last completed batch's
+    /// outcome until another batch finishes. See
     /// https://github.com/nextcloud/desktop/issues/10053.
     func reportCurrentSyncState() {
         actionsLock.lock()
         let syncing = !syncActions.isEmpty
-        let failed = !errorActions.isEmpty
+        let failed = lastCompletedSyncBatchFailed || !errorActions.isEmpty
         actionsLock.unlock()
 
         let argument = if syncing {

@@ -64,6 +64,32 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(ext.syncActions.isEmpty)
     }
 
+    func testFailedBatchStaysFailedOnReconnectUntilSuccessfulBatch() {
+        let ext = makeExtension()
+        let initialProxy = SyncStatusCapturingAppProxy()
+        ext.app = initialProxy
+        let failedId = UUID()
+        ext.insertSyncAction(failedId)
+        ext.completeSyncAction(failedId, error: NSFileProviderError(.serverUnreachable))
+        XCTAssertEqual(initialProxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FAILED"])
+        XCTAssertTrue(ext.errorActions.isEmpty)
+
+        let reconnectProxy = SyncStatusCapturingAppProxy()
+        ext.app = reconnectProxy
+        ext.reportCurrentSyncState()
+        ext.reportCurrentSyncState()
+        XCTAssertEqual(reconnectProxy.reportedSyncStatuses, ["SYNC_FAILED", "SYNC_FAILED"])
+
+        let successfulId = UUID()
+        ext.insertSyncAction(successfulId)
+        ext.reportCurrentSyncState()
+        ext.completeSyncAction(successfulId, error: nil)
+        ext.reportCurrentSyncState()
+        XCTAssertEqual(reconnectProxy.reportedSyncStatuses, [
+            "SYNC_FAILED", "SYNC_FAILED", "SYNC_STARTED", "SYNC_STARTED", "SYNC_FINISHED", "SYNC_FINISHED"
+        ])
+    }
+
     func testCancelledActionPreservesOtherActionsAndFailures() {
         let ext = makeExtension()
         let proxy = SyncStatusCapturingAppProxy()
