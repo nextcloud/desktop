@@ -229,11 +229,10 @@ extension Enumerator {
             }.map(\.ocId))
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedOcIds.count)"])
-                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds)
-                if dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
-                    unrevived.subtract(revivableOcIds)
-                } else {
+                // Only undo this pass's deletions. An earlier tombstone can share its path with a missing replacement.
+                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds).subtracting(unrevived)
+                logger.info("Restoring items missing from an incomplete scan.", [.name: "\(revivableOcIds.count)"])
+                if !dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
                     unrevived.formUnion(revivableOcIds)
                 }
                 unrevived.formUnion(replacedOcIds)
