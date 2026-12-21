@@ -226,7 +226,9 @@ private:
     static Systray *_instance;
     Systray();
 
+#ifndef Q_OS_MACOS
     void setupContextMenu();
+#endif
     void createFileDetailsDialog(const QString &localPath, FileDetailsPage page, const QString &fileId = {});
 
     /**
