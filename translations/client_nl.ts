@@ -615,7 +615,7 @@
     <message>
         <location filename="../src/gui/tray/EncryptionTokenDiscoveryDialog.qml" line="90"/>
         <source>Discovering the certificates stored on your USB token</source>
-        <translation>De certificaten ontdekken die op je USB-token zijn opgeslagen</translation>
+        <translation>Certificaten zoeken die op je USB-token zijn opgeslagen</translation>
     </message>
 </context>
 <context>
@@ -700,7 +700,7 @@
     <message>
         <location filename="../src/libsync/filesystem.cpp" line="519"/>
         <source>Error removing &quot;%1&quot;: %2</source>
-        <translation>Fout bij verwijderen &quot;%1&quot;: %2</translation>
+        <translation>Fout bij het verwijderen van &quot;%1&quot;: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/filesystem.cpp" line="587"/>
@@ -774,7 +774,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="321"/>
         <source>Reset</source>
-        <translation>Opnieuw instellen</translation>
+        <translation>Terugzetten</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="326"/>
@@ -898,7 +898,7 @@
         <location filename="../src/gui/accountmanager.cpp" line="219"/>
         <source>An account was detected from a legacy desktop client.
 Should the account be imported?</source>
-        <translation>Er is een account gevonden van een oudere desktopclient.
+        <translation>Er is een account gevonden van een oude desktopclient.
 Wil je het account importeren?</translation>
     </message>
     <message>
@@ -920,7 +920,7 @@ Wil je het account importeren?</translation>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="358"/>
         <source>Could not import accounts from legacy client configuration.</source>
-        <translation>Kon geen accounts importeren uit de configuratie van de oude client.</translation>
+        <translation>Kan geen accounts importeren uit de configuratie van de oude client.</translation>
     </message>
 </context>
 <context>
@@ -943,7 +943,7 @@ Wil je het account importeren?</translation>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="286"/>
         <source>Unchecked folders will be &lt;b&gt;removed&lt;/b&gt; from your local file system and will not be synchronized to this computer anymore</source>
-        <translation>Niet-geselecteerde mappen worden &lt;b&gt;verwijderd&lt;/b&gt; van je lokale bestandssysteem en zullen niet meer met deze computer worden gesynchroniseerd</translation>
+        <translation>Niet-geselecteerde mappen worden &lt;b&gt;verwijderd&lt;/b&gt; van je lokale bestandssysteem en worden niet meer met deze computer gesynchroniseerd</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="394"/>
@@ -982,7 +982,7 @@ Wil je het account importeren?</translation>
         <location filename="../src/gui/accountsettings.ui" line="640"/>
         <location filename="../src/gui/accountsettings.cpp" line="1533"/>
         <source>Log out, log back in, or remove this account from the client.</source>
-        <translation>Uitloggen, opnieuw inloggen of dit account uit de client verwijderen.</translation>
+        <translation>Log uit, log opnieuw in of verwijder dit account uit de client.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="656"/>
@@ -1079,7 +1079,7 @@ Wil je het account importeren?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="485"/>
         <source>Please wait for the folder to sync before trying to encrypt it.</source>
-        <translation>Wacht tot de map gesynchroniseerd is alvorens deze te versleutelen.</translation>
+        <translation>Wacht tot de map is gesynchroniseerd voordat je deze versleutelt.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="487"/>
@@ -1113,7 +1113,7 @@ Wacht op de nieuwe synchronisatie en versleutel de map daarna.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="548"/>
         <source>Could not encrypt folder because the folder does not exist anymore</source>
-        <translation>Kon map niet versleutelen omdat de map niet meer bestaat</translation>
+        <translation>Kan de map niet versleutelen omdat de map niet meer bestaat</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="664"/>
@@ -1238,11 +1238,11 @@ Wacht op de nieuwe synchronisatie en versleutel de map daarna.</translation>
 The only advantage of disabling virtual file support is that the selective sync feature will become available again.
 
 This action will abort any currently running synchronization.</source>
-        <translation>Deze actie schakelt ondersteuning voor virtuele bestanden uit. Hierdoor zullen de mappen, die gemarkeerd zijn als &quot;alleen online beschikbaar&quot;, gedownload worden.
+        <translation>Deze actie schakelt de ondersteuning voor virtuele bestanden uit. Hierdoor wordt de inhoud van mappen die nu zijn gemarkeerd als &quot;alleen online beschikbaar&quot; gedownload.
 
-Het enige voordeel van het uitschakelen van ondersteuning voor virtuele bestanden, is dat de optie voor selectieve synchronisatie weer beschikbaar komt.
+Het enige voordeel van het uitschakelen van de ondersteuning voor virtuele bestanden is dat selectieve synchronisatie weer beschikbaar wordt.
 
-Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translation>
+Deze actie breekt alle synchronisaties af die op dit moment bezig zijn.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1141"/>
@@ -1257,7 +1257,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1230"/>
         <source>To protect your Cryptographic Identity, we encrypt it with a mnemonic of 12 dictionary words. Please note it down and keep it safe. You will need it to set-up the synchronization of encrypted folders on your other devices.</source>
-        <translation>Om je cryptografische identiteit te beschermen, versleutelen we deze met een geheugensteun van 12 woorden uit het woordenboek. Schrijf deze op en bewaar hem veilig. Je hebt hem nodig om de synchronisatie van versleutelde mappen op je andere apparaten in te stellen.</translation>
+        <translation>Om je cryptografische identiteit te beschermen, versleutelen we deze met een geheugensteun van 12 woorden uit het woordenboek. Schrijf hem op en bewaar hem veilig. Je hebt hem nodig om de synchronisatie van versleutelde mappen op je andere apparaten in te stellen.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1258"/>
@@ -1310,7 +1310,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1532"/>
         <source>Remove this public share connection from the client.</source>
-        <translation>Deze openbare deelverbinding uit de client verwijderen.</translation>
+        <translation>Verwijder deze openbare deelverbinding uit de client.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1720"/>
@@ -1340,7 +1340,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="2061"/>
         <source>The location will briefly disappear from and reappear in Finder. Any local changes that have not been uploaded yet are preserved and revealed in a folder in Finder.</source>
-        <translation>De locatie verdwijnt kort uit Finder en verschijnt daarna weer. Lokale wijzigingen die nog niet zijn geüpload, blijven behouden en worden in een map in Finder getoond.</translation>
+        <translation>De locatie verdwijnt kort uit Finder en verschijnt daarna weer. Lokale wijzigingen die nog niet zijn geüpload, blijven behouden en worden in een map in Finder weergegeven.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="2066"/>
@@ -1471,12 +1471,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="234"/>
         <source>The authenticated request to the server was redirected to &quot;%1&quot;. The URL is bad, the server is misconfigured.</source>
-        <translation>De geverifieerde aanvraag voor de server werd omgeleid naar &quot;%1&quot;. De URL is onjuist, de server is verkeerd geconfigureerd.</translation>
+        <translation>De geverifieerde aanvraag voor de server is omgeleid naar &quot;%1&quot;. De URL is onjuist, de server is verkeerd geconfigureerd.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="244"/>
         <source>Access forbidden by server. To verify that you have proper access, &lt;a href=&quot;%1&quot;&gt;click here&lt;/a&gt; to access the service with your browser.</source>
-        <translation>Toegang door server verboden. Om te verifiëren dat je toegang mag hebben, &lt;a href=&quot;%1&quot;&gt;klik hier&lt;/a&gt; om met je browser toegang tot de service te krijgen.</translation>
+        <translation>Toegang geweigerd door de server. &lt;a href=&quot;%1&quot;&gt;Klik hier&lt;/a&gt; om de dienst in je browser te openen en te controleren of je de juiste toegangsrechten hebt.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="252"/>
@@ -1627,7 +1627,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1199"/>
         <source>The authenticated request to the server was redirected to &quot;%1&quot;. The URL is bad, the server is misconfigured.</source>
-        <translation>De geverifieerde aanvraag voor de server werd omgeleid naar &quot;%1&quot;. De URL is onjuist, de server is verkeerd geconfigureerd.</translation>
+        <translation>De geverifieerde aanvraag voor de server is omgeleid naar &quot;%1&quot;. De URL is onjuist, de server is verkeerd geconfigureerd.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1207"/>
@@ -1640,108 +1640,108 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
         <translation>Account verbonden.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1347"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1348"/>
         <source>Will require %1 of storage</source>
         <translation>Vereist %1 opslagruimte</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1530"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1531"/>
         <source>%1 free space</source>
         <comment>%1 gets replaced with the size and a matching unit. Example: 3 MB or 5 GB</comment>
         <translation>%1 vrije ruimte</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1540"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1541"/>
         <source>There isn&apos;t enough free space in the local folder!</source>
         <translation>Er is niet genoeg vrije ruimte in de lokale map!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1557"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1558"/>
         <source>Please choose a local sync folder.</source>
         <translation>Kies een lokale synchronisatiemap.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1562"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1563"/>
         <source>Please choose an empty local sync folder.</source>
         <translation>Kies een lege lokale synchronisatiemap.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1627"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1628"/>
         <source>Could not create local folder %1</source>
         <translation>Kan lokale map %1 niet maken</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1641"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1642"/>
         <source>Checking remote folder</source>
         <translation>Externe map controleren</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1687"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1688"/>
         <source>No remote folder specified!</source>
         <translation>Geen externe map opgegeven!</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1697"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1698"/>
         <source>Error: %1</source>
         <translation>Fout: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1703"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1704"/>
         <source>Creating remote folder</source>
         <translation>Externe map maken</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1722"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1723"/>
         <source>The folder creation resulted in HTTP error code %1</source>
         <translation>Het maken van de map leverde HTTP-foutcode %1 op</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1724"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1725"/>
         <source>The remote folder creation failed because the provided credentials are wrong. Please go back and check your credentials.</source>
         <translation>Het maken van de externe map is mislukt omdat de opgegeven inloggegevens onjuist zijn. Ga terug en controleer je inloggegevens.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1726"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1727"/>
         <source>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</source>
         <translation>Maken van externe map %1 mislukt met fout &lt;tt&gt;%2&lt;/tt&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1776"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1777"/>
         <source>Account setup failed while creating the sync folder.</source>
         <translation>Het instellen van het account is mislukt bij het maken van de synchronisatiemap.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1788"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1789"/>
         <source>Could not create the sync folder.</source>
         <translation>Kan de synchronisatiemap niet maken.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1894"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1899"/>
         <source>Local Sync Folder</source>
         <translation>Lokale synchronisatiemap</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2174"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2184"/>
         <source>Select a certificate</source>
         <translation>Een certificaat selecteren</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2181"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2191"/>
         <source>Certificate files (*.p12 *.pfx)</source>
         <translation>Certificaatbestanden (*.p12 *.pfx)</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2194"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2204"/>
         <source>Could not access the selected certificate file.</source>
         <translation>Kan het geselecteerde certificaatbestand niet openen.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2199"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2209"/>
         <source>The selected certificate file is empty.</source>
         <translation>Het geselecteerde certificaatbestand is leeg.</translation>
     </message>
     <message>
-        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2233"/>
+        <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="2243"/>
         <source>Could not load certificate. Maybe wrong password?</source>
         <translation>Kan het certificaat niet laden. Misschien een onjuist wachtwoord?</translation>
     </message>
@@ -1930,7 +1930,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/application.cpp" line="857"/>
         <source>Error accessing the configuration file</source>
-        <translation>Fout bij benaderen configuratiebestand</translation>
+        <translation>Fout bij het benaderen van het configuratiebestand</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="858"/>
@@ -2026,7 +2026,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/authenticationdialog.cpp" line="24"/>
         <source>Enter username and password for &quot;%1&quot; at %2.</source>
-        <translation>Geef gebruikersnaam en wachtwoord op voor &quot;%1&quot; bij %2.</translation>
+        <translation>Voer de gebruikersnaam en het wachtwoord in voor &quot;%1&quot; op %2.</translation>
     </message>
     <message>
         <location filename="../src/gui/authenticationdialog.cpp" line="29"/>
@@ -2045,7 +2045,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
         <location filename="../src/libsync/basepropagateremotedeleteencrypted.cpp" line="86"/>
         <source>&quot;%1 Failed to unlock encrypted folder %2&quot;.</source>
         <extracomment>%1 is the HTTP status code. %2 is the encrypted folder identifier.</extracomment>
-        <translation>&quot;%1 kon versleutelde map %2 niet ontgrendelen&quot;.</translation>
+        <translation>&quot;%1 Kan versleutelde map %2 niet ontgrendelen&quot;.</translation>
     </message>
     <message>
         <location filename="../src/libsync/basepropagateremotedeleteencrypted.cpp" line="128"/>
@@ -2069,7 +2069,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="139"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="142"/>
@@ -2082,12 +2082,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="141"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
-        <translation>Bestand %1 kan niet worden geüpload omdat er al een ander bestand met dezelfde naam bestaat, al verschillen hoofd/kleine letters</translation>
+        <translation>Bestand %1 kan niet worden geüpload omdat er al een ander bestand met dezelfde naam bestaat, dat alleen in hoofdlettergebruik verschilt</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="182"/>
         <source>File contains leading or trailing spaces and couldn&apos;t be renamed</source>
-        <translation>Bestand bevat spaties aan het begin of einde en kon niet worden hernoemd</translation>
+        <translation>Bestand bevat spaties aan het begin of einde en kan niet worden hernoemd</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="200"/>
@@ -2107,7 +2107,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="384"/>
         <source>Local file changed during syncing. It will be resumed.</source>
-        <translation>Lokaal bestand gewijzigd gedurende synchronisatie. Wordt opnieuw meegenomen.</translation>
+        <translation>Lokaal bestand gewijzigd tijdens synchronisatie. Synchronisatie wordt hervat.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
@@ -2123,7 +2123,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
@@ -2133,7 +2133,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
         <source>The local file was removed during sync.</source>
-        <translation>Het lokale bestand werd verwijderd tijdens synchronisatie.</translation>
+        <translation>Het lokale bestand is tijdens de synchronisatie verwijderd.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
@@ -2161,7 +2161,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/caseclashconflictsolver.cpp" line="169"/>
         <source>Failed to fetch permissions with error %1</source>
-        <translation>Ophalen van rechten mislukt met fout %1</translation>
+        <translation>Kan rechten niet ophalen, fout: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/caseclashconflictsolver.cpp" line="190"/>
@@ -2189,7 +2189,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="23"/>
         <source>The file could not be synced because it generates a case clash conflict with an existing file on this system.</source>
-        <translation>Dit bestand kon niet worden gesynchroniseerd omdat er een conflict in hoofdlettergebruik is met een bestaand bestand op dit systeem.</translation>
+        <translation>Dit bestand kan niet worden gesynchroniseerd omdat er een conflict in hoofdlettergebruik is met een bestaand bestand op dit systeem.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="36"/>
@@ -2296,7 +2296,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1810"/>
         <source>Error writing metadata to the database</source>
-        <translation>Fout bij schrijven van metadata naar de database</translation>
+        <translation>Fout bij het schrijven van metadata naar de database</translation>
     </message>
 </context>
 <context>
@@ -2443,12 +2443,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="198"/>
         <source>Do you want to delete the directory &lt;i&gt;%1&lt;/i&gt; and all its contents permanently?</source>
-        <translation>Wil je de map &lt;i&gt;%1&lt;/i&gt; met gehele inhoud permanent verwijderen?</translation>
+        <translation>Wil je de map &lt;i&gt;%1&lt;/i&gt; en alle inhoud definitief verwijderen?</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="199"/>
         <source>Do you want to delete the file &lt;i&gt;%1&lt;/i&gt; permanently?</source>
-        <translation>Wil je het bestand &lt;i&gt;%1&lt;/i&gt; permanent verwijderen?</translation>
+        <translation>Wil je het bestand &lt;i&gt;%1&lt;/i&gt; definitief verwijderen?</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="200"/>
@@ -2472,12 +2472,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="175"/>
         <source>Authentication error: Either username or password are wrong.</source>
-        <translation>Authenticatiefout: Gebruikersnaam of wachtwoord onjuist.</translation>
+        <translation>Authenticatiefout: gebruikersnaam of wachtwoord is onjuist.</translation>
     </message>
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="263"/>
         <source>The provided credentials are not correct</source>
-        <translation>De verstrekte inloggegevens zijn niet juist</translation>
+        <translation>De opgegeven inloggegevens zijn niet juist</translation>
     </message>
 </context>
 <context>
@@ -2485,12 +2485,12 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="193"/>
         <source>Error while canceling deletion of a file</source>
-        <translation>Fout bij het annuleren van verwijdering van een bestand</translation>
+        <translation>Fout bij het annuleren van het verwijderen van een bestand</translation>
     </message>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="194"/>
         <source>Error while canceling deletion of %1</source>
-        <translation>Fout bij annuleren verwijderen van %1</translation>
+        <translation>Fout bij het annuleren van het verwijderen van %1</translation>
     </message>
 </context>
 <context>
@@ -2503,18 +2503,18 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="627"/>
         <source>The server returned an unexpected response that couldn’t be read. Please reach out to your server administrator.”</source>
-        <translation>De server gaf een onverwacht antwoord dat niet kon worden gelezen. Neem contact op met je serverbeheerder.”</translation>
+        <translation>De server heeft een onverwacht antwoord gegeven dat niet kan worden gelezen. Neem contact op met je serverbeheerder.”</translation>
     </message>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="658"/>
         <location filename="../src/libsync/discoveryphase.cpp" line="712"/>
         <source>Encrypted metadata setup error!</source>
-        <translation>Fout bij instellen versleutelde metadata!</translation>
+        <translation>Fout bij het instellen van versleutelde metadata!</translation>
     </message>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="691"/>
         <source>Encrypted metadata setup error: initial signature from server is empty.</source>
-        <translation>Fout bij instellen versleutelde metadata: initiële handtekening van de server is leeg.</translation>
+        <translation>Fout bij het instellen van versleutelde metadata: de eerste handtekening van de server is leeg.</translation>
     </message>
 </context>
 <context>
@@ -2542,7 +2542,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="428"/>
         <source>Error while reading directory %1</source>
-        <translation>Fout tijdens lezen van map %1</translation>
+        <translation>Fout bij het lezen van map %1</translation>
     </message>
 </context>
 <context>
@@ -2557,19 +2557,19 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
         <location filename="../src/gui/editlocallyjob.cpp" line="406"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="426"/>
         <source>Could not start editing locally.</source>
-        <translation>Kon lokaal bewerken niet starten.</translation>
+        <translation>Kan lokaal bewerken niet starten.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="38"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="314"/>
         <source>An error occurred during setup.</source>
-        <translation>Er trad een fout op bij het instellen.</translation>
+        <translation>Er is een fout opgetreden bij het instellen.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="44"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="129"/>
         <source>Could not find a file for local editing. Make sure its path is valid and it is synced locally.</source>
-        <translation>Kon geen bestand vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is en dat het lokaal gesynchroniseerd is.</translation>
+        <translation>Kan geen bestand vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is en dat het lokaal is gesynchroniseerd.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="59"/>
@@ -2577,20 +2577,20 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
         <location filename="../src/gui/editlocallyjob.cpp" line="74"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="124"/>
         <source>Could not find a file for local editing. Make sure it is not excluded via selective sync.</source>
-        <translation>Kon geen bestand vinden om lokaal te bewerken. Zorg ervoor dat het niet uitgesloten is door selectieve synchronisatie.</translation>
+        <translation>Kan geen bestand vinden om lokaal te bewerken. Zorg ervoor dat het niet is uitgesloten door selectieve synchronisatie.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="98"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="370"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="379"/>
         <source>An error occurred during data retrieval.</source>
-        <translation>Er trad een fout op tijdens het ophalen van data.</translation>
+        <translation>Er is een fout opgetreden bij het ophalen van gegevens.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="174"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="407"/>
         <source>An error occurred trying to synchronise the file to edit locally.</source>
-        <translation>Er trad een fout op bij de poging het bestand voor lokaal bewerken te synchroniseren.</translation>
+        <translation>Er is een fout opgetreden bij het synchroniseren van het bestand om het lokaal te bewerken.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="358"/>
@@ -2600,7 +2600,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="360"/>
         <source>Could not find a remote file info for local editing. Make sure its path is valid.</source>
-        <translation>Kon geen externe bestandsinformatie vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is.</translation>
+        <translation>Kan geen externe bestandsinformatie vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="427"/>
@@ -2610,7 +2610,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="437"/>
         <source>Could not open %1</source>
-        <translation>Kon %1 niet openen</translation>
+        <translation>Kan %1 niet openen</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="437"/>
@@ -2642,7 +2642,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="549"/>
         <source>File %1 could not be locked.</source>
-        <translation>Bestand %1 kon niet vergrendeld worden.</translation>
+        <translation>Bestand %1 kan niet worden vergrendeld.</translation>
     </message>
 </context>
 <context>
@@ -2650,7 +2650,7 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/editlocallymanager.cpp" line="113"/>
         <source>Could not validate the request to open a file from server.</source>
-        <translation>Kon de aanvraag niet valideren voor het openen van een bestand op de server.</translation>
+        <translation>Kan de aanvraag om een bestand van de server te openen niet valideren.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallymanager.cpp" line="114"/>
@@ -2680,17 +2680,17 @@ Dit zal alle synchronisaties, die op dit moment bezig zijn, afbreken.</translati
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="96"/>
         <source>Could not find an account for local editing.</source>
-        <translation>Kon geen account vinden voor lokaal bewerken.</translation>
+        <translation>Kan geen account vinden voor lokaal bewerken.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="120"/>
         <source>Could not start editing locally.</source>
-        <translation>Kon lokaal bewerken niet starten.</translation>
+        <translation>Kan lokaal bewerken niet starten.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyverificationjob.cpp" line="121"/>
         <source>An error occurred trying to verify the request to edit locally.</source>
-        <translation>Er trad een fout op bij de aanvraag voor lokaal bewerken.</translation>
+        <translation>Er is een fout opgetreden bij het controleren van de aanvraag voor lokaal bewerken.</translation>
     </message>
 </context>
 <context>
@@ -2713,29 +2713,29 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="185"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="218"/>
         <source>Error fetching metadata.</source>
-        <translation>Fout bij ophalen metadata.</translation>
+        <translation>Fout bij het ophalen van de metadata.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="125"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="131"/>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="232"/>
         <source>Error locking folder.</source>
-        <translation>Fout bij vergrendelen map.</translation>
+        <translation>Fout bij het vergrendelen van de map.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="158"/>
         <source>Error fetching encrypted folder ID.</source>
-        <translation>Fout bij ophalen ID van versleutelde map.</translation>
+        <translation>Fout bij het ophalen van de ID van de versleutelde map.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="200"/>
         <source>Error parsing or decrypting metadata.</source>
-        <translation>Fout bij verwerken of ontsleutelen metadata.</translation>
+        <translation>Fout bij het verwerken of ontsleutelen van de metadata.</translation>
     </message>
     <message>
         <location filename="../src/libsync/encryptedfoldermetadatahandler.cpp" line="343"/>
         <source>Failed to upload metadata</source>
-        <translation>Kon metadata niet uploaden</translation>
+        <translation>Kan metadata niet uploaden</translation>
     </message>
 </context>
 <context>
@@ -2826,34 +2826,35 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
 <context>
     <name>OCC::Flow2Auth</name>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="216"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="279"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
         <translation>Log in als %1 om dit account opnieuw te verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="259"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="309"/>
         <source>The returned server URL does not start with HTTPS despite the login URL started with HTTPS. Login will not be possible because this might be a security issue. Please contact your administrator.</source>
         <translation>De geretourneerde server-URL begint niet met HTTPS, ondanks dat de inlog-URL begint met HTTPS. Inloggen is niet mogelijk omdat dit een beveiligingsprobleem kan zijn. Neem contact op met je beheerder.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="270"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="320"/>
         <source>The server is temporarily unavailable because it is in maintenance mode. Please try again once maintenance has finished.</source>
         <translation>De server is tijdelijk niet beschikbaar omdat deze in onderhoudsmodus staat. Probeer het opnieuw zodra het onderhoud is afgerond.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="274"/>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="282"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="273"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="324"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="332"/>
         <source>An unexpected error occurred when trying to access the server. Please try to access it again later or contact your server administrator if the issue continues.</source>
         <translation>Er is een onverwachte fout opgetreden bij het benaderen van de server. Probeer het later opnieuw of neem contact op met je serverbeheerder als het probleem aanhoudt.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="287"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="337"/>
         <source>We couldn&apos;t parse the server response. Please try connecting again later or contact your server administrator if the issue continues.</source>
         <translation>We konden het antwoord van de server niet verwerken. Probeer later opnieuw verbinding te maken of neem contact op met je serverbeheerder als het probleem aanhoudt.</translation>
     </message>
     <message>
-        <location filename="../src/gui/creds/flow2auth.cpp" line="291"/>
+        <location filename="../src/gui/creds/flow2auth.cpp" line="341"/>
         <source>The server did not reply with the expected data. Please try connecting again later or contact your server administrator if the issue continues.</source>
         <translation>De server antwoordde niet met de verwachte gegevens. Probeer later opnieuw verbinding te maken of neem contact op met je serverbeheerder als het probleem aanhoudt.</translation>
     </message>
@@ -2947,7 +2948,7 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
     <message>
         <location filename="../src/gui/folder.cpp" line="561"/>
         <source>%1 could not be synced due to an error. See the log for details.</source>
-        <translation>%1 kon niet worden gesynchroniseerd door een fout. Bekijk het logboek voor details.</translation>
+        <translation>%1 kan niet worden gesynchroniseerd door een fout. Bekijk het logboek voor details.</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/folder.cpp" line="566"/>
@@ -2967,7 +2968,7 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
     <message>
         <location filename="../src/gui/folder.cpp" line="1213"/>
         <source>Could not read system exclude file</source>
-        <translation>Kon het systeem-uitsluitingsbestand niet lezen</translation>
+        <translation>Kan het uitsluitingsbestand van het systeem niet lezen</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1503"/>
@@ -2998,7 +2999,7 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
     <message>
         <location filename="../src/gui/folder.cpp" line="1575"/>
         <source>Keep syncing</source>
-        <translation>Doorgaan met synchronisatie</translation>
+        <translation>Blijven synchroniseren</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1583"/>
@@ -3032,7 +3033,7 @@ Dit kan een probleem zijn met je OpenSSL-bibliotheken.</translation>
 This means that the synchronization client might not upload local changes immediately and will instead only scan for local changes and upload them occasionally (every two hours by default).
 
 %1</source>
-        <translation>Wijzigingen in gesynchroniseerde mappen konden niet betrouwbaar worden getraceerd.
+        <translation>Wijzigingen in gesynchroniseerde mappen kunnen niet betrouwbaar worden gevolgd.
 
 Dit betekent dat de synchronisatieclient misschien niet meteen lokale wijzigingen uploadt maar slechts periodiek scant op lokale wijzigingen en die uploadt (standaard eens per twee uur).
 
@@ -3115,7 +3116,7 @@ Je kunt ook alle verwijderde bestanden herstellen door ze van de server te downl
     <message>
         <location filename="../src/gui/folderman.cpp" line="520"/>
         <source>Could not reset folder state</source>
-        <translation>Kan de beginstaat van de map niet terugzetten</translation>
+        <translation>Kan de status van de map niet terugzetten</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="521"/>
@@ -3156,7 +3157,7 @@ Je kunt ook alle verwijderde bestanden herstellen door ze van de server te downl
     <message>
         <location filename="../src/gui/folderman.cpp" line="2010"/>
         <source>Syncing %1 of %2 (%3 left)</source>
-        <translation>Synchroniseren %1 van %2 (nog %3)</translation>
+        <translation>Synchroniseren %1 van %2 (%3 over)</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2013"/>
@@ -3196,12 +3197,12 @@ Je kunt ook alle verwijderde bestanden herstellen door ze van de server te downl
     <message>
         <location filename="../src/gui/folderman.cpp" line="2042"/>
         <source>Setup error.</source>
-        <translation>Installatiefout.</translation>
+        <translation>Configuratiefout.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2045"/>
         <source>Sync request was cancelled.</source>
-        <translation>Synchronisatieaanvraag werd geannuleerd.</translation>
+        <translation>Synchronisatieaanvraag is geannuleerd.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2063"/>
@@ -3267,7 +3268,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
         <location filename="../src/gui/folderman.cpp" line="2055"/>
         <source>%1 (Sync is paused)</source>
         <extracomment>%1 is the current sync status message, for example &quot;Setup error&quot;.</extracomment>
-        <translation>%1 (Synchronisatie onderbroken)</translation>
+        <translation>%1 (Synchronisatie gepauzeerd)</translation>
     </message>
 </context>
 <context>
@@ -3306,7 +3307,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="168"/>
         <source>Could not decrypt!</source>
-        <translation>Kon niet ontsleutelen!</translation>
+        <translation>Kan niet ontsleutelen!</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="171"/>
@@ -3318,7 +3319,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="215"/>
         <source>Error while loading the list of folders from the server.</source>
-        <translation>Fout bij ophalen mappenlijst van de server.</translation>
+        <translation>Fout bij het laden van de mappenlijst van de server.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="256"/>
@@ -3380,7 +3381,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="245"/>
         <source>There are unresolved conflicts. Click for details.</source>
-        <translation>Er zijn nog niet-opgehelderde conflicten. Klik voor details.</translation>
+        <translation>Er zijn onopgeloste conflicten. Klik voor details.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1070"/>
@@ -3447,7 +3448,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
         <source>About to start syncing</source>
-        <translation>In afwachting van synchronisatie</translation>
+        <translation>Synchronisatie begint zo</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1200"/>
@@ -3494,7 +3495,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="93"/>
         <source>Enter the path to the local folder.</source>
-        <translation>Geef het pad op naar de lokale map.</translation>
+        <translation>Voer het pad naar de lokale map in.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="155"/>
@@ -3523,17 +3524,17 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="300"/>
         <source>Authentication failed accessing %1</source>
-        <translation>Authenticatie mislukt bij benaderen %1</translation>
+        <translation>Authenticatie mislukt bij het benaderen van %1</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="302"/>
         <source>Failed to create the folder on %1. Please check manually.</source>
-        <translation>Maken van de map op %1 mislukt. Controleer dit handmatig.</translation>
+        <translation>Kan de map op %1 niet maken. Controleer dit handmatig.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="320"/>
         <source>Failed to list a folder. Error: %1</source>
-        <translation>Tonen mappenlijst mislukt. Fout: %1</translation>
+        <translation>Kan de inhoud van een map niet ophalen. Fout: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="402"/>
@@ -3587,7 +3588,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="196"/>
         <source>We received a different E-Tag for resuming. Retrying next time.</source>
-        <translation>We ontvingen een afwijkende E-Tag om door te gaan. We proberen het later opnieuw.</translation>
+        <translation>We hebben een afwijkende E-Tag ontvangen om te hervatten. We proberen het later opnieuw.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="207"/>
@@ -3815,7 +3816,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="263"/>
         <source>The server returned an invalid share.</source>
-        <translation>De server gaf een ongeldige deling terug.</translation>
+        <translation>De server heeft een ongeldige deling teruggegeven.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/sharingcontroller.cpp" line="272"/>
@@ -3922,7 +3923,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
         <source>Reading from keychain failed with error: &quot;%1&quot;</source>
-        <translation>Het lezen van de sleutelketen is mislukt met fout: &quot;%1&quot;</translation>
+        <translation>Het lezen uit de keychain is mislukt met fout: &quot;%1&quot;</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="74"/>
@@ -3974,7 +3975,7 @@ Voor gevorderde gebruikers: dit probleem kan te maken hebben met meerdere synchr
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="120"/>
         <source>Files Ignored by Patterns</source>
-        <translation>Bestanden volgens patroon genegeerd</translation>
+        <translation>Bestanden die door patronen worden genegeerd</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
@@ -4039,7 +4040,7 @@ Items die mogen worden verwijderd, worden verwijderd als ze verhinderen dat een 
         <source>Files or folders matching a pattern will not be synchronized.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation>Bestanden of mappen die overeenkomen met een patroon zullen niet worden gesynchroniseerd.
+        <translation>Bestanden of mappen die overeenkomen met een patroon worden niet gesynchroniseerd.
 
 Onderdelen die gewist mogen worden, worden verwijderd als ze verhinderen dat een map verdwijnt. Dit is nuttig voor metadata.</translation>
     </message>
@@ -4099,7 +4100,7 @@ Onderdelen die gewist mogen worden, worden verwijderd als ze verhinderen dat een
     <message>
         <location filename="../src/gui/infosettings.ui" line="216"/>
         <source>&amp;Restart &amp;&amp; Update</source>
-        <translation>&amp;Herstarten &amp;&amp; bijwerken</translation>
+        <translation>&amp;Herstarten en bijwerken</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="229"/>
@@ -4199,7 +4200,7 @@ Terugschakelen naar een eerdere versie is niet direct mogelijk: overstappen van 
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="23"/>
         <source>The file could not be synced because it contains characters which are not allowed on this system.</source>
-        <translation>Dit bestand kon niet worden gesynchroniseerd omdat het symbolen bevat die niet toegestaan zijn op dit systeem.</translation>
+        <translation>Dit bestand kan niet worden gesynchroniseerd omdat het tekens bevat die niet zijn toegestaan op dit systeem.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="39"/>
@@ -4269,7 +4270,7 @@ Terugschakelen naar een eerdere versie is niet direct mogelijk: overstappen van 
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="163"/>
         <source>Failed to fetch permissions with error %1</source>
-        <translation>Ophalen van rechten mislukt met fout %1</translation>
+        <translation>Kan rechten niet ophalen, fout: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="180"/>
@@ -4401,27 +4402,27 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="34"/>
         <source>Could not start editing locally.</source>
-        <translation>Kon lokaal bewerken niet starten.</translation>
+        <translation>Kan lokaal bewerken niet starten.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="34"/>
         <source>An error occurred during setup.</source>
-        <translation>Er trad een fout op bij het instellen.</translation>
+        <translation>Er is een fout opgetreden bij het instellen.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="40"/>
         <source>Could not find a file for local editing. Make sure its path is valid and it is synced locally.</source>
-        <translation>Kon geen bestand vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is en dat het lokaal gesynchroniseerd is.</translation>
+        <translation>Kan geen bestand vinden om lokaal te bewerken. Zorg ervoor dat het pad juist is en dat het lokaal is gesynchroniseerd.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="69"/>
         <source>Could not get file ID.</source>
-        <translation>Kon het bestands-ID niet ophalen.</translation>
+        <translation>Kan het bestands-ID niet ophalen.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="77"/>
         <source>Could not get file identifier.</source>
-        <translation>Kon het bestands-ID niet ophalen.</translation>
+        <translation>Kan het bestands-ID niet ophalen.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="77"/>
@@ -4498,7 +4499,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/gui/networksettings.ui" line="176"/>
         <source>Proxy server requires authentication</source>
-        <translation>Proxyserver heeft verificatie nodig</translation>
+        <translation>Proxyserver vereist authenticatie</translation>
     </message>
     <message>
         <location filename="../src/gui/networksettings.ui" line="317"/>
@@ -4604,12 +4605,12 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="152"/>
         <source>Could not download update. Please open &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; to download the update manually.</source>
-        <translation>Kon de update niet downloaden. Open &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; om de update handmatig te downloaden.</translation>
+        <translation>Kan de update niet downloaden. Open &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; om de update handmatig te downloaden.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="154"/>
         <source>Could not download update. Please open %1 to download the update manually.</source>
-        <translation>Kon de update niet downloaden. Open %1 om de update handmatig te downloaden.</translation>
+        <translation>Kan de update niet downloaden. Open %1 om de update handmatig te downloaden.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="160"/>
@@ -4749,7 +4750,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/discovery.cpp" line="431"/>
         <source>File names ending with a period are not supported on this file system.</source>
-        <translation>Bestandsnamen die eindigen met een punt worden niet ondersteund door het bestandssysteem.</translation>
+        <translation>Bestandsnamen die eindigen met een punt worden niet ondersteund op dit bestandssysteem.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="443"/>
@@ -4829,7 +4830,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/discovery.cpp" line="493"/>
         <source>Case Clash Conflict: Server file downloaded and renamed to avoid clash.</source>
-        <translation>Hoofdletterconflict: serverbestand gedownload en hernoemd om conflict te voorkomen.</translation>
+        <translation>Conflict in hoofdlettergebruik: serverbestand gedownload en hernoemd om een conflict te voorkomen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="497"/>
@@ -4886,7 +4887,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1337"/>
         <source>Cannot sync due to invalid modification time</source>
-        <translation>Kan niet synchroniseren door ongeldig wijzigingstijdstip</translation>
+        <translation>Kan niet synchroniseren door een ongeldige wijzigingstijd</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1353"/>
@@ -4911,13 +4912,13 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1437"/>
         <source>Error while deleting file record %1 from the database</source>
-        <translation>Fout tijdens verwijderen bestandsrecord %1 uit de database</translation>
+        <translation>Fout bij het verwijderen van bestandsrecord %1 uit de database</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1746"/>
         <location filename="../src/libsync/discovery.cpp" line="2260"/>
         <source>Moved to invalid target, restoring</source>
-        <translation>Verplaatst naar ongeldig doel, herstellen</translation>
+        <translation>Verplaatst naar ongeldig doel, wordt hersteld</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2112"/>
@@ -4937,17 +4938,17 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2237"/>
         <source>Not allowed to upload this file because it is read-only on the server, restoring</source>
-        <translation>Niet toegestaan om dit bestand te uploaden, omdat het alleen-lezen is op de server, herstellen</translation>
+        <translation>Dit bestand mag niet worden geüpload omdat het op de server alleen-lezen is, wordt hersteld</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2274"/>
         <source>Not allowed to remove, restoring</source>
-        <translation>Niet toegestaan om te verwijderen, herstellen</translation>
+        <translation>Verwijderen niet toegestaan, wordt hersteld</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="2447"/>
         <source>Error while reading the database</source>
-        <translation>Fout bij lezen database</translation>
+        <translation>Fout bij het lezen van de database</translation>
     </message>
 </context>
 <context>
@@ -4960,7 +4961,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1524"/>
         <source>Error updating metadata due to invalid modification time</source>
-        <translation>Fout bij bijwerken metadata door ongeldige wijzigingstijd</translation>
+        <translation>Fout bij het bijwerken van de metadata door een ongeldige wijzigingstijd</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1555"/>
@@ -4970,7 +4971,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1598"/>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1604"/>
         <source>The folder %1 cannot be made read-only: %2</source>
-        <translation>Map %1 kon niet alleen-lezen gemaakt worden: %2</translation>
+        <translation>Map %1 kan niet alleen-lezen worden gemaakt: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1567"/>
@@ -4981,7 +4982,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1611"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1615"/>
@@ -5005,7 +5006,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <location filename="../src/libsync/propagatedownload.cpp" line="525"/>
         <location filename="../src/libsync/propagatedownload.cpp" line="1349"/>
         <source>Could not delete file record %1 from local DB</source>
-        <translation>Kon bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
+        <translation>Kan bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="716"/>
@@ -5020,12 +5021,12 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="881"/>
         <source>File was deleted from server</source>
-        <translation>Bestand was verwijderd van de server</translation>
+        <translation>Bestand is verwijderd van de server</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="953"/>
         <source>The file could not be downloaded completely.</source>
-        <translation>Het bestand kon niet volledig worden gedownload.</translation>
+        <translation>Het bestand is niet volledig gedownload.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="960"/>
@@ -5048,7 +5049,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="1382"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="1385"/>
@@ -5082,7 +5083,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="277"/>
         <source>could not delete file %1, error: %2</source>
-        <translation>kon bestand %1 niet verwijderen, fout: %2</translation>
+        <translation>kan bestand %1 niet verwijderen, fout: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="292"/>
@@ -5092,14 +5093,14 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="324"/>
         <source>Could not create folder %1</source>
-        <translation>Kon map %1 niet maken</translation>
+        <translation>Kan map %1 niet maken</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="336"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="342"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="348"/>
         <source>The folder %1 cannot be made read-only: %2</source>
-        <translation>Map %1 kon niet alleen-lezen gemaakt worden: %2</translation>
+        <translation>Map %1 kan niet alleen-lezen worden gemaakt: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="348"/>
@@ -5109,7 +5110,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="381"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="384"/>
@@ -5122,7 +5123,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="166"/>
         <source>Could not remove %1 because of a local file name clash</source>
-        <translation>Bestand %1 kon niet worden verwijderd, omdat de naam conflicteert met een lokaal bestand</translation>
+        <translation>Kan %1 niet verwijderen omdat de naam conflicteert met een lokaal bestand</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="219"/>
@@ -5133,7 +5134,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="238"/>
         <source>Could not delete file record %1 from local DB</source>
-        <translation>Kon bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
+        <translation>Kan bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
     </message>
 </context>
 <context>
@@ -5158,12 +5159,12 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <location filename="../src/libsync/propagatorjobs.cpp" line="576"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="639"/>
         <source>Error setting pin state</source>
-        <translation>Fout bij instellen pinstatus</translation>
+        <translation>Fout bij het instellen van de pinstatus</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="589"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="592"/>
@@ -5178,12 +5179,12 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="634"/>
         <source>Failed to rename file</source>
-        <translation>Kon bestand niet hernoemen</translation>
+        <translation>Kan bestand niet hernoemen</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="657"/>
         <source>Could not delete file record %1 from local DB</source>
-        <translation>Kon bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
+        <translation>Kan bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
     </message>
 </context>
 <context>
@@ -5196,7 +5197,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateremotedelete.cpp" line="126"/>
         <source>Could not delete file record %1 from local DB</source>
-        <translation>Kon bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
+        <translation>Kan bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
     </message>
 </context>
 <context>
@@ -5222,12 +5223,12 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="259"/>
         <source>Failed to encrypt a folder %1</source>
-        <translation>Kon een map %1 niet versleutelen</translation>
+        <translation>Kan map %1 niet versleutelen</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="282"/>
         <source>Error writing metadata to the database: %1</source>
-        <translation>Fout bij schrijven van metadata naar de database: %1</translation>
+        <translation>Fout bij het schrijven van metadata naar de database: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="285"/>
@@ -5240,13 +5241,13 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="165"/>
         <source>Could not rename %1 to %2, error: %3</source>
-        <translation>Kon %1 niet hernoemen naar %2, fout: %3</translation>
+        <translation>Kan %1 niet hernoemen naar %2, fout: %3</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="223"/>
         <location filename="../src/libsync/propagateremotemove.cpp" line="295"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="226"/>
@@ -5267,17 +5268,17 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="271"/>
         <source>Could not delete file record %1 from local DB</source>
-        <translation>Kon bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
+        <translation>Kan bestandsrecord %1 niet verwijderen uit de lokale DB</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="304"/>
         <source>Error setting pin state</source>
-        <translation>Fout bij instellen pinstatus</translation>
+        <translation>Fout bij het instellen van de pinstatus</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="311"/>
         <source>Error writing metadata to the database</source>
-        <translation>Fout bij schrijven van metadata naar de database</translation>
+        <translation>Fout bij het schrijven van metadata naar de database</translation>
     </message>
 </context>
 <context>
@@ -5285,7 +5286,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="289"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
-        <translation>Bestand %1 kan niet worden geüpload omdat er al een ander bestand met dezelfde naam bestaat, al verschillen hoofd/kleine letters</translation>
+        <translation>Bestand %1 kan niet worden geüpload omdat er al een ander bestand met dezelfde naam bestaat, dat alleen in hoofdlettergebruik verschilt</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="344"/>
@@ -5307,17 +5308,17 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="480"/>
         <source>Failed to unlock encrypted folder.</source>
-        <translation>Kon versleutelde map niet ontgrendelen.</translation>
+        <translation>Kan versleutelde map niet ontgrendelen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="768"/>
         <source>Unable to upload an item with invalid characters</source>
-        <translation>Kon een item met onjuiste tekens niet uploaden</translation>
+        <translation>Kan geen item met ongeldige tekens uploaden</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="862"/>
         <source>Error updating metadata: %1</source>
-        <translation>Fout bij bijwerken metadata: %1</translation>
+        <translation>Fout bij het bijwerken van de metadata: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="865"/>
@@ -5333,7 +5334,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="254"/>
         <source>Failed to upload encrypted file.</source>
-        <translation>Kon versleuteld bestand niet uploaden.</translation>
+        <translation>Kan versleuteld bestand niet uploaden.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="417"/>
@@ -5367,7 +5368,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/libsync/propagateuploadng.cpp" line="527"/>
         <source>Unexpected return code from server (%1)</source>
-        <translation>Onverwachte reactie van server (%1)</translation>
+        <translation>Onverwachte retourcode van de server (%1)</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateuploadng.cpp" line="534"/>
@@ -5483,7 +5484,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/gui/selectivesyncdialog.cpp" line="307"/>
         <source>An error occurred while loading the list of sub folders.</source>
-        <translation>Er trad een fout op bij het laden van de lijst met submappen.</translation>
+        <translation>Er is een fout opgetreden bij het laden van de lijst met submappen.</translation>
     </message>
 </context>
 <context>
@@ -5621,7 +5622,7 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
         <translation>Contextmenu delen</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1311"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1313"/>
         <source>I shared something with you</source>
         <translation>Ik heb iets met je gedeeld</translation>
     </message>
@@ -5728,21 +5729,21 @@ Een logbestand of logmap die via de opdrachtregel is opgegeven, gaat voor deze i
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="707"/>
         <source>Failed to encrypt folder</source>
-        <translation>Kon de map niet versleutelen</translation>
+        <translation>Kan de map niet versleutelen</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="708"/>
         <source>Could not encrypt the following folder: &quot;%1&quot;.
 
 Server replied with error: %2</source>
-        <translation>Kon de volgende map niet versleutelen: &quot;%1&quot;.
+        <translation>Kan de volgende map niet versleutelen: &quot;%1&quot;.
 
-Server antwoordde met fout: %2</translation>
+De server heeft geantwoord met fout: %2</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="715"/>
         <source>Folder encrypted successfully</source>
-        <translation>Map succesvol versleuteld</translation>
+        <translation>Map versleuteld</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="716"/>
@@ -5755,8 +5756,8 @@ Server antwoordde met fout: %2</translation>
         <translation>Bestandsacties</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1327"/>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1576"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1329"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1578"/>
         <source>Activity</source>
         <extracomment>Name of the Activity file action.</extracomment>
         <translation>Activiteit</translation>
@@ -5767,17 +5768,17 @@ Server antwoordde met fout: %2</translation>
         <translation>Deze deling verlaten</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this file is not allowed</source>
         <translation>Opnieuw delen van dit bestand is niet toegestaan</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1362"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
         <source>Resharing this folder is not allowed</source>
         <translation>Opnieuw delen van deze map is niet toegestaan</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1423"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1425"/>
         <source>Encrypt</source>
         <translation>Versleutelen</translation>
     </message>
@@ -5792,12 +5793,12 @@ Server antwoordde met fout: %2</translation>
         <translation>Bestand ontgrendelen</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1453"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1455"/>
         <source>Locked by %1</source>
         <translation>Vergrendeld door %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1457"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1459"/>
         <source>Expires in %1 minutes</source>
         <comment>remaining time before lock expires</comment>
         <translation><numerusform>Verloopt over %1 minuut</numerusform><numerusform>Verloopt over %1 minuten</numerusform></translation>
@@ -5833,7 +5834,7 @@ Server antwoordde met fout: %2</translation>
         <translation>Verplaatsen en uploaden …</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1629"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1631"/>
         <source>Delete</source>
         <translation>Verwijderen</translation>
     </message>
@@ -5928,7 +5929,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="111"/>
         <source>&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This certificate was manually approved&lt;/p&gt;</source>
-        <translation>&lt;p&gt;&lt;b&gt;Let op:&lt;/b&gt; Dit certificaat werd handmatig goedgekeurd&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;&lt;b&gt;Let op:&lt;/b&gt; Dit certificaat is handmatig goedgekeurd&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="132"/>
@@ -5997,7 +5998,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/sslerrordialog.cpp" line="171"/>
         <source>Additional errors:</source>
-        <translation>Additionele fouten:</translation>
+        <translation>Aanvullende fouten:</translation>
     </message>
     <message>
         <location filename="../src/gui/sslerrordialog.cpp" line="197"/>
@@ -6065,18 +6066,18 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="186"/>
         <source>%1 (skipped due to earlier error, trying again in %2)</source>
-        <translation>%1 (overgeslagen wegens een eerdere fout, probeer opnieuw over %2)</translation>
+        <translation>%1 (overgeslagen wegens een eerdere fout, nieuwe poging over %2)</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="558"/>
         <source>Only %1 are available, need at least %2 to start</source>
         <comment>Placeholders are postfixed with file sizes using Utility::octetsToString()</comment>
-        <translation>Slechts %1 beschikbaar, maar heeft minimaal %2 nodig om te starten</translation>
+        <translation>Slechts %1 beschikbaar, minimaal %2 nodig om te starten</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="591"/>
         <source>Unable to open or create the local sync database. Make sure you have write access in the sync folder.</source>
-        <translation>Kon de lokale sync-database niet openen of maken. Zorg ervoor dat je schrijftoegang hebt in de sync-map</translation>
+        <translation>Kan de lokale synchronisatiedatabase niet openen of maken. Zorg ervoor dat je schrijftoegang hebt in de synchronisatiemap.</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="619"/>
@@ -6086,12 +6087,12 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1488"/>
         <source>Disk space is low: Downloads that would reduce free space below %1 were skipped.</source>
-        <translation>Schijfruimte laag: Downloads die de vrije ruimte tot onder %1 zouden reduceren, zijn overgeslagen.</translation>
+        <translation>Weinig schijfruimte: downloads die de vrije ruimte tot onder %1 zouden verminderen, zijn overgeslagen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1495"/>
         <source>There is insufficient space available on the server for some uploads.</source>
-        <translation>Onvoldoende schijfruimte op de server voor sommige uploads.</translation>
+        <translation>Onvoldoende opslagruimte op de server voor sommige uploads.</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="456"/>
@@ -6101,22 +6102,22 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="378"/>
         <source>Could not update file: %1</source>
-        <translation>Kon bestand niet bijwerken: %1</translation>
+        <translation>Kan bestand niet bijwerken: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="407"/>
         <source>Could not update virtual file metadata: %1</source>
-        <translation>Kon metadata van virtueel bestand niet bijwerken: %1</translation>
+        <translation>Kan metadata van virtueel bestand niet bijwerken: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="414"/>
         <source>Could not update file metadata: %1</source>
-        <translation>Kon bestandsmetadata niet bijwerken: %1</translation>
+        <translation>Kan bestandsmetadata niet bijwerken: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="424"/>
         <source>Could not set file record to local DB: %1</source>
-        <translation>Kon bestandsrecord niet instellen in de lokale DB: %1</translation>
+        <translation>Kan bestandsrecord niet instellen in de lokale DB: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="607"/>
@@ -6126,7 +6127,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="660"/>
         <source>Unable to read from the sync journal.</source>
-        <translation>Niet mogelijk om te lezen uit het synchronisatieverslag.</translation>
+        <translation>Kan niet lezen uit het synchronisatieverslag.</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="827"/>
@@ -6180,7 +6181,7 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="231"/>
         <location filename="../src/gui/tray/usermodel.cpp" line="1570"/>
         <source>Some files couldn&apos;t be synced!</source>
-        <translation>Sommige bestanden konden niet gesynchroniseerd worden!</translation>
+        <translation>Sommige bestanden zijn niet gesynchroniseerd!</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="232"/>
@@ -6206,7 +6207,7 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="257"/>
         <location filename="../src/gui/tray/usermodel.cpp" line="1571"/>
         <source>Some files could not be synced!</source>
-        <translation>Sommige bestanden konden niet gesynchroniseerd worden!</translation>
+        <translation>Sommige bestanden zijn niet gesynchroniseerd!</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="258"/>
@@ -6447,17 +6448,17 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="123"/>
         <source>Failed to update folder metadata.</source>
-        <translation>Kon metadata van map niet bijwerken.</translation>
+        <translation>Kan metadata van map niet bijwerken.</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="146"/>
         <source>Failed to unlock encrypted folder.</source>
-        <translation>Kon versleutelde map niet ontgrendelen.</translation>
+        <translation>Kan versleutelde map niet ontgrendelen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="156"/>
         <source>Failed to finalize item.</source>
-        <translation>Kon item niet afronden.</translation>
+        <translation>Kan item niet definitief maken.</translation>
     </message>
 </context>
 <context>
@@ -6473,27 +6474,27 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="194"/>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="253"/>
         <source>Error updating metadata for a folder %1</source>
-        <translation>Fout bij bijwerken metadata voor map %1</translation>
+        <translation>Fout bij het bijwerken van de metadata voor map %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="83"/>
         <source>Could not fetch public key for user %1</source>
-        <translation>Kon de openbare sleutel voor gebruiker %1 niet ophalen</translation>
+        <translation>Kan de openbare sleutel voor gebruiker %1 niet ophalen</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="90"/>
         <source>Could not find root encrypted folder for folder %1</source>
-        <translation>Kon de versleutelde hoofdmap voor map %1 niet vinden</translation>
+        <translation>Kan de versleutelde hoofdmap voor map %1 niet vinden</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="111"/>
         <source>Could not add or remove user %1 to access folder %2</source>
-        <translation>Kon gebruiker %1 niet toevoegen of verwijderen om toegang te krijgen tot map %2</translation>
+        <translation>Kan gebruiker %1 niet toevoegen aan of verwijderen uit de toegang tot map %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="231"/>
         <source>Failed to unlock a folder.</source>
-        <translation>Kon een map niet ontgrendelen.</translation>
+        <translation>Kan een map niet ontgrendelen.</translation>
     </message>
 </context>
 <context>
@@ -6537,7 +6538,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="851"/>
         <source>There is insufficient space available on the server for some uploads.</source>
-        <translation>Onvoldoende schijfruimte op de server voor sommige uploads.</translation>
+        <translation>Onvoldoende opslagruimte op de server voor sommige uploads.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="867"/>
@@ -6724,12 +6725,12 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="23"/>
         <source>Error downloading</source>
-        <translation>Fout bij downloaden</translation>
+        <translation>Fout bij het downloaden</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="39"/>
         <source>Could not be downloaded</source>
-        <translation>Kon niet worden gedownload</translation>
+        <translation>Kan niet worden gedownload</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.ui" line="61"/>
@@ -6744,12 +6745,12 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.cpp" line="17"/>
         <source>Error downloading %1</source>
-        <translation>Fout bij downloaden %1</translation>
+        <translation>Fout bij het downloaden van %1</translation>
     </message>
     <message>
         <location filename="../src/gui/vfsdownloaderrordialog.cpp" line="18"/>
         <source>%1 could not be downloaded.</source>
-        <translation>%1 kon niet worden gedownload.</translation>
+        <translation>%1 kan niet worden gedownload.</translation>
     </message>
 </context>
 <context>
@@ -6758,7 +6759,7 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/libsync/vfs/suffix/vfs_suffix.cpp" line="75"/>
         <location filename="../src/libsync/vfs/suffix/vfs_suffix.cpp" line="86"/>
         <source>Error updating metadata due to invalid modification time</source>
-        <translation>Fout bij bijwerken metadata door ongeldige wijzigingstijd</translation>
+        <translation>Fout bij het bijwerken van de metadata door een ongeldige wijzigingstijd</translation>
     </message>
 </context>
 <context>
@@ -6767,7 +6768,7 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/libsync/vfs/xattr/vfs_xattr.cpp" line="68"/>
         <location filename="../src/libsync/vfs/xattr/vfs_xattr.cpp" line="79"/>
         <source>Error updating metadata due to invalid modification time</source>
-        <translation>Fout bij bijwerken metadata door ongeldige wijzigingstijd</translation>
+        <translation>Fout bij het bijwerken van de metadata door een ongeldige wijzigingstijd</translation>
     </message>
 </context>
 <context>
@@ -6824,7 +6825,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="523"/>
         <source>macOS VFS for %1: Sync is running.</source>
-        <translation>macOS VFS voor %1: synchronisatie loopt.</translation>
+        <translation>macOS VFS voor %1: bezig met synchroniseren.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="526"/>
@@ -6940,7 +6941,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="159"/>
         <source>Proxy server requires authentication</source>
-        <translation>Proxyserver heeft verificatie nodig</translation>
+        <translation>Proxyserver vereist authenticatie</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="175"/>
@@ -7024,13 +7025,13 @@ Server antwoordde met fout: %2</translation>
         <location filename="../src/gui/advancedsettings.cpp" line="151"/>
         <location filename="../src/gui/advancedsettings.cpp" line="203"/>
         <source>Failed to create debug archive</source>
-        <translation>Kon foutopsporingsarchief niet maken</translation>
+        <translation>Kan foutopsporingsarchief niet maken</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="152"/>
         <location filename="../src/gui/advancedsettings.cpp" line="204"/>
         <source>Could not create debug archive in selected location!</source>
-        <translation>Kon foutopsporingsarchief niet maken op de geselecteerde locatie!</translation>
+        <translation>Kan foutopsporingsarchief niet maken op de geselecteerde locatie!</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="346"/>
@@ -7116,7 +7117,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="522"/>
         <source>The request could not be completed because some required conditions were not met. Please try syncing again later. If you need assistance, please contact your server administrator.</source>
-        <translation>Het verzoek kon niet worden voltooid omdat niet aan enkele vereiste voorwaarden is voldaan. Probeer later opnieuw te synchroniseren. Neem contact op met je serverbeheerder als je hulp nodig hebt.</translation>
+        <translation>Het verzoek kan niet worden voltooid omdat niet aan enkele vereiste voorwaarden is voldaan. Probeer later opnieuw te synchroniseren. Neem contact op met je serverbeheerder als je hulp nodig hebt.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="525"/>
@@ -7146,7 +7147,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="540"/>
         <source>This request could not be completed because it is missing some required conditions. Please try again later, or contact your server administrator for help.</source>
-        <translation>Dit verzoek kon niet worden voltooid omdat enkele vereiste voorwaarden ontbreken. Probeer het later opnieuw of neem contact op met je serverbeheerder voor hulp.</translation>
+        <translation>Dit verzoek kan niet worden voltooid omdat enkele vereiste voorwaarden ontbreken. Probeer het later opnieuw of neem contact op met je serverbeheerder voor hulp.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="543"/>
@@ -7409,7 +7410,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="90"/>
         <source>An error occurred setting the share password.</source>
-        <translation>Er trad een fout op bij het instellen van het wachtwoord voor de deling.</translation>
+        <translation>Er is een fout opgetreden bij het instellen van het wachtwoord voor de deling.</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="208"/>
@@ -7460,7 +7461,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="654"/>
         <source>Note to recipient</source>
-        <translation>Notitie voor ontvanger</translation>
+        <translation>Notitie voor de ontvanger</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="700"/>
@@ -7470,7 +7471,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="721"/>
         <source>Unshare</source>
-        <translation>Delen opheffen</translation>
+        <translation>Delen stoppen</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="729"/>
@@ -8065,7 +8066,7 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
         <source>Retry loading more results</source>
-        <translation>Opnieuw proberen meer resultaten te laden</translation>
+        <translation>Opnieuw proberen om meer resultaten te laden</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
@@ -8469,22 +8470,22 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/libsync/theme.cpp" line="126"/>
         <source>Sync was successful but some files were ignored</source>
-        <translation>Synchronisatie geslaagd, sommige bestanden werden genegeerd</translation>
+        <translation>Synchronisatie geslaagd, maar sommige bestanden zijn genegeerd</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="129"/>
         <source>Error occurred during sync</source>
-        <translation>Er trad een fout op tijdens synchronisatie</translation>
+        <translation>Er is een fout opgetreden tijdens de synchronisatie</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="132"/>
         <source>Error occurred during setup</source>
-        <translation>Er trad een fout op bij het instellen</translation>
+        <translation>Er is een fout opgetreden bij het instellen</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="138"/>
         <source>Stopping sync</source>
-        <translation>Synchronisatie stoppen</translation>
+        <translation>Synchronisatie wordt gestopt</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="135"/>
@@ -8502,22 +8503,22 @@ Server antwoordde met fout: %2</translation>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="53"/>
         <source>Could not open browser</source>
-        <translation>Kon browser niet openen</translation>
+        <translation>Kan browser niet openen</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="54"/>
         <source>There was an error when launching the browser to go to URL %1. Maybe no default browser is configured?</source>
-        <translation>Er trad een fout op bij het starten van de browser om naar URL %1 te gaan. Misschien is er geen standaardbrowser geconfigureerd?</translation>
+        <translation>Er is een fout opgetreden bij het starten van de browser om naar URL %1 te gaan. Misschien is er geen standaardbrowser geconfigureerd?</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="77"/>
         <source>Could not open email client</source>
-        <translation>Kon e-mailclient niet openen</translation>
+        <translation>Kan e-mailclient niet openen</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="78"/>
         <source>There was an error when launching the email client to create a new message. Maybe no default email client is configured?</source>
-        <translation>Er trad een fout op bij het starten van de e-mailclient om een nieuw bericht te maken. Misschien is er geen e-mailclient gedefinieerd?</translation>
+        <translation>Er is een fout opgetreden bij het starten van de e-mailclient om een nieuw bericht te maken. Misschien is er geen standaard-e-mailclient geconfigureerd?</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="93"/>
@@ -8584,7 +8585,7 @@ Dit is een nieuwe, experimentele modus. Als je besluit deze te gebruiken, meld d
     <message>
         <location filename="../src/gui/guiutility.cpp" line="161"/>
         <source>Enable experimental placeholder mode</source>
-        <translation>Experimentele placeholder-modus inschakelen</translation>
+        <translation>Experimentele placeholdermodus inschakelen</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="162"/>
