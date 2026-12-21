@@ -31,6 +31,7 @@
 #include <QModelIndex>
 #include <QPainter>
 #include <QPalette>
+#include <QPersistentModelIndex>
 #include <QPixmap>
 #include <QPointer>
 #include <QSize>
@@ -536,8 +537,15 @@ bool populateAppsMenu(QMenu *menu, const int userId)
     return appCount > 0;
 }
 
-void populateNotificationActionsMenu(QMenu *menu, const int userId, const int activityIndex, const QVariantList &actions)
+void populateNotificationActionsMenu(QMenu *menu, const int userId, const int activityRow, const QVariantList &actions)
 {
+    const auto user = UserModel::instance()->user(userId);
+    if (!user) {
+        return;
+    }
+
+    // The menu can stay open while a notification refresh moves or removes rows.
+    const auto activityIndex = QPersistentModelIndex(user->getActivityModel()->index(activityRow));
     for (const auto &actionVariant : actions) {
         const auto actionData = actionVariant.toMap();
         const auto title = actionData.value(QStringLiteral("label")).toString();
@@ -549,15 +557,19 @@ void populateNotificationActionsMenu(QMenu *menu, const int userId, const int ac
         const auto actionIndex = actionData.value(QStringLiteral("actionIndex")).toInt();
         const auto action = addMenuAction(menu, QIcon{}, title);
         QObject::connect(action, &QAction::triggered, action, [userId, activityIndex, actionType, actionIndex] {
-            if (actionType == QStringLiteral("dismiss")) {
-                UserModel::instance()->dismissNotification(userId, activityIndex);
+            const auto currentUser = UserModel::instance()->user(userId);
+            if (!activityIndex.isValid() || !currentUser || currentUser->getActivityModel() != activityIndex.model()) {
+                return;
+            }
+            if (actionType == u"dismiss"_s) {
+                UserModel::instance()->dismissNotification(userId, activityIndex.row());
                 return;
             }
             if (actionType == QStringLiteral("openActivities")) {
                 openActivitiesForUser(userId);
                 return;
             }
-            UserModel::instance()->triggerNotificationAction(userId, activityIndex, actionIndex);
+            UserModel::instance()->triggerNotificationAction(userId, activityIndex.row(), actionIndex);
         });
     }
 }
