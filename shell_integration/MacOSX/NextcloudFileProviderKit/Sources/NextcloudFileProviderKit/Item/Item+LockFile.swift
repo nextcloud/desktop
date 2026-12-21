@@ -221,7 +221,7 @@ extension Item {
     func deleteLockFile(
         domain: NSFileProviderDomain? = nil,
         dbManager: FilesDatabaseManager,
-        changeNotification: (any ChangeNotificationInterface)? = nil
+        changeNotifier: (any ChangeNotificationInterface)?
     ) async -> Error? {
         // Always drop the local lock metadata first so it is never orphaned, even when the
         // server lacks the locking capability or the guarded document cannot be determined.
@@ -288,10 +288,7 @@ extension Item {
 
         do {
             if try dbManager.clearLock(rawServerUrl: metadata.serverUrl, rawFileName: originalFileName) {
-                let notification = changeNotification ?? domain.map {
-                    FileProviderChangeNotificationInterface(domain: $0, log: logger.log)
-                }
-                notification?.notifyChange()
+                changeNotifier?.notifyChange()
             } else {
                 logger.error("Failed to find target item for released lock.", [.name: originalFileName])
             }
