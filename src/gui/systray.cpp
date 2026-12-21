@@ -161,20 +161,9 @@ Systray::Systray()
 
     connect(UserModel::instance(), &UserModel::addAccount, this, &Systray::openAccountWizard);
 
-#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     connect(AccountManager::instance(), &AccountManager::accountAdded, this, [this] {
         showTrayPopup();
     });
-#else
-    // Since the positioning of the QSystemTrayIcon is borked on non-Windows and non-macOS desktop environments,
-    // we hardcode the position of the tray to be in the center when we add a new account from somewhere like
-    // the wizard. Otherwise with the conventional method we end up with the tray appearing wherever the cursor
-    // is placed
-
-    connect(AccountManager::instance(), &AccountManager::accountAdded, this, [this] {
-        showTrayPopup(WindowPosition::Center);
-    });
-#endif
 }
 
 Systray::~Systray() = default;
@@ -210,24 +199,14 @@ void Systray::showTrayPopup(WindowPosition position)
         UserModel::instance()->fetchCurrentActivityModel();
     }
 #else
-    if (showQtTrayPopup(this, geometry(), position)) {
-        setIsOpen(true);
-    }
+    showWindow(position);
 #endif
 }
 
 void Systray::hideWindow()
 {
-#ifndef Q_OS_MACOS
-    if (!isOpen()) {
-        return;
-    }
-#endif
-
 #ifdef Q_OS_MACOS
     hideMacOSTrayPopup();
-#else
-    hideQtTrayPopup();
 #endif
     if (isOpen()) {
         setIsOpen(false);
