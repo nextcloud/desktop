@@ -185,7 +185,7 @@ extension Enumerator {
                 )
             }
 
-            var readResult = await readPage(cachedSince: reusesToken ? cursor.startedAt : nil)
+            var readResult = await readPage(cachedSince: reusesToken ? cursor.cachedSince : nil)
 
             // A server whose pagination cache lost rows of the result set answers a page cut from it with status 500 (nextcloud/server#62538). Without the token, the server lists the page afresh at the same offset.
             if pageSettings?.page != nil, readResult.error?.isInternalServerError == true {
@@ -505,6 +505,7 @@ extension Enumerator {
         total: Int?,
         page: NSFileProviderPage?,
         startedAt: Date?,
+        cachedSince: Date?,
         remoteState: String?,
         token: String?,
         generation: UUID?,
@@ -517,12 +518,12 @@ extension Enumerator {
         guard page != NSFileProviderPage.initialPageSortedByName as NSFileProviderPage,
               page != NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
         else {
-            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil)
+            return (0, nil, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil)
         }
 
         guard let response = try? JSONDecoder().decode(EnumeratorPageResponse.self, from: page.rawValue) else {
             logger.error("Could not parse page")
-            return (0, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil)
+            return (0, nil, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil)
         }
 
         return (
@@ -530,6 +531,7 @@ extension Enumerator {
             response.total,
             page,
             response.startedAt,
+            response.cachedSince ?? response.startedAt,
             response.remoteState,
             response.token,
             response.generation,
