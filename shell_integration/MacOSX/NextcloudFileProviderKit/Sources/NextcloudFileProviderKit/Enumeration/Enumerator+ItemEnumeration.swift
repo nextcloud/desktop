@@ -644,13 +644,16 @@ extension Enumerator {
             return false
         }
 
-        guard let children = dbManager.itemMetadatas(directlyBelow: directory)?.filter({ $0.directory && !$0.deleted && !isLockFileName($0.fileName) }),
-              let reconciledStates = dbManager.scannedRemoteStates(ocIds: children.map(\.ocId))
-        else {
+        guard let children = dbManager.immediateChildItems(directoryMetadata: directory) else {
             return false
         }
 
-        for child in children {
+        let subdirectories = children.filter { $0.directory && !$0.deleted && !isLockFileName($0.fileName) }
+        guard let reconciledStates = dbManager.scannedRemoteStates(ocIds: subdirectories.map(\.ocId)) else {
+            return false
+        }
+
+        for child in subdirectories {
             let childPath = child.remotePath()
             let decision = ScanDescentDecision(
                 child: child,
