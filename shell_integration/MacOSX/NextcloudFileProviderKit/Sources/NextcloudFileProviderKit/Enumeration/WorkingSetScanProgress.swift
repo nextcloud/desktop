@@ -12,7 +12,13 @@ import Foundation
 ///
 /// An item which such a pass found missing, and could not tell deleted from moved into a part it did not list, is a deletion candidate, recorded with the pass which first found it missing. A later pass which finds it missing again reports it deleted once the whole tree has been covered since that pass: had it moved, a listing since would have returned it at its new place. A pass which neither stopped early nor failed a listing decides every deletion itself and clears the record. A pass with a failed listing reports deleted what it finds missing in a directory it listed, but keeps the record without the candidates it met alive, as one it did not meet may have moved into the part it could not list.
 ///
-/// A candidate whose tombstone could not be revived keeps it in the store. Until a revive succeeds, a listing does not take its tombstone for one concluded earlier, and a pass which does not find the item missing does not deliver it as a deletion. A candidate whose name another item took is not revived at all, as two items would share one path: it is reported deleted at once, and its tombstone stands alike, so a later pass which finds the item moved writes it there with its local state. Acknowledging the deletion of a candidate whose tombstone stands leaves the row.
+/// A candidate in `unrevived` still has a row marked deleted. A later cut pass leaves that
+/// row alone while the candidate's location remains unknown.
+///
+/// When another item takes a candidate's path, the scan reports the original ID as deleted.
+/// Acknowledging that deletion leaves the original row marked deleted so a later listing can
+/// recover its local state at a new path. If the replacement also disappears, a cut pass can
+/// restore the replacement without restoring the original at the same path.
 ///
 /// Like ``ResumeRequest`` it lives with the domain, so the next pass uses it whichever enumerator runs it. After a restart of the extension the next pass walks in listing order and decides its candidates afresh.
 ///
