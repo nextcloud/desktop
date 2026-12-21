@@ -1154,6 +1154,42 @@ struct WorkingSetScanTests {
         #expect(moved.downloaded, "f keeps its download.")
     }
 
+    @Test func removingAReplacementWhileOfflineDoesNotRestoreTwoFilesAtOnePath() async throws {
+        // Each pass with a zero budget reaches one more folder before it can find the original in c.
+        _ = makeFolder("a", in: rootItem)
+        _ = makeFolder("b", in: rootItem)
+        let destination = makeFolder("c", in: rootItem)
+        let original = makeFile("f", in: rootItem)
+        seedTree()
+        var pinned = seed(original, downloaded: true)
+        pinned.keepDownloaded = true
+        manager.addItemMetadata(pinned)
+        original.move(to: destination)
+        let replacement = makeFile("f", in: rootItem)
+        replacement.identifier = "replacement"
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, concurrentListings: 1)
+        let first = try await pass(limits: limits)
+        try #require(first.deleted.contains("f"))
+        try #require(first.reported.contains("replacement"))
+
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let offline = try await pass(from: first.anchor)
+        remoteInterface.enumerateErrorBySuffix = [:]
+        rootItem.removeChild(replacement)
+        let partial = try await pass(from: offline.anchor, limits: limits)
+
+        #expect(!partial.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true)
+        #expect(manager.itemMetadata(ocId: "replacement")?.deleted == false)
+
+        let complete = try await pass(from: partial.anchor)
+        #expect(complete.deleted.contains("replacement"))
+        let moved = try #require(manager.itemMetadata(ocId: "f"))
+        #expect(moved.serverUrl == destination.remotePath)
+        #expect(moved.keepDownloaded)
+        #expect(moved.downloaded)
+    }
+
     @Test func aPassWhichStoppedEarlyReportsAnEarlierTombstoneDeletedAndRevivesOnlyItsOwn() async throws {
         let p = makeFolder("p", in: rootItem)
         let g = makeFile("g", in: p)
