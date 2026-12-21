@@ -185,14 +185,12 @@ extension Enumerator {
                 )
             }
 
-            var pageRequestedAt = Date()
-            var readResult = await readPage(cachedSince: reusesToken ? cursor.listedAgainAt ?? cursor.startedAt : nil)
+            var readResult = await readPage(cachedSince: reusesToken ? cursor.cachedSince : nil)
 
             // A server whose pagination cache lost rows of the result set answers a page cut from it with status 500 (nextcloud/server#62538). Without the token, the server lists the page afresh at the same offset.
             if pageSettings?.page != nil, readResult.error?.isInternalServerError == true {
                 logger.info("Requesting the page again without the pagination token.", [.error: readResult.error, .url: serverUrl])
                 pageSettings?.page = nil
-                pageRequestedAt = Date()
                 readResult = await readPage(cachedSince: nil)
             }
 
@@ -242,12 +240,9 @@ extension Enumerator {
 
             // A follow-up page carries a token of its own only when the server could not serve it from the cache its first page created and listed the directory again, and one requested without the token is listed again anyway. Its pages then come from two listings and a child can fall between them, so the listing concludes nothing.
             let listedAgain = pageSettings?.page == nil || nextPage?.token.map { $0 != cursor.token } == true
-            var listedAgainAt = cursor.listedAgainAt
             if cursor.index > 0, listedAgain {
                 logger.info("Concluding no deletion: the server listed the directory again between pages.", [.url: serverUrl])
                 listingStart = nil
-                // Cached follow-up pages now come from the new listing, which began after this page was requested.
-                listedAgainAt = pageRequestedAt
             }
 
             let serverItemTotal = nextPage?.total ?? cursor.total
@@ -293,7 +288,6 @@ extension Enumerator {
             // The state the pages come from: the directory as the first page listed it, or what the token carried.
             let listingState = cursor.index == 0 ? readResult.listedRemoteState : cursor.remoteState
             nextPage?.startedAt = listingStart
-            nextPage?.listedAgainAt = listedAgainAt
             nextPage?.remoteState = listingState
             nextPage?.generation = generation
             nextPage?.hasDeferredRemoteChanges = hasDeferredRemoteChanges ? true : nil
@@ -511,7 +505,7 @@ extension Enumerator {
         total: Int?,
         page: NSFileProviderPage?,
         startedAt: Date?,
-        listedAgainAt: Date?,
+        cachedSince: Date?,
         remoteState: String?,
         token: String?,
         generation: UUID?,
@@ -537,7 +531,7 @@ extension Enumerator {
             response.total,
             page,
             response.startedAt,
-            response.listedAgainAt,
+            response.cachedSince ?? response.startedAt,
             response.remoteState,
             response.token,
             response.generation,
