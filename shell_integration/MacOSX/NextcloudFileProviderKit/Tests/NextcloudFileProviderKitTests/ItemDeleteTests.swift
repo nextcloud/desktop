@@ -1020,11 +1020,11 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             XCTAssertFalse(previouslyPending.updated.contains { $0.ocId == targetID })
 
             let deliveredLockStates = OSAllocatedUnfairLock(initialState: [Bool?]())
-            let changeNotification = MockChangeNotificationInterface {
+            let changeNotifier = MockChangeNotificationInterface {
                 let locked = Self.dbManager.itemMetadata(ocId: targetID)?.lock
                 deliveredLockStates.withLock { $0.append(locked) }
             }
-            let error = await scenario.lockItem.deleteLockFile(dbManager: Self.dbManager, changeNotification: changeNotification)
+            let error = await scenario.lockItem.delete(dbManager: Self.dbManager, changeNotifier: changeNotifier)
             let lockStates = deliveredLockStates.withLock { $0 }
             let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: targetID))
             XCTAssertEqual(stored.etag, before.etag)
