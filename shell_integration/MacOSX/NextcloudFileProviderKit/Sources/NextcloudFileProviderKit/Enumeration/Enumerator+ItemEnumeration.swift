@@ -160,9 +160,9 @@ extension Enumerator {
             // Without the token, the server lists every page afresh.
             let reusesToken = capabilities.map(Self.servesIntactCachedPages) ?? false
 
-            // Enable pagination by passing page settings if the server supports it.
+            // Without the listing start, a cached page could overwrite newer local metadata.
             var pageSettings: (page: NSFileProviderPage?, index: Int, size: Int)? = supportsPagination ? (
-                page: reusesToken && cursor.index > 0 ? cursor.page : nil,
+                page: reusesToken && cursor.index > 0 && cursor.startedAt != nil ? cursor.page : nil,
                 index: cursor.index,
                 size: pageItemCount
             ) : nil

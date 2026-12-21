@@ -269,7 +269,7 @@ struct PaginationTokenReuseTests {
         try await observer.enumerateItems()
 
         #expect(observer.items.count == 7)
-        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false, true], "The second page is requested once more, without the token.")
+        #expect(remoteInterface.paginatedReadTokens.map { $0 != nil } == [false, true, false, false], "The retry and the remaining page both omit the token.")
     }
 
     @Test func aPageWhichFailsAgainWithoutTheTokenEndsTheListingWithTheError() async throws {
