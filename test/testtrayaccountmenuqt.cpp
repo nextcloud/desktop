@@ -9,6 +9,7 @@
 #include "foldermantestutils.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
+#include "theme.h"
 #include "tray/usermodel.h"
 
 #include <QAction>
@@ -383,6 +384,30 @@ private Q_SLOTS:
         menu.setStyle(&style);
         QVERIFY(QMetaObject::invokeMethod(&menu, "aboutToShow"));
         QVERIFY(!firstAction);
+    }
+
+    void contextMenuShowsTrayMenu()
+    {
+        const auto contextMenu = Systray::instance()->contextMenu();
+        QVERIFY(contextMenu);
+        QVERIFY(QMetaObject::invokeMethod(contextMenu, "aboutToShow"));
+        QVERIFY(accountMenu(*contextMenu));
+    }
+
+    void menuEndsWithSettingsHelpAndExit()
+    {
+        auto menu = QMenu{};
+        setupQtTrayContextMenu(&menu, Systray::instance());
+        const auto actions = menu.actions();
+        QVERIFY(actions.size() >= 3);
+        QCOMPARE(actions.at(actions.size() - 3)->text(), Systray::tr("Settings"));
+        const auto helpAction = actions.at(actions.size() - 2);
+        QCOMPARE(helpAction->text(), Systray::tr("Help"));
+        QCOMPARE(actions.last()->text(), Systray::tr("Exit %1").arg(Theme::instance()->appNameGUI()));
+
+        const auto helpSpy = QSignalSpy(Systray::instance(), &Systray::openHelp);
+        helpAction->trigger();
+        QCOMPARE(helpSpy.count(), 1);
     }
 };
 
