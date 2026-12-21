@@ -35,8 +35,19 @@ extension DatabaseTestSuites {
             }
 
             #expect(Set(manager.childItems(directoryMetadata: parent).map(\.ocId)) == ["child", "grandchild"])
-            #expect(manager.immediateChildItems(directoryMetadata: parent).map(\.ocId) == ["child"])
+            #expect(manager.immediateChildItems(directoryMetadata: parent)?.map(\.ocId) == ["child"])
             #expect(manager.childItemCount(directoryMetadata: parent) == 1)
+        }
+
+        @Test func immediateChildrenDistinguishAnEmptyDirectoryFromAReadFailure() throws {
+            let parent = directory(ocId: "parent", fileName: "docs", parent: root)
+            try manager.insertForTesting(parent)
+            #expect(manager.immediateChildItems(directoryMetadata: parent) == [])
+
+            let child = DatabaseTestSuites.makeFile(ocId: "child", fileName: "note.txt", serverUrl: parent.remotePath())
+            try manager.insertForTesting(child)
+            try manager.failItemMetadataReadsForTesting(ocId: child.ocId)
+            #expect(manager.immediateChildItems(directoryMetadata: parent) == nil)
         }
 
         @Test func descendantLookupNormalizesTheQueryToNFC() throws {

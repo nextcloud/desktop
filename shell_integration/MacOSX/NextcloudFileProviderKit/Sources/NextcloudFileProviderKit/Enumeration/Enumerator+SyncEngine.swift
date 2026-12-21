@@ -242,10 +242,9 @@ extension Enumerator {
             return files
         }
 
-        var storedByOcId = Dictionary(
-            dbManager.immediateChildItems(directoryMetadata: directory).map { ($0.ocId, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        // If the children cannot be read, use their server metadata and still merge the directory's local state.
+        let children = dbManager.immediateChildItems(directoryMetadata: directory) ?? []
+        var storedByOcId = Dictionary(children.map { ($0.ocId, $0) }, uniquingKeysWith: { first, _ in first })
 
         if let storedDirectory = dbManager.itemMetadata(ocId: directory.ocId) {
             storedByOcId[directory.ocId] = storedDirectory
