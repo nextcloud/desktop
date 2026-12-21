@@ -896,8 +896,16 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
         openSettingsAfterTrayPopupCloses();
     });
 
-    const auto quitAction = addMenuAction(menu, templateThemeIcon(QStringLiteral("close.svg"), menuIconSize, menuIconPalette), Systray::tr("Quit"));
-    QObject::connect(quitAction, &QAction::triggered, quitAction, [] {
+    const auto helpAction = addMenuAction(menu, templateThemeIcon(QStringLiteral("info.svg"), menuIconSize, menuIconPalette), Systray::tr("Help"));
+    QObject::connect(helpAction, &QAction::triggered, helpAction, [] {
+        closeTrayPopup();
+        Q_EMIT Systray::instance()->openHelp();
+    });
+
+    const auto exitAction = addMenuAction(menu,
+                                          templateThemeIcon(QStringLiteral("close.svg"), menuIconSize, menuIconPalette),
+                                          Systray::tr("Exit %1").arg(Theme::instance()->appNameGUI()));
+    QObject::connect(exitAction, &QAction::triggered, exitAction, [] {
         closeTrayPopup();
         Q_EMIT Systray::instance()->shutdown();
     });
