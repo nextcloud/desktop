@@ -10,9 +10,15 @@ import Foundation
 ///
 /// Each directory a pass listed is also recorded with its state as its parent's listing reported it. A directory which a later pass does not list counts as not covered when its parent's listing reports another state: it changed since, so the next pass walks it first.
 ///
-/// An item which such a pass found missing, and could not tell deleted from moved into a part it did not list, is a deletion candidate, recorded with the pass which first found it missing. A later pass which finds it missing again reports it deleted once the whole tree has been covered since that pass: had it moved, a listing since would have returned it at its new place. A pass which did not stop early decides every deletion itself and clears the record.
+/// An item which such a pass found missing, and could not tell deleted from moved into a part it did not list, is a deletion candidate, recorded with the pass which first found it missing. A later pass which finds it missing again reports it deleted once the whole tree has been covered since that pass: had it moved, a listing since would have returned it at its new place. A pass which neither stopped early nor failed a listing decides every deletion itself and clears the record. A pass with a failed listing reports deleted what it finds missing in a directory it listed, but keeps the record without the candidates it met alive, as one it did not meet may have moved into the part it could not list.
 ///
-/// A candidate whose tombstone could not be revived keeps it in the store. Until a revive succeeds, its tombstone is neither delivered as a deletion nor taken by a listing for one concluded earlier. A candidate whose name another item took is not revived at all, as two items would share one path: it is reported deleted at once, and its tombstone stands alike, so a later pass which finds the item moved writes it there with its local state. Acknowledging the deletion of a candidate whose tombstone stands leaves the row.
+/// A candidate in `unrevived` still has a row marked deleted. A later cut pass leaves that
+/// row alone while the candidate's location remains unknown.
+///
+/// When another item takes a candidate's path, the scan reports the original ID as deleted.
+/// Acknowledging that deletion leaves the original row marked deleted so a later listing can
+/// recover its local state at a new path. If the replacement also disappears, a cut pass can
+/// restore the replacement without restoring the original at the same path.
 ///
 /// Like ``ResumeRequest`` it lives with the domain, so the next pass uses it whichever enumerator runs it. After a restart of the extension the next pass walks in listing order and decides its candidates afresh.
 ///
@@ -37,13 +43,13 @@ final class WorkingSetScanProgress: @unchecked Sendable {
         }
     }
 
-    /// Record the coverage of the directories the pass just ended listed, their states, and the deletion candidates it leaves, or clear the record when it did not stop early.
-    func end(coverage: [String: Int], listedStates: [String: String], deletionCandidates: [String: Int], unrevived: Set<String>, stoppedEarly: Bool) {
+    /// Record the coverage of the directories the pass just ended listed, their states, and the deletion candidates it leaves, or clear the record when the pass decided every deletion itself.
+    func end(coverage: [String: Int], listedStates: [String: String], deletionCandidates: [String: Int], unrevived: Set<String>, keepsRecord: Bool) {
         lock.withLock {
-            coveredSince = stoppedEarly ? coveredSince.merging(coverage) { _, thisPass in thisPass } : [:]
-            self.listedStates = stoppedEarly ? self.listedStates.merging(listedStates) { _, thisPass in thisPass } : [:]
-            self.deletionCandidates = stoppedEarly ? deletionCandidates : [:]
-            unrevivedCandidates = stoppedEarly ? unrevived : []
+            coveredSince = keepsRecord ? coveredSince.merging(coverage) { _, thisPass in thisPass } : [:]
+            self.listedStates = keepsRecord ? self.listedStates.merging(listedStates) { _, thisPass in thisPass } : [:]
+            self.deletionCandidates = keepsRecord ? deletionCandidates : [:]
+            unrevivedCandidates = keepsRecord ? unrevived : []
         }
     }
 }

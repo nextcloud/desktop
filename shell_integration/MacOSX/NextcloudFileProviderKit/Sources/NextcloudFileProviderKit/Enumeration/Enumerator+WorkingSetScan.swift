@@ -222,18 +222,20 @@ extension Enumerator {
             let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
             let decidedOcIds = state.alreadyDeletedOcIds.union(settledOcIds)
             let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
-            // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state. A directory the listing parked to give its name to another is looked up by that name.
+
+            // Report the original item as deleted when another ID occupies its path.
+            // For a parked folder, check the name it had before parking.
             let replacedOcIds = Set(undecided.filter { missing in
                 !state.survivingOcIds.contains(missing.ocId)
                     && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileNameBeforeParking, otherThan: missing.ocId) == true
             }.map(\.ocId))
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedOcIds.count)"])
-                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds)
-                if dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
-                    unrevived.subtract(revivableOcIds)
-                } else {
+                // If the replacement also disappears, both rows can be marked deleted at the same path.
+                // Excluding `unrevived` restores only the replacement and keeps the original marked deleted.
+                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds).subtracting(unrevived)
+                logger.info("Restoring items missing from an incomplete scan.", [.name: "\(revivableOcIds.count)"])
+                if !dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
                     unrevived.formUnion(revivableOcIds)
                 }
                 unrevived.formUnion(replacedOcIds)
@@ -257,11 +259,15 @@ extension Enumerator {
                     unrevived.contains(ocId) || (candidateRows.map { $0[ocId]?.deleted == false } ?? true)
                 }
             }
+        } else if state.failedCount > 0 {
+            // A candidate may have moved into the part a failed listing left out, so the pass keeps the record for a pass which decides, without the candidates it met alive.
+            deletionCandidates = state.deletionCandidates.filter { !state.survivingOcIds.contains($0.key) }
+            unrevived.formIntersection(deletionCandidates.keys)
         }
 
         var deletions = expandMissingDirectories(state: &state)
         dbManager.workingSetScanProgress.end(
-            coverage: state.coverage, listedStates: state.listedStates, deletionCandidates: deletionCandidates, unrevived: unrevived, stoppedEarly: state.stoppedAtDeadline
+            coverage: state.coverage, listedStates: state.listedStates, deletionCandidates: deletionCandidates, unrevived: unrevived, keepsRecord: state.stoppedAtDeadline || state.failedCount > 0
         )
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
