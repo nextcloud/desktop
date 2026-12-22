@@ -83,6 +83,10 @@ extension ItemMetadataRecord {
                 || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
     }
 
+    static var retainsLocalUpload: SQLExpression {
+        hasPendingUpload || (Columns.deleted == false && Columns.status == Status.uploadError.rawValue)
+    }
+
     /// Rows which the file provider has materialized: visited directories and downloaded files.
     static var isMaterialised: SQLExpression {
         (Columns.directory == true && Columns.visitedDirectory == true)
