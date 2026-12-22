@@ -218,14 +218,14 @@ private Q_SLOTS:
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
-    void providerLookupRetriesOnReopen_data()
+    void providerLookupRetries_data()
     {
         QTest::addColumn<bool>("allowed");
         QTest::newRow("shareable") << true;
         QTest::newRow("denied") << false;
     }
 
-    void providerLookupRetriesOnReopen()
+    void providerLookupRetries()
     {
         QFETCH(bool, allowed);
         auto requests = 0;
@@ -250,7 +250,7 @@ private Q_SLOTS:
                 || !body->peek(body->bytesAvailable()).contains("share-permissions")) {
                 return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
             }
-            if (++requests == 1) {
+            if (++requests <= 2) {
                 return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), 503);
             }
             const auto permissions = allowed ? SharePermissionShare : SharePermissionRead;
@@ -267,21 +267,31 @@ private Q_SLOTS:
         QVERIFY(window);
         const auto model = window->findChild<ShareModel *>();
         const auto disabled = findItem(window->contentItem(), u"sharingNotPossibleView"_s);
-        QVERIFY(model && disabled);
+        const auto errorBox = findItem(window->contentItem(), u"sharingErrorBox"_s);
+        const auto retry = findItem(window->contentItem(), u"retryProviderLookupButton"_s);
+        QVERIFY(model && disabled && errorBox && retry);
         QTRY_VERIFY(model->providerLookupFailed());
         QCOMPARE(requests, 1);
         QVERIFY(!model->canShare());
         QVERIFY(!disabled->property("active").toBool());
+        QVERIFY(errorBox->isVisible());
+        QVERIFY(!errorBox->property("showCloseButton").toBool());
 
         tray->slotShowFileProviderLegacySharingDialog(item, domain);
         QCOMPARE(visibleFileDetailsWindow(localPath), window);
-        QTRY_VERIFY(!model->fetchOngoing());
+        QTRY_VERIFY(model->providerLookupFailed());
         QCOMPARE(requests, 2);
+        QVERIFY(errorBox->isVisible() && retry->isVisible());
+
+        QVERIFY(QMetaObject::invokeMethod(retry, "click"));
+        QTRY_VERIFY(!model->fetchOngoing());
+        QCOMPARE(requests, 3);
         QVERIFY(!model->providerLookupFailed());
+        QVERIFY(!retry->isVisible());
         QCOMPARE(model->canShare(), allowed);
         QCOMPARE(disabled->property("active").toBool(), !allowed);
         tray->slotShowFileProviderLegacySharingDialog(item, domain);
-        QCOMPARE(requests, 2);
+        QCOMPARE(requests, 3);
     }
 
     void providerSharingOpensCombinedWindowWithoutSyncFolder()
