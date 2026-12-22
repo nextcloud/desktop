@@ -347,25 +347,21 @@ public extension Item {
         return (file, response?.data, .success)
     }
 
-    /// Whether nothing is at the item's path on the server and a search finds no file with its file ID in the account.
-    private func serverFileIsGone(progress: Progress) async -> Bool {
+    /// Recreate a missing file only in its original folder and only after a valid empty DAV search.
+    private func canRecreateMissingFile(progress: Progress) async -> Bool {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             let source = await readSourceFile(at: metadata.remotePath(), cancellation: cancellation, taskHandler: { _ in })
-            guard source.error.isNotFoundError, let fileId = await serverFileId(cancellation: cancellation) else { return false }
-            let (_, file, responseData, error) = await remoteInterface.getFileFromFileIdAsync(
-                fileId: fileId,
-                link: nil,
-                account: account.ncKitAccount,
-                options: .init(),
-                taskHandler: { cancellation.register(task: $0) }
-            )
-            guard !cancellation.isCancelled, error == .success, responseData?.response?.statusCode == 207 else {
+            guard source.error.isNotFoundError, let fileId = await fileIdForRecreation(cancellation: cancellation) else { return false }
+            let search: (file: NKFile?, body: Data?)
+            do {
+                search = try await remoteInterface.searchForPendingEdit(fileId: fileId, account: account, cancellation: cancellation)
+            } catch {
                 logger.info("Could not search the server for the file of a pending edit.", [.item: itemIdentifier, .error: error])
                 return false
             }
-            guard file == nil else { return false }
+            guard search.file == nil else { return false }
             // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page or a truncated body, as a search without results.
-            guard Self.isEmptyMultistatus(responseData?.data) else {
+            guard Self.isEmptyMultistatus(search.body) else {
                 logger.error("Could not read the reply to the search for the file of a pending edit.", [.item: itemIdentifier])
                 return false
             }
@@ -384,13 +380,18 @@ public extension Item {
         return root.elements(forLocalName: "response", uri: dav).isEmpty
     }
 
-    /// The item's file ID on the server.
+    /// Resolve the file ID only if the original parent still occupies the upload path.
     /// A file created on this Mac has none stored until a listing refreshes it. Its item ID is the zero-padded file ID followed by the server's instance ID, which can begin with digits, so the parent folder's IDs tell where the file ID ends.
-    private func serverFileId(cancellation: NetworkOperationCancellation) async -> String? {
+    private func fileIdForRecreation(cancellation: NetworkOperationCancellation) async -> String? {
+        if parentItemIdentifier == .rootContainer, !metadata.fileId.isEmpty {
+            return metadata.fileId
+        }
+        guard let parent = await readSourceFile(at: metadata.serverUrl, cancellation: cancellation, taskHandler: { _ in }).file else { return nil }
+        if parentItemIdentifier != .rootContainer {
+            guard parent.directory, parent.ocId == parentItemIdentifier.rawValue else { return nil }
+        }
         guard metadata.fileId.isEmpty else { return metadata.fileId }
-        guard let parent = await readSourceFile(at: metadata.serverUrl, cancellation: cancellation, taskHandler: { _ in }).file,
-              let parentFileId = Int(parent.fileId)
-        else { return nil }
+        guard let parentFileId = Int(parent.fileId) else { return nil }
         let paddedParentFileId = String(format: "%08ld", parentFileId)
         guard parent.ocId.hasPrefix(paddedParentFileId) else { return nil }
         let instanceId = parent.ocId.dropFirst(paddedParentFileId.count)
@@ -1279,7 +1280,7 @@ public extension Item {
         // A listing cannot reconcile an edit whose server file is gone. As a conflict copy under its own name, the edit uploads as a new file on the next attempt.
         if changedFields.contains(.contents),
            modifiedItem.metadata.requiresUploadListing,
-           await modifiedItem.serverFileIsGone(progress: progress),
+           await modifiedItem.canRecreateMissingFile(progress: progress),
            dbManager.keepPendingUploadAsNewFileWhileModifying(modifiedItem.metadata)
         {
             logger.info("Keeping the edit of a file the server no longer has as a new file.", [.item: modifiedItem.itemIdentifier, .name: modifiedItem.filename])

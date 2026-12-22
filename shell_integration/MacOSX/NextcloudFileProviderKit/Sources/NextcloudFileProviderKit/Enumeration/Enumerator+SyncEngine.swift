@@ -315,6 +315,7 @@ extension Enumerator {
     /// parents at once to tell a move from a second mount; the working-set scan, which bounds its own listings,
     /// reads them one at a time.
     ///
+    /// - Parameter pendingDestination: When following a search result, require its identity to appear only at the expected path.
     /// - Parameter fetchingDirectoryContents: Pass `true` for a folder download so a soft-deleted target stays deleted until the download succeeds.
     /// - Parameter persistDeletions: Pass `false` for item enumeration to leave deletion of missing children to change enumeration.
     static func readServerUrl(
@@ -329,6 +330,7 @@ extension Enumerator {
         domain: NSFileProviderDomain? = nil,
         enumeratedItemIdentifier: NSFileProviderItemIdentifier? = nil,
         expectedDirectoryOcId: String? = nil,
+        pendingDestination: SendableItemMetadata? = nil,
         fetchingDirectoryContents: Bool = false,
         depth: EnumerateDepth = .targetAndDirectChildren,
         taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
@@ -437,6 +439,21 @@ extension Enumerator {
             }?.toItemMetadata()
             guard let target, target.directory, target.ocId == expectedDirectoryOcId, target.account == account.ncKitAccount else {
                 logger.error("Read directory is no longer the expected item.", [.item: expectedDirectoryOcId, .url: serverUrl])
+                return RemoteReadResult(error: .invalidData)
+            }
+        }
+
+        if let pendingDestination {
+            let matches = files.filter { $0.ocId == pendingDestination.ocId }
+            if pendingDestination.serverUrl == serverUrl {
+                guard matches.count == 1,
+                      let file = matches.first,
+                      !file.directory,
+                      file.fileId == pendingDestination.fileId,
+                      file.toItemMetadata().hasSameLocation(as: pendingDestination)
+                else { return RemoteReadResult(error: .invalidData) }
+            } else if !matches.isEmpty {
+                // An intermediate listing found the same ID before reaching the suggested folder.
                 return RemoteReadResult(error: .invalidData)
             }
         }

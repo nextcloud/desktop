@@ -71,6 +71,12 @@ struct WorkingSetScanState {
     /// Pending edits whose source folders need complete listings.
     var pendingUploads: [SendableItemMetadata] = []
 
+    /// Pending edits below a directory whose path was missing or no longer identified it.
+    var unresolvedUploadIds: Set<String> = []
+
+    /// A search result directs the walk into an otherwise untracked subtree.
+    var pendingDestination: SendableItemMetadata?
+
     /// Pending edits which vacate a name before another item takes it.
     var predecessors: [String: Set<String>] = [:]
 
@@ -107,6 +113,7 @@ struct WorkingSetScanState {
         subtree.unrevivedCandidates = unrevivedCandidates
         subtree.reachedBefore = reachedBefore.merging(reachedDirectories) { earlier, _ in earlier }
         subtree.pendingUploads = pendingUploads
+        subtree.pendingDestination = pendingDestination
         return subtree
     }
 
@@ -128,6 +135,7 @@ struct WorkingSetScanState {
         tombstoningChains.formUnion(subtree.tombstoningChains)
         alreadyDeletedOcIds.formUnion(subtree.alreadyDeletedOcIds)
         predecessors.merge(subtree.predecessors) { $0.union($1) }
+        unresolvedUploadIds.formUnion(subtree.unresolvedUploadIds)
         reachedDirectories.merge(subtree.reachedDirectories) { earlier, _ in earlier }
         createdAndUpdated.append(contentsOf: subtree.createdAndUpdated)
         survivingOcIds.formUnion(subtree.survivingOcIds)

@@ -681,6 +681,56 @@ struct EnumeratorPersistenceTests {
         #expect(observer.deletedItemIdentifiers.isEmpty)
     }
 
+    @Test func workingSetVerifiesFileIdSearchWithDAVListing() async throws {
+        let account = Account(
+            user: "login",
+            id: "user-id",
+            serverUrl: "https://\(UUID().uuidString.lowercased()).example.invalid/cloud",
+            password: "test"
+        )
+        let fixture = Self(account: account)
+        var pending = try #require(fixture.manager.itemMetadata(ocId: fixture.file.identifier))
+        pending.fileId = "42"
+        pending.status = Status.uploadAwaitingReconciliation.rawValue
+        pending.uploaded = false
+        fixture.manager.addItemMetadata(pending)
+
+        let root = try #require(URL(string: account.davFilesUrl))
+        let source = try #require(URL(string: fixture.folder.remotePath))
+        let destination = root.appendingPathComponent("unopened")
+        let search = try #require(URL(string: account.serverUrl + "/remote.php/dav"))
+        let moved = (destination.path + "/moved.txt", pending.ocId, pending.etag, false)
+        let folder = (destination.path + "/", "unopened", "folder-v1", true)
+        let fileIds = [pending.ocId: pending.fileId]
+        let rootListing = Self.multistatus([
+            (root.path + "/", Self.filesRootOcId, "root-v2", true),
+            folder
+        ])
+        let searchResult = Self.multistatus([moved], fileIds: fileIds)
+        let destinationListing = Self.multistatus([folder, moved], fileIds: fileIds)
+        MockHTTPURLProtocol.setResponse(for: root, statusCode: 207, body: rootListing)
+        MockHTTPURLProtocol.setResponse(for: source, statusCode: 404, body: Data())
+        MockHTTPURLProtocol.setResponse(for: search, statusCode: 207, body: searchResult)
+        MockHTTPURLProtocol.setResponse(for: destination, statusCode: 207, body: destinationListing)
+        defer { [root, source, search, destination].forEach(MockHTTPURLProtocol.removeResponse) }
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: Self.makeParsingRemote(for: account),
+            dbManager: fixture.manager,
+            log: FileProviderLogMock()
+        )
+
+        let scan = await workingSet.scanMaterialisedItemsForRemoteChanges()
+
+        #expect(MockHTTPURLProtocol.requests(for: search).map(\.httpMethod) == ["SEARCH"])
+        #expect(MockHTTPURLProtocol.requests(for: destination).map(\.httpMethod) == ["PROPFIND"])
+        let relocated = try #require(scan.updated.first { $0.ocId == pending.ocId })
+        #expect(relocated.fileId == pending.fileId)
+        #expect(relocated.remotePath() == destination.absoluteString + "/moved.txt")
+        #expect(relocated.hasPendingUpload)
+    }
+
     @Test func workingSetSkipsAStaleURLThatWouldReturn404() async throws {
         let previousAccount = Account(
             user: account.username,
@@ -1526,6 +1576,30 @@ struct EnumeratorPersistenceTests {
         #expect(remote.lastMoveRemotePathSource == nil)
     }
 
+    @Test(arguments: [false, true])
+    func retryKeepsTheOriginalIdentityWhenTheParentDisappears(replaced: Bool) async throws {
+        let root = try #require(folder.parent)
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Pending local edit".utf8)
+        root.removeChild(folder)
+        if replaced {
+            folder.removeChild(file)
+            folder.identifier = "replacement"
+            root.addChild(folder)
+        }
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        _ = try await uploadEdit(metadata: original, contents: contents)
+        remote.uploadError = nil
+        let waiting = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(waiting.requiresUploadListing)
+
+        let (_, retryError) = try await uploadEdit(metadata: waiting, contents: contents)
+
+        #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(manager.itemMetadata(ocId: original.ocId) == waiting)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
     @Test(arguments: DeletedFile.allCases)
     func anEditOfAFileDeletedOnTheServerUploadsAsANewFile(deletedFile: DeletedFile) async throws {
         var original = try #require(manager.itemMetadata(ocId: file.identifier))
@@ -1533,6 +1607,7 @@ struct EnumeratorPersistenceTests {
         if deletedFile == .createdHere {
             folder.identifier = "00000007123abc"
             folder.fileId = "7"
+            manager.addItemMetadata(folder.toItemMetadata(account: account))
             original.ocId = "00000042123abc"
             original.fileId = ""
             original.apply(fileName: "created.txt")
@@ -2861,7 +2936,10 @@ struct EnumeratorPersistenceTests {
         return remote
     }
 
-    private static func multistatus(_ responses: [(href: String, ocId: String, etag: String, directory: Bool)]) -> Data {
+    private static func multistatus(
+        _ responses: [(href: String, ocId: String, etag: String, directory: Bool)],
+        fileIds: [String: String] = [:]
+    ) -> Data {
         let elements = responses.map { response in
             """
             <d:response>
@@ -2869,7 +2947,7 @@ struct EnumeratorPersistenceTests {
               <d:propstat>
                 <d:prop>
                   <oc:id>\(response.ocId)</oc:id>
-                  <oc:fileid>\(response.ocId)</oc:fileid>
+                  <oc:fileid>\(fileIds[response.ocId] ?? response.ocId)</oc:fileid>
                   <d:getetag>"\(response.etag)"</d:getetag>
                   <d:getlastmodified>Tue, 01 Dec 2026 10:00:00 GMT</d:getlastmodified>
                   <d:resourcetype>\(response.directory ? "<d:collection/>" : "")</d:resourcetype>
