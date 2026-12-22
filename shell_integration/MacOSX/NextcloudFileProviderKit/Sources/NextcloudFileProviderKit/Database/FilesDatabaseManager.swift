@@ -724,8 +724,7 @@ public final class FilesDatabaseManager: Sendable {
         let download = columns.deleted == false
             && columns.isLockFileOfLocalOrigin == false
             && downloadStatuses.contains(columns.status)
-        let upload = ItemMetadataRecord.hasPendingUpload
-            || (columns.deleted == false && columns.status == Status.uploadError.rawValue)
+        let upload = ItemMetadataRecord.retainsLocalUpload
         let occupiesLocation = includeDownloads ? upload || download : upload
         return try ItemMetadataRecord
             .filter(
@@ -742,7 +741,7 @@ public final class FilesDatabaseManager: Sendable {
             .filter(
                 ItemMetadataRecord.Columns.account == account
                     && ItemMetadataRecord.hasServerUrl(equalTo: path, includingDescendants: true)
-                    && ItemMetadataRecord.hasPendingUpload
+                    && ItemMetadataRecord.retainsLocalUpload
             )
             .isEmpty(db)
     }
