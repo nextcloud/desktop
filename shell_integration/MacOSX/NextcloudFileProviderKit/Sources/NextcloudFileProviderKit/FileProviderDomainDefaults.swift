@@ -77,18 +77,24 @@ public struct FileProviderDomainDefaults {
         }
     }
 
-    /// A login alias can change while the same DAV user still owns the domain's stored items.
+    /// Returns the key for the domain's database records and NextcloudKit session.
     func accountKey(for account: Account) -> String? {
         let settings = internalConfig
-        // A new domain must not claim an existing session when a login alias is reassigned.
+
+        // A new domain has no saved login. Using its domain identifier keeps it from
+        // inheriting another user's session if the login is reassigned.
         guard let user = settings[ConfigKey.user.rawValue] as? String else { return identifier.rawValue }
+
+        // The login can change. Only reuse the key if the saved DAV user ID and server URL
+        // match the incoming account byte for byte.
         guard let userId = settings[ConfigKey.userId.rawValue] as? String,
               let serverUrl = settings[ConfigKey.serverUrl.rawValue] as? String,
               userId.utf8.elementsEqual(account.id.utf8),
               serverUrl.utf8.elementsEqual(account.serverUrl.utf8)
         else { return nil }
 
-        // Domains created before the key was stored used their login and server URL.
+        // Legacy domains saved the login but no explicit key. Reconstruct their key from
+        // the saved login and server URL so signing in with an alias still finds pending uploads.
         return settings[ConfigKey.ncKitAccount.rawValue] as? String
             ?? Account.ncKitAccountString(from: user, serverUrl: serverUrl)
     }
