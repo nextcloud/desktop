@@ -491,6 +491,28 @@ private Q_SLOTS:
         QVERIFY(!status->isVisible());
     }
 
+    void removingSyncFolderClosesOnlyItsFileDetailsWindows()
+    {
+        FakeFolder first{FileInfo{}};
+        FakeFolder second{FileInfo{}};
+        const auto firstCleanup = setUpReportFolder(first);
+        const auto secondCleanup = setUpReportFolder(second);
+        const auto folder = addPausedFolderWithRecord(first, reportPath, ItemTypeFile);
+        QVERIFY(folder);
+        QVERIFY(addPausedFolderWithRecord(second, reportPath, ItemTypeFile));
+
+        const auto firstPath = QString(first.localPath() + reportPath);
+        const auto secondPath = QString(second.localPath() + reportPath);
+        Systray::instance()->createFileActivityDialog(firstPath);
+        Systray::instance()->createFileActivityDialog(secondPath);
+        QVERIFY(visibleFileDetailsWindow(firstPath));
+        QVERIFY(visibleFileDetailsWindow(secondPath));
+
+        FolderMan::instance()->removeFolder(folder);
+        QVERIFY(!visibleFileDetailsWindow(firstPath));
+        QVERIFY(visibleFileDetailsWindow(secondPath));
+    }
+
     void thumbnailUrlIsEmptyWithoutServerPreview()
     {
         FakeFolder fakeFolder{FileInfo{}};
