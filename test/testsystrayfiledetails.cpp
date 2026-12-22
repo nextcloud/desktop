@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "config.h"
 #include "configfile.h"
 #include "gui/accountmanager.h"
 #include "gui/activity/sortedactivitylistmodel.h"
@@ -22,6 +23,7 @@
 #include "theme.h"
 
 #include <QGuiApplication>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -103,6 +105,77 @@ private Q_SLOTS:
         QCOMPARE(Systray::opensUnifiedSharingDialog(page, unifiedSharingAvailable, fileId), expected);
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void unifiedSharingOpensWithoutSyncFolder_data()
+    {
+        QTest::addColumn<bool>("hasLocalMetadata");
+        QTest::addColumn<bool>("hasPreview");
+        QTest::newRow("online only with server preview") << false << true;
+        QTest::newRow("online only without server preview") << false << false;
+        QTest::newRow("local file with server preview") << true << true;
+        QTest::newRow("local file without server preview") << true << false;
+    }
+
+    void unifiedSharingOpensWithoutSyncFolder()
+    {
+        QFETCH(bool, hasLocalMetadata);
+        QFETCH(bool, hasPreview);
+        auto requestedFileIds = QStringList{};
+        FakeFolder provider{FileInfo { }};
+        const auto name = u"Readme.md"_s;
+        constexpr auto size = 1234;
+        if (hasLocalMetadata) {
+            provider.localModifier().insert(name, size);
+        }
+        const auto domain = u"unified-provider-domain"_s;
+        provider.account()->setFileProviderDomainIdentifier(domain);
+        recordShareRequests(provider, requestedFileIds, hasPreview);
+        const auto state = AccountManager::instance()->addAccount(provider.account());
+        const auto path = QString(provider.localPath() + name);
+        const auto windows = [&] {
+            return visibleWindowsForPath(path, u"ShareDialog"_s);
+        };
+        const auto cleanup = qScopeGuard([&] {
+            for (const auto window : windows()) {
+                window->close();
+            }
+            AccountManager::instance()->removeAccountState(state);
+        });
+        QVERIFY(!FolderMan::instance()->folderForPath(path));
+        const auto tray = Systray::instance();
+        const auto fileId = u"4294967297"_s;
+        const auto parentPath = u"/remote.php/dav/files/admin/Documents/"_s;
+        tray->slotShowFileProviderUnifiedSharingDialog(fileId, path, parentPath, u"missing"_s);
+        QVERIFY(windows().isEmpty());
+        tray->slotShowFileProviderUnifiedSharingDialog(fileId, path, parentPath, domain);
+        const auto dialogs = windows();
+        QCOMPARE(dialogs.size(), 1);
+        const auto dialog = dialogs.constFirst();
+        QVERIFY(dialog->title().contains(name));
+        const auto details = dialog->property("fileDetails").value<FileDetails *>();
+        QVERIFY(details);
+        QCOMPARE(details->name(), name);
+        QCOMPARE(details->sizeString(), hasLocalMetadata ? QLocale().formattedDataSize(size) : QString{});
+        QCOMPARE(details->lastChangedString().isEmpty(), !hasLocalMetadata);
+        QCOMPARE(details->thumbnailUrl(),
+                 u"image://tray-image-provider/file-preview/%1/%2"_s.arg(provider.account()->uuid().toString(QUuid::WithoutBraces), fileId));
+        QVERIFY(!details->fileTagModel());
+        const auto thumbnail = dialog->findChild<QQuickItem *>(u"fileDetailsThumbnailImage"_s);
+        const auto icon = dialog->findChild<QQuickItem *>(u"fileDetailsIconImage"_s);
+        QVERIFY(thumbnail && icon);
+        QCOMPARE(thumbnail->property("source").toUrl().toString(), details->thumbnailUrl());
+        QCOMPARE(icon->property("source").toUrl().toString(), details->iconUrl());
+        constexpr auto imageLoadingStatus = 2; // QQuickImageBase::Loading
+        QTRY_VERIFY(icon->property("status").toInt() != imageLoadingStatus);
+        QTRY_VERIFY(thumbnail->property("status").toInt() != imageLoadingStatus);
+        QCOMPARE(thumbnail->isVisible(), hasPreview);
+        QCOMPARE(icon->isVisible(), !hasPreview);
+        tray->slotShowFileProviderUnifiedSharingDialog(fileId, path, parentPath, domain);
+        QCOMPARE(windows(), dialogs);
+        QCOMPARE(requestedFileIds, QStringList{fileId});
+    }
+#endif
+
     void activityRequestOpensFileDetailsWithUnifiedSharing()
     {
         const auto folderMan = FolderMan::instance();
@@ -116,13 +189,7 @@ private Q_SLOTS:
             folderMan->unloadAndDeleteAllFolders();
         });
 
-        // The dialogs load activities and shares in the background; no server responses are needed here.
-        fakeFolder.setServerOverride([this, &requestedFileIds](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
-            if (request.url().path().endsWith(u"/sharing/api/v1/shares"_s)) {
-                requestedFileIds.append(QUrlQuery(request.url()).queryItemValue(u"filterSourceTypeValue"_s));
-            }
-            return new FakeErrorReply(operation, request, this, notFoundStatusCode);
-        });
+        recordShareRequests(fakeFolder, requestedFileIds);
 
         const auto account = fakeFolder.account();
         const auto legacySharing = QVariantMap{{u"api_enabled"_s, true}};
@@ -153,6 +220,11 @@ private Q_SLOTS:
         tray->createShareDialog(localPath);
         const auto sharingWindows = visibleWindowsForPath(localPath, shareDialogType);
         QCOMPARE(sharingWindows.size(), 1);
+        const auto thumbnail = sharingWindows.constFirst()->findChild<QQuickItem *>(u"fileDetailsThumbnailImage"_s);
+        QVERIFY(thumbnail);
+        const auto source = thumbnail->property("source").toUrl();
+        QCOMPARE(source.path(), u"/file-preview/%1/42"_s.arg(account->uuid().toString(QUuid::WithoutBraces)));
+        QCOMPARE(QUrlQuery(source).queryItemValue(u"v"_s), QString::fromLatin1(record._etag.toHex()));
 #ifdef Q_OS_MACOS
         QVERIFY(!sharingWindows.constFirst()->flags().testFlag(Qt::ExpandedClientAreaHint));
         QVERIFY(!sharingWindows.constFirst()->flags().testFlag(Qt::NoTitleBarBackgroundHint));
@@ -240,6 +312,22 @@ private Q_SLOTS:
     }
 
 private:
+    void recordShareRequests(FakeFolder &folder, QStringList &requestedFileIds, bool hasPreview = false)
+    {
+        folder.setServerOverride(
+            [this, &requestedFileIds, hasPreview](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+                if (hasPreview && request.url().path().endsWith(u"/core/preview"_s)) {
+                    const auto preview =
+                        R"(<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80"><rect width="60" height="80" fill="blue"/></svg>)"_ba;
+                    return new FakePayloadReply(operation, request, preview, this);
+                }
+                if (request.url().path().endsWith(u"/sharing/api/v1/shares"_s)) {
+                    requestedFileIds.append(QUrlQuery(request.url()).queryItemValue(u"filterSourceTypeValue"_s));
+                }
+                return new FakeErrorReply(operation, request, this, notFoundStatusCode);
+            });
+    }
+
     QTemporaryDir _configDir;
 };
 
