@@ -75,13 +75,13 @@ struct AwaitAccountTests {
             reply.finish()
         }
 
-        let deadline = ContinuousClock.now + asyncTestTimeout
+        let deadline = ContinuousClock.now + progressCancellationTimeout
         while !progress.isFinished, ext.accountReadyLock.withLock({ ext.accountReadyWaiters.isEmpty }) {
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
             await Task.yield()
         }
         progress.cancel()
-        #expect(try await nextTestValue(from: completion) == true)
+        #expect(try await nextTestValue(from: completion, timeout: progressCancellationTimeout) == true)
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
     }
 
