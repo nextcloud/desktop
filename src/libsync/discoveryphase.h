@@ -139,6 +139,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void directoryListingIteratedSlot(const QString &, const QMap<QString, QString> &);
+    void lsJobListingRestartedSlot();
     void lsJobFinishedWithoutErrorSlot();
     void lsJobFinishedWithErrorSlot(QNetworkReply *reply);
     void fetchE2eMetadata();
@@ -163,6 +164,7 @@ private:
     bool _isRootPath = false;
     // If this directory is an external storage (The first item has 'M' in its permission)
     bool _isExternalStorage = false;
+    SyncFileItem::EncryptionStatus _parentEncryptionStatus = SyncFileItem::EncryptionStatus::NotEncrypted;
     // If this directory is e2ee
     SyncFileItem::EncryptionStatus _encryptionStatusCurrent = SyncFileItem::EncryptionStatus::NotEncrypted;
     bool _isFileDropDetected = false;
