@@ -1218,8 +1218,7 @@ OCC::Result<void, QString> OCC::CfApiWrapper::createPlaceholdersInfo(const QStri
         return {"Couldn't create placeholder info"};
     }
 
-    for (auto itemIndice = 0; itemIndice < filteredItemsInfo.size(); ++itemIndice) {
-        const auto &placeholderInfo = filteredItemsInfo[itemIndice];
+    for (const auto &placeholderInfo : std::as_const(filteredItemsInfo)) {
         const auto parentInfo =
             findPlaceholderInfo(QDir::toNativeSeparators(QFileInfo(localBasePath + QDir::separator() + placeholderInfo.relativePath).absolutePath()));
         const auto state = parentInfo && parentInfo->PinState == CF_PIN_STATE_UNPINNED ? CF_PIN_STATE_UNPINNED : CF_PIN_STATE_INHERIT;
