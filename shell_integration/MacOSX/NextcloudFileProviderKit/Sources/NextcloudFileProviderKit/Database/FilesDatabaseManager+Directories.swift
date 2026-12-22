@@ -352,6 +352,12 @@ public extension FilesDatabaseManager {
             var deleted: [SendableItemMetadata] = []
 
             for var row in missing {
+                if row.directory,
+                   try containsPendingUpload(below: row.remotePath(), account: account, in: db),
+                   try !isRecreated(row, in: db)
+                {
+                    continue
+                }
                 deleted.append(row.metadata)
                 row.deleted = true
                 row.syncTime = deletionTime
