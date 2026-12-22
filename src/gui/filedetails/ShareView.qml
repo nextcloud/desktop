@@ -131,18 +131,27 @@ ColumnLayout {
 
     ErrorBox {
         id: errorBox
+        objectName: "sharingErrorBox"
 
         Layout.fillWidth: true
         Layout.leftMargin: root.horizontalPadding
         Layout.rightMargin: root.horizontalPadding
 
-        showCloseButton: true
+        showCloseButton: !root.shareModel.providerLookupFailed
         visible: false
 
         onCloseButtonClicked: {
             text = "";
             visible = false;
         }
+    }
+
+    Button {
+        objectName: "retryProviderLookupButton"
+        Layout.alignment: Qt.AlignHCenter
+        visible: root.shareModel.providerLookupFailed
+        text: qsTr("Retry")
+        onClicked: root.retryProviderLookup()
     }
 
     RowLayout {
