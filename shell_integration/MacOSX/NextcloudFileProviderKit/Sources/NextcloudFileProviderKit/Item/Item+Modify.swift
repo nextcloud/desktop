@@ -378,7 +378,7 @@ public extension Item {
         return true
     }
 
-    /// Whether `body` is a WebDAV multistatus without responses, as the server answers a search that finds nothing.
+    /// A search only confirms deletion when the multistatus is empty.
     private static func isEmptyMultistatus(_ body: Data?) -> Bool {
         let dav = "DAV:"
         guard let body,
@@ -386,7 +386,10 @@ public extension Item {
               root.localName == "multistatus",
               root.uri == dav
         else { return false }
-        return root.elements(forLocalName: "response", uri: dav).isEmpty
+        return (root.children ?? []).allSatisfy { child in
+            if child.kind == .comment { return true }
+            return child.kind == .text && child.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+        }
     }
 
     /// The item's file ID on the server.
@@ -884,7 +887,11 @@ public extension Item {
             log: logger.log,
             taskHandler: registerTask,
             progressHandler: { $0.copyCurrentStateToProgress(progress) },
-            destinationWriteStartHandler: { [metadata] in
+            destinationWriteStartHandler: { [metadata, parentItemIdentifier] in
+                // A listing can replace the parent while the chunks are in flight.
+                if isConflictCopy, dbManager.parentItemIdentifierFromMetadata(metadata) != parentItemIdentifier {
+                    throw NKError.staleRemoteRead
+                }
                 let session = try dbManager.markUploadDestinationStarted(metadata, at: remotePath, editReceipt: pendingEdit)
                 destinationSession.withLock { $0 = session }
             }
