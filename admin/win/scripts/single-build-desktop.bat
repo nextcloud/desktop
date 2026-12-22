@@ -2,7 +2,7 @@
 REM SPDX-FileCopyrightText: 2019 Michael Schuster
 REM SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 REM SPDX-License-Identifier: GPL-2.0-or-later
-setlocal EnableDelayedExpansion
+setlocal DisableDelayedExpansion
 cls
 
 echo "*** Build: desktop (%~nx0)"
@@ -157,11 +157,10 @@ exit 0
 :onError
 echo "*** Build FAILED: desktop %BUILD_TYPE% %BUILD_ARCH% (%~nx0)"
 if %ERRORLEVEL% neq 0 exit %ERRORLEVEL%
-if !ERRORLEVEL! neq 0 exit !ERRORLEVEL!
 exit 1
 
 :testEnv
-if "!%*!" == "" (
+if not defined %1 (
     echo "Missing environment variable: %*"
     exit /B 1
 )

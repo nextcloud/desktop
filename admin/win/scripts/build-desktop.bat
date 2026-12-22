@@ -13,7 +13,9 @@ call "%~dp0/defaults.inc.bat" %1
 rem Clone once before any architecture can clean build outputs in the source tree.
 if "%TAG%" == "" set "TAG=%TAG_DESKTOP%"
 if "%CHECKOUT_DESKTOP%" == "1" if not "%TEST_RUN%" == "1" (
-    git clone --depth=1 --branch="%TAG%" https://github.com/nextcloud/desktop "%DESKTOP_REPO_PATH%"
+    rem A final backslash would escape the closing quote in Git's argument list.
+    set "DESKTOP_REPO_PATH=!DESKTOP_REPO_PATH:\=/!"
+    git clone --depth=1 --branch="%TAG%" https://github.com/nextcloud/desktop "!DESKTOP_REPO_PATH!"
     if errorlevel 1 exit /b 1
 )
 
