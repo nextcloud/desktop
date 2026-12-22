@@ -212,6 +212,7 @@ void cfApiSendPlaceholdersTransferInfo(const CF_CONNECTION_KEY &connectionKey,
 
     for (auto virtualItemIndex = 0; virtualItemIndex < newEntries.size(); ++virtualItemIndex) {
         auto oneItem = opParams.TransferPlaceholders.PlaceholderArray[virtualItemIndex];
+        qCDebug(lcCfApiWrapper()) << "virtual item creation" << QString::fromWCharArray(oneItem.RelativeFileName) << oneItem.Result << oneItem.CreateUsn;
         if (oneItem.Result == S_OK) {
             newEntries[virtualItemIndex].creationStatus = OCC::VirtualItemCreationStatus::Success;
         } else {
