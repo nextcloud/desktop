@@ -23,6 +23,7 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
 
@@ -227,6 +228,48 @@ class TestSharingDialog : public QObject
         QCoreApplication::processEvents();
 
         dialog->close();
+    }
+
+    void deleteConfirmationUsesWizardLayout_data()
+    {
+        QTest::addColumn<bool>("confirm");
+        QTest::newRow("cancel") << false;
+        QTest::newRow("delete") << true;
+    }
+
+    void deleteConfirmationUsesWizardLayout()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(bool, confirm);
+        const auto engine = Systray::instance()->trayEngine();
+        auto component = QQmlComponent(engine, u"com.nextcloud.desktopclient.sharing"_s, u"ShareDialog"_s);
+        const auto window = std::unique_ptr<QObject>(component.createWithInitialProperties({
+            {u"account"_s, QVariant::fromValue(AccountManager::createAccount())},
+        }));
+        QVERIFY2(window, qPrintable(component.errorString()));
+        const auto dialog = window->findChild<QObject *>(u"deleteShareConfirmation"_s);
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+
+        const auto style = engine->singletonInstance<QObject *>(u"Style"_s, u"Style"_s);
+        QVERIFY(style);
+        const auto background = dialog->property("background").value<QQuickItem *>();
+        const auto content = dialog->property("contentItem").value<QQuickItem *>();
+        QVERIFY(background && content);
+        QCOMPARE(background->property("radius").toReal(), style->property("wizardDialogRadius").toReal());
+        QCOMPARE(dialog->property("padding").toReal(), style->property("wizardWindowMargin").toReal());
+        QCOMPARE(dialog->property("width").toReal(), style->property("wizardDialogMaximumWidth").toReal());
+        QCOMPARE(content->property("spacing").toReal(), style->property("wizardDialogSpacing").toReal());
+
+        const auto requested = QSignalSpy(dialog, SIGNAL(deleteRequested()));
+        const auto cancelled = QSignalSpy(dialog, SIGNAL(cancelled()));
+        const auto button = findQuickItem(content, confirm ? u"confirmDeleteShareButton"_s : u"cancelDeleteShareButton"_s);
+        QVERIFY(button && button->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(requested.count(), confirm ? 1 : 0);
+        QCOMPARE(cancelled.count(), confirm ? 0 : 1);
     }
 
     void confirmsCopiedLinksInsideTheDialog()
