@@ -82,12 +82,15 @@ struct EnumeratorPersistenceTests {
         case htmlPage
         /// A multistatus whose response NextcloudKit could not turn into a file.
         case unreadableResponse
+        case responseWithoutNamespace
+        case errorElement
+        case unsupportedQuery
 
         var statusCode: Int {
             switch self {
                 case .otherSuccessStatus: 200
                 case .errorStatus: 405
-                case .found, .truncated, .htmlPage, .unreadableResponse: 207
+                case .found, .truncated, .htmlPage, .unreadableResponse, .responseWithoutNamespace, .errorElement, .unsupportedQuery: 207
             }
         }
 
@@ -102,6 +105,12 @@ struct EnumeratorPersistenceTests {
                     Data(#"<d:multistatus xmlns:d="DAV:"><d:response><d:hr"#.utf8)
                 case .htmlPage:
                     Data("<!DOCTYPE html><html><body><p>Moved</p></body></html>".utf8)
+                case .responseWithoutNamespace:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><response><href>/elsewhere</href></response></d:multistatus>"#.utf8)
+                case .errorElement:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:error/></d:multistatus>"#.utf8)
+                case .unsupportedQuery:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:responsedescription>Unsupported query</d:responsedescription></d:multistatus>"#.utf8)
                 case .unreadableResponse:
                     Data(#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/files/user/file.txt</d:href></d:response></d:multistatus>"#.utf8)
             }
@@ -1569,17 +1578,60 @@ struct EnumeratorPersistenceTests {
         #expect(uploaded?.isUploaded == true)
     }
 
-    @Test(arguments: FileIdSearchReply.allCases)
-    func aTimedOutEditStaysPendingUntilSearchConfirmsDeletion(searchReply: FileIdSearchReply) async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let contents = Data("Pending local edit".utf8)
+    private func timedOutEdit(contents: Data) async throws -> SendableItemMetadata {
         remote.uploadError = NKError(error: URLError(.timedOut))
-        let (_, failure) = try await uploadEdit(metadata: original, contents: contents)
+        let (_, failure) = try await uploadEdit(contents: contents)
         try #require((failure as? NSFileProviderError)?.code == .serverUnreachable)
         remote.uploadError = nil
         let pending = try #require(manager.itemMetadata(ocId: file.identifier))
         try #require(pending.awaitsUploadVerification)
+        return pending
+    }
 
+    @Test(arguments: [false, true], [false, true])
+    func aTimedOutEditRequiresItsOriginalFolderBeforeRecreation(usesChunks: Bool, parentReadFails: Bool) async throws {
+        let contents = Data("Pending local edit".utf8)
+        let pending = try await timedOutEdit(contents: contents)
+        folder.removeChild(file)
+        let (_, rejection) = try await uploadEdit(metadata: pending, contents: contents)
+        try #require((rejection as? CocoaError)?.code == .fileWriteUnknown)
+        let copy = try #require(manager.itemMetadata(ocId: pending.ocId))
+        try #require(copy.isPendingConflictCopy)
+
+        if parentReadFails {
+            remote.enumerateErrorBySuffix[folder.remotePath] = NKError(error: URLError(.timedOut))
+        } else {
+            folder.identifier = "replacement"
+        }
+        let (item, error) = try await uploadEdit(metadata: copy, contents: contents, usesChunks: usesChunks)
+
+        #expect(item == nil)
+        #expect(error != nil)
+        #expect(folder.children.isEmpty)
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.retainsLocalUpload == true)
+    }
+
+    @Test func aConflictCopyStopsIfItsParentChangesDuringChunking() async throws {
+        let copy = makePendingConflictCopy()
+        var replacement = folder.toItemMetadata(account: account)
+        replacement.ocId = "replacement"
+        remote.chunkPreparationHandler = { [manager, replacement] in
+            manager.addItemMetadata(replacement)
+        }
+
+        let (item, error) = try await uploadEdit(metadata: copy, contents: Data("Pending local edit".utf8), usesChunks: true)
+
+        #expect(item == nil)
+        #expect(error != nil)
+        #expect(remote.chunkUploadOperationCount == 1)
+        #expect(remote.uploadOperationCount == 0)
+        #expect(manager.itemMetadata(ocId: copy.ocId)?.retainsLocalUpload == true)
+    }
+
+    @Test(arguments: FileIdSearchReply.allCases)
+    func aTimedOutEditStaysPendingUntilSearchConfirmsDeletion(searchReply: FileIdSearchReply) async throws {
+        let contents = Data("Pending local edit".utf8)
+        let pending = try await timedOutEdit(contents: contents)
         let root = try #require(folder.parent)
         file.move(to: root)
         remote.fileIdSearchStatusCode = searchReply.statusCode
@@ -1588,7 +1640,7 @@ struct EnumeratorPersistenceTests {
 
         #expect(item == nil)
         #expect((error as? CocoaError)?.code == .fileWriteUnknown)
-        #expect(remote.lastSearchedFileId == original.fileId)
+        #expect(remote.lastSearchedFileId == pending.fileId)
         #expect(manager.itemMetadata(ocId: file.identifier) == pending)
         #expect(remote.uploadOperationCount == 1)
         #expect(folder.children.isEmpty)
