@@ -612,19 +612,6 @@ private Q_SLOTS:
 
     void headerFallsBackToFileIconAndFollowsPalette()
     {
-        const auto originalPalette = QGuiApplication::palette();
-        const auto restorePalette = qScopeGuard([originalPalette] {
-            QGuiApplication::setPalette(originalPalette);
-        });
-        auto palette = originalPalette;
-        palette.setColor(QPalette::Base, QColor(42, 42, 42));
-        palette.setColor(QPalette::Window, QColor(53, 53, 53));
-        palette.setColor(QPalette::Button, QColor(127, 127, 127));
-        palette.setColor(QPalette::PlaceholderText, QColor(44, 44, 44));
-        palette.setColor(QPalette::WindowText, Qt::white);
-        palette.setColor(QPalette::Text, Qt::white);
-        QGuiApplication::setPalette(palette);
-
         FakeFolder fakeFolder{FileInfo{}};
         const auto manager = AccountManager::instance();
         const auto state = manager->addAccount(fakeFolder.account());
@@ -638,6 +625,19 @@ private Q_SLOTS:
         Systray::instance()->createFileActivityDialog(localPath);
         const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
         QVERIFY(fileDetailsWindow);
+
+        const auto palette = fileDetailsWindow->property("palette").value<QObject *>();
+        QVERIFY(palette);
+        const auto baseColor = QColor(42, 42, 42);
+        const auto windowColor = QColor(53, 53, 53);
+        const auto textColor = QColor(Qt::white);
+        const auto windowTextColor = QColor(235, 235, 235);
+        QVERIFY(palette->setProperty("base", baseColor));
+        QVERIFY(palette->setProperty("window", windowColor));
+        QVERIFY(palette->setProperty("button", QColor(127, 127, 127)));
+        QVERIFY(palette->setProperty("placeholderText", QColor(44, 44, 44)));
+        QVERIFY(palette->setProperty("text", textColor));
+        QVERIFY(palette->setProperty("windowText", windowTextColor));
 
         FileDetails fileDetails;
         fileDetails.setLocalPath(localPath);
@@ -661,15 +661,17 @@ private Q_SLOTS:
 #ifdef Q_OS_MACOS
         QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::ExpandedClientAreaHint));
         QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::NoTitleBarBackgroundHint));
-        constexpr auto expectedBackgroundRole = QPalette::Window;
+        const auto expectedBackgroundColor = windowColor;
+        const auto expectedTextColor = windowTextColor;
 #else
-        constexpr auto expectedBackgroundRole = QPalette::Base;
+        const auto expectedBackgroundColor = baseColor;
+        const auto expectedTextColor = textColor;
 #endif
-        QCOMPARE(page->property("backgroundColor").value<QColor>(), fileDetailsWindow->property("palette").value<QPalette>().color(expectedBackgroundRole));
+        QCOMPARE(page->property("backgroundColor").value<QColor>(), expectedBackgroundColor);
         const auto status = findItem(contentItem, u"fileDetailsSyncStatus"_s);
         QVERIFY(status);
         const auto color = status->property("color").value<QColor>();
-        QCOMPARE(color.rgb(), palette.text().color().rgb());
+        QCOMPARE(color.rgb(), expectedTextColor.rgb());
         QVERIFY(color.alphaF() > 0.5);
         for (const auto &name : {u"fileDetailsActivityTab"_s, u"fileDetailsSharingTab"_s}) {
             const auto tab = findItem(contentItem, name);
@@ -678,9 +680,9 @@ private Q_SLOTS:
             const auto label = tab->property("contentItem").value<QQuickItem *>();
             QVERIFY(background && label);
             const auto selected = tab->property("checked").toBool();
-            QCOMPARE(label->property("color").value<QColor>(), palette.color(selected ? QPalette::Text : QPalette::WindowText));
+            QCOMPARE(label->property("color").value<QColor>(), selected ? textColor : windowTextColor);
             const auto fill = background->property("color").value<QColor>();
-            QCOMPARE(fill, selected ? palette.color(QPalette::Base) : QColor(Qt::transparent));
+            QCOMPARE(fill, selected ? baseColor : QColor(Qt::transparent));
         }
     }
 
