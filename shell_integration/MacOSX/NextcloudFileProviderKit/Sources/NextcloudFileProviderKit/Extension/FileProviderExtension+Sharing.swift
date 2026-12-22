@@ -8,11 +8,13 @@ import NextcloudFileProviderXPC
 import NextcloudKit
 
 extension FileProviderExtension {
-    func presentSharing(for selection: NSFileProviderItemIdentifier) async throws {
+    func presentSharing(for selection: NSFileProviderItemIdentifier, cancellation: NetworkOperationCancellation) async throws {
+        try cancellation.checkCancellation()
         guard app != nil else {
             throw NSFileProviderError(.cannotSynchronize)
         }
         let account = try await awaitAccount()
+        try cancellation.checkCancellation()
         guard let manager, let dbManager else {
             throw NSFileProviderError(.cannotSynchronize)
         }
@@ -21,18 +23,20 @@ extension FileProviderExtension {
             visibleURL: { try await manager.getUserVisibleURL(for: $0) },
             identifierForURL: { try await NSFileProviderManager.identifierForUserVisibleFile(at: $0) }
         )
-        try Task.checkCancellation()
+        try cancellation.checkCancellation()
         guard dbManager.itemMetadataForRemoteAction(identifier) != nil else {
             throw NSFileProviderError(.noSuchItem)
         }
-        let (responseAccount, capabilities, _, error) = await ncKit.fetchCapabilities(account: account)
+        let (responseAccount, capabilities, _, error) = await ncKit.fetchCapabilities(account: account) { task in
+            cancellation.register(task: task)
+        }
         guard error == .success, responseAccount == account.ncKitAccount, let app, ncAccount == account else {
             throw NSFileProviderError(.cannotSynchronize)
         }
         guard let metadata = dbManager.itemMetadata(identifier) else {
             throw NSFileProviderError(.noSuchItem)
         }
-        try Task.checkCancellation()
+        try cancellation.checkCancellation()
         try Self.routeSharing(
             metadata, account: account, localPath: url.path, domainIdentifier: domain.identifier.rawValue,
             unified: capabilities?.sharing != nil, legacyEnabled: capabilities?.filesSharing?.apiEnabled == true, app: app
