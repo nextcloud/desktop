@@ -754,12 +754,12 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="201"/>
         <source>Assign labels to the file to manage its sensitivity, retention, and legal hold policies.</source>
-        <translation>Der Datei Label zuweisen, um die Richtlinien zu Sensibilität, Aufbewahrung und rechtlicher Aufbewahrung zu verwalten.</translation>
+        <translation>Der Datei Labels zuweisen, um deren Vertraulichkeit, Aufbewahrungsfristen und Richtlinien zur rechtlichen Aufbewahrung zu verwalten.</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
         <source>Sensitivity labels</source>
-        <translation>Vertraulichkeits-Label</translation>
+        <translation>Vertraulichkeits-Labels</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="246"/>
@@ -789,7 +789,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="256"/>
         <source>Select retention label</source>
-        <translation>Aufbewahrung-Label auswählen</translation>
+        <translation>Aufbewahrungs-Label auswählen</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="282"/>
@@ -5805,7 +5805,7 @@ Server antwortete mit Fehler: %2</translation>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="229"/>
         <source>Apply labels</source>
-        <translation>Label anwenden</translation>
+        <translation>Labels anwenden</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="230"/>
