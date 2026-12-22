@@ -58,6 +58,8 @@ struct EnumeratorPersistenceTests {
         case createdHere
         /// The first upload could not reach the server, so the next attempt checks the file at its path before it writes.
         case serverUnreachableAtFirst
+        case timedOut
+        case connectionLost
     }
 
     enum ServerFileAtPath: CaseIterable {
@@ -1539,8 +1541,14 @@ struct EnumeratorPersistenceTests {
             manager.addItemMetadata(original)
         }
         let contents = Data("Pending local edit".utf8)
-        if deletedFile == .serverUnreachableAtFirst {
-            remote.uploadError = NKError(error: URLError(.cannotConnectToHost))
+        let initialFailure: URLError.Code? = switch deletedFile {
+            case .serverUnreachableAtFirst: .cannotConnectToHost
+            case .timedOut: .timedOut
+            case .connectionLost: .networkConnectionLost
+            case .listed, .createdHere: nil
+        }
+        if let initialFailure {
+            remote.uploadError = NKError(error: URLError(initialFailure))
             let (_, unreachable) = try await uploadEdit(metadata: original, contents: contents)
             #expect((unreachable as? NSFileProviderError)?.code == .serverUnreachable)
             remote.uploadError = nil
@@ -1559,6 +1567,31 @@ struct EnumeratorPersistenceTests {
         #expect(uploaded?.itemIdentifier.rawValue == newFile.identifier)
         #expect(uploaded?.filename == original.fileName)
         #expect(uploaded?.isUploaded == true)
+    }
+
+    @Test(arguments: FileIdSearchReply.allCases)
+    func aTimedOutEditStaysPendingUntilSearchConfirmsDeletion(searchReply: FileIdSearchReply) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Pending local edit".utf8)
+        remote.uploadError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(metadata: original, contents: contents)
+        try #require((failure as? NSFileProviderError)?.code == .serverUnreachable)
+        remote.uploadError = nil
+        let pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        try #require(pending.awaitsUploadVerification)
+
+        let root = try #require(folder.parent)
+        file.move(to: root)
+        remote.fileIdSearchStatusCode = searchReply.statusCode
+        remote.fileIdSearchResponseBody = searchReply.body
+        let (item, error) = try await uploadEdit(metadata: pending, contents: contents)
+
+        #expect(item == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastSearchedFileId == original.fileId)
+        #expect(manager.itemMetadata(ocId: file.identifier) == pending)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(folder.children.isEmpty)
     }
 
     @Test(arguments: FileIdSearchReply.allCases)
