@@ -45,21 +45,18 @@ public func fetchThumbnails(
                             guard !progress.isCancelled, !Task.isCancelled else {
                                 return (nil, CocoaError(.userCancelled))
                             }
-                            let item = await Item.storedItem(
-                                identifier: itemIdentifier,
-                                account: account,
-                                remoteInterface: remoteInterface,
-                                dbManager: dbManager,
-                                taskHandler: { cancellation.register(task: $0) },
-                                isCancelled: { progress.isCancelled || cancellation.isCancelled },
-                                log: logger.log
-                            )
-                            guard !progress.isCancelled, !Task.isCancelled else {
-                                return (nil, CocoaError(.userCancelled))
-                            }
-                            guard let item else {
-                                logger.error("Could not find item, unable to download thumbnail.", [.item: itemIdentifier.rawValue])
-                                return (nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: itemIdentifier))
+                            let item: Item
+                            do {
+                                item = try await Item.resolveStoredItem(
+                                    identifier: itemIdentifier,
+                                    account: account,
+                                    remoteInterface: remoteInterface,
+                                    dbManager: dbManager,
+                                    isCancelled: { progress.isCancelled || cancellation.isCancelled },
+                                    log: logger.log
+                                )
+                            } catch {
+                                return (nil, error)
                             }
                             return await item.performFetchThumbnail(size: size, domain: domain, progress: childProgress, cancellation: cancellation)
                         }

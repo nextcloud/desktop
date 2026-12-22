@@ -2743,24 +2743,16 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             remoteInterface: remoteInterface,
             dbManager: dbManager
         )
-        let parentPath = parentDirectory.remotePath
-        let childIdentifier = child.identifier
-        remoteInterface.enumerateErrorBySuffix[parentDirectory.name] = NKError(errorCode: 503, errorDescription: "Parent lookup failed")
-        remoteInterface.enumerateCallHandler = { path, _, _, _, _, _, _, _ in
-            guard path == parentPath else { return }
-            XCTAssertEqual(remoteInterface.downloadOperationCount, 1)
-            XCTAssertEqual(dbManager.itemMetadata(ocId: childIdentifier)?.downloaded, false)
-            XCTAssertEqual(dbManager.itemMetadata(ocId: childIdentifier)?.status, Status.downloading.rawValue)
-        }
         defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
 
         let (url, fetchedItem, error) = await item.fetchContents(dbManager: dbManager)
 
         XCTAssertNil(url)
         XCTAssertNil(fetchedItem)
-        XCTAssertNotNil(error)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
         XCTAssertEqual(remoteInterface.downloadOperationCount, 1)
-        XCTAssertEqual(remoteInterface.readOperationCount, 2)
+        XCTAssertEqual(remoteInterface.readOperationCount, 1)
+        XCTAssertNil(dbManager.itemMetadata(ocId: parentDirectory.identifier))
         let childMetadata = try XCTUnwrap(dbManager.itemMetadata(ocId: child.identifier))
         XCTAssertFalse(childMetadata.downloaded)
         XCTAssertEqual(childMetadata.status, Status.normal.rawValue)
@@ -2938,194 +2930,56 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.downloadDestinationURL.map { FileManager.default.fileExists(atPath: $0.path) }, false)
     }
 
-    func testMissingParentLookupSucceedsForContentsAndThumbnails() async throws {
-        for thumbnail in [false, true] {
-            let (item, remoteInterface, directory) = makeNestedFetchItem()
-            remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
-                XCTAssertEqual(path, directory.remotePath)
-                XCTAssertEqual(depth, .target)
-            }
-            if thumbnail {
-                let thumbnailData = Data("Thumbnail contents".utf8)
-                remoteInterface.thumbnailData = thumbnailData
-                let batch = makeThumbnailBatch(identifiers: [item.itemIdentifier], remoteInterface: remoteInterface)
-                var thumbnailCount = 0
-                while let result = try await nextTestValue(from: batch.thumbnails) {
-                    XCTAssertEqual(result.identifier, item.itemIdentifier)
-                    XCTAssertEqual(result.data, thumbnailData)
-                    XCTAssertNil(result.error)
-                    thumbnailCount += 1
-                }
-                XCTAssertEqual(thumbnailCount, 1)
-                let completion = try await nextTestValue(from: batch.completion)
-                let error: Error? = try XCTUnwrap(completion)
-                XCTAssertNil(error)
-            } else {
-                let (url, fetchedItem, error) = await item.fetchContents(dbManager: Self.dbManager)
-                XCTAssertNil(error)
-                let localPath = try XCTUnwrap(url)
-                defer { try? FileManager.default.removeItem(at: localPath) }
-                XCTAssertEqual(try Data(contentsOf: localPath), directory.children[0].data)
-                XCTAssertEqual(fetchedItem?.parentItemIdentifier.rawValue, directory.identifier)
-                XCTAssertEqual(fetchedItem?.isDownloaded, true)
-            }
-            XCTAssertEqual(remoteInterface.readOperationCount, 1)
-            XCTAssertNotNil(Self.dbManager.itemMetadata(ocId: directory.identifier))
-            Self.dbManager.removeItemMetadata(ocId: directory.identifier)
-        }
+    func testLookingUpAChildDoesNotRelocateItsCachedFolder() async {
+        let (child, remote, folder) = makeNestedFetchItem()
+        var moved = folder.toItemMetadata(account: Self.account)
+        moved.apply(fileName: "Archive")
+        Self.dbManager.addItemMetadata(moved)
+
+        let item = await Item.storedItem(
+            identifier: child.itemIdentifier,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+
+        XCTAssertNil(item)
+        XCTAssertEqual(remote.readOperationCount, 0)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: moved.ocId)?.remotePath(), moved.remotePath())
     }
 
-    func testDownloadedFileWithAnUnresolvedParentCanBeRetried() async {
-        let (item, remoteInterface, directory) = makeNestedFetchItem()
-        defer { removeDownloadedContents(remoteInterface: remoteInterface) }
-        remoteInterface.enumerateErrorBySuffix[directory.remotePath] = NKError(errorCode: 503, errorDescription: "Parent lookup unavailable")
+    func testThumbnailWaitsForACachedParent() async throws {
+        let (item, remote, directory) = makeNestedFetchItem()
+        let batch = makeThumbnailBatch(identifiers: [item.itemIdentifier], remoteInterface: remote)
+        let result = try await nextTestValue(from: batch.thumbnails)
+        XCTAssertEqual(result?.identifier, item.itemIdentifier)
+        XCTAssertNil(result?.data)
+        XCTAssertEqual((result?.error as? NSFileProviderError)?.code, .cannotSynchronize)
+        let completion = try await nextTestValue(from: batch.completion)
+        let error: Error? = try XCTUnwrap(completion)
+        XCTAssertNil(error)
+        XCTAssertEqual(remote.readOperationCount, 0)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: directory.identifier))
+    }
 
+    func testDownloadedFileWithAnUnresolvedParentCanBeRetried() async throws {
+        let (item, remote, directory) = makeNestedFetchItem()
+        defer { removeDownloadedContents(remoteInterface: remote) }
         let (url, fetchedItem, error) = await item.fetchContents(dbManager: Self.dbManager)
-
         XCTAssertNil(url)
         XCTAssertNil(fetchedItem)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
-        XCTAssertEqual(remoteInterface.downloadOperationCount, 1)
-        XCTAssertEqual(remoteInterface.readOperationCount, 1)
+        XCTAssertEqual(remote.readOperationCount, 0)
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue)?.deleted, false)
-        XCTAssertEqual(remoteInterface.downloadDestinationURL.map { FileManager.default.fileExists(atPath: $0.path) }, false)
-    }
+        XCTAssertEqual(remote.downloadDestinationURL.map { FileManager.default.fileExists(atPath: $0.path) }, false)
 
-    func testCancellingParentLookupCancelsNetworkTask() async throws {
-        let (item, remoteInterface, directory) = makeNestedFetchItem()
-        let progress = Progress()
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let networkCancelled = DispatchSemaphore(value: 0)
-        let networkTask = try session.dataTask(with: XCTUnwrap(URL(string: "https://example.invalid/parent"))) { _, _, error in
-            XCTAssertEqual((error as? URLError)?.code, .cancelled)
-            networkCancelled.signal()
-        }
-        defer { removeDownloadedContents(remoteInterface: remoteInterface) }
-        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, taskHandler in
-            XCTAssertEqual(path, directory.remotePath)
-            XCTAssertEqual(depth, .target)
-            XCTAssertEqual(remoteInterface.downloadDestinationURL.map { FileManager.default.fileExists(atPath: $0.path) }, true)
-            taskHandler(networkTask)
-            progress.cancel()
-            // Keep the lookup pending until the registered request observes cancellation.
-            XCTAssertEqual(networkCancelled.wait(timeout: .now() + .seconds(Int(asyncTestTimeout.components.seconds))), .success)
-        }
-
-        let (url, fetchedItem, error) = await item.fetchContents(progress: progress, dbManager: Self.dbManager)
-
-        XCTAssertNil(url)
-        XCTAssertNil(fetchedItem)
-        XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
-        XCTAssertEqual(remoteInterface.readOperationCount, 1)
-        XCTAssertNil(Self.dbManager.itemMetadata(ocId: directory.identifier))
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue)?.downloaded, false)
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue)?.status, Status.normal.rawValue)
-        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: item.itemIdentifier.rawValue)?.sessionError, "")
-        XCTAssertNil(progress.cancellationHandler)
-        XCTAssertEqual(remoteInterface.downloadDestinationURL.map { FileManager.default.fileExists(atPath: $0.path) }, false)
-    }
-
-    func testAlreadyCancelledTaskSkipsParentLookup() async throws {
-        let (item, remoteInterface, directory) = makeNestedFetchItem()
-        let dbManager = Self.dbManager
-        let metadata = item.metadata
-        let account = Self.account
-        let lookup = Task<Bool, Never> { @Sendable in
-            withUnsafeCurrentTask { $0?.cancel() }
-            let parent = await dbManager.parentItemIdentifierWithRemoteFallback(
-                fromMetadata: metadata,
-                remoteInterface: remoteInterface,
-                account: account
-            )
-            return parent == nil
-        }
-
-        let parentWasSkipped = try await testTaskValue(of: lookup)
-
-        XCTAssertTrue(parentWasSkipped)
-        XCTAssertEqual(remoteInterface.readOperationCount, 0)
-        XCTAssertNil(dbManager.itemMetadata(ocId: directory.identifier))
-    }
-
-    func testCancelledParentLookupLeavesMetadataUnchanged() async throws {
-        for cancelDuringWrite in [false, true] {
-            let (item, remoteInterface, directory) = makeNestedFetchItem()
-            let dbManager = Self.dbManager
-            let progress = Progress()
-            let parentId = directory.identifier
-            remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, _ in
-                XCTAssertEqual(path, directory.remotePath)
-                XCTAssertEqual(depth, .target)
-                // Model Progress cancellation before its handler reaches the Swift task.
-                progress.cancellationHandler = nil
-                if !cancelDuringWrite {
-                    progress.cancel()
-                }
-            }
-            if cancelDuringWrite {
-                try dbManager.setItemMetadataInsertionHandlerForTesting(ocId: parentId) { progress.cancel() }
-            }
-            defer {
-                if cancelDuringWrite {
-                    try? dbManager.setItemMetadataInsertionHandlerForTesting(ocId: parentId, nil)
-                }
-                removeDownloadedContents(remoteInterface: remoteInterface)
-            }
-
-            let (url, fetchedItem, error) = await item.fetchContents(progress: progress, dbManager: dbManager)
-
-            XCTAssertTrue(progress.isCancelled)
-            XCTAssertEqual(remoteInterface.readOperationCount, 1)
-            XCTAssertNil(url)
-            XCTAssertNil(fetchedItem)
-            XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
-            XCTAssertNil(dbManager.itemMetadata(ocId: parentId))
-            let temporaryFile = try XCTUnwrap(remoteInterface.downloadDestinationURL)
-            XCTAssertFalse(FileManager.default.fileExists(atPath: temporaryFile.path))
-        }
-    }
-
-    func testCancellingThumbnailPreparationCancelsParentTask() async throws {
-        let (item, remoteInterface, directory) = makeNestedFetchItem()
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let (networkTask, networkCompletion) = try observedNetworkTask(
-            in: session,
-            url: XCTUnwrap(URL(string: "https://example.invalid/parent"))
-        )
-        let (started, continuation) = AsyncStream<Void>.makeStream()
-        defer { continuation.finish() }
-        remoteInterface.enumerateCallHandler = { path, depth, _, _, _, _, _, taskHandler in
-            XCTAssertEqual(path, directory.remotePath)
-            XCTAssertEqual(depth, .target)
-            taskHandler(networkTask)
-            continuation.yield(())
-        }
-        remoteInterface.enumerateHandler = {
-            let cancelled = await waitForCancellation()
-            XCTAssertTrue(cancelled, "Cancellation did not reach the operation.")
-        }
-        remoteInterface.thumbnailHandler = { _, _ in XCTFail("Cancelled preparation must not start a thumbnail transfer") }
-        let batch = makeThumbnailBatch(identifiers: [item.itemIdentifier], remoteInterface: remoteInterface)
-
-        guard let _ = try await nextTestValue(from: started) else {
-            throw URLError(.badServerResponse)
-        }
-        batch.progress.cancel()
-
-        var thumbnailCount = 0
-        while let result = try await nextTestValue(from: batch.thumbnails) {
-            XCTAssertEqual(result.identifier, item.itemIdentifier)
-            XCTAssertNil(result.data)
-            XCTAssertEqual((result.error as? CocoaError)?.code, .userCancelled)
-            thumbnailCount += 1
-        }
-        XCTAssertEqual(thumbnailCount, 1)
-        let networkError = try await nextTestValue(from: networkCompletion)
-        XCTAssertEqual(networkError, NSURLErrorCancelled)
-        XCTAssertEqual(remoteInterface.readOperationCount, 1)
-        XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+        Self.dbManager.addItemMetadata(directory.toItemMetadata(account: Self.account))
+        let (retriedURL, retriedItem, retryError) = await item.fetchContents(dbManager: Self.dbManager)
+        XCTAssertNil(retryError)
+        XCTAssertEqual(retriedItem?.parentItemIdentifier.rawValue, directory.identifier)
+        let downloaded = try XCTUnwrap(retriedURL)
+        XCTAssertEqual(try Data(contentsOf: downloaded), directory.children[0].data)
     }
 
     func testCancellingThumbnailPreparationCancelsUnsharedCapabilityTask() async throws {

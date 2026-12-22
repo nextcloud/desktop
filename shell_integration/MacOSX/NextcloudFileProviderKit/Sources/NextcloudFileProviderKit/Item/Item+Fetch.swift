@@ -421,17 +421,7 @@ public extension Item {
             detectedContentType = UTType.aliasFile.identifier
         }
 
-        let parentItemIdentifier = await dbManager.parentItemIdentifierWithRemoteFallback(
-            fromMetadata: updatedMetadata,
-            remoteInterface: remoteInterface,
-            account: account,
-            taskHandler: { cancellation.register(task: $0) },
-            isCancelled: { cancellation.isCancelled }
-        )
-        guard !progress.isCancelled, !Task.isCancelled else {
-            return (nil, nil, operation.error(for: CocoaError(.userCancelled)))
-        }
-        guard let parentItemIdentifier else {
+        guard let parentItemIdentifier = dbManager.parentItemIdentifierFromMetadata(updatedMetadata, requireLiveParent: true) else {
             logger.error("Could not find parent item id for file.", [.name: metadata.fileName])
 
             let error = NSFileProviderError(.cannotSynchronize)

@@ -404,7 +404,6 @@ extension Enumerator {
                 observer,
                 nextPage: rawNextPage,
                 itemMetadatas: cursor.conflictCopyScope == nil ? children : children.filter { !$0.isPendingConflictCopy },
-                handleInvalidParent: expectedParentIdentifier == nil,
                 expectedParentIdentifier: expectedParentIdentifier,
                 isCancelled: isCancelled
             )
@@ -480,7 +479,6 @@ extension Enumerator {
                 observer,
                 nextPage: nextPage,
                 itemMetadatas: pageItems,
-                handleInvalidParent: false,
                 expectedParentIdentifier: enumeratedItemIdentifier,
                 isCancelled: listingEnded
             )

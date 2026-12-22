@@ -30,15 +30,9 @@ public final class FilesDatabaseManager: Sendable {
 
     public enum ErrorCode: Int {
         case metadataNotFound = -1000
-        case parentMetadataNotFound = -1001
-    }
-
-    public enum ErrorUserInfoKey: String {
-        case missingParentServerUrlAndFileName = "MissingParentServerUrlAndFileName"
     }
 
     static let errorDomain = "FilesDatabaseManager"
-    static let missingParentChildIdentifierKey = "MissingParentChildIdentifier"
 
     /// Why the database could not be opened. The domain must not be set up until a later attempt succeeds.
     public enum OpenError: Error {
@@ -52,16 +46,6 @@ public final class FilesDatabaseManager: Sendable {
 
     static func error(code: ErrorCode, userInfo: [String: String]) -> NSError {
         NSError(domain: errorDomain, code: code.rawValue, userInfo: userInfo)
-    }
-
-    static func parentMetadataNotFoundError(for metadata: SendableItemMetadata) -> NSError {
-        error(
-            code: .parentMetadataNotFound,
-            userInfo: [
-                ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue: metadata.serverUrl,
-                missingParentChildIdentifierKey: metadata.ocId
-            ]
-        )
     }
 
     /// Longest list bound into one `IN (...)` clause, well below SQLite's variable limit.
@@ -2536,9 +2520,35 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// A cached child can outlive its parent. Distinguish that case from an absent child and a failed read.
+    func itemMetadataWithParent(_ identifier: NSFileProviderItemIdentifier) -> (SendableItemMetadata?, NSFileProviderItemIdentifier?)? {
+        read("Could not read the item and its parent.", [.item: identifier]) { db in
+            guard let metadata = try itemMetadata(ocId: identifier.rawValue, in: db)?.metadata else {
+                return (nil, nil)
+            }
+            if metadata.isTrashed {
+                return (metadata, .trashContainer)
+            }
+            let parent = try parentItemIdentifierFromMetadata(metadata, requireLiveParent: !metadata.isAtHoldingPath, in: db)
+            return (metadata, parent)
+        }
+    }
+
     public func parentItemIdentifierFromMetadata(
-        _ metadata: SendableItemMetadata
+        _ metadata: SendableItemMetadata,
+        requireLiveParent: Bool = false
     ) -> NSFileProviderItemIdentifier? {
+        read("Could not resolve the parent identifier.", [.item: metadata.ocId]) { db in
+            try parentItemIdentifierFromMetadata(metadata, requireLiveParent: requireLiveParent, in: db)
+        } ?? nil
+    }
+
+    /// Local operations can still need a parked directory's identity while its placement is pending.
+    func parentItemIdentifierFromMetadata(
+        _ metadata: SendableItemMetadata,
+        requireLiveParent: Bool,
+        in db: Database
+    ) throws -> NSFileProviderItemIdentifier? {
         let homeServerFilesUrl = metadata.urlBase + Account.webDavFilesUrlSuffix + metadata.userId
         let trashServerFilesUrl = metadata.urlBase + Account.webDavTrashUrlSuffix + metadata.userId + "/trash"
         // Children of the files root can carry the path the DAV response parser normalized, and only a path ending like the files root can be that.
@@ -2552,51 +2562,13 @@ public final class FilesDatabaseManager: Sendable {
             return .trashContainer
         }
 
-        guard let parentDirectoryMetadata = parentDirectoryMetadataForItem(metadata) else {
-            logger.error("Could not get item parent directory item metadata for metadata.", [.item: metadata.ocId])
-
+        guard let parent = try parentDirectoryMetadataForItem(metadata, in: db), parent.directory else {
             return nil
         }
-
-        return NSFileProviderItemIdentifier(parentDirectoryMetadata.ocId)
-    }
-
-    public func parentItemIdentifierWithRemoteFallback(
-        fromMetadata metadata: SendableItemMetadata,
-        remoteInterface: RemoteInterface,
-        account: Account,
-        taskHandler: @Sendable @escaping (URLSessionTask) -> Void = { _ in },
-        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
-    ) async -> NSFileProviderItemIdentifier? {
-        guard !isCancelled() else { return nil }
-        if let parentItemIdentifier = parentItemIdentifierFromMetadata(metadata) {
-            return parentItemIdentifier
-        }
-
-        let readResult = await Enumerator.readServerUrl(
-            metadata.serverUrl,
-            account: account,
-            sourceMetadata: metadata,
-            remoteInterface: remoteInterface,
-            dbManager: self,
-            depth: .target,
-            taskHandler: taskHandler,
-            isCancelled: isCancelled,
-            log: logger.log
-        )
-
-        guard !isCancelled() else { return nil }
-
-        guard readResult.error == nil, let parentMetadata = readResult.metadatas?.first else {
-            logger.error("Could not retrieve parent item identifier remotely.", [
-                .error: readResult.error,
-                .item: metadata.ocId,
-                .name: metadata.fileName
-            ])
-
+        if requireLiveParent, parent.deleted {
             return nil
         }
-        return NSFileProviderItemIdentifier(parentMetadata.ocId)
+        return NSFileProviderItemIdentifier(parent.ocId)
     }
 
     ///
