@@ -572,7 +572,10 @@ int VfsCfApi::finalizeNewPlaceholders(const QList<PlaceholderCreateInfo> &newEnt
 
     for (const auto &entryInfo : newEntries) {
         if (entryInfo.creationStatus == VirtualItemCreationStatus::Error || entryInfo.creationStatus == VirtualItemCreationStatus::Unknown) {
-            qCWarning(lcCfApi()) << "do not create DB record for virtual item not created" << entryInfo.fullPath;
+            qCWarning(lcCfApi()) << "do not create DB record for virtual item not created" << entryInfo.fullPath
+                                 << (entryInfo.creationStatus == VirtualItemCreationStatus::Error
+                                         ? "Error"
+                                         : (entryInfo.creationStatus == VirtualItemCreationStatus::Success ? "Success" : "Unknown"));
             continue;
         }
 
