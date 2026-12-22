@@ -76,9 +76,12 @@ struct ItemMetadataTests {
         #expect(result["fileId"] == "42")
         #expect(result["directory"] == String(directory))
         #expect(result["status"] == "synced")
-        metadata.status = Status.uploadError.rawValue
-        try route(unified: false)
-        #expect(app.legacyItems.last?["status"] == "error")
+        metadata.uploaded = false
+        for status in [Status.uploadError, .uploadAwaitingReconciliation] {
+            metadata.status = status.rawValue
+            try route(unified: false)
+            #expect(app.legacyItems.last?["status"] == "error")
+        }
         metadata.e2eEncrypted = true
         #expect(throws: CocoaError.self) { try route(unified: false) }
         metadata.e2eEncrypted = false
@@ -94,7 +97,7 @@ struct ItemMetadataTests {
         metadata.account = "another-account"
         #expect(throws: NSFileProviderError.self) { try route(unified: false) }
         #expect(app.unifiedFileIds == ["42"])
-        #expect(app.legacyItems.count == 2)
+        #expect(app.legacyItems.count == 3)
     }
 
     @Test(arguments: [false, true])
