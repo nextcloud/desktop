@@ -160,19 +160,66 @@ struct PaginatedEnumerationTests {
         #expect(workingSet.items.map(\.itemIdentifier.rawValue).contains(folder.identifier), "No row is left without its parent, so the working set lists again.")
     }
 
-    @Test func anAcknowledgedFolderDeletionKeepsAnUploadBelowIt() async throws {
-        _ = seedStaleChildren()
-        var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
-        uploading.status = Status.uploading.rawValue
-        seed(uploading)
+    @Test(arguments: [false, true], [false, true])
+    func aFailedEditKeepsItsParentInTheWorkingSet(paginated: Bool, serverVersionConflict: Bool) async throws {
+        let rows = seedStaleChildren()
+        var file = rows.deep
+        file.etag = "original"
+        seed(file)
+        let upload = try #require(try manager.beginContentUpload(
+            ocId: file.ocId,
+            destinationURL: file.remotePath(),
+            baseVersion: Data(file.etag.utf8)
+        ))
+        try #require(manager.recordUploadFailure(
+            upload,
+            errorDescription: "Upload failed",
+            staleLockToken: nil,
+            serverVersionConflict: serverVersionConflict,
+            recovery: serverVersionConflict ? .conflict(needsRefresh: true) : nil
+        ) != nil)
+
+        if paginated {
+            try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        }
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let changes = MockChangeObserver(enumerator: workingSet)
+        try await changes.enumerateChanges(from: Enumerator.syncAnchor(at: old, storeIdentity: manager.storeIdentity))
+        #expect(changes.deletedItemIdentifiers.contains(.init(rows.gone.ocId)))
+        #expect(!changes.deletedItemIdentifiers.contains(.init(rows.goneDirectory.ocId)))
+
+        let next = try #require(changes.finishes.last?.anchor)
+        try await MockChangeObserver(enumerator: workingSet).enumerateChanges(from: next)
+        let listing = MockEnumerationObserver(enumerator: workingSet)
+        try await listing.enumerateItems()
+        let child = try #require(listing.items.first { $0.itemIdentifier.rawValue == file.ocId })
+        #expect(child.parentItemIdentifier.rawValue == rows.goneDirectory.ocId)
+    }
+
+    @Test func aMissingFolderCanBeRemovedOnceItsUploadFinishes() async throws {
+        let rows = seedStaleChildren()
+        var upload = rows.deep
+        upload.status = Status.uploading.rawValue
+        seed(upload)
+        try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        #expect(manager.itemMetadata(ocId: rows.goneDirectory.ocId)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: upload.ocId)?.hasPendingUpload == true)
+
+        upload.status = Status.normal.rawValue
+        seed(upload)
         try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
         let pending = try #require(manager.pendingWorkingSetChanges(since: old))
-
         let endSequence = try reportDeletions(pending.deleted)
         #expect(manager.acknowledgeChangeDeliveryBatch(sessionId: "s", endSequence: endSequence))
 
-        #expect(manager.itemMetadata(ocId: "deep") == nil)
-        #expect(manager.itemMetadata(ocId: "uploading")?.deleted == false, "An upload in transit outlives the folder, as the recursive tombstone keeps it.")
+        #expect(manager.itemMetadata(ocId: rows.goneDirectory.ocId) == nil)
+        #expect(manager.itemMetadata(ocId: upload.ocId) == nil)
     }
 
     @Test func aFolderListedAgainBeforeTheAcknowledgementKeepsItsContents() async throws {
