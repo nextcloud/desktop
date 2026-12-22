@@ -3,6 +3,7 @@
 
 import Alamofire
 import CryptoKit
+@preconcurrency import FileProvider
 import Foundation
 import NextcloudCapabilitiesKit
 import NextcloudKit
@@ -357,6 +358,19 @@ private func performUpload(
 
             guard !cancellation.isCancelled, !Task.isCancelled else {
                 return (nil, nil, nil, nil, .other(NKError(error: URLError(.cancelled))), nil)
+            }
+
+            // The create-only condition protects the name, but the folder at this path may have been replaced.
+            if let sourceMetadata, sourceMetadata.isPendingConflictCopy {
+                guard let parent = dbManager.parentItemIdentifierFromMetadata(sourceMetadata) else {
+                    return (nil, nil, nil, nil, .other(.metadataDatabaseUnreadable), nil)
+                }
+                if parent != .rootContainer {
+                    guard propfindError == .success else { return (nil, nil, nil, nil, .other(propfindError), nil) }
+                    guard files.count == 1, let folder = files.first, folder.directory, folder.ocId == parent.rawValue else {
+                        return (nil, nil, nil, nil, .other(.staleRemoteRead), nil)
+                    }
+                }
             }
 
             let requiredBytes = max(0, fileSize - max(0, replacement?.size ?? 0))
