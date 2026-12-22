@@ -23,10 +23,10 @@ WizardStyledWindow {
 
     required property var account
     property var accountState: null
-    property var providerItem: null
-    property string localPath: ""
+    property var fileSnapshot: ({})
+    property string localPath: dialog.fileSnapshot.localPath ?? ""
     property string shortLocalPath: dialog.localPath.split("/").reverse()[0]
-    property string fileId: ""
+    property string fileId: dialog.fileSnapshot.fileId ?? ""
     property string remotePath: ""
     property Share selectedShare
     property bool hasSelectedShare: false
@@ -38,14 +38,7 @@ WizardStyledWindow {
     //: Generic fallback name for a shared item when its name is unavailable.
     readonly property string fallbackItemName: qsTr("File")
 
-    property FileDetails fileDetails: FileDetails {
-        localPath: dialog.providerItem ? "" : dialog.localPath
-        Component.onCompleted: {
-            if (dialog.providerItem) {
-                setProviderItem(dialog.accountState, dialog.providerItem)
-            }
-        }
-    }
+    property FileDetails fileDetails: FileDetails {}
 
     //: %1 is the name of the item. "Share" is a verb.
     title: qsTr("Share \"%1\"").arg(dialog.fileDetails.name || dialog.shortLocalPath || dialog.fallbackItemName)
@@ -159,6 +152,7 @@ WizardStyledWindow {
     }
 
     Component.onCompleted: {
+        dialog.fileDetails.setProviderItem(dialog.accountState, dialog.fileSnapshot)
         controllerObject.account = dialog.account
         controllerObject.initialize(dialog.fileId)
     }

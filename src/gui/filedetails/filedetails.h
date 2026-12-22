@@ -71,8 +71,6 @@ private Q_SLOTS:
     void slotFileStatusChanged(const QString &systemFileName, OCC::SyncFileStatus fileStatus);
 
 private:
-    void refreshFileRecord();
-
     QString _localPath;
 
     QFileInfo _fileInfo;

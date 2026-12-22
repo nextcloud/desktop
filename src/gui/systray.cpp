@@ -28,6 +28,7 @@
 
 #include <QCursor>
 #include <QEvent>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QMenu>
 #include <QMouseEvent>
@@ -881,11 +882,7 @@ void Systray::showFileDetailsWindow(AccountState *const accountState, const QStr
     }
 }
 
-void Systray::createUnifiedSharingDialog(AccountState *const accountState,
-                                         const QString &localPath,
-                                         const QString &fileId,
-                                         const QString &remotePath,
-                                         const QVariantMap &providerItem)
+void Systray::createUnifiedSharingDialog(AccountState *const accountState, const QString &localPath, const QString &fileId, const QString &remotePath)
 {
     if (!_trayEngine) {
         qCWarning(lcSystray) << "Could not open unified sharing dialog for" << localPath << "as no tray engine was available";
@@ -904,16 +901,18 @@ void Systray::createUnifiedSharingDialog(AccountState *const accountState,
         return;
     }
 
-    auto initialProperties = QVariantMap{
-        {"account", QVariant::fromValue(account)},
-        {"localPath", localPath},
-        {"fileId", fileId},
-        {"remotePath", remotePath},
-    };
-    if (!providerItem.isEmpty()) {
-        initialProperties.insert(u"accountState"_s, QVariant::fromValue(accountState));
-        initialProperties.insert(u"providerItem"_s, providerItem);
+    auto fileSnapshot = QVariantMap{{u"localPath"_s, localPath}, {u"fileId"_s, fileId}};
+    if (const auto info = QFileInfo(localPath); info.exists()) {
+        fileSnapshot.insert(u"directory"_s, info.isDir());
+        fileSnapshot.insert(u"size"_s, info.size());
+        fileSnapshot.insert(u"modified"_s, info.lastModified().toSecsSinceEpoch());
     }
+    const auto initialProperties = QVariantMap{
+        {u"account"_s, QVariant::fromValue(account)},
+        {u"accountState"_s, QVariant::fromValue(accountState)},
+        {u"fileSnapshot"_s, fileSnapshot},
+        {u"remotePath"_s, remotePath},
+    };
 
     QQmlComponent fileDetailsDialog(trayEngine(), "com.nextcloud.desktopclient.sharing"_L1, "ShareDialog"_L1);
 
@@ -1006,14 +1005,7 @@ void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId,
         return;
     }
 
-    // The unified handoff can supply a DAV parent path, which cannot identify the item for tag lookup.
-    auto providerItem = QVariantMap{{u"localPath"_s, localPath}, {u"fileId"_s, fileId}};
-    if (const auto info = QFileInfo(localPath); info.exists()) {
-        providerItem.insert(u"directory"_s, info.isDir());
-        providerItem.insert(u"size"_s, info.size());
-        providerItem.insert(u"modified"_s, info.lastModified().toSecsSinceEpoch());
-    }
-    createUnifiedSharingDialog(accountState.data(), localPath, fileId, remoteItemPath, providerItem);
+    createUnifiedSharingDialog(accountState.data(), localPath, fileId, remoteItemPath);
 }
 
 void Systray::createFileProviderFileActionsDialog(const QString &fileId,

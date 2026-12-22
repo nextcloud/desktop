@@ -104,12 +104,16 @@ void FileDetails::setLocalPath(const QString &localPath)
         Q_EMIT fileChanged();
     });
 
+    const auto relativePath = _localPath.mid(_folder->cleanPath().size() + 1);
     auto &fileStatusTracker = _folder->syncEngine().syncFileStatusTracker();
     _fileStatusConnection = connect(&fileStatusTracker, &SyncFileStatusTracker::fileStatusChanged, this, &FileDetails::slotFileStatusChanged);
-    _syncStatus = fileStatusTracker.fileStatus(_localPath.mid(_folder->cleanPath().size() + 1));
+    _syncStatus = fileStatusTracker.fileStatus(relativePath);
     Q_EMIT syncStatusChanged();
 
-    refreshFileRecord();
+    if (!_folder->journalDb()->getFileRecord(relativePath, &_fileRecord)) {
+        _fileRecord = {};
+        qCWarning(lcFileDetails) << "Invalid file record for path:" << _localPath;
+    }
     _filelockState = _fileRecord._lockstate;
     updateLockExpireString();
 
@@ -132,15 +136,6 @@ void FileDetails::setLocalPath(const QString &localPath)
     updateFileTagModel();
 
     Q_EMIT fileChanged();
-}
-
-void FileDetails::refreshFileRecord()
-{
-    const auto file = _localPath.mid(_folder->cleanPath().size() + 1);
-    if (!_folder->journalDb()->getFileRecord(file, &_fileRecord)) {
-        _fileRecord = {};
-        qCWarning(lcFileDetails) << "Invalid file record for path:" << _localPath;
-    }
 }
 
 QString FileDetails::name() const
@@ -215,12 +210,7 @@ QString FileDetails::thumbnailUrl() const
         return {};
     }
 
-    auto url = u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->uuid().toString(QUuid::WithoutBraces), QString::fromLatin1(fileId));
-    if (_providerItem.isEmpty() && !_fileRecord._etag.isEmpty()) {
-        // A new revision needs a new Image.source even when its server file ID is unchanged.
-        url += u"?v="_s + QString::fromLatin1(_fileRecord._etag.toHex());
-    }
-    return url;
+    return u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->uuid().toString(QUuid::WithoutBraces), QString::fromLatin1(fileId));
 }
 
 QString FileDetails::syncStatusString() const
@@ -243,17 +233,10 @@ QString FileDetails::syncStatusString() const
 
 void FileDetails::slotFileStatusChanged(const QString &systemFileName, const SyncFileStatus fileStatus)
 {
-    if (!_folder || systemFileName != _localPath) {
+    if (!_folder || systemFileName != _localPath || fileStatus == _syncStatus) {
         return;
     }
 
-    if (fileStatus.tag() == SyncFileStatus::StatusUpToDate || fileStatus.tag() == SyncFileStatus::StatusWarning) {
-        refreshFileRecord();
-        refreshFileDetails();
-    }
-    if (fileStatus == _syncStatus) {
-        return;
-    }
     _syncStatus = fileStatus;
     Q_EMIT syncStatusChanged();
 }
