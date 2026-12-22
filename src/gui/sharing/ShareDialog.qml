@@ -13,6 +13,7 @@ import QtQuick.Controls
 import com.nextcloud.desktopclient
 import Style
 import "qrc:/qml/src/gui"
+import "qrc:/qml/src/gui/filedetails" as FileDetailsUi
 import "qrc:/qml/src/gui/tray"
 import "qrc:/qml/src/gui/wizard/qml"
 
@@ -21,6 +22,8 @@ WizardStyledWindow {
     visible: true
 
     required property var account
+    property var accountState: null
+    property var providerItem: null
     property string localPath: ""
     property string shortLocalPath: dialog.localPath.split("/").reverse()[0]
     property string fileId: ""
@@ -36,7 +39,12 @@ WizardStyledWindow {
     readonly property string fallbackItemName: qsTr("File")
 
     property FileDetails fileDetails: FileDetails {
-        localPath: dialog.localPath
+        localPath: dialog.providerItem ? "" : dialog.localPath
+        Component.onCompleted: {
+            if (dialog.providerItem) {
+                setProviderItem(dialog.accountState, dialog.providerItem)
+            }
+        }
     }
 
     //: %1 is the name of the item. "Share" is a verb.
@@ -181,14 +189,14 @@ WizardStyledWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.topMargin: Style.standardSpacing
+        anchors.topMargin: Style.sharingDialogWindowMargin
         spacing: 0
 
         RowLayout {
             Layout.leftMargin: Style.sharingDialogWindowMargin
             Layout.rightMargin: Style.sharingDialogWindowMargin
-            Layout.bottomMargin: Style.standardSpacing
-            spacing: Style.smallSpacing
+            Layout.bottomMargin: Style.sharingDialogWindowMargin
+            spacing: Style.sharingDialogWindowMargin
 
             Layout.fillWidth: true
 
@@ -213,8 +221,17 @@ WizardStyledWindow {
                 }
             }
 
+            FileDetailsUi.FileDetailsThumbnail {
+                Layout.alignment: Qt.AlignVCenter
+                visible: dialog.localPath.length > 0
+                iconSource: visible ? dialog.fileDetails.iconUrl : ""
+                thumbnailSource: dialog.fileDetails.thumbnailUrl
+            }
+
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Style.extraSmallSpacing
 
                 EnforcedPlainTextLabel {
                     Layout.fillWidth: true
@@ -224,9 +241,8 @@ WizardStyledWindow {
                         ? qsTr("Sharing settings")
                         : (dialog.fileDetails.name || dialog.shortLocalPath || dialog.fallbackItemName)
                     elide: Text.ElideRight
-                    font.pointSize: Style.titleFontPtSize
-                    font.weight: Font.DemiBold
-                    color: palette.text
+                    font.pointSize: Style.subheaderFontPtSize
+                    font.bold: true
                 }
 
                 EnforcedPlainTextLabel {
@@ -236,7 +252,7 @@ WizardStyledWindow {
                     text: dialog.advancedSettingsVisible
                         ? (dialog.fileDetails.name || dialog.shortLocalPath || dialog.fallbackItemName)
                         : dialog.fileMetadataText()
-                    color: Style.wizardSecondaryText
+                    color: Qt.alpha(Qt.platform.os === "osx" ? dialog.palette.windowText : dialog.palette.text, Style.fileDetailsSecondaryTextOpacity)
                     elide: Text.ElideRight
                     font.pointSize: Style.defaultFontPtSize
                     visible: text.length > 0

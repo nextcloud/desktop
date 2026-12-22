@@ -46,7 +46,8 @@ void FileDetails::setProviderItem(AccountState *const state, const QVariantMap &
     _localPath = item.value(u"localPath"_s).toString();
     _fileInfo = QFileInfo(_localPath);
     _sharingAvailable = state->account()->capabilities().shareAPI();
-    _fileTagModel = std::make_unique<FileTagModel>(item.value(u"remotePath"_s).toString(), state->account());
+    const auto remotePath = item.value(u"remotePath"_s).toString();
+    _fileTagModel = remotePath.isEmpty() ? nullptr : std::make_unique<FileTagModel>(remotePath, state->account());
     if (const auto status = item.value(u"status"_s).toString(); status == u"error"_s) {
         _syncStatus = SyncFileStatus::StatusError;
     } else if (status == u"syncing"_s) {
@@ -149,6 +150,9 @@ QString FileDetails::name() const
 
 QString FileDetails::sizeString() const
 {
+    if (!_providerItem.isEmpty() && !_providerItem.contains(u"size"_s)) {
+        return {};
+    }
     return _locale.formattedDataSize(_providerItem.isEmpty() ? _fileInfo.size() : _providerItem.value(u"size"_s).toLongLong());
 }
 
@@ -160,6 +164,9 @@ QString FileDetails::lastChangedString() const
     static constexpr auto secsInMonth = secsInDay * 30;
     static constexpr auto secsInYear = secsInMonth * 12;
 
+    if (!_providerItem.isEmpty() && !_providerItem.contains(u"modified"_s)) {
+        return {};
+    }
     const auto modified = _providerItem.isEmpty() ? _fileInfo.lastModified() : QDateTime::fromSecsSinceEpoch(_providerItem.value(u"modified"_s).toLongLong());
     const auto elapsedSecs = modified.secsTo(QDateTime::currentDateTime());
 

@@ -236,7 +236,11 @@ private:
     /**
      * @brief Creates the unified sharing QML dialog with already-resolved item and account data.
      */
-    void createUnifiedSharingDialog(const AccountPtr &account, const QString &localPath, const QString &fileId, const QString &remotePath);
+    void createUnifiedSharingDialog(AccountState *accountState,
+                                    const QString &localPath,
+                                    const QString &fileId,
+                                    const QString &remotePath,
+                                    const QVariantMap &providerItem = {});
     void createFileActionsDialog(const QString &localPath);
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
