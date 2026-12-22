@@ -52,7 +52,10 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         fileName = sanitise(string: id) + "_" + sanitisedUrl
     }
 
-    func bound(to config: FileProviderDomainDefaults) -> Account {
+    /// Returns a copy with the key used to look up the domain's database records and NextcloudKit session.
+    /// New domains use their domain identifier. Older domains keep the original login and server URL
+    /// as their key so signing in with an alias still finds pending uploads.
+    func preservingAccountKey(from config: FileProviderDomainDefaults) -> Account {
         var account = self
         account.ncKitAccount = config.accountKey(for: self) ?? ncKitAccount
         return account

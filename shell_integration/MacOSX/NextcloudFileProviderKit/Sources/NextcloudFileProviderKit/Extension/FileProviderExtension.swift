@@ -886,7 +886,7 @@ import OSLog
 
         setupLock.lock()
 
-        if account.bound(to: config) == ncAccount || account == pendingAccount {
+        if account.preservingAccountKey(from: config) == ncAccount || account == pendingAccount {
             setupLock.unlock()
             logger.info("Cancelling domain account setup because of receiving the same account information repeatedly.")
             completionHandler?(nil)
@@ -1038,7 +1038,7 @@ import OSLog
                 logger.info("Successfully authenticated.")
         }
 
-        let account = account.bound(to: config)
+        let account = account.preservingAccountKey(from: config)
         // Opening the database may import or migrate it, so it happens off the main actor.
         let databaseManager: FilesDatabaseManager
 

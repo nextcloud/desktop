@@ -110,18 +110,18 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         config.serverUrl = original.serverUrl
 
         let alias = Account(user: "alias", id: original.id, serverUrl: original.serverUrl, password: "new")
-        let bound = alias.bound(to: config)
+        let bound = alias.preservingAccountKey(from: config)
         XCTAssertEqual(bound.ncKitAccount, original.ncKitAccount)
         XCTAssertEqual(bound.username, alias.username)
         XCTAssertEqual(Account(dictionary: bound.dictionary()), bound)
         config.saveAccount(bound)
 
         let restored = FileProviderDomainDefaults(identifier: domain, log: FileProviderLogMock(), defaults: defaults)
-        XCTAssertEqual(alias.bound(to: restored), bound)
+        XCTAssertEqual(alias.preservingAccountKey(from: restored), bound)
         let otherUser = Account(user: "alias", id: "use\u{0301}r", serverUrl: alias.serverUrl, password: "new")
         let otherServer = Account(user: "alias", id: alias.id, serverUrl: "https://example.com/cafe\u{0301}", password: "new")
-        XCTAssertEqual(otherUser.bound(to: restored), otherUser)
-        XCTAssertEqual(otherServer.bound(to: restored), otherServer)
+        XCTAssertEqual(otherUser.preservingAccountKey(from: restored), otherUser)
+        XCTAssertEqual(otherServer.preservingAccountKey(from: restored), otherServer)
     }
 
     func testFilenameValid() {
