@@ -33,6 +33,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QNetworkDiskCache>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickWindow>
@@ -865,6 +866,13 @@ void Systray::showFileDetailsWindow(AccountState *const accountState, const QStr
 
         if (!providerItem.isEmpty()) {
             dialog->setProperty("providerSnapshot", providerItem);
+        } else {
+            const auto folder = QPointer<Folder>(FolderMan::instance()->folderForPath(localPath));
+            connect(FolderMan::instance(), &FolderMan::folderListChanged, dialog, [dialog, folder](const Folder::Map &folders) {
+                if (!folder || folders.value(folder->alias()) != folder.data()) {
+                    dialog->close();
+                }
+            });
         }
         _fileDetailDialogs.append(dialog);
         Utility::rememberWindowGeometry(dialog, u"FileDetailsWindow"_s);
