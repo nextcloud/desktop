@@ -77,6 +77,7 @@ struct AwaitAccountTests {
 
         progress.cancel()
         #expect(try await nextTestValue(from: completion, timeout: progressCancellationTimeout) == true)
+        #expect(progress.cancellationHandler == nil)
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
     }
 
