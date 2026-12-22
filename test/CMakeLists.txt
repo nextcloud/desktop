@@ -150,6 +150,7 @@ nextcloud_add_test(TrayActivationPolicy)
 
 if(WIN32)
     nextcloud_add_test(NavigationPaneEntryPolicy)
+    add_test(NAME WindowsDesktopCheckout COMMAND cmd /d /c "${CMAKE_CURRENT_SOURCE_DIR}/windows/testdesktopcheckout.bat")
 endif()
 
 nextcloud_add_test(TrayAccountPopupPresentation)
