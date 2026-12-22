@@ -886,7 +886,7 @@ import OSLog
 
         setupLock.lock()
 
-        if account == ncAccount || account == pendingAccount {
+        if account.bound(to: config) == ncAccount || account == pendingAccount {
             setupLock.unlock()
             logger.info("Cancelling domain account setup because of receiving the same account information repeatedly.")
             completionHandler?(nil)
@@ -946,9 +946,7 @@ import OSLog
             return .credentialStorageUnavailable
         }
 
-        config.serverUrl = account.serverUrl
-        config.user = account.username
-        config.userId = account.id
+        config.saveAccount(account)
         createUploadJournalCleanup.setDatabase(nil)
         ncKit.appendSession(account: account, userAgent: userAgent)
         ncAccount = account
@@ -1030,6 +1028,7 @@ import OSLog
                 logger.info("Successfully authenticated.")
         }
 
+        let account = account.bound(to: config)
         // Opening the database may import or migrate it, so it happens off the main actor.
         let databaseManager: FilesDatabaseManager
 

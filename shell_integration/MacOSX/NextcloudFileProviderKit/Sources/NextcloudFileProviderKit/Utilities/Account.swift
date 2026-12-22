@@ -23,7 +23,7 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
     public let username: String
     public let id: String
     public let password: String
-    public let ncKitAccount: String
+    public private(set) var ncKitAccount: String
     public let serverUrl: String
     public let davFilesUrl: String
     public let trashUrl: String
@@ -50,6 +50,12 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
 
         let sanitisedUrl = (URL(string: serverUrl)?.safeFilenameFromURLString() ?? "unknown")
         fileName = sanitise(string: id) + "_" + sanitisedUrl
+    }
+
+    func bound(to config: FileProviderDomainDefaults) -> Account {
+        var account = self
+        account.ncKitAccount = config.accountKey(for: self) ?? ncKitAccount
+        return account
     }
 
     /// Returns a remote path relative to this account's DAV files root.
