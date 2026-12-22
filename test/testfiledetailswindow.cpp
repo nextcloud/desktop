@@ -255,7 +255,7 @@ private Q_SLOTS:
             }
             const auto permissions = allowed ? SharePermissionShare : SharePermissionRead;
             const auto xml =
-                uR"(<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:ocs="http://open-collaboration-services.org/ns">
+                uR"(<d:multistatus xmlns:d='DAV:' xmlns:oc='http://owncloud.org/ns' xmlns:ocs='http://open-collaboration-services.org/ns'>
                 <d:response><d:propstat><d:prop><oc:fileid>42</oc:fileid><ocs:share-permissions>%1</ocs:share-permissions></d:prop>
                 <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>)"_s.arg(permissions);
             return new FakePropfindReply(xml.toUtf8(), operation, request, &fakeFolder.syncEngine());
