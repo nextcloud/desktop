@@ -19,6 +19,7 @@ public struct FileProviderDomainDefaults {
         case trashDeletionEnabled
         case user
         case userId
+        case ncKitAccount
         case serverUrl
         case lastSeenExtensionVersion
         case debugLoggingEnabled
@@ -74,6 +75,30 @@ public struct FileProviderDomainDefaults {
         set {
             domainDefaults.setValue(newValue, forKey: identifier.rawValue)
         }
+    }
+
+    /// A login alias can change while the same DAV user still owns the domain's stored items.
+    func accountKey(for account: Account) -> String? {
+        let settings = internalConfig
+        guard let user = settings[ConfigKey.user.rawValue] as? String,
+              let userId = settings[ConfigKey.userId.rawValue] as? String,
+              let serverUrl = settings[ConfigKey.serverUrl.rawValue] as? String,
+              userId.utf8.elementsEqual(account.id.utf8),
+              serverUrl.utf8.elementsEqual(account.serverUrl.utf8)
+        else { return nil }
+
+        // Domains created before the key was stored used their login and server URL.
+        return settings[ConfigKey.ncKitAccount.rawValue] as? String
+            ?? Account.ncKitAccountString(from: user, serverUrl: serverUrl)
+    }
+
+    mutating func saveAccount(_ account: Account) {
+        var settings = internalConfig
+        settings[ConfigKey.serverUrl.rawValue] = account.serverUrl
+        settings[ConfigKey.user.rawValue] = account.username
+        settings[ConfigKey.userId.rawValue] = account.id
+        settings[ConfigKey.ncKitAccount.rawValue] = account.ncKitAccount
+        internalConfig = settings
     }
 
     ///
