@@ -217,6 +217,52 @@ extension RemoteInterface {
         }
         return .success((metadata, response?.data))
     }
+
+    /// A complete read guarded by the listed ETag can verify an upload even if DAV omits its checksum.
+    func uploadedDigest(
+        at remotePath: String,
+        matching etag: String,
+        size: Int64,
+        account: Account,
+        cancellation: NetworkOperationCancellation,
+        logger: FileProviderLogger,
+        taskHandler: @escaping @Sendable (URLSessionTask) -> Void
+    ) async -> Data? {
+        let temporaryFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporaryFile) }
+        let ifMatch = "\"\(etag)\""
+        let (_, response, downloadError) = await downloadAsync(
+            serverUrlFileName: remotePath,
+            fileNameLocalPath: temporaryFile.path,
+            account: account.ncKitAccount,
+            options: .init(customHeader: ["If-Match": ifMatch, "Cache-Control": "no-cache"]),
+            requestHandler: { cancellation.register(request: $0) },
+            taskHandler: { task in
+                cancellation.register(task: task)
+                taskHandler(task)
+            },
+            progressHandler: { _ in }
+        )
+        // Compression can change the ETag header, so a complete 200 answer to If-Match alone confirms the version.
+        let completeDownloadStatus = 200
+        guard !cancellation.isCancelled,
+              downloadError == .success,
+              let httpResponse = response?.response,
+              httpResponse.statusCode == completeDownloadStatus,
+              httpResponse.value(forHTTPHeaderField: "Content-Range") == nil
+        else { return nil }
+
+        do {
+            let contents = try CreateUploadChecksum.digest(forFileAt: temporaryFile) {
+                try cancellation.checkCancellation()
+                try Task.checkCancellation()
+            }
+            return contents.size == size ? contents.digest : nil
+        } catch {
+            logger.error("Could not compare uploaded contents.", [.error: error, .url: remotePath])
+            return nil
+        }
+    }
 }
 
 public extension RemoteInterface {

@@ -16,15 +16,13 @@ struct CreateUploadChecksum {
     }
 
     /// Nextcloud reports the DAV modification time to whole seconds.
-    func matchesMetadata(size: Int64, modifiedAt date: Date?, savedDate: Date? = nil) -> Bool {
+    func matchesMetadata(size: Int64, modifiedAt date: Date?) -> Bool {
         guard self.size == size,
               let date,
               date.timeIntervalSince1970 > 0,
-              let seconds = modificationDate?.timeIntervalSince1970,
-              seconds == date.timeIntervalSince1970.rounded(.towardZero)
+              let seconds = modificationDate?.timeIntervalSince1970
         else { return false }
-        guard let savedDate else { return true }
-        return seconds > 0 && seconds == savedDate.timeIntervalSince1970.rounded(.towardZero)
+        return seconds == date.timeIntervalSince1970.rounded(.towardZero)
     }
 
     private static let readBufferSize = 1024 * 1024
@@ -42,7 +40,7 @@ struct CreateUploadChecksum {
         return header(for: bytes)
     }
 
-    private static func header(for digest: Data) -> String {
+    static func header(for digest: Data) -> String {
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return "SHA256:\(hex)"
     }

@@ -521,7 +521,6 @@ public extension Item {
         for pending: SendableItemMetadata,
         at remotePath: String,
         local: UploadContents,
-        modificationDate: Date?,
         options: NSFileProviderModifyItemOptions,
         progress: Progress,
         domain: NSFileProviderDomain?,
@@ -543,15 +542,7 @@ public extension Item {
             let edit = recovery?.editReceipt
             let unchangedBase = edit?.baseETag?.utf8.elementsEqual(etag.utf8) == true
             if let edit, let listed = CreateUploadChecksum.listed(metadata: file.toItemMetadata(), responseBody: source.responseBody) {
-                if listed.checksums.isEmpty {
-                    // An unchanged base may already have the unsent edit's size and timestamp.
-                    if !unchangedBase,
-                       edit.digest == local.digest,
-                       listed.matchesMetadata(size: local.size, modifiedAt: modificationDate, savedDate: pending.date)
-                    {
-                        return .version(etag: etag, digest: local.digest)
-                    }
-                } else if edit.digest != local.digest, listed.contains(digest: edit.digest) {
+                if edit.digest != local.digest, listed.contains(digest: edit.digest) {
                     return .version(etag: etag, digest: nil)
                 } else if file.size == local.size, listed.contains(digest: local.digest) {
                     return .version(etag: etag, digest: local.digest)
@@ -562,39 +553,18 @@ public extension Item {
                 return .version(etag: etag, digest: nil)
             }
 
-            let temporaryFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: temporaryFile) }
-            let ifMatch = "\"\(etag)\""
-            let (_, response, downloadError) = await remoteInterface.downloadAsync(
-                serverUrlFileName: remotePath,
-                fileNameLocalPath: temporaryFile.path,
-                account: account.ncKitAccount,
-                options: .init(customHeader: ["If-Match": ifMatch, "Cache-Control": "no-cache"]),
-                requestHandler: { cancellation.register(request: $0) },
-                taskHandler: { task in
-                    cancellation.register(task: task)
-                    taskHandler(task)
-                },
-                progressHandler: { _ in }
-            )
-            // Compression can change the ETag header, so a complete 200 answer to If-Match alone confirms the version.
-            let completeDownloadStatus = 200
-            guard !cancellation.isCancelled,
-                  downloadError == .success,
-                  let httpResponse = response?.response,
-                  httpResponse.statusCode == completeDownloadStatus,
-                  httpResponse.value(forHTTPHeaderField: "Content-Range") == nil
-            else { return .unavailable }
-
-            do {
-                let contents = try Self.uploadDigest(at: temporaryFile, isCancelled: { cancellation.isCancelled })
-                guard contents.size == file.size else { return .unavailable }
-                let needsRetry = unchangedBase && contents.digest != local.digest
-                return .version(etag: etag, digest: needsRetry ? nil : contents.digest)
-            } catch {
-                logger.error("Could not compare uploaded contents.", [.error: error, .item: expectedOcId])
-            }
-            return .unavailable
+            guard let bytes = await remoteInterface.uploadedDigest(
+                at: remotePath,
+                matching: etag,
+                size: file.size,
+                account: account,
+                cancellation: cancellation,
+                logger: logger,
+                taskHandler: taskHandler
+            ) else { return .unavailable }
+            let digest = bytes.base64EncodedString()
+            let needsRetry = unchangedBase && digest != local.digest
+            return .version(etag: etag, digest: needsRetry ? nil : digest)
         }
         guard !progress.isCancelled, !Task.isCancelled else {
             throw Self.uploadVerificationRetryError(progress: progress)
@@ -789,7 +759,6 @@ public extension Item {
                     for: metadata,
                     at: remotePath,
                     local: local,
-                    modificationDate: itemTarget.contentModificationDate ?? nil,
                     options: options,
                     progress: progress,
                     domain: domain,
@@ -1550,7 +1519,6 @@ public extension Item {
                             for: modifiedItem.metadata,
                             at: modifiedItem.metadata.remotePath(),
                             local: local,
-                            modificationDate: itemTarget.contentModificationDate ?? nil,
                             options: options,
                             progress: progress,
                             domain: domain,

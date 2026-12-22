@@ -250,7 +250,7 @@ private func performUpload(
     func reconcileCreate(
         at destination: (metadata: SendableItemMetadata, responseBody: Data?),
         priorAttempt: PendingCreateUploadRecord
-    ) -> CreateDestinationCheck? {
+    ) async -> CreateDestinationCheck? {
         let (metadata, responseBody) = destination
         guard !metadata.directory,
               priorAttempt.baseOcId == nil || priorAttempt.baseOcId == metadata.ocId,
@@ -268,8 +268,24 @@ private func performUpload(
 
         let contentsUnchanged = priorAttempt.checksum == createChecksum
         if listed.checksums.isEmpty {
-            // Like classic sync, compare size and mtime when the server omits a checksum.
             guard contentsUnchanged, listed.matchesMetadata(size: fileSize, modifiedAt: modificationDate) else { return nil }
+            guard let etag = etagForConditionalWrite(metadata.etag),
+                  let digest = await remoteInterface.uploadedDigest(
+                      at: remotePath,
+                      matching: etag,
+                      size: metadata.size,
+                      account: account,
+                      cancellation: cancellation,
+                      logger: uploadLogger,
+                      taskHandler: taskHandler
+                  )
+            else {
+                if cancellation.isCancelled || Task.isCancelled {
+                    return .finished((nil, nil, nil, nil, .other(.cancelled), nil))
+                }
+                return .finished((nil, nil, nil, nil, .recoveryUnconfirmed(.invalidResponseError), priorAttempt))
+            }
+            guard CreateUploadChecksum.header(for: digest) == priorAttempt.checksum else { return nil }
         } else if !listed.checksums.contains(priorAttempt.checksum.lowercased()) {
             return nil
         }
@@ -278,7 +294,7 @@ private func performUpload(
             return .replace(metadata)
         }
         guard metadata.size == fileSize else { return nil }
-        uploadLogger.info("Recovered a file create from the destination metadata.", [.item: metadata.ocId, .url: remotePath])
+        uploadLogger.info("Recovered a file create at the destination.", [.item: metadata.ocId, .url: remotePath])
         return .finished((metadata.ocId, metadata.etag, metadata.date, metadata.size, nil, priorAttempt))
     }
 
@@ -309,7 +325,7 @@ private func performUpload(
         if let destination,
            let priorAttempt,
            replacement == nil,
-           let reconciliation = reconcileCreate(at: destination, priorAttempt: priorAttempt)
+           let reconciliation = await reconcileCreate(at: destination, priorAttempt: priorAttempt)
         {
             if case .replace = reconciliation, let collisionError {
                 return .finished((nil, nil, nil, nil, .recoveryUnconfirmed(collisionError), priorAttempt))

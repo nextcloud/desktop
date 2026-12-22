@@ -856,9 +856,10 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         try await assertCreateChecksumRecovery(remoteChecksum: nil, verificationStatus: 206)
     }
 
-    func testCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
+    func testCreateRecoversMatchingBytesWhenRemoteChecksumIsMissing() async throws {
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
+            verificationStatus: 200,
             shouldRecover: true
         )
     }
@@ -1140,11 +1141,11 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         )
     }
 
-    func testChunkedCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
+    func testChunkedCreateRecoversMatchingBytesWhenRemoteChecksumIsMissing() async throws {
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
-            remoteContents: Self.differentContents,
             forcedChunkSize: 4,
+            verificationStatus: 200,
             shouldRecover: true
         )
     }

@@ -1960,7 +1960,7 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test(arguments: [false, true])
-    func lostEditReplyWithoutChecksumUsesMatchingSizeAndModificationTimes(usesChunks: Bool) async throws {
+    func lostEditReplyVerifiesBytesEvenWhenSizeAndTimeMatch(usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Edit with preserved timestamp".utf8)
         try await submitEditLosingReply(
@@ -1972,7 +1972,8 @@ struct EnumeratorPersistenceTests {
         let retried = try await retryEditAfterReopening(contents, modifiedAt: original.date, usesChunks: usesChunks)
         #expect(retried.etag == "file-v2")
         #expect(retried.date == original.date)
-        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
         #expect(remote.uploadOperationCount == 1)
     }
 
