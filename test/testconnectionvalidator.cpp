@@ -58,6 +58,10 @@ enum class DavResponse {
     Missing,
     Empty,
     FailedProperty,
+    MalformedStatus,
+    ConflictingStatuses,
+    ConflictingProperties,
+    FailedResource,
     OtherRoot,
     OtherOrigin,
     OtherProperty,
@@ -214,10 +218,15 @@ private Q_SLOTS:
         QTest::addColumn<bool>("confirmed");
 
         QTest::newRow("backend ID changed") << u"migrated-id"_s << DavResponse::Success << false << true;
+        QTest::newRow("escaped apostrophe in DAV root") << u"dav-qa'o"_s << DavResponse::Success << false << true;
         QTest::newRow("server URL and backend ID changed") << u"migrated-id"_s << DavResponse::Success << true << true;
         QTest::newRow("same-origin DAV redirect") << u"alice"_s << DavResponse::Redirect << false << true;
         QTest::newRow("new server URL") << u"alice"_s << DavResponse::Success << true << true;
         QTest::newRow("failed property") << u"migrated-id"_s << DavResponse::FailedProperty << false << false;
+        QTest::newRow("malformed HTTP version") << u"migrated-id"_s << DavResponse::MalformedStatus << false << false;
+        QTest::newRow("conflicting property statuses") << u"migrated-id"_s << DavResponse::ConflictingStatuses << false << false;
+        QTest::newRow("conflicting propstat blocks") << u"migrated-id"_s << DavResponse::ConflictingProperties << false << false;
+        QTest::newRow("failed resource with successful property") << u"migrated-id"_s << DavResponse::FailedResource << false << false;
         QTest::newRow("previous root") << u"migrated-id"_s << DavResponse::OtherRoot << false << false;
         QTest::newRow("same path on another server") << u"migrated-id"_s << DavResponse::OtherOrigin << false << false;
         QTest::newRow("unrequested property") << u"migrated-id"_s << DavResponse::OtherProperty << false << false;
@@ -250,7 +259,7 @@ private Q_SLOTS:
         const auto qnam = new FakeQNAM({});
         account->setCredentials(new FileProviderTestCredentials(qnam));
         const auto state = AccountStatePtr(new FakeAccountState(account));
-        const auto expectedUser = reportedUser == u"migrated-id"_s ? reportedUser : account->davUser();
+        const auto expectedUser = reportedUser.isEmpty() || reportedUser == u"../alice"_s ? account->davUser() : reportedUser;
         const auto serverUrl = moved ? QUrl(u"https://moved.example/nextcloud"_s) : account->url();
         auto expectedRoot = account->davUrlForUser(expectedUser);
         expectedRoot.setHost(serverUrl.host());
@@ -283,6 +292,7 @@ private Q_SLOTS:
                     return new FakePropfindReply(R"(<d:multistatus xmlns:d="DAV:"/>)", operation, request, qnam);
                 }
                 auto href = path;
+                href.replace(u"'"_s, u"%27"_s);
                 if (response == DavResponse::OtherRoot) {
                     href = account->davUrlForUser(account->davUser()).path();
                 } else if (response == DavResponse::OtherOrigin) {
@@ -294,7 +304,17 @@ private Q_SLOTS:
                     uR"(<d:response><d:href>%1</d:href>
                     <d:propstat><d:prop><d:%2>Mon, 01 Jun 2026 12:00:00 GMT</d:%2></d:prop>
                     <d:status>HTTP/1.1 %3</d:status></d:propstat></d:response>)"_s.arg(href, property, status);
-                if (response == DavResponse::MultipleResponses) {
+                if (response == DavResponse::MalformedStatus) {
+                    resource.replace(u"HTTP/1.1"_s, u"HTTP/xyz"_s);
+                } else if (response == DavResponse::ConflictingStatuses) {
+                    resource.replace(u"</d:propstat>"_s, u"<d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat>"_s);
+                } else if (response == DavResponse::ConflictingProperties) {
+                    resource.replace(
+                        u"</d:response>"_s,
+                        u"<d:propstat><d:prop><d:getlastmodified/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>"_s);
+                } else if (response == DavResponse::FailedResource) {
+                    resource.replace(u"</d:response>"_s, u"<d:status>HTTP/1.1 404 Not Found</d:status></d:response>"_s);
+                } else if (response == DavResponse::MultipleResponses) {
                     resource += u"<d:response><d:href>/another/</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>"_s;
                 }
                 const auto xml = uR"(<d:multistatus xmlns:d="DAV:">%1</d:multistatus>)"_s.arg(resource);
