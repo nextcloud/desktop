@@ -160,6 +160,48 @@ struct PaginatedEnumerationTests {
         #expect(workingSet.items.map(\.itemIdentifier.rawValue).contains(folder.identifier), "No row is left without its parent, so the working set lists again.")
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func aFailedEditKeepsItsParentInTheWorkingSet(paginated: Bool, serverVersionConflict: Bool) async throws {
+        let rows = seedStaleChildren()
+        var file = rows.deep
+        file.etag = "original"
+        seed(file)
+        let upload = try #require(try manager.beginContentUpload(
+            ocId: file.ocId,
+            destinationURL: file.remotePath(),
+            baseVersion: Data(file.etag.utf8)
+        ))
+        try #require(manager.recordUploadFailure(
+            upload,
+            errorDescription: "Upload failed",
+            staleLockToken: nil,
+            serverVersionConflict: serverVersionConflict,
+            recovery: serverVersionConflict ? .conflict(needsRefresh: true) : nil
+        ) != nil)
+
+        if paginated {
+            try await MockEnumerationObserver(enumerator: makeEnumerator()).enumerateItems()
+        }
+        let workingSet = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: manager,
+            log: FileProviderLogMock()
+        )
+        let changes = MockChangeObserver(enumerator: workingSet)
+        try await changes.enumerateChanges(from: Enumerator.syncAnchor(at: old, storeIdentity: manager.storeIdentity))
+        #expect(changes.deletedItemIdentifiers.contains(.init(rows.gone.ocId)))
+        #expect(!changes.deletedItemIdentifiers.contains(.init(rows.goneDirectory.ocId)))
+
+        let next = try #require(changes.finishes.last?.anchor)
+        try await MockChangeObserver(enumerator: workingSet).enumerateChanges(from: next)
+        let listing = MockEnumerationObserver(enumerator: workingSet)
+        try await listing.enumerateItems()
+        let child = try #require(listing.items.first { $0.itemIdentifier.rawValue == file.ocId })
+        #expect(child.parentItemIdentifier.rawValue == rows.goneDirectory.ocId)
+    }
+
     @Test func anAcknowledgedFolderDeletionKeepsAnUploadBelowIt() async throws {
         _ = seedStaleChildren()
         var uploading = DatabaseTestSuites.makeFile(ocId: "uploading", fileName: "uploading.txt", serverUrl: folder.remotePath + "/GoneDir", account: account)
