@@ -1,7 +1,7 @@
 @echo off
 rem SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 rem SPDX-License-Identifier: GPL-2.0-or-later
-setlocal
+setlocal DisableDelayedExpansion
 git --version || exit /b 1
 set "scripts=%~dp0..\..\admin\win\scripts"
 set "PROJECT_PATH=%TEMP%\desktop-checkout-%RANDOM%-%RANDOM%"
@@ -41,5 +41,18 @@ findstr /x Win32 builds.txt >nul || exit /b 1
 set "TEST_RUN=1"
 set "CHECKOUT_DESKTOP=1"
 cmd /d /c build-desktop.bat || exit /b 1
+
+rem Exercise Git's Windows argument parsing against a local repository.
+git init -q -b fixture origin || exit /b 1
+git -C origin -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m fixture || exit /b 1
+git -C origin bundle create ../fixture.bundle --all || exit /b 1
+set "GIT_CONFIG_COUNT=1"
+set "GIT_CONFIG_KEY_0=url.fixture.bundle.insteadOf"
+set "GIT_CONFIG_VALUE_0=https://github.com/nextcloud/desktop"
+set "TAG=fixture"
+set "TEST_RUN=0"
+set "DESKTOP_REPO_PATH=%PROJECT_PATH%\fresh! copy\"
+cmd /d /c build-desktop.bat || exit /b 1
+if not exist "%DESKTOP_REPO_PATH%.git\HEAD" exit /b 1
 popd
 rmdir /s /q "%PROJECT_PATH%"
