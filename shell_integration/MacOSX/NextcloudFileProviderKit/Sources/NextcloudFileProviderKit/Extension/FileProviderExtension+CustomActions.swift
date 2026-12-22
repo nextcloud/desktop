@@ -13,17 +13,22 @@ extension FileProviderExtension: NSFileProviderCustomAction {
                     return Progress()
                 }
                 let progress = Progress(totalUnitCount: 1)
-                let task = Task {
-                    defer { progress.completedUnitCount = 1 }
-                    do {
-                        try await presentSharing(for: identifier)
-                        completionHandler(nil)
-                    } catch {
-                        logger.error("Could not present sharing for the selected item.", [.item: identifier, .error: error])
-                        completionHandler(error)
+                Task {
+                    let error: Error? = await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
+                        do {
+                            try await self.presentSharing(for: identifier, cancellation: cancellation)
+                            return nil
+                        } catch {
+                            if cancellation.isCancelled {
+                                return CancellationError()
+                            }
+                            self.logger.error("Could not present sharing for the selected item.", [.item: identifier, .error: error])
+                            return error
+                        }
                     }
+                    progress.completedUnitCount = 1
+                    completionHandler(error)
                 }
-                progress.cancellationHandler = { task.cancel() }
                 return progress
             case .fileActions:
                 guard let itemIdentifier = itemIdentifiers.first else {
