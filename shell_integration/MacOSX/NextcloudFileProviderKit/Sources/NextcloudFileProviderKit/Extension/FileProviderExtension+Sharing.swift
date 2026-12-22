@@ -79,7 +79,7 @@ extension FileProviderExtension {
             item["lockOwner"] = metadata.lockOwnerDisplayName ?? metadata.lockOwner
             item["lockExpiry"] = String(Int64(expiry.timeIntervalSince1970))
         }
-        if metadata.status == Status.downloadError.rawValue || metadata.status == Status.uploadError.rawValue {
+        if metadata.status == Status.downloadError.rawValue || metadata.hasUploadError {
             item["status"] = "error"
         } else if metadata.isDownloadUpload {
             item["status"] = "syncing"
