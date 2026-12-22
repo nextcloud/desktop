@@ -57,6 +57,11 @@ enum class DavResponse {
     Redirect,
     Missing,
     Empty,
+    FailedProperty,
+    OtherRoot,
+    OtherOrigin,
+    OtherProperty,
+    MultipleResponses,
     Stale,
     MovedDuringEncryption,
 };
@@ -212,6 +217,11 @@ private Q_SLOTS:
         QTest::newRow("server URL and backend ID changed") << u"migrated-id"_s << DavResponse::Success << true << true;
         QTest::newRow("same-origin DAV redirect") << u"alice"_s << DavResponse::Redirect << false << true;
         QTest::newRow("new server URL") << u"alice"_s << DavResponse::Success << true << true;
+        QTest::newRow("failed property") << u"migrated-id"_s << DavResponse::FailedProperty << false << false;
+        QTest::newRow("previous root") << u"migrated-id"_s << DavResponse::OtherRoot << false << false;
+        QTest::newRow("same path on another server") << u"migrated-id"_s << DavResponse::OtherOrigin << false << false;
+        QTest::newRow("unrequested property") << u"migrated-id"_s << DavResponse::OtherProperty << false << false;
+        QTest::newRow("ambiguous root") << u"migrated-id"_s << DavResponse::MultipleResponses << false << false;
         QTest::newRow("empty DAV response") << u"migrated-id"_s << DavResponse::Empty << true << false;
         QTest::newRow("missing DAV root") << u"migrated-id"_s << DavResponse::Missing << false << false;
         QTest::newRow("no authenticated ID") << QString{} << DavResponse::Success << true << false;
@@ -272,12 +282,23 @@ private Q_SLOTS:
                 if (response == DavResponse::Empty) {
                     return new FakePropfindReply(R"(<d:multistatus xmlns:d="DAV:"/>)", operation, request, qnam);
                 }
-                const auto xml =
-                    uR"(<d:multistatus xmlns:d="DAV:"><d:response><d:href>%1</d:href>
-                    <d:propstat><d:prop><d:getlastmodified>Mon, 01 Jun 2026 12:00:00 GMT</d:getlastmodified></d:prop>
-                    <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>)"_s.arg(path)
-                        .toUtf8();
-                return new FakePropfindReply(xml, operation, request, qnam);
+                auto href = path;
+                if (response == DavResponse::OtherRoot) {
+                    href = account->davUrlForUser(account->davUser()).path();
+                } else if (response == DavResponse::OtherOrigin) {
+                    href.prepend(u"https://other.example"_s);
+                }
+                const auto status = response == DavResponse::FailedProperty ? u"403 Forbidden"_s : u"200 OK"_s;
+                const auto property = response == DavResponse::OtherProperty ? u"getetag"_s : u"getlastmodified"_s;
+                auto resource =
+                    uR"(<d:response><d:href>%1</d:href>
+                    <d:propstat><d:prop><d:%2>Mon, 01 Jun 2026 12:00:00 GMT</d:%2></d:prop>
+                    <d:status>HTTP/1.1 %3</d:status></d:propstat></d:response>)"_s.arg(href, property, status);
+                if (response == DavResponse::MultipleResponses) {
+                    resource += u"<d:response><d:href>/another/</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>"_s;
+                }
+                const auto xml = uR"(<d:multistatus xmlns:d="DAV:">%1</d:multistatus>)"_s.arg(resource);
+                return new FakePropfindReply(xml.toUtf8(), operation, request, qnam);
             }
             return new FakeJsonReply(operation, request, qnam, 200, QJsonDocument::fromJson("{}"));
         });
