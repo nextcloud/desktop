@@ -595,6 +595,13 @@ void CALLBACK cfApiFetchPlaceHolders(const CF_CALLBACK_INFO *callbackInfo, const
 
     qCDebug(lcCfApiWrapper) << "fetch placeholder:" << path << serverPath << relativeLocalPath << requestId;
 
+    if (relativeLocalPath.isEmpty()) {
+        qCDebug(lcCfApiWrapper) << "early return for root folder" << "it is always fully populated";
+        auto newEntries = QList<OCC::PlaceholderCreateInfo>{};
+        sendTransferInfo(newEntries, serverPath);
+        return;
+    }
+
     QEventLoop localEventLoop;
 
     auto lsPropPromise = QPromise<OCC::PlaceholderCreateInfo>{};
