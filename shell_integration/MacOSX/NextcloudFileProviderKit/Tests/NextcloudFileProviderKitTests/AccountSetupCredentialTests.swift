@@ -28,13 +28,14 @@ struct AccountSetupCredentialTests {
         let respond: () -> Void
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: ReplacementOutcome.allCases)
-    func validatesReplacementBeforeUsingItForFinderRequests(outcome: ReplacementOutcome) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: ReplacementOutcome.allCases, [false, true])
+    func validatesReplacementBeforeUsingItForFinderRequests(outcome: ReplacementOutcome, usingAlias: Bool) async throws {
         try #require(LoginKeychainFixture.isUsable())
         let id = UUID().uuidString.lowercased()
         let host = id + ".invalid"
         let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(id), displayName: LoginKeychainFixture.label)
         let account = Account(user: id, id: "server-user", serverUrl: "https://" + host, password: "working-password")
+        let replacementLogin = usingAlias ? id + "@alias.invalid" : account.username
         let replacementPassword = "replacement-password"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -70,6 +71,18 @@ struct AccountSetupCredentialTests {
         )
         provider.dbManager = database
         try #require(provider.publishAccount(account, generation: provider.setupGeneration, userAgent: "FileProvider-test") == nil)
+
+        var edit = DatabaseTestSuites.makeFile(ocId: "edited", fileName: "edited.txt", account: account)
+        edit.status = Status.uploadError.rawValue
+        edit.uploaded = false
+        database.addItemMetadata(edit)
+        let create = PendingCreateUploadRecord(
+            account: account.ncKitAccount,
+            itemIdentifier: "created",
+            remotePath: account.davFilesUrl + "/created.txt",
+            checksum: "SHA256:" + String(repeating: "a", count: 64)
+        )
+        try #require(database.recordPendingCreateUpload(create))
 
         let response = Data("""
         <d:multistatus xmlns:d="DAV:">
@@ -110,7 +123,7 @@ struct AccountSetupCredentialTests {
 
         let (setupResults, finishSetup) = AsyncStream<NSError?>.makeStream()
         provider.setupDomainAccount(
-            user: account.username,
+            user: replacementLogin,
             userId: account.id,
             serverUrl: account.serverUrl,
             password: replacementPassword
@@ -122,7 +135,7 @@ struct AccountSetupCredentialTests {
         do {
             let probe = try #require(try await nextTestValue(from: validationProbes))
             defer { probe.respond() }
-            let encodedCredentials = Data((account.username + ":" + replacementPassword).utf8).base64EncodedString()
+            let encodedCredentials = Data((replacementLogin + ":" + replacementPassword).utf8).base64EncodedString()
             #expect(probe.request.value(forHTTPHeaderField: "Authorization") == "Basic " + encodedCredentials)
             let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
             #expect(livePassword == account.password)
@@ -149,9 +162,15 @@ struct AccountSetupCredentialTests {
         }
         #expect(setupError == expectedError)
         let expectedPassword = outcome == .accepted ? replacementPassword : account.password
-        let livePassword = remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount)?.password
-        #expect(livePassword == expectedPassword)
-        #expect(provider.keychain.getPassword(for: account.username) == expectedPassword)
+        let expectedLogin = outcome == .accepted ? replacementLogin : account.username
+        let session = try #require(remote.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount))
+        #expect(session.user == expectedLogin)
+        #expect(session.password == expectedPassword)
+        #expect(provider.keychain.getPassword(for: expectedLogin) == expectedPassword)
+        #expect(provider.config.user == expectedLogin)
+        #expect(provider.ncAccount?.ncKitAccount == account.ncKitAccount)
+        #expect(provider.dbManager?.workingSetPendingUploads()?.map(\.ocId) == [edit.ocId])
+        #expect(provider.dbManager?.pendingCreateUpload(itemIdentifier: create.itemIdentifier)?.attemptIdentifier == create.attemptIdentifier)
     }
 
     private static func installSession(in remote: NextcloudKit, account: Account, key: String) {
