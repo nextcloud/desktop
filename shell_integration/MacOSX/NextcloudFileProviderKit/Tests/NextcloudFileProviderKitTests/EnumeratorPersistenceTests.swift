@@ -1921,6 +1921,45 @@ struct EnumeratorPersistenceTests {
     }
 
     @Test(arguments: [false, true])
+    func lostEditReplyDoesNotAcceptDifferentBytesWithMatchingSizeAndTime(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let local = Data("Local edit".utf8)
+        let other = Data("Their edit".utf8)
+        try await submitEditLosingReply(
+            local,
+            error: NKError(error: URLError(.timedOut)),
+            modifiedAt: original.date,
+            usesChunks: usesChunks
+        )
+        file.data = other
+        file.versionIdentifier = "file-v3"
+        file.modificationDate = original.date
+
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: file.identifier))
+        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) { [.failOnConflict] } else { [] }
+        let (item, error) = try await uploadEdit(
+            metadata: pending,
+            contents: local,
+            modifiedAt: original.date,
+            options: options,
+            database: reopened,
+            usesChunks: usesChunks
+        )
+
+        #expect(item == nil)
+        if #available(macOS 26.0, *) {
+            #expect((error as? NSFileProviderError)?.code == .localVersionConflictingWithServer)
+        } else {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(reopened.itemMetadata(ocId: file.identifier)?.retainsLocalUpload == true)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v3\"")
+        #expect(file.data == other)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
     func lostEditReplyWithoutChecksumUsesMatchingSizeAndModificationTimes(usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Edit with preserved timestamp".utf8)

@@ -549,6 +549,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         retryOnceWhileOffline: Bool = false,
         retryOnceWhileDestinationIsUnavailable: Bool = false,
         destinationInitiallyAbsent: Bool = false,
+        verificationStatus: Int? = nil,
         shouldRecover: Bool = false
     ) async throws {
         let account = Self.account
@@ -724,10 +725,16 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             }
         }
         let dbManager = try openDatabase()
+        if let verificationStatus {
+            remoteInterface.conditionalDownloadStatusCode = verificationStatus
+        }
         let (item, error) = await create(using: dbManager)
 
         let remoteItem = try XCTUnwrap(rootItem.children.first)
-        XCTAssertEqual(remoteInterface.downloadOperationCount, 0)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, verificationStatus == nil ? 0 : 1)
+        if verificationStatus != nil {
+            XCTAssertEqual(remoteInterface.lastDownloadIfMatchHeader, "\"\(remoteItem.versionIdentifier)\"")
+        }
         XCTAssertEqual(rootItem.children.count, 1)
         XCTAssertEqual(remoteItem.data, remoteContents)
         XCTAssertNil(dbManager.itemMetadata(ocId: templateMetadata.ocId))
@@ -750,6 +757,10 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             XCTAssertEqual(item?.itemIdentifier.rawValue, committedIdentifier)
             XCTAssertEqual(item?.metadata.etag, remoteItem.versionIdentifier)
             XCTAssertEqual(dbManager.itemMetadata(ocId: committedIdentifier)?.uploaded, true)
+        } else if let verificationStatus, verificationStatus != 200 {
+            XCTAssertNil(item)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+            XCTAssertNil(dbManager.itemMetadata(ocId: committedIdentifier))
         } else {
             XCTAssertNil(item)
             XCTAssertEqual((error as? NSFileProviderError)?.code, .filenameCollision)
@@ -827,6 +838,22 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             remoteChecksum: Self.differentChecksum,
             remoteContents: Self.differentContents
         )
+    }
+
+    func testCreateKeepsCollisionForDifferentBytesWithMatchingSizeAndTime() async throws {
+        for chunkSize in Self.editedRetryChunkSizes {
+            rootItem.children = []
+            try await assertCreateChecksumRecovery(
+                remoteChecksum: nil,
+                remoteContents: Self.differentContents,
+                forcedChunkSize: chunkSize,
+                verificationStatus: 200
+            )
+        }
+    }
+
+    func testCreateKeepsPendingUploadAfterPartialVerificationDownload() async throws {
+        try await assertCreateChecksumRecovery(remoteChecksum: nil, verificationStatus: 206)
     }
 
     func testCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
