@@ -9,7 +9,11 @@ import NextcloudKit
 
 extension FileProviderExtension {
     func presentSharing(for selection: NSFileProviderItemIdentifier) async throws {
-        guard app != nil, let manager, let dbManager, let account = ncAccount else {
+        guard app != nil else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
+        let account = try await awaitAccount()
+        guard let manager, let dbManager else {
             throw NSFileProviderError(.cannotSynchronize)
         }
         let (url, identifier) = try await selection.resolveForSharing(
