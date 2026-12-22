@@ -120,7 +120,8 @@ struct AccountSetupCredentialTests {
         }
 
         do {
-            let probe = try #require(try await nextTestValue(from: validationProbes))
+            var validationIterator = validationProbes.makeAsyncIterator()
+            let probe = try #require(await validationIterator.next())
             defer { probe.respond() }
             let encodedCredentials = Data((account.username + ":" + replacementPassword).utf8).base64EncodedString()
             #expect(probe.request.value(forHTTPHeaderField: "Authorization") == "Basic " + encodedCredentials)
@@ -133,7 +134,8 @@ struct AccountSetupCredentialTests {
                 finishFinderRequest.yield((item?.itemIdentifier, error))
                 finishFinderRequest.finish()
             }
-            let finderResult = try #require(try await nextTestValue(from: finderResults))
+            var finderIterator = finderResults.makeAsyncIterator()
+            let finderResult = try #require(await finderIterator.next())
             #expect(finderResult.identifier == .rootContainer)
             #expect(finderResult.error == nil)
             let finderRequests = finderAuthorizations.withLock { $0 }
@@ -141,7 +143,8 @@ struct AccountSetupCredentialTests {
             #expect(finderRequests == ["Basic " + workingCredentials])
         }
 
-        let setupError = try #require(try await nextTestValue(from: setupResults))
+        var setupIterator = setupResults.makeAsyncIterator()
+        let setupError = try #require(await setupIterator.next())
         let expectedError: NSError? = switch outcome {
             case .accepted: nil
             case .unauthorized: NSError(.invalidCredentials)
