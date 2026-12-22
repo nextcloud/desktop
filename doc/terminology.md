@@ -73,6 +73,7 @@ File Provider uses its own vocabulary. Prefer these terms in the Swift package a
 | Term | Use it for |
 | --- | --- |
 | **domain** | A registered File Provider account scope. |
+| **binding** | The link between a File Provider domain and its remote root folder. The client records the server URL and DAV user ID when it registers the domain. |
 | **container** | An enumeration scope within a domain, such as root, working set, or trash. |
 | **item** | A File Provider object identified by an item identifier. Use **file** or **folder** when its type matters. |
 | **enumeration** | A File Provider request that lists items or reports changes. |
