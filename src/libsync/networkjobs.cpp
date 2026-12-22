@@ -811,15 +811,12 @@ bool PropfindJob::finished()
     const auto http_result_code = reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
     if (http_result_code == 207) {
-        // Parse DAV response
-        auto domDocument = QDomDocument();
-
-        if (const auto res = domDocument.setContent(reply(), QDomDocument::ParseOption::UseNamespaceProcessing); !res) {
+        if (const auto res = _response.setContent(reply(), QDomDocument::ParseOption::UseNamespaceProcessing); !res) {
             qCWarning(lcPropfindJob) << "XML parser error: " << res.errorMessage << res.errorLine << res.errorColumn;
             Q_EMIT finishedWithError(reply());
 
         } else {
-            const auto parsedItems = processPropfindDomDocument(domDocument);
+            const auto parsedItems = processPropfindDomDocument(_response);
             Q_EMIT result(parsedItems);
         }
 
@@ -830,6 +827,37 @@ bool PropfindJob::finished()
     }
 
     return true;
+}
+
+bool PropfindJob::hasSuccessfulDavProperty(const QString &property) const
+{
+    const auto dav = u"DAV:"_s;
+    const auto root = _response.documentElement();
+    if (root.namespaceURI() != dav || root.localName() != u"multistatus"_s) {
+        return false;
+    }
+
+    // A depth-zero request identifies exactly one resource, including after a redirect.
+    const auto response = root.firstChildElement(u"response"_s, dav);
+    const auto href = response.firstChildElement(u"href"_s, dav);
+    if (!response.nextSiblingElement(u"response"_s, dav).isNull() || !href.nextSiblingElement(u"href"_s, dav).isNull()) {
+        return false;
+    }
+
+    const auto url = QUrl(href.text(), QUrl::StrictMode);
+    const auto target = reply()->url();
+    if (!url.isValid() || url.path().isEmpty() || !target.matches(target.resolved(url), QUrl::StripTrailingSlash)) {
+        return false;
+    }
+
+    for (auto block = response.firstChildElement(u"propstat"_s, dav); !block.isNull(); block = block.nextSiblingElement(u"propstat"_s, dav)) {
+        const auto prop = block.firstChildElement(u"prop"_s, dav);
+        if (!prop.firstChildElement(property, dav).isNull()) {
+            const auto status = block.firstChildElement(u"status"_s, dav).text().simplified();
+            return status.startsWith(u"HTTP/"_s) && status.section(u' ', 1, 1) == QString::number(HttpErrorCodeSuccess);
+        }
+    }
+    return false;
 }
 
 QVariantMap PropfindJob::processPropfindDomDocument(const QDomDocument &domDocument)

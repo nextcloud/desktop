@@ -24,6 +24,8 @@
 
 namespace OCC {
 
+using namespace Qt::StringLiterals;
+
 Q_LOGGING_CATEGORY(lcConnectionValidator, "nextcloud.sync.connectionvalidator", QtInfoMsg)
 
 // Make sure the timeout for this job is less than how often we get called
@@ -232,10 +234,10 @@ void ConnectionValidator::checkDavRoot()
     qCDebug(lcConnectionValidator) << "# Check whether authenticated propfind works.";
     const auto job = new PropfindJob(_account, "/", this);
     job->setTimeout(timeoutToUseMsec);
-    job->setProperties(QList<QByteArray>() << "getlastmodified");
-    connect(job, &PropfindJob::result, this, [this](const QVariantMap &properties) {
-        // An empty multistatus does not confirm the new DAV root.
-        if (properties.isEmpty()) {
+    const auto property = u"getlastmodified"_s;
+    job->setProperties({property.toUtf8()});
+    connect(job, &PropfindJob::result, this, [this, job, property] {
+        if (!_davUser.isEmpty() && !job->hasSuccessfulDavProperty(property)) {
             _davUser.clear();
         }
         slotAuthSuccess();
