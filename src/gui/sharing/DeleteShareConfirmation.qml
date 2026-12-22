@@ -4,36 +4,77 @@
  */
 
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
 
+import Style
 import "qrc:/qml/src/gui/tray"
 import "qrc:/qml/src/gui/wizard/qml"
 
 Dialog {
+    id: root
+    objectName: "deleteShareConfirmation"
+
     signal deleteRequested
     signal cancelled
 
     modal: true
     title: qsTr("Delete share?")
+    width: Style.wizardDialogMaximumWidth
+    padding: Style.wizardWindowMargin
+    header: null
+    footer: null
 
-    EnforcedPlainTextLabel {
-        width: parent.width
-        text: qsTr("This removes the share and its access for all recipients.")
-        wrapMode: Text.Wrap
+    background: Rectangle {
+        radius: Style.wizardDialogRadius
+        color: Style.wizardWindowBackground
+        border.width: Style.normalBorderWidth
+        border.color: Style.wizardFieldBorder
     }
 
-    footer: DialogButtonBox {
-        WizardButton {
-            primary: true
-            text: qsTr("Delete")
-            DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            onClicked: accept()
+    contentItem: ColumnLayout {
+        spacing: Style.wizardDialogSpacing
+        Accessible.role: Accessible.Dialog
+        Accessible.name: root.title
+
+        EnforcedPlainTextLabel {
+            Layout.fillWidth: true
+            text: root.title
+            color: Style.wizardPrimaryText
+            font.pixelSize: Style.wizardHeaderTitleFontPixelSize
+            font.bold: true
+            wrapMode: Text.Wrap
         }
 
-        WizardButton {
-            text: qsTr("Cancel")
-            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            onClicked: reject()
+        EnforcedPlainTextLabel {
+            Layout.fillWidth: true
+            text: qsTr("This removes the share and its access for all recipients.")
+            color: Style.wizardSecondaryText
+            font.pixelSize: Style.wizardBodyFontPixelSize
+            wrapMode: Text.Wrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: Style.wizardFooterSpacing
+            spacing: Style.wizardFooterSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            WizardButton {
+                objectName: "cancelDeleteShareButton"
+                text: qsTr("Cancel")
+                onClicked: root.reject()
+            }
+
+            WizardButton {
+                objectName: "confirmDeleteShareButton"
+                primary: true
+                text: qsTr("Delete")
+                onClicked: root.accept()
+            }
         }
     }
 
