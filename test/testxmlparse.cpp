@@ -14,6 +14,7 @@
 #include "logger.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 class TestXmlParse : public QObject
 {
@@ -134,6 +135,52 @@ private Q_SLOTS:
 
         QVERIFY(_subdirs.contains("/oc/remote.php/dav/sharefolder/"));
         QVERIFY(_subdirs.size() == 1);
+    }
+
+    void testListingProperties_data()
+    {
+        QTest::addColumn<QByteArray>("missing");
+        QTest::addColumn<QByteArray>("allMissing");
+        QTest::newRow("full") << "<d:propstat><d:prop><oc:downloadURL/><oc:dDC/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"_ba
+                              << "<d:prop><d:resourcetype/><oc:size/><oc:fileid/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status>"_ba;
+        QTest::newRow("minimal") << QByteArray{} << "<d:prop/><d:status>HTTP/1.1 418 I'm a teapot</d:status>"_ba;
+    }
+
+    void testListingProperties()
+    {
+        QFETCH(QByteArray, missing);
+        QFETCH(QByteArray, allMissing);
+        const auto xml = "<d:multistatus xmlns:d='DAV:' xmlns:oc='http://owncloud.org/ns'>"
+                         "<d:response><d:href>/docs/</d:href><d:propstat><d:prop>"
+                         "<d:resourcetype><d:collection/></d:resourcetype><oc:size>121780</oc:size><oc:fileid>4213</oc:fileid>"
+                         "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"_ba
+            + missing + "</d:response>"
+                        "<d:response><d:href>/docs/quitte.pdf</d:href><d:propstat><d:prop><d:getcontentlength>121780</d:getcontentlength>"
+                        "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+                        "<d:propstat><d:prop><oc:checksums/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat>"
+            + missing + "</d:response><d:response><d:href>/docs/empty</d:href><d:propstat>" + allMissing + "</d:propstat></d:response></d:multistatus>";
+
+        auto parser = LsColXMLParser{};
+        auto info = QHash<QString, ExtraFolderInfo>{};
+        QSignalSpy rows(&parser, &LsColXMLParser::directoryListingIterated);
+        QSignalSpy folders(&parser, &LsColXMLParser::directoryListingSubfolders);
+        QVERIFY(parser.parse(xml, &info, u"/docs/"_s));
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows.at(0).first().toString(), u"/docs"_s);
+        QCOMPARE(rows.at(1).first().toString(), u"/docs/quitte.pdf"_s);
+        QCOMPARE(rows.at(2).first().toString(), u"/docs/empty"_s);
+        using Properties = QMap<QString, QString>;
+        const auto parent = Properties{{u"resourcetype"_s, u"<collection></collection>"_s}, {u"size"_s, u"121780"_s}, {u"fileid"_s, u"4213"_s}};
+        const auto file = Properties{{u"getcontentlength"_s, u"121780"_s}};
+        QCOMPARE(rows.at(0).last().value<Properties>(), parent);
+        QCOMPARE(rows.at(1).last().value<Properties>(), file);
+        QVERIFY(rows.at(2).last().value<Properties>().isEmpty());
+        QCOMPARE(folders.size(), 1);
+        QCOMPARE(folders.first().first().toStringList(), QStringList{u"/docs/"_s});
+        QCOMPARE(info.value(u"/docs/"_s).size, 121780);
+        QCOMPARE(info.value(u"/docs/"_s).fileId, "4213"_ba);
+        QVERIFY(info.value(u"/docs/empty"_s).fileId.isEmpty());
+        QCOMPARE(info.value(u"/docs/empty"_s).size, -1);
     }
 
     void testParserBrokenXml() {

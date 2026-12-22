@@ -8,10 +8,11 @@
  * any purpose.
  */
 
-#include <QtTest>
+#include "networkjobs.h"
 #include "syncenginetestutils.h"
-#include <syncengine.h>
+#include <QtTest>
 #include <localdiscoverytracker.h>
+#include <syncengine.h>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -62,6 +63,8 @@ Q_DECLARE_METATYPE(ErrorCategory)
 class TestRemoteDiscovery : public QObject
 {
     Q_OBJECT
+
+    static constexpr auto listingFileCount = 1000;
 
 private Q_SLOTS:
     void initTestCase()
@@ -322,6 +325,57 @@ private Q_SLOTS:
         // Items under A and C must have synced normally.
         QVERIFY(fakeFolder.currentLocalState().find("A"));
         QVERIFY(fakeFolder.currentLocalState().find("C"));
+    }
+
+    void testPreferMinimalOnlyForListings()
+    {
+        FakeFolder folder{{}, {}, {}, false};
+        const auto listing = new LsColJob(folder.account(), u"/"_s);
+        listing->setProperties({"resourcetype"});
+        QSignalSpy listed(listing, &LsColJob::finishedWithoutError);
+        listing->start();
+        const auto request = listing->reply()->request();
+        QCOMPARE(request.attribute(QNetworkRequest::CustomVerbAttribute).toByteArray(), "PROPFIND"_ba);
+        QCOMPARE(request.rawHeader("Depth"), "1"_ba);
+        QCOMPARE(request.rawHeader("Prefer"), "return=minimal"_ba);
+        QVERIFY(listed.wait());
+
+        const auto single = new PropfindJob(folder.account(), u"/"_s);
+        single->setProperties({"resourcetype"});
+        QSignalSpy fetched(single, &PropfindJob::result);
+        single->start();
+        QCOMPARE(single->reply()->request().rawHeader("Depth"), "0"_ba);
+        QVERIFY(!single->reply()->request().hasRawHeader("Prefer"));
+        QVERIFY(fetched.wait());
+    }
+
+    void benchmarkListingParser_data()
+    {
+        auto root = FileInfo{};
+        for (auto i = 0; i < listingFileCount; ++i) {
+            root.insert(u"file%1.txt"_s.arg(i));
+        }
+        const auto minimal = FakePropfindReply(root, QNetworkAccessManager::CustomOperation, QNetworkRequest(sRootUrl2), nullptr).payload;
+        auto full = minimal;
+        full.replace("</d:response>",
+                     "<d:propstat><d:prop><oc:downloadURL/><oc:dDC/></d:prop>"
+                     "<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>");
+        QCOMPARE(full.count("404 Not Found"), listingFileCount + 1);
+        QTest::addColumn<QByteArray>("xml");
+        QTest::newRow("full") << full;
+        QTest::newRow("minimal") << minimal;
+    }
+
+    void benchmarkListingParser()
+    {
+        QFETCH(QByteArray, xml);
+        const auto path = sRootUrl2.path();
+        QBENCHMARK {
+            auto parser = LsColXMLParser{};
+            auto info = QHash<QString, ExtraFolderInfo>{};
+            QVERIFY(parser.parse(xml, &info, path));
+            QCOMPARE(info.size(), listingFileCount + 1);
+        }
     }
 
     // Verifies normal listing succeeds when the reply stays alive throughout.
