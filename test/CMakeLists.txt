@@ -295,6 +295,17 @@ nextcloud_add_test(BrowserReAuthController)
 nextcloud_add_test(ConnectionValidator)
 nextcloud_add_test(Folder)
 nextcloud_add_test(FolderMan)
+
+if(MSVC AND BUILD_SHELL_INTEGRATION)
+    foreach(shell_extension NCContextMenu NCOverlays)
+        add_test(NAME ${shell_extension}StaticRuntimeTest
+            COMMAND ${CMAKE_COMMAND}
+                "-DBINARY=$<TARGET_FILE:${shell_extension}>"
+                -P "${CMAKE_SOURCE_DIR}/cmake/modules/CheckStaticMsvcRuntime.cmake"
+        )
+    endforeach()
+endif()
+
 nextcloud_add_test(FolderWizard)
 # folderwizard.h includes the ui_*.h headers generated for nextcloudCore.
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")
