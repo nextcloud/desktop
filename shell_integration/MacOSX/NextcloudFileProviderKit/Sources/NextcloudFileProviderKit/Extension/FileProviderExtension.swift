@@ -941,6 +941,16 @@ import OSLog
             return .missingAccountInformation
         }
 
+        // Two legacy domains can have the same login-derived key in the shared session store.
+        if let session = ncKit.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount) {
+            guard session.userId.utf8.elementsEqual(account.id.utf8),
+                  session.urlBase.utf8.elementsEqual(account.serverUrl.utf8)
+            else {
+                logger.error("The active session belongs to a different DAV account.")
+                return .invalidCredentials
+            }
+        }
+
         // A failed write keeps a published account in place, but must not leave the extension without any account.
         guard keychain.savePassword(account.password, for: account.username) || ncAccount == nil else {
             return .credentialStorageUnavailable

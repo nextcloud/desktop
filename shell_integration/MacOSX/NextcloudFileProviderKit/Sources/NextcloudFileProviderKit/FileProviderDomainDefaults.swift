@@ -80,8 +80,9 @@ public struct FileProviderDomainDefaults {
     /// A login alias can change while the same DAV user still owns the domain's stored items.
     func accountKey(for account: Account) -> String? {
         let settings = internalConfig
-        guard let user = settings[ConfigKey.user.rawValue] as? String,
-              let userId = settings[ConfigKey.userId.rawValue] as? String,
+        // A new domain must not claim an existing session when a login alias is reassigned.
+        guard let user = settings[ConfigKey.user.rawValue] as? String else { return identifier.rawValue }
+        guard let userId = settings[ConfigKey.userId.rawValue] as? String,
               let serverUrl = settings[ConfigKey.serverUrl.rawValue] as? String,
               userId.utf8.elementsEqual(account.id.utf8),
               serverUrl.utf8.elementsEqual(account.serverUrl.utf8)
