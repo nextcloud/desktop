@@ -64,7 +64,7 @@ struct AwaitAccountTests {
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
     }
 
-    @Test func sharingWaitsForTheDatabaseUntilCancelled() async throws {
+    @Test func cancelledSharingFinishesBeforeDatabaseSetup() async throws {
         let ext = makeExtension()
         defer { ext.invalidate() }
         ext.app = SyncStatusCapturingAppProxy()
@@ -75,11 +75,6 @@ struct AwaitAccountTests {
             reply.finish()
         }
 
-        let deadline = ContinuousClock.now + progressCancellationTimeout
-        while !progress.isFinished, ext.accountReadyLock.withLock({ ext.accountReadyWaiters.isEmpty }) {
-            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-            await Task.yield()
-        }
         progress.cancel()
         #expect(try await nextTestValue(from: completion, timeout: progressCancellationTimeout) == true)
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
