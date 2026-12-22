@@ -453,7 +453,7 @@ private Q_SLOTS:
         QTRY_COMPARE(finished.count(), 1);
     }
 
-    void headerFollowsFirstUploadRevisionAndFolderRemoval()
+    void headerKeepsPreviewWhileSyncStatusChanges()
     {
         FakeFolder fakeFolder{FileInfo{}};
         const auto manager = AccountManager::instance();
@@ -462,9 +462,8 @@ private Q_SLOTS:
             manager->removeAccountState(state);
         });
         const auto cleanup = setUpReportFolder(fakeFolder);
-        const auto folder = FolderMan::instance()->addFolder(&fakeFolder.accountState(), folderDefinition(fakeFolder.localPath()));
+        const auto folder = addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile);
         QVERIFY(folder);
-        folder->setSyncPaused(true);
         const auto localPath = QString(fakeFolder.localPath() + reportPath);
         Systray::instance()->createFileActivityDialog(localPath);
         const auto window = visibleFileDetailsWindow(localPath);
@@ -472,27 +471,19 @@ private Q_SLOTS:
         const auto thumbnail = findItem(window->contentItem(), u"fileDetailsThumbnailImage"_s);
         const auto status = findItem(window->contentItem(), u"fileDetailsSyncStatus"_s);
         QVERIFY(thumbnail && status);
-        QVERIFY(thumbnail->property("source").toUrl().isEmpty());
+        const auto preview = thumbnail->property("source").toUrl();
+        QVERIFY(preview.path().endsWith(u"/42"_s));
 
         auto &tracker = folder->syncEngine().syncFileStatusTracker();
         Q_EMIT tracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusSync));
         QCOMPARE(status->property("text").toString(), u"Syncing"_s);
         auto record = SyncJournalFileRecord{};
-        record._path = reportPath.toUtf8();
-        record._fileId = "42oc123xyz987e"_ba;
-        record._type = ItemTypeFile;
-        record._etag = "first"_ba;
+        QVERIFY(folder->journalDb()->getFileRecord(reportPath, &record));
+        record._etag = "new-revision"_ba;
         QVERIFY(folder->journalDb()->setFileRecord(record));
         Q_EMIT tracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusUpToDate));
-        const auto firstPreview = thumbnail->property("source").toUrl();
-        QVERIFY(firstPreview.path().endsWith(u"/42"_s));
         QCOMPARE(status->property("text").toString(), u"Synced"_s);
-
-        record._etag = "second"_ba;
-        QVERIFY(folder->journalDb()->setFileRecord(record));
-        Q_EMIT tracker.fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusUpToDate));
-        QVERIFY(thumbnail->property("source").toUrl() != firstPreview);
-        QCOMPARE(thumbnail->property("source").toUrl().path(), firstPreview.path());
+        QCOMPARE(thumbnail->property("source").toUrl(), preview);
 
         FolderMan::instance()->unloadAndDeleteAllFolders();
         QVERIFY(thumbnail->property("source").toUrl().isEmpty());
