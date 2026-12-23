@@ -1570,6 +1570,40 @@ struct WorkingSetScanTests {
         #expect(run.asked == [true, true, false])
     }
 
+    @Test func concurrentListingsConfirmAPendingDeletion() async throws {
+        let parent = makeFolder("a", in: rootItem)
+        let sibling = makeFolder("b", in: rootItem)
+        let file = makeFile("f", in: parent)
+        parent.mountType = "external"
+        sibling.mountType = "external"
+        seedTree()
+        seed(file, downloaded: true)
+        parent.removeChild(file)
+
+        let partial = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let pending = try await passesInARow(2, from: anchor, limits: partial)
+        try #require(pending.passes.map { $0.paths } == [["", "/a"], ["", "/b"]])
+        #expect(pending.passes.allSatisfy { !$0.deleted.contains("f") })
+        #expect(pending.asked == [true, true])
+
+        let gate = ConcurrentCallGate(width: 2)
+        remoteInterface.enumerateHandler = { [recorder] in
+            // The root listing must finish before either child can start.
+            if recorder.count > 1 {
+                await gate.pass()
+            }
+        }
+        defer { remoteInterface.enumerateHandler = nil }
+
+        let concurrent = WorkingSetScanLimits(listingBudget: .seconds(20), resumeDelay: .zero, concurrentListings: 2)
+        let resumed = try await passesInARow(1, from: #require(pending.passes.last?.anchor), limits: concurrent)
+        let final = try #require(resumed.passes.first)
+        #expect(await gate.peak == 2)
+        #expect(Set(final.paths) == ["", "/a", "/b"])
+        #expect(final.deleted == ["f"])
+        #expect(resumed.asked == [false])
+    }
+
     @Test func aPassAsksForTheNextOneWhileADeletionWaitsAlthoughEveryFolderWasListedSinceItWasFound() async throws {
         let p = makeFolder("p", in: rootItem)
         let s = makeFolder("s", in: rootItem)
