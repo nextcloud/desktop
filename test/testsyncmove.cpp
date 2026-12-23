@@ -1119,6 +1119,7 @@ private Q_SLOTS:
         const auto fileAFileInfo = fakeFolder.remoteModifier().find("FolderB/folderChild/FileA.txt");
         const auto fileAInFolderAFolderFileId = fileAFileInfo->fileId;
         const auto fileAInFolderAEtag = fileAFileInfo->etag;
+        const auto fileModificationTime = fileAFileInfo->lastModified;
 
         auto folderCFileInfo = fakeFolder.remoteModifier().find("FolderC");
         folderCFileInfo->fileId = folderParentSharedFolderFileId;
@@ -1141,6 +1142,7 @@ private Q_SLOTS:
         auto fileAInFolderParentFileInfo = fakeFolder.remoteModifier().find("FolderA/folderParent/folderChild/FileA.txt");
         fileAInFolderParentFileInfo->fileId = fileAInFolderAFolderFileId;
         fileAInFolderParentFileInfo->etag = fileAInFolderAEtag;
+        fileAInFolderParentFileInfo->lastModified = fileModificationTime;
 
         auto folderChildInFolderCFileInfo = fakeFolder.remoteModifier().find("FolderC/folderChild");
         folderChildInFolderCFileInfo->fileId = folderChildInFolderAFolderFileId;
@@ -1149,6 +1151,17 @@ private Q_SLOTS:
         auto fileAInFolderCFileInfo = fakeFolder.remoteModifier().find("FolderC/folderChild/FileA.txt");
         fileAInFolderCFileInfo->fileId = fileAInFolderAFolderFileId;
         fileAInFolderCFileInfo->etag = fileAInFolderAEtag;
+        fileAInFolderCFileInfo->lastModified = fileModificationTime;
+
+        // Let the other mount report the child before the renamed directory has finished listing it.
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            using namespace Qt::StringLiterals;
+            if (request.attribute(QNetworkRequest::CustomVerbAttribute) == "PROPFIND"_ba && request.url().path().endsWith(u"/FolderC/folderChild"_s)) {
+                constexpr auto listingDelayMs = 100;
+                return new DelayedReply<FakePropfindReply>(listingDelayMs, fakeFolder.remoteModifier(), op, request, this);
+            }
+            return nullptr;
+        });
 
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::FilesystemOnly);
         QVERIFY(fakeFolder.syncOnce());
