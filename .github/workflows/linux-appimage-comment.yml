@@ -14,24 +14,22 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Comment AppImage
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            // Discover the origin pull request ID.
-            // Since GitHub does not include any pull requests from forks as part of a WorkflowRun we need to look up the PR ourselves.
-            const pullRequestsForThisBranch = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-              owner: context.payload.workflow_run.head_repository.owner.login,
-              repo: context.payload.workflow_run.head_repository.name,
-              commit_sha: context.payload.workflow_run.head_branch,
-            });
-            const latestPullRequest = pullRequestsForThisBranch.data.sort((a, b) => b.id - a.id)[0];
-            if (!latestPullRequest) {
-              console.log("Could not find recent pull request related to this workflow run");
-              return;
-            };
-            const prId = latestPullRequest.number;
+            const packagePullRequest = require('./.github/scripts/package-pull-request')
+            const prId = await packagePullRequest(github, context)
+            if (!prId) {
+              console.log("No unique open pull request matches this build")
+              return
+            }
             console.log(`Discovered pull request #${prId}`);
 
             const workflowArtifacts = await github.rest.actions.listWorkflowRunArtifacts({
