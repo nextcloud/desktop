@@ -1,18 +1,31 @@
 # SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
-#
-# Mirrors the checks enabled in .github/workflows/clang-tidy-review.yml
 Checks: >
   -*,
+  bugprone-branch-clone,
+  bugprone-infinite-loop,
+  bugprone-narrowing-conversions,
+  bugprone-redundant-branch-condition,
+  bugprone-switch-missing-default-case,
+  bugprone-use-after-move,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.DeadStores,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-pro-type-member-init,
+  misc-const-correctness,
   modernize-use-auto,
   modernize-use-using,
   modernize-use-nodiscard,
   modernize-use-nullptr,
   modernize-use-override,
   modernize-loop-convert,
+  modernize-use-default-member-init,
   modernize-use-equals-default,
   cppcoreguidelines-pro-type-static-cast-downcast,
-  readability-braces-around-statements
+  readability-braces-around-statements,
+  readability-function-cognitive-complexity,
+  readability-make-member-function-const
 WarningsAsErrors: ''
 HeaderFilterRegex: ''
 FormatStyle: none
