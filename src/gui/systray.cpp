@@ -166,7 +166,10 @@ Systray::Systray()
     });
 }
 
-Systray::~Systray() = default;
+Systray::~Systray()
+{
+    _instance = nullptr;
+}
 
 void Systray::create()
 {
