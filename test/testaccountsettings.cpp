@@ -290,6 +290,7 @@ private Q_SLOTS:
         auto displayedMnemonic = QString{};
         auto lineWrapMode = QTextEdit::NoWrap;
         auto horizontalScrollBarPolicy = Qt::ScrollBarAsNeeded;
+        auto dialogExposed = false;
         auto initialDialogWidth = 0;
         auto resizedDialogWidth = 0;
         auto initialTextEditWidth = 0;
@@ -305,6 +306,7 @@ private Q_SLOTS:
             }
 
             dialogFound = true;
+            dialogExposed = QTest::qWaitForWindowExposed(dialog);
             initialDialogWidth = dialog->width();
 
             const auto mnemonicTextEdit = dialog->findChild<QTextEdit *>(QStringLiteral("mnemonicTextEdit"));
@@ -346,6 +348,7 @@ private Q_SLOTS:
         QCOMPARE(displayedMnemonic, mnemonic);
         QCOMPARE(lineWrapMode, QTextEdit::WidgetWidth);
         QCOMPARE(horizontalScrollBarPolicy, Qt::ScrollBarAlwaysOff);
+        QVERIFY(dialogExposed);
         QVERIFY(resizedDialogWidth < initialDialogWidth);
         QVERIFY(resizedTextEditWidth < initialTextEditWidth);
         QVERIFY(visualLineCount > 1);
