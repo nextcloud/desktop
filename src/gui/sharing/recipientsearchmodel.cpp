@@ -8,8 +8,12 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 
-#include "searchrecipientsjob.h"
+#include <utility>
+
+#include "account.h"
+#include "recipient.h"
 #include "recipienticonutils.h"
+#include "searchrecipientsjob.h"
 
 Q_LOGGING_CATEGORY(lcSharingRecipientShareModel, "nextcloud.gui.sharing.recipientsearchmodel", QtInfoMsg)
 
@@ -93,7 +97,14 @@ void RecipientSearchModel::setAccount(AccountPtr account)
     beginResetModel();
     _searchTimer.stop();
     setFetchOngoing(false);
+    if (_account) {
+        disconnect(_account.data(), &Account::capabilitiesChanged, this, &RecipientSearchModel::filterRecipients);
+    }
     _account = account;
+    if (_account) {
+        connect(_account.data(), &Account::capabilitiesChanged, this, &RecipientSearchModel::filterRecipients);
+    }
+    _recipients = {};
     _searchResults = {};
     Q_EMIT accountChanged();
     endResetModel();
@@ -117,9 +128,8 @@ void RecipientSearchModel::setQuery(const QString &query)
     if (_query.isEmpty()) {
         _searchTimer.stop();
         setFetchOngoing(false);
-        beginResetModel();
-        _searchResults = {};
-        endResetModel();
+        _recipients = {};
+        filterRecipients();
         return;
     }
 
@@ -139,9 +149,8 @@ void RecipientSearchModel::setShareId(const QString &shareId)
 
     _shareId = shareId;
     setFetchOngoing(false);
-    beginResetModel();
-    _searchResults = {};
-    endResetModel();
+    _recipients = {};
+    filterRecipients();
     Q_EMIT shareIdChanged();
     if (!_query.isEmpty()) {
         _searchTimer.start();
@@ -170,9 +179,8 @@ void RecipientSearchModel::search()
             return;
         }
 
-        beginResetModel();
-        _searchResults = recipients;
-        endResetModel();
+        _recipients = recipients;
+        filterRecipients();
         setFetchOngoing(false);
     });
     connect(job, &SearchRecipientsJob::ocsError, this, [this, account, query, shareId] {
@@ -186,6 +194,23 @@ void RecipientSearchModel::search()
         }
     });
     job->start();
+}
+
+void RecipientSearchModel::filterRecipients()
+{
+    auto results = QJsonArray{};
+    for (const auto &recipient : std::as_const(_recipients)) {
+        if (Recipient::isTypeAllowed(_account, recipient.toObject().value("class"_L1).toString())) {
+            results.append(recipient);
+        }
+    }
+    if (results == _searchResults) {
+        return;
+    }
+
+    beginResetModel();
+    _searchResults = results;
+    endResetModel();
 }
 
 void RecipientSearchModel::setFetchOngoing(bool fetchOngoing)
