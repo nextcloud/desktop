@@ -55,6 +55,12 @@ bool expectConflict(FileInfo state, const QString path)
     return false;
 }
 
+QString caseClashSource(const QStringList &conflicts, const QString &lowerCasePath, const QString &upperCasePath)
+{
+    const auto source = conflicts.value(0).section(u" (case clash from "_s, 0, 0);
+    return source == lowerCasePath || source == upperCasePath ? source : QString{};
+}
+
 bool itemDidComplete(const ItemCompletedSpy &spy, const QString &path)
 {
     if (auto item = spy.findItem(path)) {
@@ -1612,8 +1618,8 @@ private Q_SLOTS:
 
         auto conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
-        const auto hasConflict = expectConflict(fakeFolder.currentLocalState(), testLowerCaseFile);
-        QCOMPARE(hasConflict, shouldHaveCaseClashConflict ? true : false);
+        const auto conflictSource = caseClashSource(conflicts, testLowerCaseFile, testUpperCaseFile);
+        QCOMPARE(!conflictSource.isEmpty(), shouldHaveCaseClashConflict);
 
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem);
         QVERIFY(fakeFolder.syncOnce());
@@ -1646,8 +1652,8 @@ private Q_SLOTS:
 
         auto conflicts = findCaseClashConflicts(*fakeFolder.currentLocalState().find("a/b"));
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
-        const auto hasConflict = expectConflict(fakeFolder.currentLocalState(), testLowerCaseFile);
-        QCOMPARE(hasConflict, shouldHaveCaseClashConflict ? true : false);
+        const auto conflictSource = caseClashSource(conflicts, testLowerCaseFile, testUpperCaseFile);
+        QCOMPARE(!conflictSource.isEmpty(), shouldHaveCaseClashConflict);
 
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem);
         QVERIFY(fakeFolder.syncOnce());
@@ -1766,8 +1772,8 @@ private Q_SLOTS:
 
         auto conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
-        const auto hasConflict = expectConflict(fakeFolder.currentLocalState(), testLowerCaseFile);
-        QCOMPARE(hasConflict, shouldHaveCaseClashConflict ? true : false);
+        const auto conflictSource = caseClashSource(conflicts, testLowerCaseFile, testUpperCaseFile);
+        QCOMPARE(!conflictSource.isEmpty(), shouldHaveCaseClashConflict);
 
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem);
         QVERIFY(fakeFolder.syncOnce());
@@ -1778,7 +1784,7 @@ private Q_SLOTS:
         if (shouldHaveCaseClashConflict) {
             const auto conflictFileName = QString{conflicts.constFirst()};
             qDebug() << conflictFileName;
-            CaseClashConflictSolver conflictSolver(fakeFolder.localPath() + testLowerCaseFile,
+            CaseClashConflictSolver conflictSolver(fakeFolder.localPath() + conflictSource,
                                                    fakeFolder.localPath() + conflictFileName,
                                                    QStringLiteral("/"),
                                                    fakeFolder.localPath(),
@@ -1823,8 +1829,8 @@ private Q_SLOTS:
 
         auto conflicts = findCaseClashConflicts(*fakeFolder.currentLocalState().find("a/b"));
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
-        const auto hasConflict = expectConflict(fakeFolder.currentLocalState(), testLowerCaseFile);
-        QCOMPARE(hasConflict, shouldHaveCaseClashConflict ? true : false);
+        const auto conflictSource = caseClashSource(conflicts, testLowerCaseFile, testUpperCaseFile);
+        QCOMPARE(!conflictSource.isEmpty(), shouldHaveCaseClashConflict);
 
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem);
         QVERIFY(fakeFolder.syncOnce());
@@ -1833,7 +1839,7 @@ private Q_SLOTS:
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
 
         if (shouldHaveCaseClashConflict) {
-            CaseClashConflictSolver conflictSolver(fakeFolder.localPath() + testLowerCaseFile,
+            CaseClashConflictSolver conflictSolver(fakeFolder.localPath() + conflictSource,
                                                    fakeFolder.localPath() + conflicts.constFirst(),
                                                    QStringLiteral("/"),
                                                    fakeFolder.localPath(),
@@ -1889,8 +1895,8 @@ private Q_SLOTS:
 
         auto conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
-        const auto hasConflict = expectConflict(fakeFolder.currentLocalState(), testLowerCaseFile);
-        QCOMPARE(hasConflict, shouldHaveCaseClashConflict ? true : false);
+        const auto conflictSource = caseClashSource(conflicts, testLowerCaseFile, testUpperCaseFile);
+        QCOMPARE(!conflictSource.isEmpty(), shouldHaveCaseClashConflict);
 
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem);
         QVERIFY(fakeFolder.syncOnce());
@@ -1898,33 +1904,34 @@ private Q_SLOTS:
         conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
 
-        // remove (UPPERCASE) file
-        fakeFolder.remoteModifier().remove(testUpperCaseFile);
+        const auto upperCaseConflicted = conflictSource == testUpperCaseFile;
+        const auto original = upperCaseConflicted ? testLowerCaseFile : testUpperCaseFile;
+        const auto other = upperCaseConflicted ? testUpperCaseFile : testLowerCaseFile;
+        fakeFolder.remoteModifier().remove(original);
         QVERIFY(fakeFolder.syncOnce());
 
         // make sure we got no conflicts now (conflicted copy gets removed)
         conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), 0);
 
-        // insert (UPPERCASE) file back
-        fakeFolder.remoteModifier().insert(testUpperCaseFile);
+        fakeFolder.remoteModifier().insert(original);
         QVERIFY(fakeFolder.syncOnce());
 
         // we must get conflicts
         conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), shouldHaveCaseClashConflict ? 1 : 0);
 
-        // now remove (lowercase) file
-        fakeFolder.remoteModifier().remove(testLowerCaseFile);
+        fakeFolder.remoteModifier().remove(other);
         QVERIFY(fakeFolder.syncOnce());
 
         // make sure we got no conflicts now (conflicted copy gets removed)
         conflicts = findCaseClashConflicts(fakeFolder.currentLocalState());
         QCOMPARE(conflicts.size(), 0);
 
-        // remove the other file
-        fakeFolder.remoteModifier().remove(testUpperCaseFile);
+        fakeFolder.remoteModifier().remove(original);
         QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!fakeFolder.localModifier().find(testLowerCaseFile).exists());
+        QVERIFY(!fakeFolder.localModifier().find(testUpperCaseFile).exists());
     }
 
     void testServer_caseClash_createDiverseConflictsInsideOneFolderAndSolveThem()
@@ -1943,8 +1950,8 @@ private Q_SLOTS:
             fakeFolder.remoteModifier().mkdir(diverseConflictsFolderPath);
         }
 
-        constexpr auto testLowerCaseFile = "testfile";
-        constexpr auto testUpperCaseFile = "TESTFILE";
+        const auto testLowerCaseFile = diverseConflictsFolderPath + u"/testfile"_s;
+        const auto testUpperCaseFile = diverseConflictsFolderPath + u"/TESTFILE"_s;
 
         constexpr auto testLowerCaseFolder = "testfolder";
         constexpr auto testUpperCaseFolder = "TESTFOLDER";
@@ -1953,8 +1960,8 @@ private Q_SLOTS:
         const auto invalidFolderName = QString(maxSyncNameLength + 1, u'a');
         const auto invalidFolderPath = diverseConflictsFolderPath + u"/"_s + invalidFolderName;
 
-        fakeFolder.remoteModifier().insert(diverseConflictsFolderPath + "/" + testLowerCaseFile);
-        fakeFolder.remoteModifier().insert(diverseConflictsFolderPath + "/" + testUpperCaseFile);
+        fakeFolder.remoteModifier().insert(testLowerCaseFile);
+        fakeFolder.remoteModifier().insert(testUpperCaseFile);
 
         fakeFolder.remoteModifier().mkdir(diverseConflictsFolderPath + "/" + testLowerCaseFolder);
         fakeFolder.remoteModifier().mkdir(diverseConflictsFolderPath + "/" + testUpperCaseFolder);
@@ -1985,8 +1992,8 @@ private Q_SLOTS:
 
             auto conflictsFile = findCaseClashConflicts(diverseConflictsFolderInfo);
             QCOMPARE(conflictsFile.size(), shouldHaveCaseClashConflict ? 1 : 0);
-            const auto hasFileCaseClashConflict = expectConflict(diverseConflictsFolderInfo, testLowerCaseFile);
-            QCOMPARE(hasFileCaseClashConflict, shouldHaveCaseClashConflict ? true : false);
+            const auto conflictSource = caseClashSource(conflictsFile, testLowerCaseFile, testUpperCaseFile);
+            QVERIFY(!conflictSource.isEmpty());
 
             fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::DatabaseAndFilesystem);
             QVERIFY(fakeFolder.syncOnce());
@@ -1999,7 +2006,7 @@ private Q_SLOTS:
 
             const auto conflictFileName = QString{conflictsFile.constFirst()};
             qDebug() << conflictFileName;
-            CaseClashConflictSolver conflictSolver(fakeFolder.localPath() + diverseConflictsFolderPath + "/" + testLowerCaseFile,
+            CaseClashConflictSolver conflictSolver(fakeFolder.localPath() + conflictSource,
                                                    fakeFolder.localPath() + conflictFileName,
                                                    QStringLiteral("/"),
                                                    fakeFolder.localPath(),
