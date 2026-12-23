@@ -110,7 +110,16 @@ if(ENABLE_CLANG_TIDY_PRE_COMMIT AND CLANG_TIDY_EXE AND CMAKE_GENERATOR MATCHES "
         "test ! -f .githooks/clang-tidy.sh || bash .githooks/clang-tidy.sh '${hook_build_dir}' '${hook_clang_tidy}'"
     )
 endif()
-kde_configure_git_pre_commit_hook(CHECKS CLANG_FORMAT CUSTOM_SCRIPTS ${clang_tidy_hook})
+option(ENABLE_SWIFTLINT_PRE_COMMIT "Run SwiftLint on staged Swift changes" ON)
+find_program(SWIFTLINT_EXE NAMES swiftlint)
+if(ENABLE_SWIFTLINT_PRE_COMMIT AND SWIFTLINT_EXE)
+    string(REPLACE "'" "'\\''" hook_swiftlint "${SWIFTLINT_EXE}")
+    set(swiftlint_hook
+        "test $? -eq 0 || exit 1"
+        "test ! -f .githooks/swiftlint.sh || bash .githooks/swiftlint.sh '${hook_swiftlint}'"
+    )
+endif()
+kde_configure_git_pre_commit_hook(CHECKS CLANG_FORMAT CUSTOM_SCRIPTS ${clang_tidy_hook} ${swiftlint_hook})
 
 #include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMEnableSanitizers)
