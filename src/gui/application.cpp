@@ -1060,6 +1060,9 @@ void Application::parseOptions(const QStringList &options)
             _quitInstance = true;
         } else if (const auto requestedSyncPaused = requestedSyncPausedForOption(option); requestedSyncPaused.has_value()) {
             _requestedSyncPaused = requestedSyncPaused;
+        } else if (option == "--logwindow"_L1 || option == "-l"_L1) {
+            // Older launchers can forward these flags to the running client, where unknown options are fatal.
+            continue;
         } else if (option == QLatin1String("--logfile")) {
             if (it.hasNext() && !it.peekNext().startsWith(QLatin1String("--"))) {
                 _logFile = it.next();

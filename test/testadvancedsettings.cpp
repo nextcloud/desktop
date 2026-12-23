@@ -144,7 +144,7 @@ private Q_SLOTS:
             logger->setLogDebug(previousLogDebug);
         });
 
-        const auto forwardedOptions = QStringList{u"AdvancedSettingsTest"_s, u"--debug"_s};
+        const auto forwardedOptions = QStringList{u"AdvancedSettingsTest"_s, u"--logwindow"_s, u"--debug"_s};
         QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotActivateRequestedMessage", Qt::DirectConnection, forwardedOptions, QString{}));
         QVERIFY(_application->debugMode());
 
@@ -293,7 +293,7 @@ private Q_SLOTS:
             logger->setLogFile({});
         });
 
-        const auto message = u"MSG_PARSEOPTIONS:nextcloud|--logfile|"_s + logPath;
+        const auto message = u"MSG_PARSEOPTIONS:nextcloud|-l|--logfile|"_s + logPath;
         QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotParseMessage", Qt::DirectConnection, message.toUtf8()));
         QCOMPARE(logger->logFile(), logPath);
     }
