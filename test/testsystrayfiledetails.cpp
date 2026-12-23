@@ -21,6 +21,8 @@
 #include "theme.h"
 
 #include <QGuiApplication>
+#include <QPointer>
+#include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -74,6 +76,14 @@ private Q_SLOTS:
 
         Systray::instance()->createTrayEngine();
         QVERIFY(Systray::instance()->trayEngine());
+    }
+
+    void cleanupTestCase()
+    {
+        const auto engine = QPointer<QQmlApplicationEngine>(Systray::instance()->trayEngine());
+        Systray::instance()->deleteLater();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(engine.isNull());
     }
 
     void opensUnifiedSharingDialogOnlyForSharingPage_data()

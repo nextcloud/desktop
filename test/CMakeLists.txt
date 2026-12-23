@@ -108,8 +108,12 @@ nextcloud_add_test(RecipientModel)
 target_link_libraries(RecipientModelTest PRIVATE nextcloudGuiSharing)
 nextcloud_add_test(SharingDialog)
 target_link_libraries(SharingDialogTest PRIVATE nextcloudGuiSharing nextcloudGuiSharingplugin)
-nextcloud_add_test(SystrayFileDetails)
+nextcloud_build_test(SystrayFileDetails)
 target_link_libraries(SystrayFileDetailsTest PRIVATE nextcloudGuiSharing nextcloudGuiSharingplugin)
+# The second run must be able to recreate the tray and its QML engine in the same process.
+add_test(NAME SystrayFileDetailsTest
+    COMMAND SystrayFileDetailsTest -repeat 2
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set_tests_properties(SystrayFileDetailsTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(PushNotifications)
 nextcloud_add_test(Theme)
