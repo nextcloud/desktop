@@ -555,12 +555,22 @@ struct WorkingSetScanTests {
         storedY.serverUrl = c.remotePath
         storedY.syncTime = oldSyncTime
         manager.addItemMetadata(storedY)
-        // a is answered at once and written once the check of c/y is answered; x moves to b before b is answered.
-        remoteInterface.enumerateLatencyBySuffix = ["/b": .milliseconds(300), "/c/y": .milliseconds(600)]
-        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+        // The check of c/y starts after a answered. Hold that check until b has stored the move.
+        let (checkingOldPath, checking) = AsyncStream<Void>.makeStream()
+        defer { checking.finish() }
+        remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             recorder.add(remotePath)
             if remotePath.hasSuffix("/b"), x.parent === a {
+                guard await (try? nextTestValue(from: checkingOldPath)) != nil else {
+                    Issue.record("The listing of a did not reach the check of c/y.")
+                    return
+                }
                 x.move(to: b)
+            } else if remotePath.hasSuffix("/c/y") {
+                checking.yield(())
+                try? await waitUntil("The listing of b must store the move before a resumes.") {
+                    manager.itemMetadata(ocId: "x")?.serverUrl == b.remotePath
+                }
             }
         }
 

@@ -1159,7 +1159,7 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
                 dbManager.addItemMetadata(movedRowToWrite)
             }
 
-            Thread.sleep(forTimeInterval: 0.3)
+            try? await Task.sleep(for: .milliseconds(300))
         }
 
         return try await (runWorkingSetChanges(remoteInterface), file)

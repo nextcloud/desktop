@@ -745,7 +745,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var enumerateHandler: (@Sendable () async -> Void)?
 
     /// Handler to track enumerate calls
-    public var enumerateCallHandler: ((String, EnumerateDepth, Bool, [String], Data?, Account, NKRequestOptions, @escaping (URLSessionTask) -> Void) -> Void)?
+    public var enumerateCallHandler: ((String, EnumerateDepth, Bool, [String], Data?, Account, NKRequestOptions, @escaping (URLSessionTask) -> Void) async -> Void)?
 
     /// Test hook: force `enumerate` to fail for remote paths ending with a given suffix, returning the
     /// associated error instead of reading the mock tree. Lets tests reproduce a working-set scan in
@@ -1496,7 +1496,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
 
         // Call the enumerate call handler if it exists
-        enumerateCallHandler?(remotePath, depth, showHiddenFiles, includeHiddenFiles, requestBody, account, options, taskHandler)
+        await enumerateCallHandler?(remotePath, depth, showHiddenFiles, includeHiddenFiles, requestBody, account, options, taskHandler)
         if let enumerateHandler {
             await enumerateHandler()
         }
