@@ -48,6 +48,7 @@ jobs:
           cd build
           su -c 'ctest -T Coverage' test
       - name: Run sonar-scanner
+        if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
