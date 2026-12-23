@@ -36,6 +36,12 @@ NS_ASSUME_NONNULL_BEGIN
                 forDomainIdentifier:(NSString *)domainIdentifier
     NS_SWIFT_NAME(presentUnifiedSharing(forItem:localPath:remoteItemPath:forDomainIdentifier:));
 
+@optional
+/// Present the legacy Activity and Sharing window for a non-encrypted item.
+- (void)presentLegacySharing:(NSDictionary<NSString *, NSString *> *)item
+         forDomainIdentifier:(NSString *)domainIdentifier NS_SWIFT_NAME(presentLegacySharing(_:forDomainIdentifier:));
+@required
+
 /**
  * @brief The file provider extension asks the main app to open the item's page in the user's web browser.
  *

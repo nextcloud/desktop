@@ -51,8 +51,17 @@ struct FileProviderRemoteActionsTests {
         #expect(item.userInfo?["displayOpenInBrowser"] as? Bool == false)
         #expect(item.userInfo?["displayCopyInternalLink"] as? Bool == false)
         #expect(await service.itemServerPath(identifier: identifier) == nil)
-        let presented = await service.presentUnifiedSharingDialog(identifier: identifier, localPath: "/report (conflicted copy).txt")
-        #expect(!presented)
+        let app = SyncStatusCapturingAppProxy()
+        for unified in [false, true] {
+            #expect(throws: NSFileProviderError.self) {
+                try FileProviderExtension.routeSharing(
+                    copy, account: account, localPath: "/" + copy.fileName,
+                    domainIdentifier: domain.identifier.rawValue, unified: unified, legacyEnabled: true, app: app
+                )
+            }
+        }
+        #expect(app.unifiedFileIds.isEmpty)
+        #expect(app.legacyItems.isEmpty)
 
         let actions: [(NSFileProviderExtensionActionIdentifier, NSFileProviderError.Code)] = [
             (.fileActions, .cannotSynchronize),

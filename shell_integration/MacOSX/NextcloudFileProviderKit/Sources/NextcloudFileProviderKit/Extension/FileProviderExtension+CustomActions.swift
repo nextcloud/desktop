@@ -7,6 +7,29 @@ import OSLog
 extension FileProviderExtension: NSFileProviderCustomAction {
     public func performAction(identifier actionIdentifier: NSFileProviderExtensionActionIdentifier, onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier], completionHandler: @Sendable @escaping ((any Error)?) -> Void) -> Progress {
         switch actionIdentifier {
+            case .share:
+                guard itemIdentifiers.count == 1, let identifier = itemIdentifiers.first else {
+                    completionHandler(NSFileProviderError(.noSuchItem))
+                    return Progress()
+                }
+                let progress = Progress(totalUnitCount: 1)
+                Task {
+                    let error: Error? = await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
+                        do {
+                            try await self.presentSharing(for: identifier, cancellation: cancellation)
+                            return nil
+                        } catch {
+                            if cancellation.isCancelled {
+                                return CancellationError()
+                            }
+                            self.logger.error("Could not present sharing for the selected item.", [.item: identifier, .error: error])
+                            return error
+                        }
+                    }
+                    progress.completedUnitCount = 1
+                    completionHandler(error)
+                }
+                return progress
             case .fileActions:
                 guard let itemIdentifier = itemIdentifiers.first else {
                     logger.error("Failed to get first item identifier for file actions action.")

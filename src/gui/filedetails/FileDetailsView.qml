@@ -15,14 +15,16 @@ StackView {
 
     signal closeButtonClicked
 
+    property alias providerItem: fileDetailsPage.providerItem
     property alias accountState: fileDetailsPage.accountState
     property alias localPath: fileDetailsPage.localPath
     property alias showCloseButton: fileDetailsPage.showCloseButton
     property alias accentColor: fileDetailsPage.accentColor
+    readonly property alias fileDetails: fileDetailsPage.fileDetails
     property bool backgroundsVisible: true
 
     background: Rectangle {
-        color: palette.base
+        color: fileDetailsPage.backgroundColor
         visible: root.backgroundsVisible
     }
 

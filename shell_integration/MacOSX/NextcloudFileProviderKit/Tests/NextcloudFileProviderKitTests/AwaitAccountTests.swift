@@ -64,6 +64,23 @@ struct AwaitAccountTests {
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
     }
 
+    @Test func cancelledSharingFinishesBeforeDatabaseSetup() async throws {
+        let ext = makeExtension()
+        defer { ext.invalidate() }
+        ext.app = SyncStatusCapturingAppProxy()
+        ext.ncAccount = Self.account
+        let (completion, reply) = AsyncStream<Bool>.makeStream()
+        let progress = ext.performAction(identifier: .share, onItemsWithIdentifiers: [.init("42oc")]) { error in
+            reply.yield(error is CancellationError)
+            reply.finish()
+        }
+
+        progress.cancel()
+        #expect(try await nextTestValue(from: completion, timeout: progressCancellationTimeout) == true)
+        #expect(progress.cancellationHandler == nil)
+        #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
+    }
+
     @Test func cancelledContentFetchFinishesBeforeAccountSetup() async throws {
         let ext = makeExtension()
         defer {
