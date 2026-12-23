@@ -1114,7 +1114,7 @@ bool FolderMetadata::moveFromFileDropToFiles()
         const auto extensionPosition = lastDot > 0 ? lastDot : originalFilename.size();
         const auto baseName = originalFilename.left(extensionPosition);
         const auto extension = originalFilename.mid(extensionPosition);
-        constexpr auto firstDuplicateNumber = 2;
+        constexpr auto firstDuplicateNumber = 1;
         auto duplicateNumber = firstDuplicateNumber;
         while (std::any_of(_files.cbegin(), _files.cend(), [&parsedEncryptedFile](const auto &file) {
             return file.originalFilename == parsedEncryptedFile.originalFilename;
