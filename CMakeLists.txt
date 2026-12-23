@@ -98,7 +98,19 @@ include(ECMSetupVersion)
 include(ECMQmlModule)
 
 include(KDEGitCommitHooks)
-kde_configure_git_pre_commit_hook(CHECKS CLANG_FORMAT)
+option(ENABLE_CLANG_TIDY_PRE_COMMIT "Run clang-tidy on staged source changes" ON)
+if(ENABLE_CLANG_TIDY_PRE_COMMIT AND CLANG_TIDY_EXE AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    file(RELATIVE_PATH hook_build_dir "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+    string(REPLACE "'" "'\\''" hook_build_dir "${hook_build_dir}")
+    string(REPLACE "'" "'\\''" hook_clang_tidy "${CLANG_TIDY_EXE}")
+    # KDE checks only the last command's exit status. Stop if clang-format failed.
+    set(clang_tidy_hook
+        "test $? -eq 0 || exit 1"
+        "test ! -f .githooks/clang-tidy.sh || bash .githooks/clang-tidy.sh '${hook_build_dir}' '${hook_clang_tidy}'"
+    )
+endif()
+kde_configure_git_pre_commit_hook(CHECKS CLANG_FORMAT CUSTOM_SCRIPTS ${clang_tidy_hook})
 
 #include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMEnableSanitizers)
