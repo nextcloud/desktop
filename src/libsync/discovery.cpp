@@ -1166,9 +1166,10 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(const SyncFileItemPtr &it
             postProcessRename(path);
             done = true;
         } else {
-            // we need to make a request to the server to know that the original file is deleted on the server
+            // A renamed ancestor makes the old URL return 404 even when the file still exists below it.
+            const auto serverOriginalPath = _discoveryData->adjustRenamedPath(originalPath, SyncFileItem::Down);
             _pendingAsyncJobs++;
-            const auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_remoteFolder + originalPath, this);
+            const auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_remoteFolder + serverOriginalPath, this);
             connect(job, &RequestEtagJob::finishedWithResult, this, [=, this](const HttpResult<QByteArray> &etag) mutable {
                 _pendingAsyncJobs--;
                 QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
