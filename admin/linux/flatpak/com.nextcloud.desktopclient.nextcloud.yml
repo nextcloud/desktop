@@ -33,6 +33,10 @@ cleanup:
   - /share/doc
   - /share/icons/hicolor/1024x1024
 
+build-options:
+  make-args:
+    - -j2
+
 modules:
 
   - name: qtkeychain
