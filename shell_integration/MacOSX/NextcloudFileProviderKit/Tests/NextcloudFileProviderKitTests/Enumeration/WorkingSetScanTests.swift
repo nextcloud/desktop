@@ -535,7 +535,17 @@ struct WorkingSetScanTests {
     ///
     /// A listing of the old parent answered before a move and written after the listing of the new parent leaves the folder where the newer listing put it.
     ///
-    @Test func aListingAnsweredBeforeAMoveDoesNotUndoItWhenWrittenLast() async throws {
+    @Test static func aListingAnsweredBeforeAMoveDoesNotUndoItWhenWrittenLast() async throws {
+        weak var remote: MockRemoteInterface?
+        do {
+            let fixture = WorkingSetScanTests()
+            remote = fixture.remoteInterface
+            try await fixture.checkMoveDuringListing()
+        }
+        #expect(remote == nil)
+    }
+
+    private func checkMoveDuringListing() async throws {
         let a = makeFolder("a", in: rootItem)
         let b = makeFolder("b", in: rootItem)
         let c = makeFolder("c", in: rootItem)
@@ -555,12 +565,25 @@ struct WorkingSetScanTests {
         storedY.serverUrl = c.remotePath
         storedY.syncTime = oldSyncTime
         manager.addItemMetadata(storedY)
-        // a is answered at once and written once the check of c/y is answered; x moves to b before b is answered.
-        remoteInterface.enumerateLatencyBySuffix = ["/b": .milliseconds(300), "/c/y": .milliseconds(600)]
-        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+        // The check of c/y starts after a answered. Hold that check until b has stored the move.
+        let (checkingOldPath, checking) = AsyncStream<Void>.makeStream()
+        defer {
+            remoteInterface.enumerateCallHandler = nil
+            checking.finish()
+        }
+        remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             recorder.add(remotePath)
             if remotePath.hasSuffix("/b"), x.parent === a {
+                guard await (try? nextTestValue(from: checkingOldPath)) != nil else {
+                    Issue.record("The listing of a did not reach the check of c/y.")
+                    return
+                }
                 x.move(to: b)
+            } else if remotePath.hasSuffix("/c/y") {
+                checking.yield(())
+                try? await waitUntil("The listing of b must store the move before a resumes.") {
+                    manager.itemMetadata(ocId: "x")?.serverUrl == b.remotePath
+                }
             }
         }
 
