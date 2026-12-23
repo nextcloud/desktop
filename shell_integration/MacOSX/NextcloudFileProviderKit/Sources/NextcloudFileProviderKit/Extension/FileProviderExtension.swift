@@ -886,7 +886,7 @@ import OSLog
 
         setupLock.lock()
 
-        if account == ncAccount || account == pendingAccount {
+        if account.preservingAccountKey(from: config) == ncAccount || account == pendingAccount {
             setupLock.unlock()
             logger.info("Cancelling domain account setup because of receiving the same account information repeatedly.")
             completionHandler?(nil)
@@ -941,14 +941,22 @@ import OSLog
             return .missingAccountInformation
         }
 
+        // Two legacy domains can have the same login-derived key in the shared session store.
+        if let session = ncKit.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount) {
+            guard session.userId.utf8.elementsEqual(account.id.utf8),
+                  session.urlBase.utf8.elementsEqual(account.serverUrl.utf8)
+            else {
+                logger.error("The active session belongs to a different DAV account.")
+                return .invalidCredentials
+            }
+        }
+
         // A failed write keeps a published account in place, but must not leave the extension without any account.
         guard keychain.savePassword(account.password, for: account.username) || ncAccount == nil else {
             return .credentialStorageUnavailable
         }
 
-        config.serverUrl = account.serverUrl
-        config.user = account.username
-        config.userId = account.id
+        config.saveAccount(account)
         createUploadJournalCleanup.setDatabase(nil)
         ncKit.appendSession(account: account, userAgent: userAgent)
         ncAccount = account
@@ -1030,6 +1038,7 @@ import OSLog
                 logger.info("Successfully authenticated.")
         }
 
+        let account = account.preservingAccountKey(from: config)
         // Opening the database may import or migrate it, so it happens off the main actor.
         let databaseManager: FilesDatabaseManager
 
