@@ -840,8 +840,8 @@ bool PropfindJob::hasSuccessfulDavProperty(const QString &property) const
     // A depth-zero request identifies exactly one resource, including after a redirect.
     const auto response = root.firstChildElement(u"response"_s, dav);
     const auto href = response.firstChildElement(u"href"_s, dav);
-    const auto hasResourceStatus = !response.firstChildElement(u"status"_s, dav).isNull();
-    if (hasResourceStatus || !response.nextSiblingElement(u"response"_s, dav).isNull() || !href.nextSiblingElement(u"href"_s, dav).isNull()) {
+    if (const auto hasResourceStatus = !response.firstChildElement(u"status"_s, dav).isNull();
+        hasResourceStatus || !response.nextSiblingElement(u"response"_s, dav).isNull() || !href.nextSiblingElement(u"href"_s, dav).isNull()) {
         return false;
     }
 
@@ -855,21 +855,22 @@ bool PropfindJob::hasSuccessfulDavProperty(const QString &property) const
     };
     const auto url = QUrl(href.text(), QUrl::StrictMode);
     const auto target = reply()->url();
-    const auto resolved = target.resolved(url);
-    if (!url.isValid() || url.path().isEmpty() || !target.matches(resolved, QUrl::RemovePath) || pathSegments(target) != pathSegments(resolved)) {
+    if (!url.isValid() || url.path().isEmpty()) {
+        return false;
+    }
+    if (const auto resolved = target.resolved(url); !target.matches(resolved, QUrl::RemovePath) || pathSegments(target) != pathSegments(resolved)) {
         return false;
     }
 
+    static const auto success = QRegularExpression(uR"(^HTTP/[0-9]\.[0-9] %1(?: |$))"_s.arg(HttpErrorCodeSuccess));
     auto found = false;
     for (auto block = response.firstChildElement(u"propstat"_s, dav); !block.isNull(); block = block.nextSiblingElement(u"propstat"_s, dav)) {
-        const auto prop = block.firstChildElement(u"prop"_s, dav);
-        if (prop.firstChildElement(property, dav).isNull()) {
+        if (const auto prop = block.firstChildElement(u"prop"_s, dav); prop.firstChildElement(property, dav).isNull()) {
             continue;
         }
 
-        const auto status = block.firstChildElement(u"status"_s, dav);
-        static const auto success = QRegularExpression(uR"(^HTTP/[0-9]\.[0-9] %1(?: |$))"_s.arg(HttpErrorCodeSuccess));
-        if (found || !status.nextSiblingElement(u"status"_s, dav).isNull() || !success.match(status.text().simplified()).hasMatch()) {
+        if (const auto status = block.firstChildElement(u"status"_s, dav);
+            found || !status.nextSiblingElement(u"status"_s, dav).isNull() || !success.match(status.text().simplified()).hasMatch()) {
             return false;
         }
         found = true;
