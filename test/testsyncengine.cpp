@@ -184,6 +184,7 @@ private Q_SLOTS:
         fakeFolder.localModifier().insert("Z/d0");
         fakeFolder.syncOnce();
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Y"));
+        QVERIFY(completeSpy.findItem("Y")->_errorString.isEmpty());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Z"));
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Z/d0"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
