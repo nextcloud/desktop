@@ -149,6 +149,7 @@ modules:
       - -DCMAKE_INSTALL_LIBDIR=lib
       - -DBUILD_SHELL_INTEGRATION_DOLPHIN=0
       - -DBUILD_SHELL_INTEGRATION_NAUTILUS=0
+      - -DBUILD_TESTING=OFF
       - -DBUILD_UPDATER=OFF
       - -DPLUGIN_INSTALL_DIR=/app/lib/plugins
       - -DPLUGINDIR=/app/lib/plugins
