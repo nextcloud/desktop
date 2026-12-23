@@ -1129,15 +1129,22 @@ struct WorkingSetScanTests {
         var pinned = seed(f, downloaded: true)
         pinned.keepDownloaded = true
         manager.addItemMetadata(pinned)
-        // f moves from p to q on the server and another file takes its name; p's listing outlasts the budget, so q is not started.
         f.move(to: q)
         makeFile("f", in: p).identifier = "f-new"
-        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
-        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
-        let cut = try await pass(limits: limits)
+
+        // A zero budget lets the scan follow the first child at each level but stops it
+        // from starting a sibling. It sees the replacement in p and leaves q for the next pass.
+        let cutLimits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, concurrentListings: 1)
+        let cut = try await pass(limits: cutLimits)
         #expect(cut.deleted == ["f"])
 
-        remoteInterface.enumerateLatencyBySuffix = [:]
+        // Give both recovery passes the default budget so a slow failure in q still
+        // leaves time to list p and the next pass can discover the moved file.
+        let limits = WorkingSetScanLimits(
+            listingBudget: WorkingSetScanLimits.default.listingBudget,
+            resumeDelay: .zero,
+            concurrentListings: 1
+        )
         remoteInterface.enumerateErrorBySuffix = ["/q": NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
         let failed = try await pass(from: cut.anchor, limits: limits)
 
