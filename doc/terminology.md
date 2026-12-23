@@ -74,6 +74,7 @@ File Provider uses its own vocabulary. Prefer these terms in the Swift package a
 | --- | --- |
 | **domain** | A registered File Provider account scope. |
 | **container** | An enumeration scope within a domain, such as root, working set, or trash. |
+| **account key** | The string (`Account.ncKitAccount`) the extension uses to look up an account's database records and NextcloudKit session. New domains use their domain identifier. Older domains keep the key derived from the original login name and server URL so signing in with an alias still finds pending uploads. |
 | **item** | A File Provider object identified by an item identifier. Use **file** or **folder** when its type matters. |
 | **enumeration** | A File Provider request that lists items or reports changes. |
 | **enumerator** | The object handling an enumeration request. |
