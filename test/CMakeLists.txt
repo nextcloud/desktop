@@ -116,6 +116,8 @@ if(NOT APPLE)
 endif()
 nextcloud_add_test(UnifiedSearchListmodel)
 nextcloud_add_test(ActivityListModel)
+# Keep the wall-clock benchmarks from competing with other CTest processes.
+set_tests_properties(ActivityListModelTest PROPERTIES RUN_SERIAL TRUE)
 nextcloud_add_test(SortedActivityListModel)
 nextcloud_add_test(ActivityData)
 add_executable(ActivitiesWindowQmlTest
