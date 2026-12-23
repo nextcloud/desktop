@@ -8,6 +8,7 @@
 #include "gui/connectionvalidator.h"
 #include "gui/localnetworkpermission.h"
 #include "gui/userinfo.h"
+#include "networkjobs.h"
 #include "syncenginetestutils.h"
 #include "testhelper.h"
 
@@ -129,6 +130,63 @@ private Q_SLOTS:
         const auto result = resultSpy.takeFirst();
         QCOMPARE(result.at(0).value<ConnectionValidator::Status>(), ConnectionValidator::Timeout);
         QCOMPARE(result.at(1).toStringList(), QStringList({LocalNetworkPermission::deniedError()}));
+    }
+
+    void validatesRequestedDavProperty_data()
+    {
+        QTest::addColumn<QByteArray>("xml");
+        QTest::addColumn<bool>("valid");
+
+        const auto document = R"(<d:multistatus xmlns:d="DAV:"><d:response>)"_ba;
+        const auto end = "</d:response></d:multistatus>"_ba;
+        const auto href = "<d:href>/files/alice%27s/</d:href>"_ba;
+        const auto prop = "<d:propstat><d:prop><d:getlastmodified>Mon, 01 Jun 2026 12:00:00 GMT</d:getlastmodified></d:prop>"_ba;
+        const auto ok = "<d:status>HTTP/1.1 200 OK</d:status>"_ba;
+        const auto denied = "<d:status>HTTP/1.1 403 Forbidden</d:status>"_ba;
+        const auto success = prop + ok + "</d:propstat>";
+        const auto failure = prop + denied + "</d:propstat>";
+
+        QTest::newRow("escaped path") << document + href + success + end << true;
+        QTest::newRow("wrong namespace") << "<multistatus/>"_ba << false;
+        QTest::newRow("wrong root") << R"(<d:response xmlns:d="DAV:"/>)"_ba << false;
+        QTest::newRow("missing href") << document + success + end << false;
+        QTest::newRow("query without path") << document + "<d:href>?version=1</d:href>" + success + end << false;
+        QTest::newRow("invalid href") << document + "<d:href>/%zz</d:href>" + success + end << false;
+        QTest::newRow("other origin") << document + "<d:href>https://other.example/files/alice%27s/</d:href>" + success + end << false;
+        QTest::newRow("encoded separator") << document + "<d:href>/files%2Falice%27s/</d:href>" + success + end << false;
+        QTest::newRow("multiple hrefs") << document + href + href + success + end << false;
+        QTest::newRow("multiple responses") << document + href + success + "</d:response><d:response>" + href + success + end << false;
+        QTest::newRow("resource failure") << document + href + denied + success + end << false;
+        QTest::newRow("other property") << document + href + "<d:propstat><d:prop><d:getetag/></d:prop>" + ok + "</d:propstat>" + end << false;
+        QTest::newRow("property failure") << document + href + failure + end << false;
+        QTest::newRow("conflicting statuses") << document + href + prop + ok + denied + "</d:propstat>" + end << false;
+        QTest::newRow("conflicting properties") << document + href + success + failure + end << false;
+    }
+
+    void validatesRequestedDavProperty()
+    {
+        QFETCH(QByteArray, xml);
+        QFETCH(bool, valid);
+
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example"_s));
+        const auto network = new FakeQNAM({});
+        account->setCredentials(new FakeCredentials(network));
+        const auto target = QUrl(u"https://cloud.example/files/alice's"_s);
+        network->setOverride([network, xml](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakePropfindReply(xml, operation, request, network);
+        });
+
+        const auto job = new PropfindJob(account, u"/"_s, this);
+        job->setProperties({"getlastmodified"});
+        QSignalSpy result(job, &PropfindJob::result);
+        connect(job, &PropfindJob::result, this, [job, target, valid] {
+            QCOMPARE(job->reply()->url(), target);
+            QCOMPARE(job->reply()->request().rawHeader("Depth"), "0"_ba);
+            QCOMPARE(job->hasSuccessfulDavProperty(u"getlastmodified"_s), valid);
+        });
+        job->startWithUrl(target);
+        QTRY_COMPARE(result.count(), 1);
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
