@@ -351,29 +351,34 @@ public extension Item {
     private func serverFileIsGone(progress: Progress) async -> Bool {
         await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
             let source = await readSourceFile(at: metadata.remotePath(), cancellation: cancellation, taskHandler: { _ in })
-            guard source.error.isNotFoundError, let fileId = await serverFileId(cancellation: cancellation) else { return false }
-            let (_, file, responseData, error) = await remoteInterface.getFileFromFileIdAsync(
-                fileId: fileId,
-                link: nil,
-                account: account.ncKitAccount,
-                options: .init(),
-                taskHandler: { cancellation.register(task: $0) }
-            )
-            guard !cancellation.isCancelled, error == .success, responseData?.response?.statusCode == 207 else {
-                logger.info("Could not search the server for the file of a pending edit.", [.item: itemIdentifier, .error: error])
-                return false
-            }
-            guard file == nil else { return false }
-            // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page or a truncated body, as a search without results.
-            guard Self.isEmptyMultistatus(responseData?.data) else {
-                logger.error("Could not read the reply to the search for the file of a pending edit.", [.item: itemIdentifier])
-                return false
-            }
-            return true
+            guard source.error.isNotFoundError else { return false }
+            return await searchConfirmsDeletion(cancellation: cancellation)
         }
     }
 
-    /// Whether `body` is a WebDAV multistatus without responses, as the server answers a search that finds nothing.
+    private func searchConfirmsDeletion(cancellation: NetworkOperationCancellation) async -> Bool {
+        guard let fileId = await serverFileId(cancellation: cancellation) else { return false }
+        let (_, file, responseData, error) = await remoteInterface.getFileFromFileIdAsync(
+            fileId: fileId,
+            link: nil,
+            account: account.ncKitAccount,
+            options: .init(),
+            taskHandler: { cancellation.register(task: $0) }
+        )
+        guard !cancellation.isCancelled, error == .success, responseData?.response?.statusCode == 207 else {
+            logger.info("Could not search the server for the file of a pending edit.", [.item: itemIdentifier, .error: error])
+            return false
+        }
+        guard file == nil else { return false }
+        // NextcloudKit reads a success reply which is no multistatus, such as a proxy's page or a truncated body, as a search without results.
+        guard Self.isEmptyMultistatus(responseData?.data) else {
+            logger.error("Could not read the reply to the search for the file of a pending edit.", [.item: itemIdentifier])
+            return false
+        }
+        return true
+    }
+
+    /// A search only confirms deletion when the multistatus is empty.
     private static func isEmptyMultistatus(_ body: Data?) -> Bool {
         let dav = "DAV:"
         guard let body,
@@ -381,7 +386,10 @@ public extension Item {
               root.localName == "multistatus",
               root.uri == dav
         else { return false }
-        return root.elements(forLocalName: "response", uri: dav).isEmpty
+        return (root.children ?? []).allSatisfy { child in
+            if child.kind == .comment { return true }
+            return child.kind == .text && child.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+        }
     }
 
     /// The item's file ID on the server.
@@ -535,6 +543,10 @@ public extension Item {
             guard !cancellation.isCancelled else { return .unavailable }
             let source = await readSourceFile(at: remotePath, cancellation: cancellation, taskHandler: taskHandler)
             if source.error.isNotFoundError {
+                // Only an uncertain write has a base ETag. A confirmed upload may have been deleted afterwards.
+                if recovery?.editReceipt?.baseETag != nil, await searchConfirmsDeletion(cancellation: cancellation) {
+                    _ = dbManager.keepPendingUploadAsNewFileWhileModifying(pending)
+                }
                 return .relocated
             }
             guard let file = source.file else { return .unavailable }
@@ -875,7 +887,11 @@ public extension Item {
             log: logger.log,
             taskHandler: registerTask,
             progressHandler: { $0.copyCurrentStateToProgress(progress) },
-            destinationWriteStartHandler: { [metadata] in
+            destinationWriteStartHandler: { [metadata, parentItemIdentifier] in
+                // A listing can replace the parent while the chunks are in flight.
+                if isConflictCopy, dbManager.parentItemIdentifierFromMetadata(metadata) != parentItemIdentifier {
+                    throw NKError.staleRemoteRead
+                }
                 let session = try dbManager.markUploadDestinationStarted(metadata, at: remotePath, editReceipt: pendingEdit)
                 destinationSession.withLock { $0 = session }
             }
