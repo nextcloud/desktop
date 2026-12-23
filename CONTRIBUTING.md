@@ -34,6 +34,10 @@ Please read the [Contribution Guide](https://nextcloud.com/contribute/) to get
 started and follow the [Coding Style](https://github.com/nextcloud/desktop/wiki/Coding-Style)
 when writing new code.
 
+When you configure the main checkout with Ninja or Makefiles and clang-tidy installed, the pre-commit hook runs clang-tidy locally on files under `src/`. It reads the working copy and filters warnings to the line numbers in the staged diff, so unstaged edits can affect the results.
+
+Linked worktrees share the hook. Set `NEXTCLOUD_BUILD_DIR` if your build directory differs from the configured relative path. To keep only the formatting check, configure the main checkout with `-DENABLE_CLANG_TIDY_PRE_COMMIT=OFF`.
+
 ## AI-assisted contributions
 
 Nextcloud allows contributions made with the help of AI tools. You are the author of everything you submit - AI assistance does not change that responsibility.
