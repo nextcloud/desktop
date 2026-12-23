@@ -1573,33 +1573,26 @@ struct WorkingSetScanTests {
     @Test func aPassAsksForTheNextOneWhileADeletionWaitsAlthoughEveryFolderWasListedSinceItWasFound() async throws {
         let p = makeFolder("p", in: rootItem)
         let s = makeFolder("s", in: rootItem)
-        let t = makeFolder("t", in: rootItem)
         let f = makeFile("f", in: p)
-        for folder in [p, s, t] {
-            folder.mountType = "external"
-        }
+        p.mountType = "external"
+        s.mountType = "external"
         seedTree()
         seed(f, downloaded: true)
-        // The first listing of a test can take longer than the budget when many tests run at once, so it is not one of the passes below.
-        var anchor = try await warmUp()
         p.removeChild(f)
-        let twoAtATime = WorkingSetScanLimits(listingBudget: .seconds(2), resumeDelay: .zero, concurrentListings: 2)
-        let firstInLine = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
-        var passes: [Pass] = []
-        var asked: [Bool] = []
 
-        // Per pass, the limits and the listings which outlast the budget: two folders listed at a time leave the third for a later pass, and a zero budget lists only the first in line. p finds f missing in the first two passes; the third lists only s, the last folder not listed since then, so every folder was listed since f was found, but p not again.
-        for (limits, slowListings) in [(twoAtATime, ["/p", "/s"]), (twoAtATime, ["/t", "/p"]), (firstInLine, []), (twoAtATime, ["/p", "/t"])] {
-            remoteInterface.enumerateLatencyBySuffix = Dictionary(uniqueKeysWithValues: slowListings.map { ($0, Duration.milliseconds(2500)) })
-            let next = try await passesInARow(1, from: anchor, limits: limits)
-            passes += next.passes
-            asked += next.asked
-            anchor = try #require(next.passes.last?.anchor)
-        }
+        // With a zero budget each pass lists just the least recently covered folder.
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let first = try await passesInARow(2, from: anchor, limits: limits)
+        try #require(first.passes.map { $0.paths } == [["", "/p"], ["", "/s"]])
+        #expect(first.passes.allSatisfy { !$0.deleted.contains("f") })
+        #expect(first.asked == [true, true])
 
-        #expect(passes.map { Set($0.paths.dropFirst()) } == [["/p", "/s"], ["/t", "/p"], ["/s"], ["/p", "/t"]])
-        #expect(passes.map { $0.deleted.contains("f") } == [false, false, false, true])
-        #expect(asked == [true, true, true, false], "f waits for p to be listed again, so the third pass asks for the fourth.")
+        // When p is listed again, s has changed. Listing s restores coverage but only the next listing of p can decide the deletion.
+        s.bumpVersion()
+        let resumed = try await passesInARow(3, from: #require(first.passes.last?.anchor), limits: limits)
+        #expect(resumed.passes.map { $0.paths } == [["", "/p"], ["", "/s"], ["", "/p"]])
+        #expect(resumed.passes.map { $0.deleted.contains("f") } == [false, false, true])
+        #expect(resumed.asked == [true, true, false])
     }
 
     @Test func passesWhichCannotListEveryFolderStopAskingAfterTheLimitUntilOneAsksForNone() async throws {
