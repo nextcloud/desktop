@@ -116,6 +116,9 @@ jobs:
           craft --src-dir ${{ github.workspace }} nextcloud-client
           
       - name: Run tests
+        # Without a console, Qt Test can send assertion details to the Windows debugger instead of CTest.
+        env:
+          QT_FORCE_STDERR_LOGGING: '1'
         shell: pwsh
         run: |
           $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
