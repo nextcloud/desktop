@@ -385,7 +385,7 @@
     <message>
         <location filename="../src/gui/tray/CallNotificationDialog.qml" line="170"/>
         <source>Talk notification caller avatar</source>
-        <translation>Avatar de trucades de notificació de Converses</translation>
+        <translation>Notificació de Converses: avatar de qui truca</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/CallNotificationDialog.qml" line="229"/>
@@ -675,7 +675,7 @@
         <location filename="../src/gui/filedetails/FileDetailsPage.qml" line="230"/>
         <source>Sharing</source>
         <extracomment>Name of the Sharing feature.</extracomment>
-        <translation>S&apos;està compartint</translation>
+        <translation>Compartició</translation>
     </message>
 </context>
 <context>
@@ -808,7 +808,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="799"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="731"/>
         <source>Assistant</source>
         <translation>Assistent</translation>
     </message>
@@ -1166,7 +1166,7 @@ Wait for the new sync, then encrypt it.</source>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="794"/>
         <source>Enable virtual file support %1 …</source>
-        <translation>Habilitar el suport de fitxer virtual % 1…</translation>
+        <translation>Habilitar el suport de fitxer virtual %1…</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="794"/>
@@ -1297,7 +1297,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1529"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="749"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="682"/>
         <source>Log in</source>
         <translation>Inicia la sessió</translation>
     </message>
@@ -2101,7 +2101,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="371"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
-        <translation>El fitxer %1 té una hora de modificació no vàlida. No la pugis al servidor.</translation>
+        <translation>El fitxer %1 té una hora de modificació no vàlida. No el pugis al servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="384"/>
@@ -3911,6 +3911,11 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="53"/>
         <source>Please enter %1 password:&lt;br&gt;&lt;br&gt;Username: %2&lt;br&gt;Account: %3&lt;br&gt;</source>
         <translation>Introduïu la contrasenya de %1:&lt;br&gt;&lt;br&gt;Nom d&apos;usuari: %2&lt;br&gt;Compte: %3&lt;br&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
+        <source>Could not read the saved password: &quot;%1&quot;</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
@@ -6139,7 +6144,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="146"/>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="196"/>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="464"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="223"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="216"/>
         <source>Offline</source>
         <translation>Fora de línia</translation>
     </message>
@@ -6235,61 +6240,57 @@ El servidor ha respost amb l&apos;error: %2</translation>
 <context>
     <name>OCC::Systray</name>
     <message>
-        <location filename="../src/gui/systray.cpp" line="153"/>
+        <location filename="../src/gui/systray.cpp" line="155"/>
         <source>Download</source>
         <extracomment>Name of the macOS notification category for file downloads.</extracomment>
         <translation>Baixades</translation>
     </message>
     <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="165"/>
-        <location filename="../src/gui/systray.cpp" line="586"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="878"/>
-        <source>Add account</source>
-        <translation>Afegeix un compte</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/systray.cpp" line="588"/>
+        <location filename="../src/gui/systray.cpp" line="573"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
         <translation>Obre el %1 Desktop</translation>
     </message>
     <message>
-        <location filename="../src/gui/systray.cpp" line="591"/>
-        <location filename="../src/gui/systray.cpp" line="601"/>
+        <location filename="../src/gui/systray.cpp" line="576"/>
+        <location filename="../src/gui/systray.cpp" line="586"/>
         <source>Pause sync</source>
         <translation>Atura la sincronització</translation>
     </message>
     <message>
+        <location filename="../src/gui/systray.cpp" line="577"/>
         <location filename="../src/gui/systray.cpp" line="592"/>
-        <location filename="../src/gui/systray.cpp" line="607"/>
         <source>Resume sync</source>
         <translation>Reprèn la sincronització</translation>
     </message>
     <message>
-        <location filename="../src/gui/systray.cpp" line="593"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="916"/>
+        <location filename="../src/gui/settingsdialog.cpp" line="165"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="807"/>
+        <source>Add account</source>
+        <translation>Afegeix un compte</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="839"/>
         <source>Settings</source>
         <translation>Paràmetres</translation>
     </message>
     <message>
-        <location filename="../src/gui/systray.cpp" line="594"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="844"/>
         <source>Help</source>
         <translation>Ajuda</translation>
     </message>
     <message>
-        <location filename="../src/gui/systray.cpp" line="595"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="851"/>
         <source>Exit %1</source>
         <translation>Surt del %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/systray.cpp" line="601"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="890"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="818"/>
         <source>Pause sync for all</source>
         <translation>Atura la sincronització de tot</translation>
     </message>
     <message>
-        <location filename="../src/gui/systray.cpp" line="607"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="890"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="818"/>
         <source>Resume sync for all</source>
         <translation>Reprèn la sincronització de tot</translation>
     </message>
@@ -7801,47 +7802,47 @@ El servidor ha respost amb l&apos;error: %2</translation>
 <context>
     <name>TrayAccountPopup</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="596"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="532"/>
         <source>No apps available</source>
         <translation>No hi ha cap aplicació disponible</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="636"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="571"/>
         <source>Notifications</source>
         <translation>Notificacions</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="660"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="595"/>
         <source>Open</source>
         <translation>Obre</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="673"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="608"/>
         <source>Recent activity</source>
         <translation>Activitat recent</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="680"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="615"/>
         <source>No recent activity</source>
         <translation>No hi ha activitat recent</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="698"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="633"/>
         <source>More activity…</source>
         <translation>Més activitat…</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="767"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="700"/>
         <source>Resolve: %1</source>
         <translation>Resol: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="774"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="707"/>
         <source>User status</source>
         <translation>Estat de l&apos;usuari</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="807"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="739"/>
         <source>Search</source>
         <translation>Cerca</translation>
     </message>
@@ -7849,8 +7850,8 @@ El servidor ha respost amb l&apos;error: %2</translation>
 <context>
     <name>TrayFoldersMenuButton</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="737"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="790"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="672"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="722"/>
         <source>Local folder</source>
         <translation>Carpeta local</translation>
     </message>
@@ -7858,7 +7859,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
 <context>
     <name>TrayWindowHeader</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="814"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="746"/>
         <source>Apps</source>
         <translation>Aplicacions</translation>
     </message>
@@ -8128,26 +8129,26 @@ El servidor ha respost amb l&apos;error: %2</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="99"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="213"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="225"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="206"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="218"/>
         <source>Online</source>
         <translation>En línia</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="108"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="215"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="208"/>
         <source>Away</source>
         <translation>Absent</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="118"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="217"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="210"/>
         <source>Busy</source>
         <translation>Ocupat</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="127"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="219"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="212"/>
         <source>Do not disturb</source>
         <translation>No molesteu</translation>
     </message>
@@ -8158,7 +8159,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="139"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="221"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="214"/>
         <source>Invisible</source>
         <translation>Invisible</translation>
     </message>
