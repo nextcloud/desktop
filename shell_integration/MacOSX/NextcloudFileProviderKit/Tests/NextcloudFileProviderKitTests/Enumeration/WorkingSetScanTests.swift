@@ -567,7 +567,10 @@ struct WorkingSetScanTests {
         manager.addItemMetadata(storedY)
         // The check of c/y starts after a answered. Hold that check until b has stored the move.
         let (checkingOldPath, checking) = AsyncStream<Void>.makeStream()
-        defer { checking.finish() }
+        defer {
+            remoteInterface.enumerateCallHandler = nil
+            checking.finish()
+        }
         remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             recorder.add(remotePath)
             if remotePath.hasSuffix("/b"), x.parent === a {
