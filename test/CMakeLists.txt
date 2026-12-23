@@ -180,6 +180,8 @@ target_link_libraries(UnifiedSearchListmodelTest PRIVATE nextcloudGuiSearch)
 target_link_libraries(UnifiedSearchPeopleModelTest PRIVATE nextcloudGuiSearch)
 set_tests_properties(UnifiedSearchPeopleModelTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(ActivityListModel)
+# Keep the wall-clock benchmarks from competing with other CTest processes.
+set_tests_properties(ActivityListModelTest PROPERTIES RUN_SERIAL TRUE)
 nextcloud_add_test(SortedActivityListModel)
 nextcloud_add_test(ActivityData)
 add_executable(ActivitiesWindowQmlTest
