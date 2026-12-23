@@ -179,7 +179,7 @@ private Q_SLOTS:
         QSettings settings(cfg.configFile(), QSettings::IniFormat);
         const auto downloadedUpdateFilePath = settings.value("Updater/updateAvailable"_L1).toString(); // anonymous const in ocupdater.cpp
         const auto expectedUpdateFilePath = FileSystem::joinPath(cfg.configPath(), "Nextcloud.msi");
-        QCOMPARE(downloadedUpdateFilePath, expectedUpdateFilePath);
+        QCOMPARE(QDir::fromNativeSeparators(downloadedUpdateFilePath), QDir::fromNativeSeparators(expectedUpdateFilePath));
         QFile updateFile(expectedUpdateFilePath);
         QVERIFY(updateFile.open(QIODevice::ReadOnly));
         const auto updateContents = updateFile.readAll();
