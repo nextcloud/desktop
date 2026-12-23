@@ -811,15 +811,12 @@ bool PropfindJob::finished()
     const auto http_result_code = reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
     if (http_result_code == 207) {
-        // Parse DAV response
-        auto domDocument = QDomDocument();
-
-        if (const auto res = domDocument.setContent(reply(), QDomDocument::ParseOption::UseNamespaceProcessing); !res) {
+        if (const auto res = _response.setContent(reply(), QDomDocument::ParseOption::UseNamespaceProcessing); !res) {
             qCWarning(lcPropfindJob) << "XML parser error: " << res.errorMessage << res.errorLine << res.errorColumn;
             Q_EMIT finishedWithError(reply());
 
         } else {
-            const auto parsedItems = processPropfindDomDocument(domDocument);
+            const auto parsedItems = processPropfindDomDocument(_response);
             Q_EMIT result(parsedItems);
         }
 
@@ -830,6 +827,55 @@ bool PropfindJob::finished()
     }
 
     return true;
+}
+
+bool PropfindJob::hasSuccessfulDavProperty(const QString &property) const
+{
+    const auto dav = u"DAV:"_s;
+    const auto root = _response.documentElement();
+    if (root.namespaceURI() != dav || root.localName() != u"multistatus"_s) {
+        return false;
+    }
+
+    // A depth-zero request identifies exactly one resource, including after a redirect.
+    const auto response = root.firstChildElement(u"response"_s, dav);
+    const auto href = response.firstChildElement(u"href"_s, dav);
+    if (const auto hasResourceStatus = !response.firstChildElement(u"status"_s, dav).isNull();
+        hasResourceStatus || !response.nextSiblingElement(u"response"_s, dav).isNull() || !href.nextSiblingElement(u"href"_s, dav).isNull()) {
+        return false;
+    }
+
+    // DAV may escape characters such as apostrophes. Split first so an escaped slash stays within its segment.
+    const auto pathSegments = [](const QUrl &url) {
+        auto segments = url.adjusted(QUrl::StripTrailingSlash).path(QUrl::FullyEncoded).toLatin1().split('/');
+        for (auto &segment : segments) {
+            segment = QByteArray::fromPercentEncoding(segment);
+        }
+        return segments;
+    };
+    const auto url = QUrl(href.text(), QUrl::StrictMode);
+    const auto target = reply()->url();
+    if (!url.isValid() || url.path().isEmpty()) {
+        return false;
+    }
+    if (const auto resolved = target.resolved(url); !target.matches(resolved, QUrl::RemovePath) || pathSegments(target) != pathSegments(resolved)) {
+        return false;
+    }
+
+    static const auto success = QRegularExpression(uR"(^HTTP/[0-9]\.[0-9] %1(?: |$))"_s.arg(HttpErrorCodeSuccess));
+    auto found = false;
+    for (auto block = response.firstChildElement(u"propstat"_s, dav); !block.isNull(); block = block.nextSiblingElement(u"propstat"_s, dav)) {
+        if (const auto prop = block.firstChildElement(u"prop"_s, dav); prop.firstChildElement(property, dav).isNull()) {
+            continue;
+        }
+
+        if (const auto status = block.firstChildElement(u"status"_s, dav);
+            found || !status.nextSiblingElement(u"status"_s, dav).isNull() || !success.match(status.text().simplified()).hasMatch()) {
+            return false;
+        }
+        found = true;
+    }
+    return found;
 }
 
 QVariantMap PropfindJob::processPropfindDomDocument(const QDomDocument &domDocument)
