@@ -8,6 +8,7 @@
 #include "gui/connectionvalidator.h"
 #include "gui/localnetworkpermission.h"
 #include "gui/userinfo.h"
+#include "networkjobs.h"
 #include "syncenginetestutils.h"
 #include "testhelper.h"
 
@@ -57,6 +58,15 @@ enum class DavResponse {
     Redirect,
     Missing,
     Empty,
+    FailedProperty,
+    MalformedStatus,
+    ConflictingStatuses,
+    ConflictingProperties,
+    FailedResource,
+    OtherRoot,
+    OtherOrigin,
+    OtherProperty,
+    MultipleResponses,
     Stale,
     MovedDuringEncryption,
 };
@@ -120,6 +130,63 @@ private Q_SLOTS:
         const auto result = resultSpy.takeFirst();
         QCOMPARE(result.at(0).value<ConnectionValidator::Status>(), ConnectionValidator::Timeout);
         QCOMPARE(result.at(1).toStringList(), QStringList({LocalNetworkPermission::deniedError()}));
+    }
+
+    void validatesRequestedDavProperty_data()
+    {
+        QTest::addColumn<QByteArray>("xml");
+        QTest::addColumn<bool>("valid");
+
+        const auto document = R"(<d:multistatus xmlns:d="DAV:"><d:response>)"_ba;
+        const auto end = "</d:response></d:multistatus>"_ba;
+        const auto href = "<d:href>/files/alice%27s/</d:href>"_ba;
+        const auto prop = "<d:propstat><d:prop><d:getlastmodified>Mon, 01 Jun 2026 12:00:00 GMT</d:getlastmodified></d:prop>"_ba;
+        const auto ok = "<d:status>HTTP/1.1 200 OK</d:status>"_ba;
+        const auto denied = "<d:status>HTTP/1.1 403 Forbidden</d:status>"_ba;
+        const auto success = prop + ok + "</d:propstat>";
+        const auto failure = prop + denied + "</d:propstat>";
+
+        QTest::newRow("escaped path") << document + href + success + end << true;
+        QTest::newRow("wrong namespace") << "<multistatus/>"_ba << false;
+        QTest::newRow("wrong root") << R"(<d:response xmlns:d="DAV:"/>)"_ba << false;
+        QTest::newRow("missing href") << document + success + end << false;
+        QTest::newRow("query without path") << document + "<d:href>?version=1</d:href>" + success + end << false;
+        QTest::newRow("invalid href") << document + "<d:href>/%zz</d:href>" + success + end << false;
+        QTest::newRow("other origin") << document + "<d:href>https://other.example/files/alice%27s/</d:href>" + success + end << false;
+        QTest::newRow("encoded separator") << document + "<d:href>/files%2Falice%27s/</d:href>" + success + end << false;
+        QTest::newRow("multiple hrefs") << document + href + href + success + end << false;
+        QTest::newRow("multiple responses") << document + href + success + "</d:response><d:response>" + href + success + end << false;
+        QTest::newRow("resource failure") << document + href + denied + success + end << false;
+        QTest::newRow("other property") << document + href + "<d:propstat><d:prop><d:getetag/></d:prop>" + ok + "</d:propstat>" + end << false;
+        QTest::newRow("property failure") << document + href + failure + end << false;
+        QTest::newRow("conflicting statuses") << document + href + prop + ok + denied + "</d:propstat>" + end << false;
+        QTest::newRow("conflicting properties") << document + href + success + failure + end << false;
+    }
+
+    void validatesRequestedDavProperty()
+    {
+        QFETCH(QByteArray, xml);
+        QFETCH(bool, valid);
+
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example"_s));
+        const auto network = new FakeQNAM({});
+        account->setCredentials(new FakeCredentials(network));
+        const auto target = QUrl(u"https://cloud.example/files/alice's"_s);
+        network->setOverride([network, xml](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakePropfindReply(xml, operation, request, network);
+        });
+
+        const auto job = new PropfindJob(account, u"/"_s, this);
+        job->setProperties({"getlastmodified"});
+        QSignalSpy result(job, &PropfindJob::result);
+        connect(job, &PropfindJob::result, this, [job, target, valid] {
+            QCOMPARE(job->reply()->url(), target);
+            QCOMPARE(job->reply()->request().rawHeader("Depth"), "0"_ba);
+            QCOMPARE(job->hasSuccessfulDavProperty(u"getlastmodified"_s), valid);
+        });
+        job->startWithUrl(target);
+        QTRY_COMPARE(result.count(), 1);
     }
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -209,9 +276,19 @@ private Q_SLOTS:
         QTest::addColumn<bool>("confirmed");
 
         QTest::newRow("backend ID changed") << u"migrated-id"_s << DavResponse::Success << false << true;
+        QTest::newRow("escaped apostrophe in DAV root") << u"dav-qa'o"_s << DavResponse::Success << false << true;
         QTest::newRow("server URL and backend ID changed") << u"migrated-id"_s << DavResponse::Success << true << true;
         QTest::newRow("same-origin DAV redirect") << u"alice"_s << DavResponse::Redirect << false << true;
         QTest::newRow("new server URL") << u"alice"_s << DavResponse::Success << true << true;
+        QTest::newRow("failed property") << u"migrated-id"_s << DavResponse::FailedProperty << false << false;
+        QTest::newRow("malformed HTTP version") << u"migrated-id"_s << DavResponse::MalformedStatus << false << false;
+        QTest::newRow("conflicting property statuses") << u"migrated-id"_s << DavResponse::ConflictingStatuses << false << false;
+        QTest::newRow("conflicting propstat blocks") << u"migrated-id"_s << DavResponse::ConflictingProperties << false << false;
+        QTest::newRow("failed resource with successful property") << u"migrated-id"_s << DavResponse::FailedResource << false << false;
+        QTest::newRow("previous root") << u"migrated-id"_s << DavResponse::OtherRoot << false << false;
+        QTest::newRow("same path on another server") << u"migrated-id"_s << DavResponse::OtherOrigin << false << false;
+        QTest::newRow("unrequested property") << u"migrated-id"_s << DavResponse::OtherProperty << false << false;
+        QTest::newRow("ambiguous root") << u"migrated-id"_s << DavResponse::MultipleResponses << false << false;
         QTest::newRow("empty DAV response") << u"migrated-id"_s << DavResponse::Empty << true << false;
         QTest::newRow("missing DAV root") << u"migrated-id"_s << DavResponse::Missing << false << false;
         QTest::newRow("no authenticated ID") << QString{} << DavResponse::Success << true << false;
@@ -240,7 +317,7 @@ private Q_SLOTS:
         const auto qnam = new FakeQNAM({});
         account->setCredentials(new FileProviderTestCredentials(qnam));
         const auto state = AccountStatePtr(new FakeAccountState(account));
-        const auto expectedUser = reportedUser == u"migrated-id"_s ? reportedUser : account->davUser();
+        const auto expectedUser = reportedUser.isEmpty() || reportedUser == u"../alice"_s ? account->davUser() : reportedUser;
         const auto serverUrl = moved ? QUrl(u"https://moved.example/nextcloud"_s) : account->url();
         auto expectedRoot = account->davUrlForUser(expectedUser);
         expectedRoot.setHost(serverUrl.host());
@@ -272,12 +349,34 @@ private Q_SLOTS:
                 if (response == DavResponse::Empty) {
                     return new FakePropfindReply(R"(<d:multistatus xmlns:d="DAV:"/>)", operation, request, qnam);
                 }
-                const auto xml =
-                    uR"(<d:multistatus xmlns:d="DAV:"><d:response><d:href>%1</d:href>
-                    <d:propstat><d:prop><d:getlastmodified>Mon, 01 Jun 2026 12:00:00 GMT</d:getlastmodified></d:prop>
-                    <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>)"_s.arg(path)
-                        .toUtf8();
-                return new FakePropfindReply(xml, operation, request, qnam);
+                auto href = path;
+                href.replace(u"'"_s, u"%27"_s);
+                if (response == DavResponse::OtherRoot) {
+                    href = account->davUrlForUser(account->davUser()).path();
+                } else if (response == DavResponse::OtherOrigin) {
+                    href.prepend(u"https://other.example"_s);
+                }
+                const auto status = response == DavResponse::FailedProperty ? u"403 Forbidden"_s : u"200 OK"_s;
+                const auto property = response == DavResponse::OtherProperty ? u"getetag"_s : u"getlastmodified"_s;
+                auto resource =
+                    uR"(<d:response><d:href>%1</d:href>
+                    <d:propstat><d:prop><d:%2>Mon, 01 Jun 2026 12:00:00 GMT</d:%2></d:prop>
+                    <d:status>HTTP/1.1 %3</d:status></d:propstat></d:response>)"_s.arg(href, property, status);
+                if (response == DavResponse::MalformedStatus) {
+                    resource.replace(u"HTTP/1.1"_s, u"HTTP/xyz"_s);
+                } else if (response == DavResponse::ConflictingStatuses) {
+                    resource.replace(u"</d:propstat>"_s, u"<d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat>"_s);
+                } else if (response == DavResponse::ConflictingProperties) {
+                    resource.replace(
+                        u"</d:response>"_s,
+                        u"<d:propstat><d:prop><d:getlastmodified/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>"_s);
+                } else if (response == DavResponse::FailedResource) {
+                    resource.replace(u"</d:response>"_s, u"<d:status>HTTP/1.1 404 Not Found</d:status></d:response>"_s);
+                } else if (response == DavResponse::MultipleResponses) {
+                    resource += u"<d:response><d:href>/another/</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>"_s;
+                }
+                const auto xml = uR"(<d:multistatus xmlns:d="DAV:">%1</d:multistatus>)"_s.arg(resource);
+                return new FakePropfindReply(xml.toUtf8(), operation, request, qnam);
             }
             return new FakeJsonReply(operation, request, qnam, 200, QJsonDocument::fromJson("{}"));
         });
