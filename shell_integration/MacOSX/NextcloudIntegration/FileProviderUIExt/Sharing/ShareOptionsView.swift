@@ -298,7 +298,7 @@ class ShareOptionsView: NSView {
                 : ""
 
             let expireDate = expirationDateCheckbox.state == .on
-                ? NKShare.formattedDateString(date: expirationDatePicker.dateValue)
+                ? ShareExpirationDate.string(from: expirationDatePicker.dateValue)
                 : ""
 
             let note = noteForRecipientCheckbox.state == .on
