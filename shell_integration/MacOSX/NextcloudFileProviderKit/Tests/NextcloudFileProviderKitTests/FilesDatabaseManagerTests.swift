@@ -2451,7 +2451,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let merged = try XCTUnwrap(page.first)
 
         XCTAssertTrue(merged.keepDownloaded, "Should carry over keepDownloaded across the ocId rotation")
-        XCTAssertTrue(merged.downloaded, "Should carry over downloaded across the ocId rotation")
+        XCTAssertFalse(merged.downloaded, "The replacement has not been downloaded")
 
         let storedOriginal = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "originalOcId"))
         XCTAssertTrue(storedOriginal.deleted, "Original row should be soft-deleted after rotation")
@@ -2459,7 +2459,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
         let storedRotated = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "rotatedOcId"))
         XCTAssertFalse(storedRotated.deleted)
         XCTAssertTrue(storedRotated.keepDownloaded, "Persisted row should reflect the merged state")
-        XCTAssertTrue(storedRotated.downloaded)
+        XCTAssertFalse(storedRotated.downloaded)
     }
 
     func testPaginatedMetadataStoresMergedMetadataForBothIdentityLookups() throws {
@@ -2469,9 +2469,10 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     let suffix = "\(rotatesIdentifier)-\(preserveVisitedDirectory)-\(unchangedEtag)"
                     var original = SendableItemMetadata(ocId: "original-\(suffix)", fileName: "\(suffix).txt", account: Self.account)
                     original.directory = true
+                    original.fileId = original.ocId
                     original.downloaded = true
                     original.keepDownloaded = false
-                    original.visitedDirectory = false
+                    original.visitedDirectory = preserveVisitedDirectory
                     original.lockToken = "stored-lock"
                     original.etag = "stored-etag"
                     original.fileProviderContentVersion = "stored-content-version"
@@ -2483,7 +2484,7 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     }
                     incoming.downloaded = false
                     incoming.keepDownloaded = true
-                    incoming.visitedDirectory = true
+                    incoming.visitedDirectory = !preserveVisitedDirectory
                     incoming.lockToken = "incoming-lock"
                     incoming.etag = unchangedEtag ? original.etag : "new-etag"
                     incoming.fileProviderContentVersion = "incoming-content-version"
@@ -2497,16 +2498,16 @@ final class FilesDatabaseManagerTests: NextcloudFileProviderKitTestCase {
                     ))
 
                     var expected = incoming
-                    expected.downloaded = true
                     expected.keepDownloaded = false
-                    expected.visitedDirectory = !preserveVisitedDirectory
-                    expected.lockToken = original.lockToken
-                    expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
+                    if !rotatesIdentifier {
+                        expected.downloaded = true
+                        expected.visitedDirectory = true
+                        expected.lockToken = original.lockToken
+                        expected.fileProviderContentVersion = unchangedEtag ? original.fileProviderContentVersion : incoming.fileProviderContentVersion
+                    }
                     XCTAssertEqual(page, preserveVisitedDirectory ? [expected] : [], "Unexpected page for \(suffix)")
                     XCTAssertEqual(Self.dbManager.itemMetadata(ocId: incoming.ocId), expected, "Persisted metadata differs for \(suffix)")
-                    if rotatesIdentifier {
-                        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId)?.deleted, true)
-                    }
+                    XCTAssertEqual(Self.dbManager.itemMetadata(ocId: original.ocId)?.deleted, rotatesIdentifier)
                 }
             }
         }

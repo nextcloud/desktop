@@ -8,6 +8,7 @@ import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
+import os
 import Testing
 @testable import TestInterface
 import UniformTypeIdentifiers
@@ -816,6 +817,396 @@ struct EnumeratorPersistenceTests {
         manager.addItemMetadata(storedFile)
     }
 
+    enum PageIdentity: CaseIterable {
+        case sameItem
+        case replacement
+        case replacementLockedByAnotherUser
+        case unlockedReplacement
+    }
+
+    private func readPage(_ files: [NKFile], index: Int = 0) -> [SendableItemMetadata]? {
+        let page = Enumerator.handlePagedReadResults(files: files, pageIndex: index, dbManager: manager, log: FileProviderLogMock())
+        #expect(page.error == nil)
+        return page.metadatas
+    }
+
+    @Test(arguments: PageIdentity.allCases, [(false, false), (false, true), (true, false), (true, true)])
+    func pagedLockOwnership(identity: PageIdentity, pageCase: (directory: Bool, sameETag: Bool)) throws {
+        let (directory, sameETag) = pageCase
+        let replaced = identity != .sameItem
+        let item = directory ? folder : file
+        item.permissions = directory ? "GCK" : "GW"
+        item.locked = identity != .unlockedReplacement
+        item.serverLock = item.locked ? makeLock(token: "files_lock/other-client") : nil
+        var listed = item.toNKFile()
+        var original = listed.toItemMetadata()
+        original.downloaded = true
+        original.keepDownloaded = true
+        original.lockToken = "files_lock/previous-token"
+        original.fileProviderContentVersion = "before-lock"
+        try manager.insertForTesting(original)
+
+        if replaced {
+            listed.ocId = "replacement"
+            listed.fileId = listed.ocId
+        }
+        listed.etag = sameETag ? original.etag : "new-etag"
+        if identity == .replacementLockedByAnotherUser {
+            listed.lockOwner = "another-user"
+        }
+        let page = readPage([listed], index: directory ? 0 : 1)
+        let stored = try #require(manager.itemMetadata(ocId: listed.ocId))
+        #expect(page == (directory ? [] : [stored]))
+        #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == replaced)
+        #expect(stored.fileId == listed.fileId)
+        #expect(stored.etag == listed.etag)
+        #expect(stored.keepDownloaded)
+        #expect(stored.downloaded == !replaced)
+        #expect(stored.visitedDirectory == directory)
+        #expect(stored.fileProviderContentVersion == (!replaced && sameETag ? original.fileProviderContentVersion : nil))
+        #expect(stored.lock == item.locked)
+        #expect(stored.lockOwner == listed.lockOwner)
+        #expect(stored.lockOwnerType == listed.lockOwnerType)
+        #expect(stored.lockToken == (replaced ? nil : original.lockToken))
+
+        let providerItem = makeItem(stored, in: manager)
+        let writable = !replaced || !listed.lock
+        #expect(providerItem.capabilities.contains(.allowsWriting) == writable)
+        #expect(providerItem.fileSystemFlags.contains(.userWritable) == writable)
+    }
+
+    private func makeItem(_ metadata: SendableItemMetadata, in database: FilesDatabaseManager) -> Item {
+        Item(
+            metadata: metadata,
+            parentItemIdentifier: metadata.directory ? .rootContainer : .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: database
+        )
+    }
+
+    private func createLockFile(in database: FilesDatabaseManager, using client: RemoteInterface? = nil, name: String? = nil) async -> Error? {
+        let marker = SendableItemMetadata(ocId: "lock", fileName: name ?? ".~lock.\(file.name)#", account: account)
+        let (_, error) = await Item.create(
+            basedOn: makeItem(marker, in: database),
+            contents: nil,
+            account: account,
+            remoteInterface: client ?? remote,
+            progress: Progress(),
+            dbManager: database,
+            log: FileProviderLogMock()
+        )
+        return error
+    }
+
+    private var replacement: SendableItemMetadata? {
+        manager.itemMetadata(ocId: file.identifier)
+    }
+
+    private func makeLock(type: NKLockType = .token, token: String? = "files_lock/new-token") -> NKLock {
+        NKLock(
+            owner: account.id,
+            ownerEditor: "",
+            ownerType: type,
+            ownerDisplayName: account.username,
+            time: nil,
+            timeOut: nil,
+            token: type == .user ? nil : token,
+            etag: "after-lock"
+        )
+    }
+
+    private func lockReplacement(type: NKLockType = .token, status: Status = .normal, succeeds: Bool = true) async throws {
+        var old = try #require(manager.itemMetadata(ocId: file.identifier))
+        old.keepDownloaded = true
+        old.downloaded = true
+        old.status = status.rawValue
+        try manager.insertForTesting(old)
+        file.identifier = "replacement"
+        remote.lockUnlockResult = makeLock(type: type)
+        let error = await createLockFile(in: manager)
+        #expect((error == nil) == succeeds)
+        #expect(remote.lockRequestCount == 1)
+        #expect(manager.itemMetadata(ocId: old.ocId)?.lockToken == nil)
+        #expect(replacement?.lockToken == (succeeds ? remote.lockUnlockResult?.token : nil))
+    }
+
+    @Test(arguments: [NKLockType.token, .user])
+    func pagedReadAfterLockingReplacement(type: NKLockType) async throws {
+        remote.enumerateCallHandler = { [file] path, depth, _, _, body, _, options, _ in
+            #expect(file.locked)
+            #expect(path == file.remotePath)
+            #expect(depth == .target)
+            #expect(options.customHeader?["Cache-Control"] == "no-cache")
+            #expect(body == nil)
+            #expect(options.createProperties == nil)
+            #expect(!options.removeProperties.contains(.lockToken))
+        }
+        try await lockReplacement(type: type)
+        let stored = try #require(replacement)
+        #expect(stored.lock)
+        #expect(stored.lockOwner == account.id)
+        #expect(stored.lockOwnerType == type.rawValue)
+        let listed = try #require(readPage([folder.toNKFile(), file.toNKFile()])?.first)
+        for metadata in [stored, listed] {
+            #expect(metadata.ocId == file.identifier)
+            #expect(metadata.lockToken == (type == .token ? "files_lock/new-token" : nil))
+            #expect(metadata.keepDownloaded)
+            #expect(!metadata.downloaded)
+            #expect(metadata.fileProviderContentVersion == nil)
+        }
+        if type == .token {
+            #expect(makeItem(listed, in: manager).capabilities.contains(.allowsWriting))
+        }
+    }
+
+    @Test(arguments: [NKProperties.id, .lock, .lockowner, .lockownertype, .lockToken, .getetag].map { property in
+        (NKLockType.token, Set([property]), "files_lock/new-token" as String?, "after-lock")
+    } + [
+        (.user, [.lockownertype], nil, "after-lock"),
+        (.token, [], nil, "after-lock"),
+        (.token, [], "files_lock/other-client", "after-lock"),
+        (.token, [], "files_lock/new-token", "new-content")
+    ])
+    func lockVerificationRejectsUnconfirmedOrChangedState(
+        type: NKLockType,
+        unconfirmed: Set<NKProperties>,
+        token: String?,
+        etag: String
+    ) async throws {
+        let listedLock = makeLock(type: type, token: token)
+        file.unconfirmedLockProperties = unconfirmed
+        remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
+            file.serverLock = listedLock
+            file.versionIdentifier = etag
+        }
+        try await lockReplacement(type: type, succeeds: false)
+        #expect(replacement == nil)
+        #expect(remote.unlockTokens == (type == .token ? ["<opaquelocktoken:files_lock/new-token>"] : []))
+    }
+
+    @Test(arguments: [("/instance/nextcloud", false), ("/instance/./nextcloud", false), ("/instance/nextcloud", true)])
+    func lockVerificationRequiresOneMatchingDAVResponse(webroot: String, duplicate: Bool) async throws {
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let base = "https://" + host + webroot
+        let account = Account(user: "login", id: "user", serverUrl: base, password: "test")
+        let fixture = EnumeratorPersistenceTests(account: account)
+        _ = await fixture.remote.currentCapabilities(account: account)
+        let properties = """
+        <nc:lock>1</nc:lock><nc:lock-owner>user</nc:lock-owner>
+        <nc:lock-owner-type>2</nc:lock-owner-type>
+        <nc:lock-owner-displayname>User</nc:lock-owner-displayname>
+        <nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>0</nc:lock-timeout>
+        <nc:lock-token>files_lock/new-token</nc:lock-token>
+        """
+        let document = (href: "/instance/nextcloud/remote.php/dav/files/user/folder/file.txt", ocId: "replacement", etag: "after-lock", directory: false)
+        let lock = """
+        <d:prop xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
+            <d:getetag>"\(document.etag)"</d:getetag>\(properties)
+        </d:prop>
+        """
+        let listing = Self.multistatus(duplicate ? [document, document] : [document], extraProperties: properties)
+        let url = try #require(URL(string: fixture.file.remotePath))
+        let methods = OSAllocatedUnfairLock(initialState: [String?]())
+        MockHTTPURLProtocol.setHandlers(
+            forHost: host,
+            start: { http in
+                #expect(http.request.url == url)
+                methods.withLock { $0.append(http.request.httpMethod) }
+                switch http.request.httpMethod {
+                    case "LOCK": http.respond(status: 200, body: Data(lock.utf8))
+                    case "PROPFIND": http.respond(status: 207, body: listing)
+                    case "UNLOCK":
+                        #expect(http.request.value(forHTTPHeaderField: "Lock-Token") == "<opaquelocktoken:files_lock/new-token>")
+                        #expect(http.request.value(forHTTPHeaderField: "X-User-Lock") == nil)
+                        #expect(http.request.value(forHTTPHeaderField: "X-User-Lock-Type") == nil)
+                        http.respond(status: 204)
+                    default: http.respond(status: 405)
+                }
+            },
+            stop: { _ in }
+        )
+        defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
+
+        let error = await fixture.createLockFile(in: fixture.manager, using: Self.makeParsingRemote(for: account))
+        #expect(methods.withLock { $0 } == (duplicate ? ["LOCK", "PROPFIND", "UNLOCK"] : ["LOCK", "PROPFIND"]))
+        let stored = fixture.manager.itemMetadata(ocId: "replacement")
+        #expect((error != nil) == duplicate)
+        #expect((stored == nil) == duplicate)
+        #expect(fixture.manager.itemMetadata(ocId: "file")?.deleted == !duplicate)
+        if !duplicate {
+            #expect(stored?.remotePath() == fixture.file.remotePath)
+            #expect(stored?.lockToken == "files_lock/new-token")
+        }
+    }
+
+    @Test func lockVerificationDiscardsResultAfterLockFileDeletion() async throws {
+        remote.enumerateCallHandler = { [manager] _, _, _, _, _, _, _, _ in
+            #expect(manager.deleteItemMetadata(ocId: "lock"))
+        }
+        try await lockReplacement(succeeds: false)
+        #expect(manager.itemMetadata(ocId: "lock")?.deleted == true)
+        #expect(manager.itemMetadata(ocId: "file")?.deleted == false)
+        #expect(replacement == nil)
+    }
+
+    private func failedLockVerification(readError: NKError? = nil, reopen: Bool = false) async throws -> FilesDatabaseManager {
+        remote.enumerateErrorBySuffix[file.remotePath] = readError
+        try await lockReplacement(succeeds: false)
+        remote.enumerateCallHandler = nil
+        remote.enumerateErrorBySuffix = [:]
+        #expect(replacement == nil)
+
+        let database = try reopen ? reopenDatabase() : manager
+        let marker = try #require(database.itemMetadata(ocId: "lock"))
+        #expect(marker.lockOwnerType == nil)
+        #expect(marker.lockToken == nil)
+        #expect(marker.etag.isEmpty)
+        return database
+    }
+
+    @Test(arguments: [false, true])
+    func lockVerificationTimeoutPreservesErrorAfterRollback(unlockFails: Bool) async {
+        remote.lockUnlockResult = makeLock()
+        remote.enumerateErrorBySuffix[file.remotePath] = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        if unlockFails {
+            remote.enumerateCallHandler = { [weak remote] _, _, _, _, _, _, _, _ in
+                remote?.lockUnlockError = NKError(statusCode: 403, fallbackDescription: "Unlock failed")
+            }
+        }
+
+        let error = await createLockFile(in: manager)
+        #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
+        #expect(remote.readOperationCount == 2)
+        #expect(remote.unlockTokens == ["<opaquelocktoken:files_lock/new-token>"])
+        #expect(file.locked == unlockFails)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.lockToken == nil)
+    }
+
+    @Test func lockVerificationRollbackLeavesReplacementLocked() async throws {
+        let otherLock = makeLock(token: "files_lock/other-client")
+        remote.lockUnlockResult = makeLock()
+        remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
+            file.identifier = "different-file"
+            file.serverLock = otherLock
+        }
+
+        let error = await createLockFile(in: manager)
+        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+        let marker = try #require(manager.itemMetadata(ocId: "lock"))
+        #expect(await makeItem(marker, in: manager).delete(dbManager: manager) == nil)
+        #expect(remote.unlockTokens == ["<opaquelocktoken:files_lock/new-token>"])
+        #expect(file.serverLock == otherLock)
+        #expect(file.locked)
+        #expect(replacement == nil)
+    }
+
+    @Test func lockVerificationKeepsAutoCADLockWhileSiblingExists() async throws {
+        file.name = "drawing.dwg"
+        file.remotePath = folder.remotePath + "/" + file.name
+        var sibling = SendableItemMetadata(ocId: "sibling", fileName: "drawing.dwl", account: account)
+        sibling.serverUrl = folder.remotePath
+        sibling.isLockFileOfLocalOrigin = true
+        try manager.insertForTesting(sibling)
+        remote.lockUnlockResult = makeLock()
+        remote.enumerateErrorBySuffix[file.remotePath] = .urlError
+
+        #expect(await createLockFile(in: manager, name: "drawing.dwl2") != nil)
+        #expect(remote.lockRequestCount == 1)
+        #expect(remote.unlockTokens.isEmpty)
+        #expect(file.locked)
+        #expect(await makeItem(sibling, in: manager).delete(dbManager: manager) == nil)
+        #expect(!file.locked)
+    }
+
+    @Test func lockVerificationRetriesTimeoutWithoutRelocking() async throws {
+        let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        remote.enumerateCallHandler = { [weak remote] path, _, _, _, _, _, _, _ in
+            guard let remote else { return }
+            remote.enumerateErrorBySuffix[path] = remote.readOperationCount == 1 ? timeout : nil
+        }
+        try await lockReplacement()
+        #expect(remote.readOperationCount == 2)
+        #expect(remote.unlockTokens.isEmpty)
+    }
+
+    private func expectReacquisition(in database: FilesDatabaseManager, afterReads reads: Int) async {
+        #expect(remote.readOperationCount == reads)
+        remote.lockUnlockResult = makeLock(token: "files_lock/reacquired")
+        #expect(await createLockFile(in: database) == nil)
+        #expect(remote.lockRequestCount == 2)
+        #expect(remote.readOperationCount == reads + 1)
+        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
+        #expect(database.itemMetadata(ocId: file.identifier)?.lockToken == "files_lock/reacquired")
+    }
+
+    @Test(arguments: [false, true])
+    func lockVerificationStartsFreshAfterTwoTimeouts(reopen: Bool) async throws {
+        let timeout = NKError(errorCode: NSURLErrorTimedOut, errorDescription: "Timeout")
+        let database = try await failedLockVerification(readError: timeout, reopen: reopen)
+        await expectReacquisition(in: database, afterReads: 2)
+    }
+
+    @Test func lockVerificationRejectsAnUnlockedDocumentAndAllowsReacquisition() async throws {
+        remote.enumerateCallHandler = { [file] _, _, _, _, _, _, _, _ in
+            #expect(file.locked)
+            file.locked = false
+            file.serverLock = nil
+        }
+        let database = try await failedLockVerification()
+        await expectReacquisition(in: database, afterReads: 1)
+    }
+
+    @Test func lockVerificationRetryStopsWhenAnotherClientHoldsTheLock() async throws {
+        let database = try await failedLockVerification(readError: .urlError)
+        #expect(remote.readOperationCount == 1)
+
+        file.serverLock = makeLock(token: "files_lock/other-client")
+        remote.lockUnlockError = NKError(statusCode: 423, fallbackDescription: "Locked")
+        #expect(await createLockFile(in: database) != nil)
+        #expect(remote.lockRequestCount == 2)
+        #expect(remote.readOperationCount == 1)
+        #expect(database.itemMetadata(ocId: "file")?.lockToken == nil)
+        #expect(replacement == nil)
+        #expect(file.serverLock?.token == "files_lock/other-client")
+    }
+
+    @Test(arguments: [true, false])
+    func lockVerificationAcceptsConcurrentListingOnlyForSameLock(sameOwner: Bool) async throws {
+        let owner = sameOwner ? account.id : "another-user"
+        remote.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
+            var listed = file.toNKFile()
+            listed.lockOwner = owner
+            _ = readPage([folder.toNKFile(), listed])
+        }
+        defer { remote.enumerateCallHandler = nil }
+        try await lockReplacement(succeeds: sameOwner)
+        #expect(replacement?.lockOwner == owner)
+        #expect(replacement?.fileProviderContentVersion == nil)
+    }
+
+    @Test func lockVerificationDoesNotOverwriteNewerListing() async throws {
+        remote.enumerateCallHandler = { [file, manager] _, _, _, _, _, _, _, _ in
+            var newer = file.toNKFile().toItemMetadata()
+            newer.ocId = "newer-id"
+            newer.fileId = newer.ocId
+            manager.addItemMetadata(newer)
+        }
+        try await lockReplacement(succeeds: false)
+        let newer = try #require(manager.itemMetadata(ocId: "newer-id"))
+        #expect(!newer.deleted)
+        #expect(newer.lockToken == nil)
+        #expect(replacement == nil)
+    }
+
+    @Test func lockVerificationDoesNotDisplaceAnUpload() async throws {
+        try await lockReplacement(status: .uploading, succeeds: false)
+        let pending = try #require(manager.itemMetadata(ocId: "file"))
+        #expect(!pending.deleted)
+        #expect(pending.status == Status.uploading.rawValue)
+        #expect(replacement == nil)
+    }
+
     @Test func pagedTargetWriteFailureStopsBeforePersistingChildren() throws {
         folder.versionIdentifier = "folder-v2"
         file.versionIdentifier = "file-v2"
@@ -899,7 +1290,7 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.keepDownloaded == reported.keepDownloaded)
         #expect(manager.itemMetadata(ocId: file.identifier)?.downloaded == reported.downloaded)
         #expect(manager.itemMetadata(ocId: newFile.ocId)?.keepDownloaded == true)
-        #expect(manager.itemMetadata(ocId: newFile.ocId)?.downloaded == true)
+        #expect(manager.itemMetadata(ocId: newFile.ocId)?.downloaded == false)
         #expect(manager.itemMetadata(ocId: oldFile.ocId)?.deleted == true)
         #expect(manager.itemMetadata(ocId: failingFile.ocId)?.keepDownloaded == true)
         #expect(manager.itemMetadata(ocId: folder.identifier)?.etag == (pageIndex == 0 ? "folder-v2" : "folder-v1"))
@@ -2947,7 +3338,7 @@ struct EnumeratorPersistenceTests {
         return remote
     }
 
-    private static func multistatus(_ responses: [(href: String, ocId: String, etag: String, directory: Bool)]) -> Data {
+    private static func multistatus(_ responses: [(href: String, ocId: String, etag: String, directory: Bool)], extraProperties: String = "") -> Data {
         let elements = responses.map { response in
             """
             <d:response>
@@ -2959,6 +3350,7 @@ struct EnumeratorPersistenceTests {
                   <d:getetag>"\(response.etag)"</d:getetag>
                   <d:getlastmodified>Tue, 01 Dec 2026 10:00:00 GMT</d:getlastmodified>
                   <d:resourcetype>\(response.directory ? "<d:collection/>" : "")</d:resourcetype>
+                  \(extraProperties)
                 </d:prop>
                 <d:status>HTTP/1.1 200 OK</d:status>
               </d:propstat>
@@ -2966,7 +3358,7 @@ struct EnumeratorPersistenceTests {
             """
         }
         return Data("""
-        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
         \(elements.joined(separator: "\n"))
         </d:multistatus>
         """.utf8)
