@@ -2459,23 +2459,23 @@ Ekintza honek unean uneko sinkronizazioa bertan behera utziko du.</translation>
 <context>
     <name>OCC::ConnectionValidator</name>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="48"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="50"/>
         <source>No %1 account configured</source>
         <comment>The placeholder will be the application name. Please keep it</comment>
         <translation>Ez dago %1 konturik konfiguratuta</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="191"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="193"/>
         <source>Timeout</source>
         <translation>Denbora-muga</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="175"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="177"/>
         <source>Authentication error: Either username or password are wrong.</source>
         <translation>Autentikazio errorea: Erabiltzaile izena edota pasahitza gaizki daude.</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="263"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="265"/>
         <source>The provided credentials are not correct</source>
         <translation>Emandako kredentzialak ez dira zuzenak</translation>
     </message>
@@ -5226,17 +5226,17 @@ Komando-lerroan zehaztutako egunkari-fitxategi edo -direktorio batek ezarpen hau
         <translation>Ezin izan da karpeta enkriptatua sortu.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="259"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="260"/>
         <source>Failed to encrypt a folder %1</source>
         <translation>%1 karpeta zifratzeak huts egin du</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="282"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="283"/>
         <source>Error writing metadata to the database: %1</source>
         <translation>Errorea metadatuak datu-basean idaztean: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="285"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="286"/>
         <source>The file %1 is currently in use</source>
         <translation>%1 fitxategia erabiltzen ari da</translation>
     </message>
