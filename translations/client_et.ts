@@ -2459,23 +2459,23 @@ Samuti katkevad kõik hetkel toimivad sünkroonimised.</translation>
 <context>
     <name>OCC::ConnectionValidator</name>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="48"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="50"/>
         <source>No %1 account configured</source>
         <comment>The placeholder will be the application name. Please keep it</comment>
         <translation>%1i teenuse kasutajakonto on seadistamata</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="191"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="193"/>
         <source>Timeout</source>
         <translation>Aegumine</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="175"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="177"/>
         <source>Authentication error: Either username or password are wrong.</source>
         <translation>Viga autentimisel: Kasutajanimi või salasõna on vale</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="263"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="265"/>
         <source>The provided credentials are not correct</source>
         <translation>Sisestatud kasutajatunnused pole õiged</translation>
     </message>
@@ -3923,7 +3923,7 @@ Lisateave asjatundjatele: see olukord võib olla ka seotud asjaoluga, et ühes k
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
         <source>Could not read the saved password: &quot;%1&quot;</source>
-        <translation type="unfinished"/>
+        <translation>Salvestatud salasõna lugemine ei õnnestunud: „%1“</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
@@ -5225,17 +5225,17 @@ Käsurealt lisatud logifail või -kaust on alati primaarsed nende seadistuste ee
         <translation>Krüptitud kausta loomine ei õnnestunud.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="259"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="260"/>
         <source>Failed to encrypt a folder %1</source>
         <translation>„%1“ kausta krüptimine ei õnnestunud</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="282"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="283"/>
         <source>Error writing metadata to the database: %1</source>
         <translation>Viga metaandmete salvestamisel andmebaasi: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="285"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="286"/>
         <source>The file %1 is currently in use</source>
         <translation>„%1“ fail on juba kasutusel</translation>
     </message>
