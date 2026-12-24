@@ -90,13 +90,6 @@ extension NKShare {
         }
     }
 
-    var expirationDateString: String? {
-        guard let date = expirationDate else { return nil }
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "YYYY-MM-dd HH:mm:ss"
-        return dateFormatter.string(from: date as Date)
-    }
-
     var shareesCanEdit: Bool {
         get {
             NKShare.Permission(rawValue: permissions).contains(.update)
@@ -109,11 +102,5 @@ extension NKShare {
                 permissions = NKShare.Permission(rawValue: permissions).subtracting(.update).rawValue
             }
         }
-    }
-
-    static func formattedDateString(date: Date) -> String {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "YYYY-MM-dd HH:mm:ss"
-        return dateFormatter.string(from: date)
     }
 }
