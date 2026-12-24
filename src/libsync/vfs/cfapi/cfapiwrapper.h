@@ -28,6 +28,12 @@ class VfsCfApi;
 namespace CfApiWrapper
 {
 
+// A range cancellation can leave bytes outstanding for the same read.
+constexpr bool canCancelWholeHydration(qint64 requestKey, qint64 fileSize, qint64 offset, qint64 length)
+{
+    return requestKey != 0 && fileSize > 0 && offset == 0 && length >= fileSize;
+}
+
 class NEXTCLOUD_CFAPI_EXPORT ConnectionKey
 {
 public:
