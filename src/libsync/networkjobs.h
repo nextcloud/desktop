@@ -30,6 +30,7 @@ constexpr auto HttpErrorCodeSuccess = 200;
 constexpr auto HttpErrorCodeSuccessCreated = 201;
 constexpr auto HttpErrorCodeSuccessNoContent = 204;
 constexpr auto HttpErrorCodeBadRequest = 400;
+constexpr auto HttpErrorCodeNotFound = 404;
 constexpr auto HttpErrorCodeUnsupportedMediaType = 415;
 
 struct HttpError
