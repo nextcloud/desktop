@@ -3112,7 +3112,7 @@ struct EnumeratorPersistenceTests {
             #expect((error as NSError?) == uploadError)
             #expect(item.isDownloaded)
             #expect(!item.isUploading)
-            #expect(item.userInfo?["displayEvict"] as? Bool == false)
+            #expect(!item.isUploaded)
             let parent = try #require(reopened.itemMetadata(ocId: folder.identifier))
             #expect(!reopened.evictableDescendantFileIdentifiers(directoryMetadata: parent).contains(item.itemIdentifier))
             #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount) == nil)

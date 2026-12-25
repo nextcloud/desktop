@@ -9,12 +9,14 @@ on:
     branches: [ "master" ]
     paths:
       - "shell_integration/MacOSX/NextcloudFileProviderKit/**"
+      - "shell_integration/MacOSX/NextcloudIntegration/FileProviderExt/Info.plist"
       - ".github/workflows/nextcloudfileproviderkit.yml"
   pull_request:
     branches: [ "master" ]
     types: [opened, reopened, synchronize, ready_for_review, closed]
     paths:
       - "shell_integration/MacOSX/NextcloudFileProviderKit/**"
+      - "shell_integration/MacOSX/NextcloudIntegration/FileProviderExt/Info.plist"
       - ".github/workflows/nextcloudfileproviderkit.yml"
 
 concurrency:
