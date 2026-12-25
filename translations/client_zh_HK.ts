@@ -3925,7 +3925,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
         <source>Could not read the saved password: &quot;%1&quot;</source>
-        <translation type="unfinished"/>
+        <translation>無法讀取已儲存的密碼：「%1」</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>

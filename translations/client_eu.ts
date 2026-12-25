@@ -3923,7 +3923,7 @@ Erabiltzaile aurreratuentzat: baliteke arazo hau karpeta batean aurkitutako sink
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
         <source>Could not read the saved password: &quot;%1&quot;</source>
-        <translation type="unfinished"/>
+        <translation>Ezin izan da gordetako pasahitza irakurri: &quot;%1&quot;</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
