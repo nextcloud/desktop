@@ -34,6 +34,9 @@ namespace {
 
     //! Pacing between publish attempts once a failure has been reported explicitly.
     constexpr int kBrokerPublishRetryMs = 2000;
+
+    //! How long quitting waits for the broker to confirm it will not relaunch us.
+    constexpr int kRelaunchDisarmTimeoutMs = 1000;
 }
 
 } // namespace OCC::Mac
@@ -231,6 +234,7 @@ void FinderSyncXPC::releaseBrokerConnection()
 
     NSXPCConnection *connection = (__bridge_transfer NSXPCConnection *)_brokerConnection;
     _brokerConnection = nullptr;
+    _relaunchArmed = false;
     connection.interruptionHandler = nil;
     connection.invalidationHandler = nil;
     [connection invalidate];
@@ -343,6 +347,20 @@ void FinderSyncXPC::publishEndpointToBroker()
 
         if (brokerVersion == ourVersion) {
             qCDebug(lcFinderSyncXPC) << "Broker version matches ours:" << brokerVersion;
+
+            // Only a broker of our own version is asked: an older one does not know the message,
+            // and an unknown selector invalidates the whole connection.
+            if (!self) {
+                return;
+            }
+            QMetaObject::invokeMethod(
+                self,
+                [self, attempt] {
+                    if (self && attempt == self->_brokerAttempt) {
+                        self->armRelaunchAfterUnexpectedExit();
+                    }
+                },
+                Qt::QueuedConnection);
             return;
         }
 
@@ -358,6 +376,59 @@ void FinderSyncXPC::publishEndpointToBroker()
             }
         }, Qt::QueuedConnection);
     }];
+}
+
+void FinderSyncXPC::armRelaunchAfterUnexpectedExit()
+{
+    if (!_brokerConnection || _relaunchArmed) {
+        return;
+    }
+
+    auto connection = (__bridge NSXPCConnection *)_brokerConnection;
+
+    // Connection failures are already handled by the connection's own handlers; a failure here
+    // only means we stay unprotected until the next successful publish.
+    id<FinderSyncBrokerProtocol> broker = [connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
+        qCWarning(lcFinderSyncXPC) << "Could not ask the broker to relaunch us after an unexpected exit:" << QString::fromNSString(error.localizedDescription);
+    }];
+
+    _relaunchArmed = true;
+    [broker setRelaunchAfterUnexpectedExit:YES reply:^{ qCInfo(lcFinderSyncXPC) << "Broker will relaunch the client if macOS terminates it"; }];
+}
+
+void FinderSyncXPC::disarmRelaunchForDeliberateQuit()
+{
+    if (!_brokerConnection || !_relaunchArmed) {
+        return;
+    }
+
+    auto connection = (__bridge NSXPCConnection *)_brokerConnection;
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    __block bool confirmed = false;
+
+    id<FinderSyncBrokerProtocol> broker = [connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
+        qCWarning(lcFinderSyncXPC) << "Could not tell the broker this quit is deliberate:" << QString::fromNSString(error.localizedDescription);
+        dispatch_semaphore_signal(answered);
+    }];
+
+    [broker setRelaunchAfterUnexpectedExit:NO
+                                     reply:^{
+                                         confirmed = true;
+                                         dispatch_semaphore_signal(answered);
+                                     }];
+
+    // XPC delivers the reply on its own queue, so waiting here on the GUI thread cannot deadlock.
+    const auto deadline = dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(kRelaunchDisarmTimeoutMs) * NSEC_PER_MSEC);
+    if (dispatch_semaphore_wait(answered, deadline) != 0) {
+        qCWarning(lcFinderSyncXPC) << "Broker did not confirm the deliberate quit within" << kRelaunchDisarmTimeoutMs << "ms; it may relaunch the client";
+        return;
+    }
+    if (!confirmed) {
+        return;
+    }
+
+    _relaunchArmed = false;
+    qCInfo(lcFinderSyncXPC) << "Broker confirmed the deliberate quit; it will not relaunch the client";
 }
 
 bool FinderSyncXPC::isEndpointPublished() const
