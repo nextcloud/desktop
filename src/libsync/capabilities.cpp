@@ -493,18 +493,14 @@ QList<QVariantMap> Capabilities::fileActionsByMimeType(const QMimeType &fileMime
             qCDebug(lcServerCapabilities) << fileMimeTypeName << "inherits" << capabilitiesMimeType << "?"
                                           << fileMimeType.inherits(capabilitiesMimeType);
 
-            if (!capabilitiesMimeType.isEmpty()
-                && !fileMimeTypeName.startsWith(capabilitiesMimeType)
-                && !fileMimeTypeName.contains(capabilitiesMimeType)
-                && !fileMimeType.inherits(capabilitiesMimeType) &&
-                !fileMimeTypeName.startsWith(mimeTypeAlias)
-                && !fileMimeTypeName.contains(mimeTypeAlias)
-                && !fileMimeType.inherits(mimeTypeAlias)) {
+            const bool matchesAlias = !mimeTypeAlias.isEmpty() && (fileMimeTypeName.contains(mimeTypeAlias) || fileMimeType.inherits(mimeTypeAlias));
+            if (!fileMimeTypeName.contains(capabilitiesMimeType) && !fileMimeType.inherits(capabilitiesMimeType) && !matchesAlias) {
                 continue;
             }
 
             qCDebug(lcServerCapabilities) << "Found file action:" << contextMenuMap;
             fileActionsByMimeType.append(contextMenuMap);
+            break;
         }
     }
 
