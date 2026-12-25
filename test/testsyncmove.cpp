@@ -1524,6 +1524,47 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentRemoteState(), oldState);
     }
 
+    void testLocalRenameRevertedDuringPropagation_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<QString>("target");
+
+        QTest::newRow("rename file") << QStringLiteral("A/a1") << QStringLiteral("A/a1m");
+        QTest::newRow("move file into folder") << QStringLiteral("A/a1") << QStringLiteral("B/a1");
+        QTest::newRow("rename folder") << QStringLiteral("A") << QStringLiteral("Am");
+    }
+
+    void testLocalRenameRevertedDuringPropagation()
+    {
+        QFETCH(QString, source);
+        QFETCH(QString, target);
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto initialState = fakeFolder.currentLocalState();
+
+        fakeFolder.localModifier().rename(source, target);
+
+        // The local rename is undone while the server processes the MOVE request.
+        auto renameReverted = false;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (req.attribute(QNetworkRequest::CustomVerbAttribute).toString() == QStringLiteral("MOVE") && !renameReverted) {
+                fakeFolder.localModifier().rename(target, source);
+                renameReverted = true;
+            }
+            return nullptr;
+        });
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(renameReverted);
+
+        // The next sync moves the item back on the server instead of deleting it on both sides.
+        QVERIFY(fakeFolder.syncOnce());
+
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        QCOMPARE(printDbData(fakeFolder.dbState()), printDbData(fakeFolder.currentRemoteState()));
+        QCOMPARE(fakeFolder.currentLocalState(), initialState);
+    }
+
     // The journal cleanup after a failed local remove must not treat a sibling as a
     // child: "A/BC" is not inside "A/B".
     void testDeletedDirPrefixDoesNotMatchSibling()
