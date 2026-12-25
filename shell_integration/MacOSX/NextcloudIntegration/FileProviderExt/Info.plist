@@ -34,6 +34,49 @@
 					<string>Always Keep Downloaded</string>
 				</dict>
 			</dict>
+			<dict>
+				<key>Identifier</key>
+				<string>$(OC_APPLICATION_REV_DOMAIN).FileProviderExt.locked-by-others</string>
+				<key>BadgeImageType</key>
+				<string>com.apple.icon-decoration.badge.locked-by-collaborator</string>
+				<key>Category</key>
+				<string>Badge</string>
+				<key>Label</key>
+				<dict>
+					<key>NSStringFormat</key>
+					<string>Locked by %@</string>
+					<key>NSStringFormatValues</key>
+					<array>
+						<string>item.userInfo.lockOwnerName</string>
+					</array>
+				</dict>
+			</dict>
+			<dict>
+				<key>Identifier</key>
+				<string>$(OC_APPLICATION_REV_DOMAIN).FileProviderExt.locked-by-you</string>
+				<key>BadgeImageType</key>
+				<string>com.apple.icon-decoration.badge.locked-by-user</string>
+				<key>Category</key>
+				<string>Badge</string>
+				<key>Label</key>
+				<dict>
+					<key>NSStringFormat</key>
+					<string>Locked by you</string>
+				</dict>
+			</dict>
+			<dict>
+				<key>Identifier</key>
+				<string>$(OC_APPLICATION_REV_DOMAIN).FileProviderExt.locked</string>
+				<key>BadgeImageType</key>
+				<string>com.apple.icon-decoration.badge.locked</string>
+				<key>Category</key>
+				<string>Badge</string>
+				<key>Label</key>
+				<dict>
+					<key>NSStringFormat</key>
+					<string>Locked</string>
+				</dict>
+			</dict>
 		</array>
 		<key>NSExtensionFileProviderActions</key>
 		<array>
