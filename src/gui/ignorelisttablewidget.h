@@ -36,8 +36,6 @@ private Q_SLOTS:
     void slotAddPattern();
 
 private:
-    void setupTableReadOnlyItems();
-    QString readOnlyTooltip;
     Ui::IgnoreListTableWidget *ui;
 };
 } // namespace OCC

@@ -33,12 +33,15 @@ public:
     static IgnoreListEditor *openEditor(QWidget *parent, const QString &folderPath = {});
     bool ignoreHiddenFiles();
 
+protected:
+    bool event(QEvent *event) override;
+
 private Q_SLOTS:
     void slotRestoreDefaults(QAbstractButton *button);
 
 private:
+    void updatePanelStyle();
     void setupTableReadOnlyItems();
-    QString readOnlyTooltip;
     Ui::IgnoreListEditor *ui;
 };
 

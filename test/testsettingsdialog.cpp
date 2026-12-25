@@ -105,6 +105,8 @@ private Q_SLOTS:
 
     void panelColors()
     {
+        using namespace Qt::StringLiterals;
+
         QFETCH(QColor, window);
         QFETCH(QColor, foreground);
         QFETCH(QColor, candidate);
@@ -126,14 +128,32 @@ private Q_SLOTS:
         QCOMPARE(dialog.palette().color(QPalette::Window), window);
         QCOMPARE(panel->palette().color(QPalette::Window), expected);
         QCOMPARE(navigation->palette().color(QPalette::Window), expected);
+
+        OCC::IgnoreListEditor editor(&dialog);
+        editor.ensurePolished();
+        for (const auto &name : {u"globalIgnoreSettingsPanel"_s, u"ignoredPatternsPanel"_s}) {
+            const auto frame = editor.findChild<QFrame *>(name);
+            QVERIFY(frame);
+            QCOMPARE(frame->palette().color(QPalette::Window), expected);
+        }
     }
 
     void panelColorsFollowApplicationPalette()
     {
+        using namespace Qt::StringLiterals;
+
         OCC::SettingsDialog dialog(nullptr);
         dialog.ensurePolished();
         const auto panel = dialog.findChild<QGroupBox *>(QStringLiteral("generalGroupBox"));
         QVERIFY(panel);
+
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        OCC::IgnoreListEditor editor(&dialog, folder.path());
+        editor.ensurePolished();
+        const auto scope = editor.findChild<QFrame *>(u"globalIgnoreSettingsPanel"_s);
+        const auto patterns = editor.findChild<QFrame *>(u"ignoredPatternsPanel"_s);
+        QVERIFY(scope && patterns);
 
         for (const auto dark : {false, true, false}) {
             const auto background = QColor(dark ? "#202020" : "#ffffff");
@@ -151,6 +171,8 @@ private Q_SLOTS:
 
             QTRY_COMPARE(dialog.palette().color(QPalette::Window), background);
             QTRY_COMPARE(panel->palette().color(QPalette::Window), expected);
+            QTRY_COMPARE(scope->palette().color(QPalette::Window), expected);
+            QTRY_COMPARE(patterns->palette().color(QPalette::Window), expected);
             QCOMPARE(panel->palette().color(QPalette::Inactive, QPalette::Window), expected);
 
             QEvent themeChange(QEvent::ThemeChange);
@@ -242,7 +264,7 @@ private Q_SLOTS:
         const auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu);
         const auto actions = menu->actions();
-        const auto edit = std::ranges::find(actions, OCC::AccountSettings::tr("Edit Ignored Files"), &QAction::text);
+        const auto edit = std::ranges::find(actions, OCC::AccountSettings::tr("Edit sync exclusions"), &QAction::text);
         QVERIFY(edit != actions.end());
         menu->setActiveAction(*edit);
         QTest::keyClick(menu, Qt::Key_Return);
