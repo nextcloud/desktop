@@ -64,6 +64,12 @@ set(client_SRCS
     accountmanager.cpp
     advancedsettings.h
     advancedsettings.cpp
+    archive/anonymizer.h
+    archive/anonymizer.cpp
+    archive/debugarchiveanonymizer.h
+    archive/debugarchiveanonymizer.cpp
+    archive/journalnamecollector.h
+    archive/journalnamecollector.cpp
     accountsettings.h
     accountsettings.cpp
     accountsetupfromcommandlinejob.h
