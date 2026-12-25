@@ -487,9 +487,9 @@ FakePropfindReply::FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAcces
         xml.writeTextElement(ocUri, QStringLiteral("checksums"), QString::fromUtf8(fileInfo.checksums));
         xml.writeTextElement(ncUri, QStringLiteral("lock-owner"), fileInfo.lockOwnerId);
         xml.writeTextElement(ncUri, QStringLiteral("lock"), fileInfo.lockState == FileInfo::LockState::FileLocked ? QStringLiteral("1") : QStringLiteral("0"));
-        xml.writeTextElement(ncUri, QStringLiteral("lock-owner-type"), fileInfo.lockOwnerId);
-        xml.writeTextElement(ncUri, QStringLiteral("lock-owner-displayname"), fileInfo.lockOwnerId);
-        xml.writeTextElement(ncUri, QStringLiteral("lock-owner-editor"), fileInfo.lockOwnerId);
+        xml.writeTextElement(ncUri, QStringLiteral("lock-owner-type"), QString::number(fileInfo.lockType));
+        xml.writeTextElement(ncUri, QStringLiteral("lock-owner-displayname"), fileInfo.lockOwner);
+        xml.writeTextElement(ncUri, QStringLiteral("lock-owner-editor"), fileInfo.lockEditorId);
         xml.writeTextElement(ncUri, QStringLiteral("lock-time"), QString::number(fileInfo.lockTime));
         xml.writeTextElement(ncUri, QStringLiteral("lock-timeout"), QString::number(fileInfo.lockTimeout));
         if (!fileInfo.lockToken.isEmpty()) {
@@ -1026,10 +1026,16 @@ FileInfo *FakeChunkMoveReply::perform(FileInfo &uploadsFileInfo, FileInfo &remot
         Q_ASSERT(request.hasRawHeader("If"));
 
         // And it should condition on the destination file
-        auto start = QByteArray("<" + request.rawHeader("Destination") + ">");
-        Q_ASSERT(request.rawHeader("If").startsWith(start));
+        const auto condition = request.rawHeader("If");
+        const auto tagEnd = condition.indexOf('>');
+        Q_ASSERT(condition.startsWith('<') && tagEnd > 1);
+        Q_ASSERT(getFilePathFromUrl(QUrl::fromEncoded(condition.mid(1, tagEnd - 1))) == fileName);
+        const auto start = condition.left(tagEnd + 1);
 
-        if (request.rawHeader("If") != start + " ([\"" + fileInfo->etag + "\"])") {
+        const auto expected = fileInfo->lockType == static_cast<int>(OCC::SyncFileItem::LockOwnerType::TokenLock) && !fileInfo->lockToken.isEmpty()
+            ? QByteArray(start + " (<opaquelocktoken:" + fileInfo->lockToken.toUtf8() + ">)")
+            : QByteArray(start + " ([\"" + fileInfo->etag + "\"])");
+        if (request.rawHeader("If") != expected) {
             return nullptr;
         }
         fileInfo->size = size;

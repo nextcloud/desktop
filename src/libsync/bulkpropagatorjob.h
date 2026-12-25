@@ -21,7 +21,7 @@ Q_DECLARE_LOGGING_CATEGORY(lcBulkPropagatorJob)
 class ComputeChecksum;
 class PutMultiFileJob;
 
-class BulkPropagatorJob : public PropagatorJob
+class OWNCLOUDSYNC_EXPORT BulkPropagatorJob : public PropagatorJob
 {
     Q_OBJECT
 
