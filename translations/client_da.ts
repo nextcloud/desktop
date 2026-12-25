@@ -759,7 +759,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
         <source>Sensitivity labels</source>
-        <translation>Følsomhedsetiketter</translation>
+        <translation>Følsomhedsmærkater</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="246"/>
@@ -784,7 +784,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="229"/>
         <source>Select sensitivity label</source>
-        <translation>Vælg følsomhedsetiket</translation>
+        <translation>Vælg følsomhedsmærkat</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="256"/>
