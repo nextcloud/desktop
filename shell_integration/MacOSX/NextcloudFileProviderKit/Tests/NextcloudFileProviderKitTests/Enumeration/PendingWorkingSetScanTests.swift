@@ -100,6 +100,41 @@ struct PendingWorkingSetScanTests {
         #expect(observer.deletedItemIdentifiers.contains(.init(deleted.identifier)))
     }
 
+    @Test func aFolderDeletedDuringAnUploadDoesNotBlockLaterChanges() async throws {
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let root = MockRemoteItem.rootItem(account: account)
+        let remote = MockRemoteInterface(account: account, rootItem: root, rootTrashItem: MockRemoteItem.rootTrashItem(account: account))
+        let folder = add("Folder", id: "folder", to: root, directory: true)
+        let file = add("draft.txt", id: "draft", to: folder)
+        recordVisit(root, in: manager)
+        recordVisit(folder, in: manager)
+        var draft = file.toItemMetadata(account: account)
+        draft.downloaded = true
+        manager.addItemMetadata(draft)
+        _ = try #require(try manager.beginContentUpload(ocId: draft.ocId, destinationURL: draft.remotePath(), baseVersion: Data(draft.etag.utf8)))
+
+        let folderItem = try Item(
+            metadata: #require(manager.itemMetadata(ocId: folder.identifier)),
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let deletionError = await folderItem.delete(dbManager: manager)
+        try #require(deletionError == nil)
+        try #require(manager.itemMetadata(ocId: draft.ocId)?.deleted == false)
+
+        let anchor = Enumerator.syncAnchor(at: Date().addingTimeInterval(-300), storeIdentity: manager.storeIdentity)
+        try await changeObserver(manager: manager, remote: remote).enumerateChanges(from: anchor)
+        let later = add("later.txt", id: "later", to: root)
+        root.versionIdentifier = UUID().uuidString
+
+        let observer = try changeObserver(manager: manager, remote: remote)
+        try await observer.enumerateChanges(from: anchor)
+
+        #expect(observer.changedItems.map(\.itemIdentifier.rawValue).contains(later.identifier))
+    }
+
     @Test func pendingFilesUploadsIncludeDAVResponsePaths() throws {
         let account = Account(user: UUID().uuidString, id: "user", serverUrl: "https://mock.nc.com/my%20cloud", password: "password")
         let manager = DatabaseTestSuites.makeManager(account: account)
