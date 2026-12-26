@@ -28,7 +28,6 @@ class Folder;
 class SettingsDialog;
 class ShareDialog;
 class Application;
-class LogBrowser;
 class AccountState;
 
 enum class ShareDialogStartPage {
@@ -79,7 +78,6 @@ public Q_SLOTS:
     void slotShutdown();
     void slotSyncStateChange(OCC::Folder *);
     void slotTrayClicked(QSystemTrayIcon::ActivationReason reason);
-    void slotToggleLogBrowser();
     void slotOpenOwnCloud();
     void slotOpenSettingsDialog();
     void slotOpenMainDialog();
@@ -141,7 +139,6 @@ private Q_SLOTS:
 private:
     QPointer<Systray> _tray;
     QPointer<SettingsDialog> _settingsDialog;
-    QPointer<LogBrowser> _logBrowser;
 
 #ifdef WITH_LIBCLOUDPROVIDERS
     QDBusConnection _bus;
