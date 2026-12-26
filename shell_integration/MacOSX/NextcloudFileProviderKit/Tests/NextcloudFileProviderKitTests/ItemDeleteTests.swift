@@ -993,6 +993,58 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(targetMetadata.lockToken)
     }
 
+    func testDeleteLockFileSignalsOnlyAfterClearingTargetLock() async throws {
+        let cases: [(name: String, unlockError: NKError?, shouldSignal: Bool)] = [
+            ("success", nil, true),
+            ("already-unlocked", NKError(errorCode: 412, errorDescription: "Precondition Failed"), true),
+            ("request-refused", NKError(errorCode: 423, errorDescription: "Locked"), false)
+        ]
+
+        for testCase in cases {
+            let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+            remoteInterface.lockUnlockError = testCase.unlockError
+            let scenario = makeLockFileDeletionScenario(
+                targetFileName: "\(testCase.name).odt",
+                remoteInterface: remoteInterface
+            )
+            let targetID = scenario.targetMetadata.ocId
+            var materialised = scenario.targetMetadata
+            materialised.downloaded = true
+            materialised.etag = "unchanged"
+            Self.dbManager.addItemMetadata(materialised)
+            let before = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: targetID))
+            XCTAssertTrue(before.lock)
+            XCTAssertTrue(Self.dbManager.markReported([before]))
+            let anchor = before.syncTime
+            let previouslyPending = try XCTUnwrap(Self.dbManager.pendingWorkingSetChanges(since: anchor))
+            XCTAssertFalse(previouslyPending.updated.contains { $0.ocId == targetID })
+
+            let deliveredLockStates = OSAllocatedUnfairLock(initialState: [Bool?]())
+            let changeNotifier = MockChangeNotificationInterface {
+                let locked = Self.dbManager.itemMetadata(ocId: targetID)?.lock
+                deliveredLockStates.withLock { $0.append(locked) }
+            }
+            let error = await scenario.lockItem.delete(dbManager: Self.dbManager, changeNotifier: changeNotifier)
+            let lockStates = deliveredLockStates.withLock { $0 }
+            let stored = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: targetID))
+            XCTAssertEqual(stored.etag, before.etag)
+            if testCase.shouldSignal {
+                XCTAssertNil(error, testCase.name)
+                XCTAssertEqual(lockStates, [false], testCase.name)
+                let pending = try XCTUnwrap(Self.dbManager.pendingWorkingSetChanges(since: anchor))
+                let target = try XCTUnwrap(pending.updated.first { $0.ocId == targetID })
+                XCTAssertFalse(target.lock, testCase.name)
+                XCTAssertEqual(target.etag, before.etag)
+                XCTAssertGreaterThan(target.syncTime, anchor)
+            } else {
+                XCTAssertNotNil(error, testCase.name)
+                XCTAssertTrue(lockStates.isEmpty, testCase.name)
+                XCTAssertTrue(stored.lock, testCase.name)
+                XCTAssertEqual(stored.syncTime, anchor, testCase.name)
+            }
+        }
+    }
+
     func testDeleteLockFileDoesNotIgnoreLockedResponse() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         remoteInterface.lockUnlockError = NKError(errorCode: 423, errorDescription: "Locked")

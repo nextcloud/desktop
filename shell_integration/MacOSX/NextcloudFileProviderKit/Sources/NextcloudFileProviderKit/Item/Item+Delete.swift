@@ -19,7 +19,8 @@ public extension Item {
         domain: NSFileProviderDomain? = nil,
         progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
-        dbManager: FilesDatabaseManager
+        dbManager: FilesDatabaseManager,
+        changeNotifier: (any ChangeNotificationInterface)? = nil
     ) async -> Error? {
         let ocId = itemIdentifier.rawValue
         guard dbManager.beginItemModification(ocId: ocId) else {
@@ -32,7 +33,8 @@ public extension Item {
             domain: domain,
             progress: progress,
             ignoredFiles: ignoredFiles,
-            dbManager: dbManager
+            dbManager: dbManager,
+            changeNotifier: changeNotifier
         )
     }
 
@@ -45,7 +47,8 @@ public extension Item {
         domain: NSFileProviderDomain?,
         progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
-        dbManager: FilesDatabaseManager
+        dbManager: FilesDatabaseManager,
+        changeNotifier: (any ChangeNotificationInterface)? = nil
     ) async -> Error? {
         // `childItemCount` is nil both for a file and for a directory nobody has enumerated, so
         // a directory whose contents are unknown must not be treated as empty here.
@@ -127,7 +130,7 @@ public extension Item {
                 return refusalAtHoldingPath()
             }
 
-            return await deleteLockFile(domain: domain, dbManager: dbManager)
+            return await deleteLockFile(domain: domain, dbManager: dbManager, changeNotifier: changeNotifier)
         }
 
         let isExcludedFromSync: Bool
@@ -173,7 +176,7 @@ public extension Item {
         }
 
         guard metadata.classFile != "lock", !isLockFileName(metadata.fileName) else {
-            return await deleteLockFile(domain: domain, dbManager: dbManager)
+            return await deleteLockFile(domain: domain, dbManager: dbManager, changeNotifier: changeNotifier)
         }
 
         func finishMissingDeletion() -> Error? {
