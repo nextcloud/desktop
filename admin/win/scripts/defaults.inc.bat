@@ -90,8 +90,7 @@ Rem ****************************************************************************
 
 Rem Git pull/checkout defaults.
 Rem Since the build scripts now live inside the desktop repository, both options default to 0.
-Rem Set PULL_DESKTOP=1 and CHECKOUT_DESKTOP=1 only when you want a fresh clone of the desktop
-Rem source to a different location (e.g. for an isolated release build).
+Rem CHECKOUT_DESKTOP=1 requires an empty or missing DESKTOP_REPO_PATH.
 if "%PULL_DESKTOP%" == ""                   set "PULL_DESKTOP=0"
 if "%CHECKOUT_DESKTOP%" == ""               set "CHECKOUT_DESKTOP=0"
 

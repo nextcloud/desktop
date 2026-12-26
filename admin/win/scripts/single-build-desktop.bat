@@ -2,7 +2,7 @@
 REM SPDX-FileCopyrightText: 2019 Michael Schuster
 REM SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 REM SPDX-License-Identifier: GPL-2.0-or-later
-setlocal EnableDelayedExpansion
+setlocal DisableDelayedExpansion
 cls
 
 echo "*** Build: desktop (%~nx0)"
@@ -114,36 +114,11 @@ start "rm -rf" /B /wait rm -rf "%MY_BUILD_PATH%/"*
 if %ERRORLEVEL% neq 0 goto onError
 
 Rem ********************************************************************************************
-rem     "git pull, build, collect dependencies"
+rem     "build, collect dependencies"
 Rem ********************************************************************************************
 
 rem Reference: https://ss64.com/nt/setlocal.html
 rem Reference: https://ss64.com/nt/start.html
-
-if "%PULL_DESKTOP%" == "1" (
-    Rem Checkout master first to have it clean for git pull
-    if "%CHECKOUT_DESKTOP%" == "1" (
-        echo "* Remove %MY_REPO% from previous build."
-        start "rm -rf" /B /wait rm -rf "%MY_REPO%/"
-        if %ERRORLEVEL% neq 0 goto onError
-
-        echo "* git clone %TAG% at %MY_REPO%/."
-        start "git clone %TAG%" /B /wait git clone --depth=1 --branch=%TAG% https://github.com/nextcloud/desktop %MY_REPO%
-    )
-    if !ERRORLEVEL! neq 0 goto onError
-) else (
-    if "%CHECKOUT_DESKTOP%" == "1" (
-        echo "* Remove %MY_REPO% from previous build."
-        start "rm -rf" /B /wait rm -rf "%MY_REPO%/"*
-        if %ERRORLEVEL% neq 0 goto onError
-
-        echo "* git checkout %TAG% at %MY_REPO%/."
-        start "git checkout %TAG%" /B /wait git clone --depth=1 --branch=%TAG% https://github.com/nextcloud/desktop %MY_REPO%
-        if !ERRORLEVEL! neq 0 goto onError
-    )
-    if %ERRORLEVEL% neq 0 goto onError
-)
-if %ERRORLEVEL% neq 0 goto onError
 
 echo "* Create desktop build directory"
 start "mkdir %MY_BUILD_PATH%" /D "%PROJECT_PATH%/" /B /wait "%WIN_GIT_PATH%\usr\bin\mkdir.exe" -p "%MY_BUILD_PATH%"
@@ -182,11 +157,10 @@ exit 0
 :onError
 echo "*** Build FAILED: desktop %BUILD_TYPE% %BUILD_ARCH% (%~nx0)"
 if %ERRORLEVEL% neq 0 exit %ERRORLEVEL%
-if !ERRORLEVEL! neq 0 exit !ERRORLEVEL!
 exit 1
 
 :testEnv
-if "!%*!" == "" (
+if not defined %1 (
     echo "Missing environment variable: %*"
     exit /B 1
 )
