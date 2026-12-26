@@ -118,6 +118,8 @@ set(libsync_SRCS
     syncfilestatustracker.cpp
     localdiscoverytracker.h
     localdiscoverytracker.cpp
+    transientfiletracker.h
+    transientfiletracker.cpp
     syncresult.h
     syncresult.cpp
     syncoptions.h

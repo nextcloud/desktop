@@ -55,11 +55,13 @@ struct LocalInfo
     QString name;
     QString caseClashConflictingName;
     time_t modtime = 0;
+    time_t creationTime = 0;
     int64_t size = 0;
     uint64_t inode = 0;
     ItemType type = ItemTypeSkip;
     bool isDirectory = false;
     bool isHidden = false;
+    bool isTemporary = false;
     bool isVirtualFile = false;
     bool isSymLink = false;
     bool isMetadataMissing = false;
@@ -349,7 +351,6 @@ Q_SIGNALS:
 
     /** Emitted when propagation would have problems with a locked file. */
     void seenLockedFile(const QString &fileName);
-    void excelUploadDeferred(const QString &relativePath, int retrySeconds);
 private Q_SLOTS:
     void slotItemDiscovered(const OCC::SyncFileItemPtr &item);
 };

@@ -401,10 +401,12 @@ void DiscoverySingleLocalDirectoryJob::run() {
             continue;
         }
         i.modtime = dirent->modtime;
+        i.creationTime = dirent->creationTime;
         i.size = dirent->size;
         i.inode = dirent->inode;
         i.isDirectory = dirent->type == ItemTypeDirectory || dirent->type == ItemTypeVirtualDirectory;
         i.isHidden = dirent->is_hidden;
+        i.isTemporary = dirent->isTemporary;
         i.isSymLink = dirent->type == ItemTypeSoftLink;
         i.isVirtualFile = dirent->type == ItemTypeVirtualFile || dirent->type == ItemTypeVirtualFileDownload;
         i.isMetadataMissing = dirent->is_metadata_missing;

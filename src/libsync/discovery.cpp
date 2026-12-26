@@ -13,17 +13,16 @@
 #include "filesystem.h"
 #include "progressdispatcher.h"
 #include "syncfileitem.h"
+#include "transientfiletracker.h"
 #include "vio/csync_vio_local.h"
 #include <QDebug>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
-#include <QRegularExpression>
 #include <QTextCodec>
 #include <QThreadPool>
 #include <algorithm>
-#include <chrono>
 #include <common/checksums.h>
 #include <common/constants.h>
 #include <set>
@@ -154,12 +153,11 @@ void ProcessDirectoryJob::process()
         return;
     }
 
+    const auto &tracker = _discoveryData->_syncOptions._transientFileTracker;
     for (auto &e : _localNormalQueryEntries) {
-#ifdef Q_OS_WIN
-        if (!_hasExcelLock && e.type == ItemTypeFile && FileSystem::isExcelLockFile(e.name)) {
-            _hasExcelLock = true;
+        if (tracker && !_hasDocumentLock && e.type == ItemTypeFile && !FileSystem::filePathLockFilePatternMatch(e.name).isEmpty()) {
+            _hasDocumentLock = true;
         }
-#endif
         entries[e.name].localEntry = e;
     }
     if (isVfsWithSuffix()) {
@@ -1731,22 +1729,12 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         return true;
     };
     const auto isMove = moveCheck();
-#ifdef Q_OS_WIN
-    if (_hasExcelLock && !_discoveryData->_syncOptions.isCmd() && !isMove && !dbEntry.isValid() && noServerEntry && item->_instruction == CSYNC_INSTRUCTION_NEW
-        && localEntry.type == ItemTypeFile) {
-        using namespace Qt::StringLiterals;
-        using namespace std::chrono_literals;
-        static const auto excelSaveName = QRegularExpression(u"^[0-9a-fA-F]{8}$"_s);
-        // Bound the delay even if Excel leaves its lock file behind after a crash.
-        constexpr auto maxAge = 30min;
-        const auto age = std::chrono::seconds(QDateTime::currentSecsSinceEpoch() - localEntry.modtime);
-        if (age >= 0s && age < maxAge && excelSaveName.match(localEntry.name).hasMatch()) {
-            _childIgnored = true;
-            Q_EMIT _discoveryData->excelUploadDeferred(path._local, static_cast<int>((maxAge - age).count()));
-            return;
-        }
+    const auto &tracker = _discoveryData->_syncOptions._transientFileTracker;
+    const auto newLocalFile = !isMove && !dbEntry.isValid() && noServerEntry && item->_instruction == CSYNC_INSTRUCTION_NEW && localEntry.type == ItemTypeFile;
+    if (tracker && newLocalFile && tracker->shouldDefer(path._local, localEntry, _hasDocumentLock)) {
+        _childIgnored = true;
+        return;
     }
-#endif
     const auto isStaleVirtualDirectory = localEntry.type == ItemTypeVirtualDirectory && noServerEntry;
     const auto isE2eeMove = isMove && (base.isE2eEncrypted() || isInsideEncryptedTree());
     const auto isCfApiVfsMode = _discoveryData->_syncOptions._vfs && _discoveryData->_syncOptions._vfs->mode() == Vfs::WindowsCfApi;

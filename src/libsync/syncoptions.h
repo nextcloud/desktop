@@ -18,6 +18,8 @@
 
 namespace OCC {
 
+class TransientFileTracker;
+
 /**
  * Value class containing the options given to the sync engine
  */
@@ -39,6 +41,9 @@ public:
 
     /** Create a virtual file for new files instead of downloading. May not be null */
     QSharedPointer<Vfs> _vfs;
+
+    /** Optional per-folder tracking for clients that can schedule another sync. */
+    QSharedPointer<TransientFileTracker> _transientFileTracker;
 
     /** The initial un-adjusted chunk size in bytes for chunked uploads, both
      * for old and new chunking algorithm, which classifies the item to be chunked

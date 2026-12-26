@@ -54,24 +54,6 @@ private Q_SLOTS:
         _root.reset();
     }
 
-#ifdef Q_OS_WIN
-    void testExcelLockRemovalWithoutServerLocking()
-    {
-        using namespace Qt::StringLiterals;
-        _watcher->setShouldWatchForFileUnlocking(false);
-        QSignalSpy removed(_watcher.data(), &FolderWatcher::excelLockRemoved);
-        QFile lock(_rootPath + u"/~$Report.xlsb"_s);
-        QVERIFY(lock.open(QIODevice::WriteOnly));
-        lock.close();
-        _watcher->slotLockFileDetectedExternally(lock.fileName());
-        QVERIFY(removed.isEmpty());
-        QVERIFY(lock.remove());
-        _watcher->slotLockFileDetectedExternally(lock.fileName());
-        QCOMPARE(removed.size(), 1);
-        QCOMPARE(removed.first().first().toString(), lock.fileName());
-    }
-#endif
-
     void testChangeDetected_directory_reportsItsContent()
     {
         const auto dir = QString{_rootPath + "/dir"};

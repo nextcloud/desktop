@@ -33,8 +33,7 @@
 
 namespace
 {
-constexpr auto microsoftOfficeLockPrefix = "~$";
-constexpr std::array<const char *, 2> lockFilePatterns = {{".~lock.", microsoftOfficeLockPrefix}};
+constexpr std::array<const char *, 2> lockFilePatterns = {{".~lock.", "~$"}};
 constexpr std::array<std::string_view, 8> officeFileExtensions = {"doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "odp"};
 
 // AutoCAD creates .dwl (plain text) and .dwl2 (XML) lock files when a .dwg drawing
@@ -250,16 +249,6 @@ QString FileSystem::filePathLockFilePatternMatch(const QString &path)
     }
 
     return {};
-}
-
-bool FileSystem::isExcelLockFile(const QString &name)
-{
-    using namespace Qt::StringLiterals;
-    if (!name.startsWith(QLatin1StringView(microsoftOfficeLockPrefix))) {
-        return false;
-    }
-    const auto suffix = QFileInfo(name).suffix().toLower();
-    return suffix == u"xls"_s || suffix == u"xlsx"_s || suffix == u"xlsm"_s || suffix == u"xlsb"_s;
 }
 
 bool FileSystem::isMatchingOfficeFileExtension(const QString &path)
