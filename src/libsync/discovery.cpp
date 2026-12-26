@@ -2432,6 +2432,8 @@ int ProcessDirectoryJob::processSubJobs(int nbJobs)
                 if (_dirItem->_direction == SyncFileItem::Up) {
                     _dirItem->_type = ItemTypeDirectory;
                     _dirItem->_direction = SyncFileItem::Down;
+                    // The conflict copy needs the local file's size to select the upload protocol.
+                    qSwap(_dirItem->_size, _dirItem->_previousSize);
                 }
             }
             if (_childIgnored && _dirItem->_instruction == CSYNC_INSTRUCTION_REMOVE) {
