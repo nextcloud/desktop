@@ -3913,7 +3913,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
         <source>Could not read the saved password: &quot;%1&quot;</source>
-        <translation type="unfinished"/>
+        <translation>تعذّرت قراءة كلمة المرور المحفوظة: &quot;%1&quot;</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="67"/>
