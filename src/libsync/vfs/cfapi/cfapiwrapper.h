@@ -17,6 +17,7 @@
 
 #include <QFileInfo>
 
+#include <functional>
 #include <memory>
 
 struct CF_PLACEHOLDER_BASIC_INFO;
@@ -79,6 +80,10 @@ Result<void, QString> disconnectSyncRoot(CF_CONNECTION_KEY &&key);
 NEXTCLOUD_CFAPI_EXPORT bool isAnySyncRoot(const QString &providerName, const QString &accountDisplayName);
 
 NEXTCLOUD_CFAPI_EXPORT bool isSparseFile(const QString &path);
+
+NEXTCLOUD_CFAPI_EXPORT HRESULT executePlaceholderTransfer(const QString &directory,
+                                                          CF_OPERATION_PARAMETERS &parameters,
+                                                          const std::function<HRESULT(CF_OPERATION_PARAMETERS &)> &submit);
 
 NEXTCLOUD_CFAPI_EXPORT FileHandle handleForPath(const QString &path);
 
