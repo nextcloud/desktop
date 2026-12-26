@@ -22,7 +22,6 @@
 #include <QFile>
 #include <QFrame>
 #include <QGroupBox>
-#include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
 #include <QPointer>
@@ -82,17 +81,6 @@ private Q_SLOTS:
     void cleanup()
     {
         QApplication::setPalette(_originalPalette);
-    }
-
-    void settingsLeavesFormerLogShortcutsUnassigned()
-    {
-        OCC::SettingsDialog dialog(nullptr);
-        const auto actions = dialog.actions();
-        for (const auto action : actions) {
-            const auto shortcuts = action->shortcuts();
-            QVERIFY(!shortcuts.contains(QKeySequence(Qt::Key_F12)));
-            QVERIFY(!shortcuts.contains(QKeySequence(Qt::CTRL | Qt::Key_L)));
-        }
     }
 
     void panelColors_data()

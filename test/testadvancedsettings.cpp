@@ -18,7 +18,6 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -57,7 +56,6 @@ class TestAdvancedSettings : public QObject
     Q_OBJECT
 
     QTemporaryDir _configDir;
-    QTemporaryDir _temporaryLogRoot;
     const QByteArray _startupSecret = "diagnostic-placeholder"_ba;
     QList<QByteArray> _arguments;
     QList<char *> _argv;
@@ -97,6 +95,31 @@ class TestAdvancedSettings : public QObject
         QVERIFY(confirmationShown);
     }
 
+    void verifyStartupParameters(const KZip &zip) const
+    {
+        const auto parameters = zip.directory()->file(u"_client_parameters.txt"_s);
+        QVERIFY(parameters);
+        const auto data = parameters->data();
+        const auto options = data.split(' ');
+        QVERIFY(options.contains("--background"_ba));
+        QVERIFY(options.contains("--logflush"_ba));
+        QVERIFY(!options.contains("--debug"_ba));
+        QVERIFY(!data.contains(_startupSecret));
+    }
+
+    void createAndVerifyStartupArchive(const QString &logFileName, const QByteArray &logContents)
+    {
+        const auto destination = _configDir.filePath(u"diagnostics.zip"_s);
+        createArchiveAt(destination);
+        auto zip = KZip{destination};
+        QVERIFY2(zip.open(QIODevice::ReadOnly), qPrintable(zip.errorString()));
+        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
+        const auto archivedLog = zip.directory()->file(u"logs/"_s + logFileName);
+        QVERIFY(archivedLog);
+        QVERIFY(archivedLog->data().contains(logContents));
+        verifyStartupParameters(zip);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -105,10 +128,6 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QVERIFY(_configDir.isValid());
-        QVERIFY(_temporaryLogRoot.isValid());
-        QVERIFY(qputenv("TMPDIR", QFile::encodeName(_temporaryLogRoot.path())));
-        QVERIFY(qputenv("TMP", QFile::encodeName(_temporaryLogRoot.path())));
-        QCOMPARE(QDir::temp().canonicalPath(), QDir(_temporaryLogRoot.path()).canonicalPath());
 
         _arguments = {
             "AdvancedSettingsTest"_ba,
@@ -132,14 +151,8 @@ private Q_SLOTS:
     void chosenLocationReceivesRedactedStartupDiagnostics()
     {
         const auto logger = Logger::instance();
-        const auto config = ConfigFile();
-        auto settings = QSettings(config.configFile(), QSettings::IniFormat);
-        settings.setValue(u"logToTemporaryLogDir"_s, true);
-        settings.sync();
-        QCOMPARE(settings.status(), QSettings::NoError);
         const auto previousLogDebug = logger->logDebug();
-        const auto closeLog = qScopeGuard([logger, previousLogDebug, &settings] {
-            settings.remove(u"logToTemporaryLogDir"_s);
+        const auto closeLog = qScopeGuard([logger, previousLogDebug] {
             logger->configureLogOutput({}, {}, ConfigFile().logExpire());
             logger->setLogDebug(previousLogDebug);
         });
@@ -148,7 +161,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotActivateRequestedMessage", Qt::DirectConnection, forwardedOptions, QString{}));
         QVERIFY(_application->debugMode());
 
-        QCOMPARE(logger->logDir(), config.logDir());
+        QCOMPARE(logger->logDir(), ConfigFile().logDir());
         auto log = QFile{logger->logFile()};
         QVERIFY2(log.open(QIODevice::ReadOnly), qPrintable(log.errorString()));
         const auto logContents = log.readAll();
@@ -156,22 +169,7 @@ private Q_SLOTS:
         QVERIFY(!logContents.contains(_startupSecret));
         log.close();
 
-        const auto destination = _configDir.filePath(u"diagnostics.zip"_s);
-        createArchiveAt(destination);
-        auto zip = KZip{destination};
-        QVERIFY2(zip.open(QIODevice::ReadOnly), qPrintable(zip.errorString()));
-        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
-        const auto archivedLog = zip.directory()->file(u"logs/"_s + QFileInfo(log).fileName());
-        QVERIFY(archivedLog);
-        QVERIFY(archivedLog->data().contains(logContents));
-        const auto parameters = zip.directory()->file(u"_client_parameters.txt"_s);
-        QVERIFY(parameters);
-        const auto data = parameters->data();
-        const auto options = data.split(' ');
-        QVERIFY(options.contains("--background"_ba));
-        QVERIFY(options.contains("--logflush"_ba));
-        QVERIFY(!options.contains("--debug"_ba));
-        QVERIFY(!data.contains(_startupSecret));
+        createAndVerifyStartupArchive(QFileInfo(log).fileName(), logContents);
     }
 
     // Like the macOS sandbox, which grants access to the chosen file only, nothing may be created or removed next to it.

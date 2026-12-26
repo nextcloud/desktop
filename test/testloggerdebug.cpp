@@ -39,6 +39,13 @@ class TestLoggerDebug : public QObject
 
     QTemporaryDir _tempDir;
 
+    static void verifyLogContains(const QString &path, const QString &message)
+    {
+        auto log = QFile{path};
+        QVERIFY2(log.open(QIODevice::ReadOnly), qPrintable(log.errorString()));
+        QVERIFY(log.readAll().contains(message.toUtf8()));
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -130,7 +137,7 @@ private Q_SLOTS:
 
     void testRegularLoggingPreservesDebugAndRetention()
     {
-        QFETCH(bool, requestedDebug);
+        QFETCH(const bool, requestedDebug);
         auto logger = Logger::instance();
         const auto regularLogDir = _tempDir.filePath(u"regular-logs"_s);
         logger->setLogDebug(requestedDebug);
@@ -153,9 +160,7 @@ private Q_SLOTS:
 
         const auto message = u"Message after log rotation"_s;
         logger->doLog(QtInfoMsg, QMessageLogContext(), message);
-        QFile rotatedLog(logger->logFile());
-        QVERIFY(rotatedLog.open(QIODevice::ReadOnly));
-        QVERIFY(rotatedLog.readAll().contains(message.toUtf8()));
+        verifyLogContains(logger->logFile(), message);
     }
 
     void testFailedDestinationSwitchKeepsCurrentLog()
@@ -236,9 +241,7 @@ private Q_SLOTS:
         const auto message = u"Written after rejecting a directory override"_s;
         logger->setLogFlush(true);
         logger->doLog(QtInfoMsg, QMessageLogContext(), message);
-        QFile activeLog(activeLogFile);
-        QVERIFY(activeLog.open(QIODevice::ReadOnly));
-        QVERIFY(activeLog.readAll().contains(message.toUtf8()));
+        verifyLogContains(activeLogFile, message);
     }
 
     void testExplicitFileTakesPrecedenceOverConfiguredDirectory()
@@ -260,9 +263,7 @@ private Q_SLOTS:
         const auto message = u"Written before reapplying the explicit destination"_s;
         logger->doLog(QtInfoMsg, QMessageLogContext(), message);
         QCOMPARE(logger->configureLogOutput(logFile, regularLogDir, LogRetentionHours), logFile);
-        QFile explicitLog(logFile);
-        QVERIFY(explicitLog.open(QIODevice::ReadOnly));
-        QVERIFY(explicitLog.readAll().contains(message.toUtf8()));
+        verifyLogContains(logFile, message);
     }
 };
 
