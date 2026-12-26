@@ -226,6 +226,15 @@ void PropagateUploadFileCommon::start()
     }
 
     const auto path = _item->_file;
+    // Check the discovered file before encryption or checksumming opens it.
+    if (_item->_instruction == CSYNC_INSTRUCTION_NEW) {
+        const auto localPath = propagator()->fullLocalPath(path);
+        if (fileIsStillChanging(*_item) || !FileSystem::verifyFileUnchanged(localPath, _item->_size, _item->_modtime)) {
+            propagator()->_anotherSyncNeeded = true;
+            return done(SyncFileItem::SoftError, tr("Local file changed during sync."));
+        }
+    }
+
     const auto slashPosition = path.lastIndexOf('/');
     const auto parentPath = slashPosition >= 0 ? path.left(slashPosition) : QString();
 
@@ -443,15 +452,14 @@ void PropagateUploadFileCommon::slotStartUpload(const QByteArray &transmissionCh
         return slotOnErrorStartFolderUnlock(SyncFileItem::SoftError, tr("Local file changed during syncing. It will be resumed."));
     }
 
-    // for new uploads also ensure the file sizes stays the same, relying on the mtime alone is not always reliable
+    // A new file can grow without a change to its modification time.
     const auto prevFileToUploadSize = _fileToUpload._size;
     const auto prevItemSize = _item->_size;
     _fileToUpload._size = FileSystem::getSize(fullFilePath);
     _item->_size = FileSystem::getSize(originalFilePath);
 
-    const auto fileSizesChangedForNewItem = _item->_instruction == CSYNC_INSTRUCTION_NEW
-        && !(prevItemSize == 0 && prevFileToUploadSize == 0) // file conflict items created during propagation may not have a file size, ignore those
-        && !(prevFileToUploadSize == _fileToUpload._size && prevItemSize == _item->_size);
+    const auto sizeChanged = prevFileToUploadSize != _fileToUpload._size || prevItemSize != _item->_size;
+    const auto fileSizesChangedForNewItem = _item->_instruction == CSYNC_INSTRUCTION_NEW && sizeChanged;
     if (fileSizesChangedForNewItem) {
         qCWarning(lcPropagateUpload).nospace() << "File sizes changed between discovery and propagation phase"
             << " fileToUpload.path=" << _fileToUpload._path

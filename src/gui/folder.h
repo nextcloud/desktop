@@ -34,6 +34,7 @@ class AccountState;
 class SyncRunFileLog;
 class FolderWatcher;
 class LocalDiscoveryTracker;
+class TransientFileTracker;
 
 #ifdef Q_OS_MACOS
 namespace Utility {
@@ -660,6 +661,7 @@ private:
      * Keeps track of locally dirty files so we can skip local discovery sometimes.
      */
     QScopedPointer<LocalDiscoveryTracker> _localDiscoveryTracker;
+    QSharedPointer<TransientFileTracker> _transientFileTracker;
 
     /**
      * The vfs mode instance (created by plugin) to use. Never null.

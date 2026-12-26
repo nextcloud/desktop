@@ -5,6 +5,8 @@
  */
 
 #include "syncengine.h"
+#include "transientfiletracker.h"
+
 #include "account.h"
 #include "common/filesystembase.h"
 #include "owncloudpropagator.h"
@@ -533,6 +535,15 @@ void SyncEngine::startSync()
     _anotherSyncNeeded = NoFollowUpSync;
     _clearTouchedFilesTimer.stop();
 
+    if (const auto &tracker = _syncOptions._transientFileTracker) {
+        const auto deferred = tracker->beginSync();
+        if (!deferred.isEmpty() && !singleItemDiscoveryOptions().isValid() && _localDiscoveryStyle == LocalDiscoveryStyle::DatabaseAndFilesystem) {
+            auto paths = std::move(_localDiscoveryPaths);
+            paths.insert(deferred.cbegin(), deferred.cend());
+            setLocalDiscoveryOptions(_localDiscoveryStyle, std::move(paths));
+        }
+    }
+
     _hasNoneFiles = false;
     _hasRemoveFile = false;
     _seenConflictFiles.clear();
@@ -649,6 +660,9 @@ void SyncEngine::startSync()
     _discoveryPhase->_localDir = Utility::trailingSlashPath(_localPath);
     _discoveryPhase->_remoteFolder = Utility::trailingSlashPath(_remotePath);
     _discoveryPhase->_syncOptions = _syncOptions;
+    if (_syncOptions.isCmd() || singleItemDiscoveryOptions().isValid()) {
+        _discoveryPhase->_syncOptions._transientFileTracker.clear();
+    }
     _discoveryPhase->_shouldDiscoverLocaly = [this](const QString &path) {
         const auto result = shouldDiscoverLocally(path);
         return result;
@@ -947,6 +961,9 @@ void SyncEngine::slotPropagationFinished(OCC::SyncFileItem::Status status)
 
 void SyncEngine::finalize(bool success)
 {
+    if (const auto &tracker = _syncOptions._transientFileTracker) {
+        tracker->finishSync(success, singleItemDiscoveryOptions().isValid());
+    }
     setSingleItemDiscoveryOptions({});
 
     qCInfo(lcEngine) << "Sync run took " << _stopWatch.addLapTime(QLatin1String("Sync Finished")) << "ms";

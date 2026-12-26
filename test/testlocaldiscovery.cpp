@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 
 #include <owncloudpropagator.h>
+#include <transientfiletracker.h>
 
 #include <filesystem>
 #include <functional>
@@ -29,10 +30,12 @@
 #else
 #include <QProcess>
 #include <QScopeGuard>
+#include <qt_windows.h>
 #endif
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -43,6 +46,16 @@ class TestLocalDiscovery : public QObject
 {
     Q_OBJECT
 
+    static QSharedPointer<TransientFileTracker>
+    enableTracking(FakeFolder &folder, std::chrono::milliseconds quietPeriod, std::chrono::milliseconds editingPeriod)
+    {
+        auto &engine = folder.syncEngine();
+        auto options = engine.syncOptions();
+        options._transientFileTracker = QSharedPointer<TransientFileTracker>::create(quietPeriod, editingPeriod);
+        engine.setSyncOptions(options);
+        return options._transientFileTracker;
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -51,6 +64,199 @@ private Q_SLOTS:
 
         QStandardPaths::setTestModeEnabled(true);
     }
+
+    void testDocumentSave_data()
+    {
+        QTest::addColumn<QString>("document");
+        QTest::addColumn<QString>("lock");
+        QTest::addColumn<QString>("staging");
+        QTest::newRow("Excel binary") << u"Report.xlsb"_s << u"~$Report.xlsb"_s << u"134BB500"_s;
+        QTest::newRow("Excel standard") << u"Report.XLSX"_s << u"~$Report.XLSX"_s << u"134bb500"_s;
+        QTest::newRow("Excel macros") << u"Report.xlsm"_s << u"~$Report.xlsm"_s << u"save-in-progress"_s;
+        QTest::newRow("Excel legacy") << u"Report.xls"_s << u"~$Report.xls"_s << u"staging"_s;
+        QTest::newRow("LibreOffice") << u"Report.odt"_s << u".~lock.Report.odt#"_s << u"replacement"_s;
+    }
+
+    void testDocumentSave()
+    {
+        QFETCH(QString, document);
+        QFETCH(QString, lock);
+        QFETCH(QString, staging);
+        FakeFolder folder{FileInfo{}};
+        enableTracking(folder, 0ms, 30s);
+        folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
+        auto &local = folder.localModifier();
+        local.insert(document, 10);
+        QVERIFY(folder.syncOnce());
+
+        local.insert(lock);
+        local.insert(staging, 100);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(staging));
+
+        local.remove(document);
+        local.rename(staging, document);
+        QVERIFY(folder.syncOnce());
+        auto remote = folder.currentRemoteState();
+        QVERIFY(!remote.find(staging));
+        QVERIFY(remote.find(document));
+        QCOMPARE(remote.find(document)->size, 100);
+    }
+
+    void testCommandLineSyncDoesNotDeferUploads()
+    {
+        FakeFolder folder{FileInfo{}};
+        enableTracking(folder, 15s, 30s);
+        auto &engine = folder.syncEngine();
+        auto options = engine.syncOptions();
+        options.setIsCmd(true);
+        engine.setSyncOptions(options);
+        engine.excludedFiles().addManualExclude(u"~$*"_s);
+        folder.localModifier().insert(u"~$Report.xlsb"_s);
+        folder.localModifier().insert(u"134BB500"_s);
+
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(u"134BB500"_s));
+    }
+
+    void testTransientFileScope()
+    {
+        FakeFolder folder{FileInfo{}};
+        enableTracking(folder, 0ms, 30s);
+        folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
+        auto &local = folder.localModifier();
+        local.mkdir(u"sub"_s);
+        local.insert(u"12345678"_s, 12);
+        local.insert(u"original.txt"_s);
+        QVERIFY(folder.syncOnce());
+
+        folder.remoteModifier().insert(u"00000000"_s);
+        local.insert(u"~$Report.xlsb"_s);
+        local.insert(u"sub/134BB500"_s);
+        local.insert(u"134bb500"_s);
+        local.insert(u"134BB500.txt"_s);
+        local.insert(u"134BB50G"_s);
+        local.mkdir(u"ABCD1234"_s);
+        local.appendByte(u"12345678"_s);
+        local.rename(u"original.txt"_s, u"ABCDEF01"_s);
+        QVERIFY(folder.syncOnce());
+        auto remote = folder.currentRemoteState();
+        QVERIFY(!remote.find(u"134bb500"_s));
+        QVERIFY(!remote.find(u"134BB50G"_s));
+        QVERIFY(folder.currentLocalState().find(u"00000000"_s));
+        QVERIFY(remote.find(u"sub/134BB500"_s));
+        QVERIFY(remote.find(u"134BB500.txt"_s));
+        QVERIFY(remote.find(u"ABCD1234"_s));
+        QVERIFY(remote.find(u"12345678"_s));
+        QCOMPARE(remote.find(u"12345678"_s)->size, 13);
+        QVERIFY(remote.find(u"ABCDEF01"_s));
+        QVERIFY(!remote.find(u"original.txt"_s));
+    }
+
+    void testTransientFileRetry_data()
+    {
+        QTest::addColumn<bool>("changeSize");
+        QTest::newRow("growth with preserved timestamp") << true;
+        QTest::newRow("timestamp only") << false;
+    }
+
+    void testTransientFileRetry()
+    {
+        QFETCH(bool, changeSize);
+        FakeFolder folder{FileInfo::A12_B12_C12_S12()};
+        auto &engine = folder.syncEngine();
+        const auto tracker = enableTracking(folder, 100ms, 30s);
+        QSignalSpy retry(tracker.data(), &TransientFileTracker::retryRequested);
+        auto &local = folder.localModifier();
+        const auto file = u"A/staging"_s;
+        local.insert(file, 1);
+        const auto mtime = QFileInfo(local.find(file)).lastModified();
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(file));
+
+        QTRY_COMPARE(retry.size(), 1);
+        local.insert(file, changeSize ? 2 : 1);
+        local.setModTime(file, changeSize ? mtime : mtime.addDays(-1));
+        engine.setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(file));
+
+        QTRY_COMPARE(retry.size(), 2);
+        engine.setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
+    void testTransientFileMetadata()
+    {
+        TransientFileTracker tracker;
+        LocalInfo file;
+        file.name = u"README"_s;
+        file.creationTime = QDateTime::currentDateTimeUtc().addDays(-1).toSecsSinceEpoch();
+        QVERIFY(!tracker.shouldDefer(file.name, file, false));
+
+        file.name = u"working.data"_s;
+        file.isTemporary = true;
+        QVERIFY(tracker.shouldDefer(file.name, file, false));
+        file.isTemporary = false;
+        QVERIFY(!tracker.shouldDefer(file.name, file, false));
+    }
+
+    void testDeferredFileSurvivesInterruptedSync()
+    {
+        constexpr auto quietPeriod = 50ms;
+        TransientFileTracker tracker(quietPeriod, quietPeriod);
+        QSignalSpy retry(&tracker, &TransientFileTracker::retryRequested);
+        LocalInfo file;
+        file.name = u"staging"_s;
+        QVERIFY(tracker.shouldDefer(file.name, file, false));
+        tracker.finishSync(true, false);
+
+        QCOMPARE(tracker.beginSync(), QStringList{file.name});
+        QVERIFY(!retry.wait(quietPeriod * 2));
+        tracker.finishSync(false, false);
+        QTRY_COMPARE(retry.size(), 1);
+        QCOMPARE(tracker.beginSync(), QStringList{file.name});
+        QVERIFY(!tracker.shouldDefer(file.name, file, false));
+        tracker.finishSync(true, false);
+        QVERIFY(tracker.beginSync().isEmpty());
+    }
+
+    void testStaleLockDoesNotPreventUpload()
+    {
+        FakeFolder folder{FileInfo{}};
+        const auto tracker = enableTracking(folder, 0ms, 100ms);
+        QSignalSpy retry(tracker.data(), &TransientFileTracker::retryRequested);
+        folder.syncEngine().excludedFiles().addManualExclude(u"~$*"_s);
+        const auto file = u"README"_s;
+        folder.localModifier().insert(u"~$stale.docx"_s);
+        folder.localModifier().insert(file);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(file));
+        QTRY_COMPARE(retry.size(), 1);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(file));
+    }
+
+#ifdef Q_OS_WIN
+    void testTemporaryAttribute()
+    {
+        FakeFolder folder{FileInfo { }};
+        enableTracking(folder, 0ms, 30s);
+        const auto file = u"working.data"_s;
+        folder.localModifier().insert(file);
+        const auto path = QDir::toNativeSeparators(folder.localPath() + file).toStdWString();
+        const auto attributes = GetFileAttributesW(path.c_str());
+        QVERIFY(attributes != INVALID_FILE_ATTRIBUTES);
+        QVERIFY(SetFileAttributesW(path.c_str(), attributes | FILE_ATTRIBUTE_TEMPORARY));
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(file));
+
+        QVERIFY(SetFileAttributesW(path.c_str(), attributes));
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(file));
+    }
+#endif
 
     void testFileOpenedAsDirectoryCompletesDiscoveryJob()
     {

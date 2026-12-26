@@ -4,27 +4,28 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include "account.h"
 #include "discovery.h"
+#include "account.h"
 #include "common/filesystembase.h"
 #include "common/syncjournaldb.h"
+#include "csync.h"
+#include "csync_exclude.h"
 #include "filesystem.h"
-#include "syncfileitem.h"
 #include "progressdispatcher.h"
-#include <QDebug>
-#include <algorithm>
-#include <QEventLoop>
-#include <QDir>
-#include <set>
-#include <QTextCodec>
+#include "syncfileitem.h"
+#include "transientfiletracker.h"
 #include "vio/csync_vio_local.h"
-#include <QFileInfo>
+#include <QDebug>
+#include <QDir>
+#include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
+#include <QTextCodec>
 #include <QThreadPool>
+#include <algorithm>
 #include <common/checksums.h>
 #include <common/constants.h>
-#include "csync_exclude.h"
-#include "csync.h"
+#include <set>
 
 #include "owncloudpropagator.h"
 
@@ -152,7 +153,11 @@ void ProcessDirectoryJob::process()
         return;
     }
 
+    const auto &tracker = _discoveryData->_syncOptions._transientFileTracker;
     for (auto &e : _localNormalQueryEntries) {
+        if (tracker && !_hasDocumentLock && e.type == ItemTypeFile && !FileSystem::filePathLockFilePatternMatch(e.name).isEmpty()) {
+            _hasDocumentLock = true;
+        }
         entries[e.name].localEntry = e;
     }
     if (isVfsWithSuffix()) {
@@ -1728,6 +1733,12 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         return true;
     };
     const auto isMove = moveCheck();
+    const auto &tracker = _discoveryData->_syncOptions._transientFileTracker;
+    const auto newLocalFile = !isMove && !dbEntry.isValid() && noServerEntry && item->_instruction == CSYNC_INSTRUCTION_NEW && localEntry.type == ItemTypeFile;
+    if (tracker && newLocalFile && tracker->shouldDefer(path._local, localEntry, _hasDocumentLock)) {
+        _childIgnored = true;
+        return;
+    }
     const auto isStaleVirtualDirectory = localEntry.type == ItemTypeVirtualDirectory && noServerEntry;
     const auto isE2eeMove = isMove && (base.isE2eEncrypted() || isInsideEncryptedTree());
     const auto isCfApiVfsMode = _discoveryData->_syncOptions._vfs && _discoveryData->_syncOptions._vfs->mode() == Vfs::WindowsCfApi;
@@ -2413,6 +2424,8 @@ int ProcessDirectoryJob::processSubJobs(int nbJobs)
                 if (_dirItem->_direction == SyncFileItem::Up) {
                     _dirItem->_type = ItemTypeDirectory;
                     _dirItem->_direction = SyncFileItem::Down;
+                    // The conflict copy needs the local file's size to select the upload protocol.
+                    qSwap(_dirItem->_size, _dirItem->_previousSize);
                 }
             }
             if (_childIgnored && _dirItem->_instruction == CSYNC_INSTRUCTION_REMOVE) {

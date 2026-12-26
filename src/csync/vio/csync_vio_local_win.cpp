@@ -164,6 +164,8 @@ std::unique_ptr<csync_file_stat_t> csync_vio_local_readdir(csync_vio_handle_t *h
         file_stat->type = ItemTypeFile;
     }
 
+    file_stat->isTemporary = (handle->ffd.dwFileAttributes & FILE_ATTRIBUTE_TEMPORARY) != 0;
+
     /* Check for the hidden flag */
     if( handle->ffd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN ) {
         file_stat->is_hidden = true;
@@ -171,6 +173,7 @@ std::unique_ptr<csync_file_stat_t> csync_vio_local_readdir(csync_vio_handle_t *h
 
     file_stat->size = (handle->ffd.nFileSizeHigh * ((int64_t)(MAXDWORD)+1)) + handle->ffd.nFileSizeLow;
     file_stat->modtime = FileTimeToUnixTime(&handle->ffd.ftLastWriteTime, &rem);
+    file_stat->creationTime = FileTimeToUnixTime(&handle->ffd.ftCreationTime, &rem);
 
     // path always ends with '\', by construction
 

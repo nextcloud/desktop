@@ -6,6 +6,7 @@
 
 #include "common/syncjournaldb.h"
 #include "config.h"
+#include "transientfiletracker.h"
 
 #include "account.h"
 #include "accountmanager.h"
@@ -79,6 +80,11 @@ Folder::Folder(const FolderDefinition &definition,
     const auto folderOk = checkLocalPath();
 
     _syncResult.setFolder(_definition.alias);
+
+    if (Utility::isWindows()) {
+        _transientFileTracker = QSharedPointer<TransientFileTracker>::create();
+        connect(_transientFileTracker.data(), &TransientFileTracker::retryRequested, this, &Folder::scheduleThisFolderSoon);
+    }
 
     _engine.reset(new SyncEngine(_accountState->account(), path(), initializeSyncOptions(), remotePath(), &_journal));
     // pass the setting if hidden files are to be ignored, will be read in csync_update
@@ -1284,6 +1290,7 @@ SyncOptions Folder::initializeSyncOptions() const
     opt._confirmExternalStorage = cfgFile.confirmExternalStorage();
     opt._moveFilesToTrash = cfgFile.moveToTrash();
     opt._vfs = _vfs;
+    opt._transientFileTracker = _transientFileTracker;
 
     const auto capsMaxConcurrentChunkUploads = account->capabilities().maxConcurrentChunkUploads();
     opt._parallelNetworkJobs = capsMaxConcurrentChunkUploads > 0

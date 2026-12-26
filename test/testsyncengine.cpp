@@ -2511,6 +2511,48 @@ private Q_SLOTS:
         QCOMPARE(directoryItem, nullptr);
     }
 
+    void testNewFileTimestampChangesBeforeUpload()
+    {
+        FakeFolder folder{FileInfo{}};
+        const auto file = u"document.txt"_s;
+        auto &local = folder.localModifier();
+        local.insert(file);
+        const auto modified = QFileInfo(local.find(file)).lastModified().addDays(-1);
+
+        folder.scheduleSync();
+        folder.execUntilBeforePropagation();
+        local.setModTime(file, modified);
+
+        QVERIFY(!folder.execUntilFinished());
+        QVERIFY(folder.syncEngine().isAnotherSyncNeeded());
+        QVERIFY(!folder.currentRemoteState().find(file));
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
+    void testEmptyFileGrowsBeforeUpload()
+    {
+        FakeFolder folder{FileInfo{}};
+        auto &local = folder.localModifier();
+        const auto growing = u"growing"_s;
+        const auto empty = u"empty"_s;
+        local.insert(growing, 0);
+        local.insert(empty, 0);
+        const auto mtime = QFileInfo(local.find(growing)).lastModified();
+
+        folder.scheduleSync();
+        folder.execUntilBeforePropagation();
+        local.insert(growing, 1);
+        local.setModTime(growing, mtime);
+
+        QVERIFY(!folder.execUntilFinished());
+        QVERIFY(folder.syncEngine().isAnotherSyncNeeded());
+        QCOMPARE(folder.currentRemoteState().children.keys(), QStringList{empty});
+
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentRemoteState().children.value(growing).size, 1);
+    }
+
     void testUploadWhileFileIsChanging()
     {
         // While files are still being copied/saved it is possible that the sync

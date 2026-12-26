@@ -71,6 +71,24 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testChunkedUploadOfFileReplacingChangedDirectory()
+    {
+        using namespace Qt::StringLiterals;
+        FakeFolder folder{FileInfo::A12_B12_C12_S12()};
+        const auto dav = QVariantMap{{u"chunking"_s, u"1.0"_s}};
+        folder.syncEngine().account()->setCapabilities({{u"dav"_s, dav}, {u"uploadConflictFiles"_s, true}});
+        constexpr auto chunkSize = 1024 * 1024;
+        setChunkSize(folder.syncEngine(), chunkSize);
+
+        folder.localModifier().remove(u"A"_s);
+        folder.localModifier().insert(u"A"_s, chunkSize + 1);
+        folder.remoteModifier().insert(u"A/child"_s);
+
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.uploadState().children.size(), 1);
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
     void testChunkV2Restrictions()
     {
         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
