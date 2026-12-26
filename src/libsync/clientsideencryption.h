@@ -247,7 +247,14 @@ public:
 
     Q_ENUM(EncryptionErrorType)
 
+    enum class SavedLockTokenError {
+        DecryptionUnavailable,
+        UnusableToken,
+    };
+
     explicit ClientSideEncryption();
+
+    [[nodiscard]] Result<QByteArray, SavedLockTokenError> decryptSavedLockToken(const QByteArray &encryptedToken);
 
     [[nodiscard]] bool isInitialized() const;
 
