@@ -2502,6 +2502,25 @@ private Q_SLOTS:
         QCOMPARE(directoryItem, nullptr);
     }
 
+    void testNewFileTimestampChangesBeforeUpload()
+    {
+        FakeFolder folder{FileInfo{}};
+        const auto file = u"document.txt"_s;
+        auto &local = folder.localModifier();
+        local.insert(file);
+        const auto modified = QFileInfo(local.find(file)).lastModified().addDays(-1);
+
+        folder.scheduleSync();
+        folder.execUntilBeforePropagation();
+        local.setModTime(file, modified);
+
+        QVERIFY(!folder.execUntilFinished());
+        QVERIFY(folder.syncEngine().isAnotherSyncNeeded());
+        QVERIFY(!folder.currentRemoteState().find(file));
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
     void testEmptyFileGrowsBeforeUpload()
     {
         FakeFolder folder{FileInfo{}};
