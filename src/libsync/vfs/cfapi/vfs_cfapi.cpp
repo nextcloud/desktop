@@ -296,6 +296,12 @@ bool VfsCfApi::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
     const auto isExcludeFile = !isDirectory && FileSystem::isExcludeFile(stat->path);
 
     stat->is_metadata_missing = !hasCloudTag;
+    if (hasCloudTag) {
+        // Discovery turns an unchanged file into a metadata update when its placeholder is not in
+        // sync. The attribute tag holds that state, so reading it here costs no open.
+        const auto placeholderState = CfGetPlaceholderStateFromAttributeTag(ffd->dwFileAttributes, ffd->dwReserved0);
+        stat->is_placeholder_out_of_sync = (placeholderState & CF_PLACEHOLDER_STATE_PLACEHOLDER) && !(placeholderState & CF_PLACEHOLDER_STATE_IN_SYNC);
+    }
 
     // It's a dir with a reparse point due to the placeholder info (hence the cloud tag)
     // if we don't remove the reparse point flag the discovery will end up thinking
