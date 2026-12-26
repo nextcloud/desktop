@@ -624,7 +624,10 @@ bool FileSystem::setFolderPermissions(const QString &path,
 #ifdef Q_OS_WIN
     // current read-only folder ACL needs to be removed from files also when making a folder read-write
     // we currently have a too limited set of authorization for files when applying the restrictive ACL for folders on the child files
-    setFileReadOnly(path, permissions == FileSystem::FolderPermissions::ReadOnly);
+    // Explorer uses the read-only attribute to mark customized folders, keep it unless the folder was actually read-only
+    if (permissions == FileSystem::FolderPermissions::ReadOnly || isFolderReadOnly(path.toStdWString())) {
+        setFileReadOnly(path, permissions == FileSystem::FolderPermissions::ReadOnly);
+    }
     setAclPermission(path, permissions);
 
     permissionsDidChange = true;
