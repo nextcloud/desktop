@@ -2502,6 +2502,29 @@ private Q_SLOTS:
         QCOMPARE(directoryItem, nullptr);
     }
 
+    void testEmptyFileGrowsBeforeUpload()
+    {
+        FakeFolder folder{FileInfo{}};
+        auto &local = folder.localModifier();
+        const auto growing = u"growing"_s;
+        const auto empty = u"empty"_s;
+        local.insert(growing, 0);
+        local.insert(empty, 0);
+        const auto mtime = QFileInfo(local.find(growing)).lastModified();
+
+        folder.scheduleSync();
+        folder.execUntilBeforePropagation();
+        local.insert(growing, 1);
+        local.setModTime(growing, mtime);
+
+        QVERIFY(!folder.execUntilFinished());
+        QVERIFY(folder.syncEngine().isAnotherSyncNeeded());
+        QCOMPARE(folder.currentRemoteState().children.keys(), QStringList{empty});
+
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentRemoteState().children.value(growing).size, 1);
+    }
+
     void testUploadWhileFileIsChanging()
     {
         // While files are still being copied/saved it is possible that the sync
