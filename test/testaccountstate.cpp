@@ -47,9 +47,9 @@ public:
     int checkConnectivityCount = 0;
 };
 
-AccountPtr createPushAccount()
+AccountPtr createPushAccount(const quint16 port = webSocketPort)
 {
-    auto account = FakeWebSocketServer::createAccount(u"admin"_s, u"password"_s, QUrl(u"http://localhost"_s), QUrl(u"ws://localhost:%1"_s.arg(webSocketPort)));
+    auto account = FakeWebSocketServer::createAccount(u"admin"_s, u"password"_s, QUrl(u"http://localhost"_s), QUrl(u"ws://localhost:%1"_s.arg(port)));
 
     // Becoming Connected fetches navigation apps; answer every request without a server.
     auto qnam = new FakeQNAM({});
@@ -226,6 +226,38 @@ private Q_SLOTS:
         accountState.systemOnlineConfigurationChanged();
         QCoreApplication::sendPostedEvents(&accountState, QEvent::MetaCall);
         QCOMPARE(accountState.checkConnectivityCount, checksAfterSignOut);
+    }
+
+    void pushReadyDoesNotMarkConnectedWhileConnectionValidatorIsActive()
+    {
+        constexpr quint16 port = webSocketPort + 1;
+        FakeWebSocketServer fakeServer(port);
+        const auto account = createPushAccount(port);
+        const auto accountState = QExplicitlySharedDataPointer(new ConnectivityCountingAccountState(account));
+        auto validator = std::make_unique<ConnectionValidator>(AccountStatePtr(accountState.data()), QStringList{});
+        accountState->_connectionValidator = validator.get();
+
+        // Push becoming ready while ConnectionValidator is still validating (including E2EE init)
+        // must not transition the account to Connected prematurely.
+        QVERIFY(fakeServer.authenticateAccount(account));
+        QCOMPARE(accountState->state(), AccountState::Disconnected);
+
+        // Once ConnectionValidator finishes, AccountState transitions to Connected normally.
+        accountState->slotConnectionValidatorResult(ConnectionValidator::Connected, {});
+        validator.reset();
+        QCOMPARE(accountState->state(), AccountState::Connected);
+    }
+
+    void pushReadyDoesNotMarkConnectedWhileWaitingForCredentials()
+    {
+        constexpr quint16 port = webSocketPort + 2;
+        FakeWebSocketServer fakeServer(port);
+        const auto account = createPushAccount(port);
+        ConnectivityCountingAccountState accountState(account);
+        accountState._waitingForNewCredentials = true;
+
+        QVERIFY(fakeServer.authenticateAccount(account));
+        QCOMPARE(accountState.state(), AccountState::Disconnected);
     }
 };
 

@@ -8,11 +8,15 @@
  * any purpose.
  */
 
+#include "clientsideencryption.h"
 #include "networkjobs.h"
 #include "syncenginetestutils.h"
 #include <QtTest>
 #include <localdiscoverytracker.h>
 #include <syncengine.h>
+
+#include <QPointer>
+#include <QSignalSpy>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -388,6 +392,203 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QVERIFY(fakeFolder.currentLocalState().find("A/newfile.txt"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+private:
+    static void setupSyncedE2eeFolder(FakeFolder &fakeFolder, const bool serverSupportsE2ee = true)
+    {
+        fakeFolder.localModifier().mkdir("encrypted");
+        fakeFolder.localModifier().insert("encrypted/secret.txt", 64);
+        fakeFolder.remoteModifier().mkdir("encrypted");
+        fakeFolder.remoteModifier().insert("encrypted/secret.txt", 64);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.currentLocalState().find("encrypted/secret.txt"));
+
+        fakeFolder.remoteModifier().setE2EE("encrypted", true);
+        if (serverSupportsE2ee) {
+            fakeFolder.account()->setCapabilities({
+                {u"end-to-end-encryption"_s,
+                 QVariantMap{
+                     {u"enabled"_s, true},
+                     {u"api-version"_s, u"2.0"_s},
+                 }},
+            });
+        } else {
+            fakeFolder.account()->setCapabilities({});
+        }
+        fakeFolder.account()->setE2eEncryptionKeysGenerationAllowed(false);
+    }
+
+    static void failAccountE2eeInitialization(FakeFolder &fakeFolder)
+    {
+        fakeFolder.setServerOverride([](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (req.url().path().contains(u"end_to_end_encryption"_s)) {
+                return new FakeErrorReply(op, req, nullptr, 404);
+            }
+            return nullptr;
+        });
+
+        QSignalSpy initFinishedSpy(fakeFolder.account()->e2e(), &ClientSideEncryption::initializationFinished);
+        fakeFolder.account()->e2e()->initialize(nullptr);
+        QTRY_COMPARE(initFinishedSpy.size(), 1);
+        QCOMPARE(fakeFolder.account()->e2e()->initializationState(), ClientSideEncryption::InitializationState::Failed);
+        QVERIFY(!fakeFolder.account()->e2e()->isInitialized());
+    }
+
+private Q_SLOTS:
+    void testE2eeFolderDeferredWhileE2eeNotStarted()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupSyncedE2eeFolder(fakeFolder);
+        QCOMPARE(fakeFolder.account()->e2e()->initializationState(), ClientSideEncryption::InitializationState::NotStarted);
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        QVERIFY(fakeFolder.currentLocalState().find("encrypted"));
+        QVERIFY(fakeFolder.currentLocalState().find("encrypted/secret.txt"));
+
+        SyncJournalFileRecord rec;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord("encrypted"_ba, &rec) && rec.isValid());
+        QCOMPARE(rec._etag, "_invalid_"_ba);
+
+        auto ok = false;
+        QVERIFY(!fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+        QVERIFY(!fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+    }
+
+    void testE2eeFolderDeferredWhileE2eeInitializing()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupSyncedE2eeFolder(fakeFolder);
+
+        auto hangingReply = QPointer<FakeHangingReply>{};
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (req.url().path().contains(u"end_to_end_encryption"_s)) {
+                auto noTimeoutReq = req;
+                noTimeoutReq.setTransferTimeout(0);
+                auto *reply = new FakeHangingReply(op, noTimeoutReq, nullptr);
+                hangingReply = reply;
+                return reply;
+            }
+            return nullptr;
+        });
+
+        fakeFolder.account()->e2e()->initialize(nullptr);
+        QTRY_VERIFY(hangingReply);
+        QCOMPARE(fakeFolder.account()->e2e()->initializationState(), ClientSideEncryption::InitializationState::Initializing);
+
+        QVERIFY(fakeFolder.syncOnce());
+
+        QVERIFY(fakeFolder.currentLocalState().find("encrypted"));
+        QVERIFY(fakeFolder.currentLocalState().find("encrypted/secret.txt"));
+
+        SyncJournalFileRecord rec;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord("encrypted"_ba, &rec) && rec.isValid());
+        QCOMPARE(rec._etag, "_invalid_"_ba);
+
+        auto ok = false;
+        QVERIFY(!fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+        QVERIFY(!fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+
+        QSignalSpy initFinishedSpy(fakeFolder.account()->e2e(), &ClientSideEncryption::initializationFinished);
+        hangingReply->abort();
+        QTRY_COMPARE(initFinishedSpy.size(), 1);
+    }
+
+    void testNestedE2eeFolderDeferredPreservesRemoteAndLocalState()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.localModifier().mkdir("A/encrypted");
+        fakeFolder.localModifier().insert("A/encrypted/secret.txt", 64);
+        fakeFolder.remoteModifier().mkdir("A/encrypted");
+        fakeFolder.remoteModifier().insert("A/encrypted/secret.txt", 64);
+        QVERIFY(fakeFolder.syncOnce());
+
+        fakeFolder.remoteModifier().setE2EE("A/encrypted", true);
+        fakeFolder.localModifier().remove("A");
+        fakeFolder.remoteModifier().insert("A/encrypted/new_remote.txt", 32);
+        fakeFolder.account()->setCapabilities({
+            {u"end-to-end-encryption"_s,
+             QVariantMap{
+                 {u"enabled"_s, true},
+                 {u"api-version"_s, u"2.0"_s},
+             }},
+        });
+
+        QVERIFY(fakeFolder.syncOnce());
+        // Remote nested E2EE folder must not be deleted on the server while E2EE initialization is pending.
+        QVERIFY(fakeFolder.currentRemoteState().find("A/encrypted/secret.txt"));
+        QVERIFY(fakeFolder.currentRemoteState().find("A/encrypted/new_remote.txt"));
+    }
+
+    void testE2eeFolderBlacklistedAndTrackedWhenE2eeFailed()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupSyncedE2eeFolder(fakeFolder);
+        failAccountE2eeInitialization(fakeFolder);
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!fakeFolder.currentLocalState().find("encrypted"));
+
+        auto ok = false;
+        QVERIFY(fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+        QVERIFY(fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+    }
+
+    void testE2eeFolderAlreadyBlacklistedRemovesLocalFilesWhenNotStarted()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupSyncedE2eeFolder(fakeFolder);
+
+        fakeFolder.account()->e2e()->forgetSensitiveData();
+        QCOMPARE(fakeFolder.account()->e2e()->initializationState(), ClientSideEncryption::InitializationState::NotStarted);
+        fakeFolder.syncJournal().setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {u"encrypted/"_s});
+        fakeFolder.syncJournal().schedulePathForRemoteDiscovery("encrypted/"_ba);
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!fakeFolder.currentLocalState().find("encrypted"));
+        QVERIFY(!fakeFolder.currentLocalState().find("encrypted/secret.txt"));
+    }
+
+    void testE2eeFolderManuallyBlacklistedNotTrackedForRestoration()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupSyncedE2eeFolder(fakeFolder);
+        failAccountE2eeInitialization(fakeFolder);
+
+        fakeFolder.syncJournal().setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {u"encrypted/"_s});
+        fakeFolder.syncJournal().schedulePathForRemoteDiscovery("encrypted/"_ba);
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!fakeFolder.currentLocalState().find("encrypted"));
+
+        auto ok = false;
+        QVERIFY(fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+        QVERIFY(!fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+    }
+
+    void testE2eeFolderNotTrackedWhenServerLacksE2eeCapability()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupSyncedE2eeFolder(fakeFolder, false);
+        QVERIFY(!fakeFolder.account()->capabilities().clientSideEncryptionAvailable());
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!fakeFolder.currentLocalState().find("encrypted"));
+
+        auto ok = false;
+        QVERIFY(fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
+        QVERIFY(!fakeFolder.syncJournal().getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok).contains(u"encrypted/"_s));
+        QVERIFY(ok);
     }
 };
 

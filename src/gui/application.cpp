@@ -15,6 +15,7 @@
 #include "configfile.h"
 #include "connectionvalidator.h"
 #include "creds/abstractcredentials.h"
+#include "e2eefoldermanager.h"
 #include "folder.h"
 #include "folderman.h"
 #include "logger.h"
@@ -677,6 +678,8 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
 
 Application::~Application()
 {
+    _e2eeFolderManager.reset();
+
     // Make sure all folders are gone, otherwise removing the
     // accounts will remove the associated folders from the settings.
     if (_folderManager) {
@@ -692,6 +695,7 @@ Application::~Application()
 void Application::setupAccountsAndFolders()
 {
     _folderManager = FolderMan::instance();
+    _e2eeFolderManager = std::make_unique<E2eeFolderManager>();
     ConfigFile configFile;
     Migration::setPhase(Migration::Phase::SetupUsers);
     const auto accountsRestoreResult = restoreLegacyAccount();

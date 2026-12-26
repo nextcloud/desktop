@@ -42,6 +42,7 @@ namespace OCC {
 Q_DECLARE_LOGGING_CATEGORY(lcApplication)
 
 class Theme;
+class E2eeFolderManager;
 class Folder;
 class ShellExtensionsServer;
 class SslErrorDialog;
@@ -203,6 +204,7 @@ private:
     QString _setLanguage;
 
     QPointer<FolderMan> _folderManager;
+    std::unique_ptr<E2eeFolderManager> _e2eeFolderManager;
 #if defined(Q_OS_WIN)
     QScopedPointer<ShellExtensionsServer> _shellExtensionsServer;
 #endif

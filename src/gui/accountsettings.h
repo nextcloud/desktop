@@ -125,13 +125,8 @@ protected Q_SLOTS:
 
     void slotSelectiveSyncChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight,
                                   const QVector<int> &roles);
-    void slotPossiblyUnblacklistE2EeFoldersAndRestartSync();
 
     void slotE2eEncryptionCertificateNeedMigration();
-
-private Q_SLOTS:
-    void updateBlackListAndScheduleFolderSync(const QStringList &blackList, OCC::Folder *folder, const QStringList &foldersToRemoveFromBlacklist) const;
-    void folderTerminateSyncAndUpdateBlackList(const QStringList &blackList, OCC::Folder *folder, const QStringList &foldersToRemoveFromBlacklist);
 
 private Q_SLOTS:
     void displayMnemonic(const QString &mnemonic);
@@ -180,7 +175,6 @@ private:
     bool _e2eEncryptionSetupDone = false;
     QFrame *_encryptionPanel = nullptr;
 
-    QHash<QString, QMetaObject::Connection> _folderConnections;
     QHash<QAction *, QPushButton *> _encryptionMessageButtons;
 
     QString _spaceUsageText;
