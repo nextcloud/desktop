@@ -226,6 +226,15 @@ void PropagateUploadFileCommon::start()
     }
 
     const auto path = _item->_file;
+    // Check the discovered file before encryption or checksumming opens it.
+    if (_item->_instruction == CSYNC_INSTRUCTION_NEW) {
+        const auto localPath = propagator()->fullLocalPath(path);
+        if (fileIsStillChanging(*_item) || !FileSystem::verifyFileUnchanged(localPath, _item->_size, _item->_modtime)) {
+            propagator()->_anotherSyncNeeded = true;
+            return done(SyncFileItem::SoftError, tr("Local file changed during sync."));
+        }
+    }
+
     const auto slashPosition = path.lastIndexOf('/');
     const auto parentPath = slashPosition >= 0 ? path.left(slashPosition) : QString();
 
