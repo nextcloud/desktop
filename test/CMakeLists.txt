@@ -332,6 +332,17 @@ set_tests_properties(LeaveShareTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offs
 if(WIN32)
     nextcloud_add_test(SocketApi)
 endif()
+
+if(MSVC AND BUILD_SHELL_INTEGRATION)
+    foreach(shell_extension NCContextMenu NCOverlays)
+        add_test(NAME ${shell_extension}StaticRuntimeTest
+            COMMAND ${CMAKE_COMMAND}
+                "-DBINARY=$<TARGET_FILE:${shell_extension}>"
+                -P "${CMAKE_SOURCE_DIR}/cmake/modules/CheckStaticMsvcRuntime.cmake"
+        )
+    endforeach()
+endif()
+
 nextcloud_add_test(FolderWizard)
 # folderwizard.h includes the ui_*.h headers generated for nextcloudCore.
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")
