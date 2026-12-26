@@ -46,6 +46,9 @@ public:
 
     [[nodiscard]] QSize sizeHint() const override;
 
+Q_SIGNALS:
+    void initialListingLoaded();
+
 private Q_SLOTS:
     void slotUpdateDirectories(QStringList);
     void slotUpdateRootFolderFilesSize(const QStringList &subfolders);

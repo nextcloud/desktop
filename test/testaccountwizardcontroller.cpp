@@ -22,11 +22,13 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QPointer>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
@@ -346,6 +348,63 @@ private Q_SLOTS:
         ConfigFile::setDeviceSourcesFactory({});
         // Closes a dialog that a failed check left open.
         delete selectiveSyncDialog();
+    }
+
+    void selectiveSyncConfirmationWaitsForFolderListing_data()
+    {
+        QTest::addColumn<bool>("hasFolders");
+        QTest::addColumn<bool>("listingFails");
+
+        QTest::newRow("populated") << true << false;
+        QTest::newRow("empty") << false << false;
+        QTest::newRow("failed") << true << true;
+    }
+
+    void selectiveSyncConfirmationWaitsForFolderListing()
+    {
+        QFETCH(bool, hasFolders);
+        QFETCH(bool, listingFails);
+
+        FileInfo root;
+        if (hasFolders) {
+            root.createDir(u"Excluded"_s);
+            root.createDir(u"Included"_s);
+        }
+        int responseStatus = 0;
+        auto *qnam = new FakeQNAM(root);
+        if (listingFails) {
+            qnam->errorPaths().insert(QString(), 500);
+        }
+        auto account = Account::create();
+        account->setUrl(QUrl(u"http://admin:admin@localhost/owncloud"_s));
+        account->setCredentials(new FakeCredentials{qnam});
+
+        const auto oldBlacklist = hasFolders ? QStringList{u"Excluded/"_s} : QStringList{};
+        SelectiveSyncDialog dialog(account, QString(), oldBlacklist);
+        connect(qnam, &QNetworkAccessManager::finished, &dialog, [&responseStatus](QNetworkReply *reply) {
+            responseStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        });
+        auto *buttonBox = dialog.findChild<QDialogButtonBox *>();
+        QVERIFY(buttonBox);
+        auto *okButton = buttonBox->button(QDialogButtonBox::Ok);
+        QVERIFY(okButton);
+        QVERIFY(!okButton->isEnabled());
+        QSignalSpy accepted(&dialog, &QDialog::accepted);
+        dialog.accept();
+        QCOMPARE(accepted.size(), 0);
+
+        QTRY_COMPARE(responseStatus, listingFails ? 500 : 207);
+        if (listingFails) {
+            QVERIFY(!okButton->isEnabled());
+            dialog.accept();
+            QCOMPARE(accepted.size(), 0);
+            return;
+        }
+
+        QTRY_VERIFY(okButton->isEnabled());
+        QCOMPARE(dialog.createBlackList(), oldBlacklist);
+        okButton->click();
+        QCOMPARE(accepted.size(), 1);
     }
 
     void choosingLocalSyncFolderKeepsItsBookmarkForTheSyncFolder()
