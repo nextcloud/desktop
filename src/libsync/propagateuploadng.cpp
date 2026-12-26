@@ -470,20 +470,13 @@ void PropagateUploadFileNG::slotPutFinished()
     if (_item->_modtime <= 0) {
         qCWarning(lcPropagateUpload()) << "invalid modified time" << _item->_file << _item->_modtime;
     }
-    if (!FileSystem::verifyFileUnchanged(fullFilePath, _item->_size, _item->_modtime)) {
-        propagator()->_anotherSyncNeeded = true;
-        if (!_finished) {
-            abortWithError(SyncFileItem::SoftError, tr("Local file changed during sync."));
-            return;
-        }
+    if (propagator()->localFileChangedDuringUpload(*_item, fullFilePath, _finished)) {
+        abortWithError(SyncFileItem::SoftError, tr("Local file changed during sync."));
+        return;
     }
 
     if (!_finished) {
-        // Deletes an existing blacklist entry on successful chunk upload
-        if (_item->_hasBlacklistEntry) {
-            propagator()->_journal->wipeErrorBlacklistEntry(_item->_file);
-            _item->_hasBlacklistEntry = false;
-        }
+        wipeBlacklistEntryOnChunkSuccess();
 
         // Reset the error count on successful chunk upload
         auto uploadInfo = propagator()->_journal->getUploadInfo(_item->_file);
