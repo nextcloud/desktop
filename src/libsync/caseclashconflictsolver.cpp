@@ -30,7 +30,7 @@ CaseClashConflictSolver::CaseClashConflictSolver(const QString &targetFilePath,
     , _account(account)
     , _targetFilePath(targetFilePath)
     , _conflictFilePath(conflictFilePath)
-    , _remotePath(remotePath)
+    , _remotePath(remotePath.isEmpty() || remotePath.endsWith(QLatin1Char('/')) ? remotePath : remotePath + QLatin1Char('/'))
     , _localPath(localPath)
     , _journal(journal)
 {
@@ -115,8 +115,9 @@ void CaseClashConflictSolver::onMoveJobFinished()
         return;
     }
 
-    qCInfo(lcCaseClashConflictSolver) << "going to delete case clash conflict record" << _targetFilePath;
-    _journal->deleteCaseClashConflictByPathRecord(_targetFilePath);
+    const auto conflictRecordPath = QDir(_localPath).relativeFilePath(_conflictFilePath);
+    qCInfo(lcCaseClashConflictSolver) << "going to delete case clash conflict record" << conflictRecordPath;
+    _journal->deleteCaseClashConflictByPathRecord(conflictRecordPath);
 
     qCInfo(lcCaseClashConflictSolver) << "going to delete" << _conflictFilePath;
     FileSystem::remove(_conflictFilePath);

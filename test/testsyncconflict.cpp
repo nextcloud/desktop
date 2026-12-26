@@ -8,8 +8,10 @@
  * any purpose.
  */
 
-#include <QtTest>
 #include "syncenginetestutils.h"
+#include <QDir>
+#include <QtTest>
+#include <caseclashconflictsolver.h>
 #include <syncengine.h>
 
 using namespace OCC;
@@ -76,6 +78,77 @@ private Q_SLOTS:
         OCC::Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void testCaseClashRenameInNonRootSyncFolder_data()
+    {
+        QTest::addColumn<bool>("moveFails");
+        QTest::newRow("success") << false;
+        QTest::newRow("failed-move") << true;
+    }
+
+    void testCaseClashRenameInNonRootSyncFolder()
+    {
+        QFETCH(bool, moveFails);
+        const auto remoteRoot = QStringLiteral("/Documents");
+        const auto source = QStringLiteral("report.txt");
+        const auto renamed = QStringLiteral("renamed.txt");
+        const auto conflict = QStringLiteral("report (case clash).txt");
+        FakeFolder fakeFolder{FileInfo{}, {}, remoteRoot, false};
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("Documents"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("Documents/") + source);
+        fakeFolder.localModifier().insert(source, 64, 'L');
+        fakeFolder.localModifier().insert(conflict, 32, 'R');
+
+        ConflictRecord conflictRecord;
+        conflictRecord.path = conflict.toUtf8();
+        fakeFolder.syncJournal().setCaseConflictRecord(conflictRecord);
+        QVERIFY(fakeFolder.syncJournal().caseClashConflictRecordPaths().contains(conflictRecord.path));
+
+        QStringList propfindPaths;
+        QString movePath;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            const auto verb = request.attribute(QNetworkRequest::CustomVerbAttribute).toString();
+            if (verb == QLatin1String("PROPFIND")) {
+                propfindPaths.append(request.url().path());
+            } else if (verb == QLatin1String("MOVE")) {
+                movePath = request.url().path();
+                if (moveFails) {
+                    return new FakeErrorReply(op, request, nullptr, 500);
+                }
+            }
+            return nullptr;
+        });
+
+        CaseClashConflictSolver solver(fakeFolder.localPath() + source,
+                                       fakeFolder.localPath() + conflict,
+                                       remoteRoot,
+                                       fakeFolder.localPath(),
+                                       fakeFolder.account(),
+                                       &fakeFolder.syncJournal());
+        QSignalSpy done(&solver, &CaseClashConflictSolver::done);
+        QSignalSpy failed(&solver, &CaseClashConflictSolver::failed);
+        solver.solveConflict(renamed);
+        if (moveFails) {
+            QTRY_COMPARE(failed.size(), 1);
+            QCOMPARE(done.size(), 0);
+        } else {
+            QTRY_COMPARE(done.size(), 1);
+            QCOMPARE(failed.size(), 0);
+        }
+
+        const auto davRoot = fakeFolder.account()->davUrl().path();
+        const auto expectedSource = QDir::cleanPath(davRoot + remoteRoot + QLatin1Char('/') + source);
+        const auto expectedDestination = QDir::cleanPath(davRoot + remoteRoot + QLatin1Char('/') + renamed);
+        QCOMPARE(propfindPaths, (QStringList{expectedDestination, expectedSource}));
+        QCOMPARE(movePath, expectedSource);
+        QCOMPARE(fakeFolder.syncJournal().caseClashConflictRecordPaths().contains(conflictRecord.path), moveFails);
+        QCOMPARE(fakeFolder.currentLocalState().find(conflict) != nullptr, moveFails);
+        QVERIFY(fakeFolder.currentLocalState().find(source));
+        const QString remoteSource = QStringLiteral("Documents/") + source;
+        const QString remoteDestination = QStringLiteral("Documents/") + renamed;
+        QCOMPARE(fakeFolder.currentRemoteState().find(remoteSource) != nullptr, moveFails);
+        QCOMPARE(fakeFolder.currentRemoteState().find(remoteDestination) != nullptr, !moveFails);
     }
 
     void testNoUpload()
