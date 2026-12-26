@@ -1089,7 +1089,9 @@ FakePayloadReply::FakePayloadReply(
 void FakePayloadReply::respond()
 {
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-    setHeader(QNetworkRequest::ContentLengthHeader, _body.size());
+    if (_sendContentLength) {
+        setHeader(QNetworkRequest::ContentLengthHeader, _body.size());
+    }
     for (auto it = _additionalHeaders.constKeyValueBegin(); it != _additionalHeaders.constKeyValueEnd(); ++it) {
         setHeader(it->first, it->second);
     }
