@@ -479,6 +479,8 @@ IF( WIN32 )
         navigationpaneentrypolicy.h
         navigationpanehelper.h
         navigationpanehelper.cpp
+        boundedthumbnailjob.h
+        boundedthumbnailjob.cpp
         shellextensionsserver.cpp
         ${CMAKE_SOURCE_DIR}/src/common/shellextensionutils.cpp)
 ENDIF()

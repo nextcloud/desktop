@@ -35,50 +35,185 @@
 #undef byte
 
 #include "thumbnailprovider.h"
-#include <vector>
-#include <shlwapi.h>
 #include <QSize>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <shlwapi.h>
 
 extern long dllObjectsCount;
 
-namespace VfsShellExtensions {
-
-std::pair<HBITMAP, WTS_ALPHATYPE> hBitmapAndAlphaTypeFromData(const QByteArray &thumbnailData)
+namespace
 {
-    if (thumbnailData.isEmpty()) {
-        return {NULL, WTSAT_UNKNOWN};
+class GdiplusSessionGuard
+{
+public:
+    GdiplusSessionGuard()
+    {
+        auto lock = std::lock_guard<std::mutex>{_mutex};
+        if (_refCount == 0) {
+            auto startupInput = Gdiplus::GdiplusStartupInput{};
+            if (Gdiplus::GdiplusStartup(&_token, &startupInput, nullptr) != Gdiplus::Status::Ok) {
+                return;
+            }
+        }
+        ++_refCount;
+        _valid = true;
     }
 
-    Gdiplus::Bitmap *gdiPlusBitmap = nullptr;
-    ULONG_PTR gdiPlusToken;
-    Gdiplus::GdiplusStartupInput gdiPlusStartupInput;
-    if (Gdiplus::GdiplusStartup(&gdiPlusToken, &gdiPlusStartupInput, nullptr) != Gdiplus::Status::Ok) {
-        return {NULL, WTSAT_UNKNOWN};
-    }
-
-    const auto handleFailure = [gdiPlusToken]() -> std::pair<HBITMAP, WTS_ALPHATYPE> {
-        Gdiplus::GdiplusShutdown(gdiPlusToken);
-        return {NULL, WTSAT_UNKNOWN};
-    };
-
-    const std::vector<unsigned char> bitmapData(thumbnailData.begin(), thumbnailData.end());
-    auto const stream{::SHCreateMemStream(&bitmapData[0], static_cast<UINT>(bitmapData.size()))};
-
-    if (!stream) {
-        return handleFailure();
-    }
-    gdiPlusBitmap = Gdiplus::Bitmap::FromStream(stream);
-
-    auto hasAlpha = false;
-    HBITMAP hBitmap = NULL;
-    if (gdiPlusBitmap) {
-        hasAlpha = Gdiplus::IsAlphaPixelFormat(gdiPlusBitmap->GetPixelFormat());
-        if (gdiPlusBitmap->GetHBITMAP(Gdiplus::Color(0, 0, 0), &hBitmap) != Gdiplus::Status::Ok) {
-            return handleFailure();
+    ~GdiplusSessionGuard()
+    {
+        if (!_valid) {
+            return;
+        }
+        auto lock = std::lock_guard<std::mutex>{_mutex};
+        if (_refCount > 0 && --_refCount == 0) {
+            Gdiplus::GdiplusShutdown(_token);
+            _token = 0;
         }
     }
 
-    Gdiplus::GdiplusShutdown(gdiPlusToken);
+    GdiplusSessionGuard(const GdiplusSessionGuard &) = delete;
+    GdiplusSessionGuard &operator=(const GdiplusSessionGuard &) = delete;
+
+    [[nodiscard]] bool isValid() const
+    {
+        return _valid;
+    }
+
+private:
+    static std::mutex _mutex;
+    static std::size_t _refCount;
+    static ULONG_PTR _token;
+    bool _valid = false;
+};
+
+std::mutex GdiplusSessionGuard::_mutex;
+std::size_t GdiplusSessionGuard::_refCount = 0;
+ULONG_PTR GdiplusSessionGuard::_token = 0;
+
+struct ComReleaseDeleter {
+    void operator()(IUnknown *ptr) const
+    {
+        if (ptr) {
+            ptr->Release();
+        }
+    }
+};
+
+struct CoTaskMemDeleter {
+    void operator()(void *ptr) const
+    {
+        if (ptr) {
+            ::CoTaskMemFree(ptr);
+        }
+    }
+};
+}
+
+namespace VfsShellExtensions
+{
+
+std::pair<HBITMAP, WTS_ALPHATYPE> hBitmapAndAlphaTypeFromData(const QByteArray &thumbnailData, UINT maxDimension)
+{
+    constexpr auto maxSourceDimension = UINT{8192};
+    constexpr auto maxSourcePixels = std::uint64_t{32} * 1024 * 1024;
+    constexpr auto hardMaxDibDimension = UINT{2048};
+
+    if (thumbnailData.isEmpty()) {
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    const auto gdiplusSession = GdiplusSessionGuard{};
+    if (!gdiplusSession.isValid()) {
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    const auto stream = std::unique_ptr<IStream, ComReleaseDeleter>{
+        ::SHCreateMemStream(reinterpret_cast<const BYTE *>(thumbnailData.constData()), static_cast<UINT>(thumbnailData.size()))};
+    if (!stream) {
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    const auto gdiPlusBitmap = std::unique_ptr<Gdiplus::Bitmap>{Gdiplus::Bitmap::FromStream(stream.get())};
+    if (!gdiPlusBitmap || gdiPlusBitmap->GetLastStatus() != Gdiplus::Status::Ok) {
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    const auto srcWidth = gdiPlusBitmap->GetWidth();
+    const auto srcHeight = gdiPlusBitmap->GetHeight();
+    if (srcWidth == 0 || srcHeight == 0 || srcWidth > maxSourceDimension || srcHeight > maxSourceDimension
+        || (static_cast<std::uint64_t>(srcWidth) * static_cast<std::uint64_t>(srcHeight)) > maxSourcePixels) {
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    const auto effectiveMaxDim = (maxDimension > 0) ? std::min(maxDimension, hardMaxDibDimension) : hardMaxDibDimension;
+    auto destWidth = srcWidth;
+    auto destHeight = srcHeight;
+    if (srcWidth > effectiveMaxDim || srcHeight > effectiveMaxDim) {
+        if (srcWidth >= srcHeight) {
+            destWidth = effectiveMaxDim;
+            destHeight = std::max<UINT>(1, static_cast<UINT>((static_cast<std::uint64_t>(srcHeight) * effectiveMaxDim + (srcWidth / 2)) / srcWidth));
+        } else {
+            destHeight = effectiveMaxDim;
+            destWidth = std::max<UINT>(1, static_cast<UINT>((static_cast<std::uint64_t>(srcWidth) * effectiveMaxDim + (srcHeight / 2)) / srcHeight));
+        }
+    }
+
+    const auto hasAlpha = Gdiplus::IsAlphaPixelFormat(gdiPlusBitmap->GetPixelFormat());
+
+    auto scaledBitmap = std::unique_ptr<Gdiplus::Bitmap>{};
+    auto *sourceForCopy = gdiPlusBitmap.get();
+    if (destWidth != srcWidth || destHeight != srcHeight) {
+        scaledBitmap = std::make_unique<Gdiplus::Bitmap>(static_cast<INT>(destWidth), static_cast<INT>(destHeight), PixelFormat32bppPARGB);
+        if (!scaledBitmap || scaledBitmap->GetLastStatus() != Gdiplus::Status::Ok) {
+            return {nullptr, WTSAT_UNKNOWN};
+        }
+        auto graphics = Gdiplus::Graphics{scaledBitmap.get()};
+        graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+        graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+        if (graphics.DrawImage(gdiPlusBitmap.get(), 0, 0, static_cast<INT>(destWidth), static_cast<INT>(destHeight)) != Gdiplus::Status::Ok) {
+            return {nullptr, WTSAT_UNKNOWN};
+        }
+        sourceForCopy = scaledBitmap.get();
+    }
+
+    auto bmi = BITMAPINFO{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = static_cast<LONG>(destWidth);
+    bmi.bmiHeader.biHeight = -static_cast<LONG>(destHeight); // Top-down 32-bit DIB
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void *dibBits = nullptr;
+    auto *const hBitmap = ::CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &dibBits, nullptr, 0);
+    if (!hBitmap || !dibBits) {
+        if (hBitmap) {
+            ::DeleteObject(hBitmap);
+        }
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    // Export premultiplied 32-bit BGRA for Windows GDI/Shell per-pixel alpha blending.
+    const auto rect = Gdiplus::Rect{0, 0, static_cast<INT>(destWidth), static_cast<INT>(destHeight)};
+    auto bitmapData = Gdiplus::BitmapData{};
+    if (sourceForCopy->LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &bitmapData) != Gdiplus::Status::Ok) {
+        ::DeleteObject(hBitmap);
+        return {nullptr, WTSAT_UNKNOWN};
+    }
+
+    const auto rowBytes = static_cast<std::size_t>(destWidth) * 4;
+    auto *dest = static_cast<BYTE *>(dibBits);
+    const auto *src = static_cast<const BYTE *>(bitmapData.Scan0);
+    for (auto y = UINT{0}; y < destHeight; ++y) {
+        std::memcpy(dest + static_cast<std::size_t>(y) * rowBytes, src + static_cast<std::ptrdiff_t>(y) * bitmapData.Stride, rowBytes);
+    }
+    sourceForCopy->UnlockBits(&bitmapData);
 
     return {hBitmap, hasAlpha ? WTSAT_ARGB : WTSAT_RGB};
 }
@@ -119,34 +254,72 @@ IFACEMETHODIMP_(ULONG) ThumbnailProvider::Release()
 
 IFACEMETHODIMP ThumbnailProvider::Initialize(_In_ IShellItem *item, _In_ DWORD mode)
 {
-    HRESULT hresult = item->QueryInterface(__uuidof(_shellItem), reinterpret_cast<void **>(&_shellItem));
+    Q_UNUSED(mode);
+
+    if (!item) {
+        return E_INVALIDARG;
+    }
+
+    auto lock = std::lock_guard<std::mutex>{_initMutex};
+    if (_initialized) {
+        return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+    }
+
+    SFGAOF attributes = 0;
+    const auto attrHr = item->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM, &attributes);
+    // Real directories have SFGAO_FOLDER without SFGAO_STREAM (unlike .zip archives).
+    if (SUCCEEDED(attrHr) && ((attributes & (SFGAO_FOLDER | SFGAO_STREAM)) == SFGAO_FOLDER)) {
+        _isFolder = true;
+        _shellItemPath.clear();
+        _initialized = true;
+        return S_OK;
+    }
+
+    LPWSTR rawName = nullptr;
+    const auto hresult = item->GetDisplayName(SIGDN_FILESYSPATH, &rawName);
+    const auto pszName = std::unique_ptr<wchar_t, CoTaskMemDeleter>{rawName};
     if (FAILED(hresult)) {
         return hresult;
     }
 
-    LPWSTR pszName = NULL;
-    hresult = _shellItem->GetDisplayName(SIGDN_FILESYSPATH, &pszName);
-    if (FAILED(hresult)) {
-        return hresult;
-    }
-
-    _shellItemPath = QString::fromWCharArray(pszName);
+    _shellItemPath = QString::fromWCharArray(pszName.get());
+    _isFolder = false;
+    _initialized = true;
 
     return S_OK;
 }
 
 IFACEMETHODIMP ThumbnailProvider::GetThumbnail(_In_ UINT cx, _Out_ HBITMAP *bitmap, _Out_ WTS_ALPHATYPE *alphaType)
 {
+    if (!bitmap || !alphaType) {
+        return E_POINTER;
+    }
+
     *bitmap = nullptr;
     *alphaType = WTSAT_UNKNOWN;
 
-    const auto thumbnailDataReceived = _thumbnailProviderIpc.fetchThumbnailForFile(_shellItemPath, QSize(cx, cx));
+    auto shellItemPath = QString{};
+    auto isFolder = false;
+    auto initialized = false;
+    {
+        auto lock = std::lock_guard<std::mutex>{_initMutex};
+        initialized = _initialized;
+        isFolder = _isFolder;
+        shellItemPath = _shellItemPath;
+    }
+
+    if (!initialized || isFolder || shellItemPath.isEmpty()) {
+        return WTS_E_FAILEDEXTRACTION;
+    }
+
+    auto thumbnailProviderIpc = ThumbnailProviderIpc{};
+    const auto thumbnailDataReceived = thumbnailProviderIpc.fetchThumbnailForFile(shellItemPath, QSize(cx, cx));
 
     if (thumbnailDataReceived.isEmpty()) {
         return E_FAIL;
     }
 
-    const auto bitmapAndAlphaType = hBitmapAndAlphaTypeFromData(thumbnailDataReceived);
+    const auto bitmapAndAlphaType = hBitmapAndAlphaTypeFromData(thumbnailDataReceived, cx);
     if (!bitmapAndAlphaType.first) {
         return E_FAIL;
     }
