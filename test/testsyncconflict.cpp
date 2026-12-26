@@ -13,6 +13,7 @@
 #include <syncengine.h>
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 bool itemSuccessful(const ItemCompletedSpy &spy, const QString &path, const SyncInstructions instr)
 {
@@ -649,6 +650,91 @@ private Q_SLOTS:
 
         QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemConflict(completeSpy, "A/real_conflict"));
+    }
+
+    void testLockChangeWithLocalEditUploadsWithoutConflict()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        ItemCompletedSpy completeSpy(fakeFolder);
+        const auto fileName = u"A/a1"_s;
+
+        fakeFolder.localModifier().appendByte(fileName);
+        QVERIFY(fakeFolder.syncOnce());
+        const auto checksum = dbRecord(fakeFolder, fileName)._checksumHeader;
+        QVERIFY(!checksum.isEmpty());
+        // The fake server does not store the checksum sent with an upload.
+        fakeFolder.remoteModifier().find(fileName)->checksums = checksum;
+
+        // Locking and unlocking change the etag, but not the content.
+        fakeFolder.remoteModifier()
+            .modifyLockState(fileName, FileModifier::LockState::FileLocked, 0, u"admin"_s, u"admin"_s, {}, QDateTime::currentSecsSinceEpoch(), 3600);
+        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.remoteModifier().modifyLockState(fileName, FileModifier::LockState::FileUnlocked, 0, {}, {}, {}, 0, 0);
+        fakeFolder.localModifier().appendByte(fileName);
+        completeSpy.clear();
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(itemSuccessful(completeSpy, fileName, CSYNC_INSTRUCTION_SYNC));
+        QCOMPARE(completeSpy.findItem(fileName)->_direction, SyncFileItem::Up);
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        const auto record = dbRecord(fakeFolder, fileName);
+        QCOMPARE_NE(record._checksumHeader, checksum);
+        QVERIFY(!record._lockstate._locked);
+    }
+
+    void testLockedFileWithLocalEditCreatesConflict_data()
+    {
+        QTest::addColumn<QString>("lockOwner");
+        QTest::newRow("another user") << u"other"_s;
+        QTest::newRow("the user") << u"admin"_s;
+    }
+
+    void testLockedFileWithLocalEditCreatesConflict()
+    {
+        QFETCH(QString, lockOwner);
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        ItemCompletedSpy completeSpy(fakeFolder);
+        const auto fileName = u"A/a1"_s;
+
+        fakeFolder.localModifier().appendByte(fileName);
+        QVERIFY(fakeFolder.syncOnce());
+        const auto checksum = dbRecord(fakeFolder, fileName)._checksumHeader;
+        QVERIFY(!checksum.isEmpty());
+        // The fake server does not store the checksum sent with an upload.
+        fakeFolder.remoteModifier().find(fileName)->checksums = checksum;
+
+        // The client cannot tell whether the server would accept an upload while the lock is held.
+        fakeFolder.remoteModifier()
+            .modifyLockState(fileName, FileModifier::LockState::FileLocked, 0, lockOwner, lockOwner, {}, QDateTime::currentSecsSinceEpoch(), 3600);
+        fakeFolder.localModifier().appendByte(fileName);
+        completeSpy.clear();
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(itemConflict(completeSpy, fileName));
+    }
+
+    void testRemoteEditKeepingSizeAndMtimeWithLocalEditCreatesConflict()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        ItemCompletedSpy completeSpy(fakeFolder);
+        const auto fileName = u"A/a1"_s;
+
+        fakeFolder.localModifier().appendByte(fileName);
+        QVERIFY(fakeFolder.syncOnce());
+        const auto record = dbRecord(fakeFolder, fileName);
+        QVERIFY(!record._checksumHeader.isEmpty());
+
+        // Only the checksum tells that the content changed on the server.
+        fakeFolder.remoteModifier().setContents(fileName, 'R');
+        fakeFolder.remoteModifier().setModTimeKeepEtag(fileName, QDateTime::fromSecsSinceEpoch(record._modtime));
+        const auto remoteFile = fakeFolder.remoteModifier().find(fileName);
+        remoteFile->checksums =
+            makeChecksumHeader("SHA1", QCryptographicHash::hash(QByteArray(remoteFile->size, remoteFile->contentChar), QCryptographicHash::Sha1).toHex());
+        fakeFolder.localModifier().appendByte(fileName);
+        completeSpy.clear();
+
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(itemConflict(completeSpy, fileName));
     }
 
     // Test what happens if we remove entries both on the server, and locally

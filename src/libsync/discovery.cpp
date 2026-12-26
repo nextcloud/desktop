@@ -2009,6 +2009,26 @@ void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, Proce
         return;
     }
 
+    // Same content as at the last sync with a new etag, e.g. after files_lock removed or expired a lock.
+    // A locked file stays a conflict, as the server may refuse the upload.
+    if (!dbEntry.isVirtualFile() && !localEntry.isDirectory && !serverEntry.isE2eEncrypted() && !serverEntry.checksumHeader.isEmpty()
+        && serverEntry.checksumHeader == dbEntry._checksumHeader && serverEntry.size == dbEntry._fileSize && serverEntry.modtime == dbEntry._modtime
+        && serverEntry.locked != SyncFileItem::LockStatus::LockedItem) {
+        item->_instruction = CSYNC_INSTRUCTION_SYNC;
+        item->_direction = SyncFileItem::Up;
+        item->_checksumHeader.clear();
+        item->_size = localEntry.size;
+        item->_modtime = localEntry.modtime;
+        // Record the new etag and the released lock: the upload takes the lock state from an outdated journal entry.
+        auto rec = dbEntry;
+        rec._etag = serverEntry.etag;
+        rec._lockstate = {};
+        if (const auto result = _discoveryData->_statedb->setFileRecord(rec); !result) {
+            qCWarning(lcDisco) << "Error when setting the file record to the database" << rec._path << result.error();
+        }
+        return;
+    }
+
     if (!up._valid || up._contentChecksum != serverEntry.checksumHeader) {
         qCDebug(lcDisco) << "CSYNC_INSTRUCTION_SYNC: File" << item->_file << "if (!up._valid && up._contentChecksum != serverEntry.checksumHeader)";
         qCDebug(lcDisco) << "CSYNC_INSTRUCTION_SYNC: up._valid:" << up._valid
