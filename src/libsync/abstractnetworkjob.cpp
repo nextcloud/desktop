@@ -219,7 +219,7 @@ void AbstractNetworkJob::slotFinished()
     }
 
     if (_reply->error() != QNetworkReply::NoError) {
-        if (!_wasRetriedAfterConnectionClosed && _reply->error() == QNetworkReply::RemoteHostClosedError) {
+        if (!_wasRetriedAfterConnectionClosed && _reply->error() == QNetworkReply::RemoteHostClosedError && canRetryAfterRemoteHostClosed()) {
             qCWarning(lcNetworkJob()) << "Will retry sending the request once when we detect a remote host closed error";
             _wasRetriedAfterConnectionClosed = true;
             retry();

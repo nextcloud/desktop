@@ -168,6 +168,12 @@ protected:
      */
     virtual void newReplyHook(QNetworkReply *) {}
 
+    /// Whether this job can replay the request after an unexpected connection close.
+    virtual bool canRetryAfterRemoteHostClosed() const
+    {
+        return true;
+    }
+
     /// Creates a url for the account from a relative path
     [[nodiscard]] QUrl makeAccountUrl(const QString &relativePath) const;
 

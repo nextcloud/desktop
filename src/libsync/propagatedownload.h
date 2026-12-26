@@ -113,6 +113,12 @@ public:
     void setDecompressionThresholdBase(qint64 decompressionThresholdBase) { _decompressionThresholdBase = decompressionThresholdBase; }
 
 protected:
+    // Replaying the GET after accepting a body can append duplicate data to the download.
+    bool canRetryAfterRemoteHostClosed() const override
+    {
+        return !_saveBodyToFile;
+    }
+
     virtual qint64 writeToDevice(const QByteArray &data);
 
 Q_SIGNALS:

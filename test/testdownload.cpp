@@ -8,10 +8,11 @@
  * any purpose.
  */
 
-#include <QtTest>
 #include "syncenginetestutils.h"
-#include <syncengine.h>
+#include <QtTest>
+#include <algorithm>
 #include <owncloudpropagator.h>
+#include <syncengine.h>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -44,6 +45,63 @@ public:
     }
 };
 
+class InterruptedDownloadReply final : public FakeGetReply
+{
+public:
+    InterruptedDownloadReply(FileInfo &remote,
+                             QNetworkAccessManager::Operation operation,
+                             const QNetworkRequest &request,
+                             QObject *parent,
+                             const QByteArray &content,
+                             qsizetype start,
+                             qsizetype end,
+                             bool disconnect)
+        : FakeGetReply(remote, operation, request, parent, false)
+        , _body(content.mid(start, end - start))
+    {
+        QMetaObject::invokeMethod(
+            this,
+            [this, start, end, total = content.size(), disconnect] {
+                if (!aborted && end > start) {
+                    setHeader(QNetworkRequest::ContentLengthHeader, start == 0 ? total : total - start);
+                    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, start == 0 ? 200 : 206);
+                    setRawHeader("ETag", fileInfo->etag);
+                    if (start != 0) {
+                        setRawHeader("Content-Range",
+                                     "bytes " + QByteArray::number(start) + '-' + QByteArray::number(end - 1) + '/' + QByteArray::number(total));
+                    }
+                    Q_EMIT metaDataChanged();
+                    if (!aborted) {
+                        Q_EMIT readyRead();
+                    }
+                }
+                if (disconnect && !aborted) {
+                    setError(RemoteHostClosedError, QStringLiteral("Remote host closed connection"));
+                    Q_EMIT errorOccurred(error());
+                }
+                setFinished(true);
+                Q_EMIT finished();
+            },
+            Qt::QueuedConnection);
+    }
+
+    [[nodiscard]] qint64 bytesAvailable() const override
+    {
+        return aborted ? 0 : _body.size() - _offset + QIODevice::bytesAvailable();
+    }
+
+    qint64 readData(char *data, qint64 maxlen) override
+    {
+        const auto length = std::min<qint64>(_body.size() - _offset, maxlen);
+        std::copy_n(_body.constData() + _offset, length, data);
+        _offset += length;
+        return length;
+    }
+
+private:
+    const QByteArray _body;
+    qsizetype _offset = 0;
+};
 
 SyncFileItemPtr getItem(const QSignalSpy &spy, const QString &path)
 {
@@ -133,6 +191,61 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce()); // now this succeeds
         QCOMPARE(ranges, QByteArray("bytes=" + QByteArray::number(stopAfter) + "-"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+    void testRetryAfterRemoteHostClosed_data()
+    {
+        QTest::addColumn<bool>("afterBody");
+        QTest::newRow("before headers") << false;
+        QTest::newRow("after partial body") << true;
+    }
+
+    void testRetryAfterRemoteHostClosed()
+    {
+        QFETCH(bool, afterBody);
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.syncEngine().setIgnoreHiddenFiles(true);
+        const auto path = QStringLiteral("A/interrupted");
+        const QByteArray content("the initial bytes | then the different remainder");
+        const auto prefixSize = qsizetype{17};
+        fakeFolder.remoteModifier().insert(path, content.size());
+
+        QList<QByteArray> requestedRanges;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op != QNetworkAccessManager::GetOperation || getFilePathFromUrl(request.url()) != path) {
+                return nullptr;
+            }
+            requestedRanges.append(request.rawHeader("Range"));
+            if (requestedRanges.size() == 1) {
+                return new InterruptedDownloadReply(fakeFolder.remoteModifier(), op, request, this, content, 0, afterBody ? prefixSize : 0, true);
+            }
+            const auto start = requestedRanges.last().isEmpty() ? 0 : prefixSize;
+            return new InterruptedDownloadReply(fakeFolder.remoteModifier(), op, request, this, content, start, content.size(), false);
+        });
+
+        QVERIFY(syncFinishesInTime(fakeFolder));
+        if (afterBody) {
+            // Unlike a close before headers, the partial reply must not be replayed in this sync.
+            QCOMPARE(requestedRanges, (QList<QByteArray>{QByteArray()}));
+            QVERIFY(!QFile::exists(QDir(fakeFolder.localPath()).filePath(path)));
+            const auto info = fakeFolder.syncJournal().getDownloadInfo(path);
+            QVERIFY(info._valid);
+            QFile partial(QDir(fakeFolder.localPath()).filePath(info._tmpfile));
+            QVERIFY(partial.open(QIODevice::ReadOnly));
+            QCOMPARE(partial.readAll(), content.first(prefixSize));
+            partial.close();
+
+            // Simulate the user immediately retrying, rather than waiting out any error backoff.
+            fakeFolder.syncJournal().wipeErrorBlacklistEntry(path);
+            QVERIFY(syncFinishesInTime(fakeFolder));
+            QCOMPARE(requestedRanges, (QList<QByteArray>{QByteArray(), "bytes=" + QByteArray::number(prefixSize) + '-'}));
+        } else {
+            QCOMPARE(requestedRanges, (QList<QByteArray>{QByteArray(), QByteArray()}));
+        }
+
+        QFile downloaded(QDir(fakeFolder.localPath()).filePath(path));
+        QVERIFY(downloaded.open(QIODevice::ReadOnly));
+        QCOMPARE(downloaded.readAll(), content);
     }
 
     void testErrorMessage () {
