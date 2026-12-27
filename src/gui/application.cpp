@@ -1449,6 +1449,10 @@ bool Application::versionOnly()
 
 void Application::showMainDialog()
 {
+    // The setup from the command line runs without a GUI.
+    if (!_gui) {
+        return;
+    }
     _gui->slotOpenMainDialog();
 }
 
@@ -1485,7 +1489,9 @@ void Application::openVirtualFile(const QString &filename)
 void Application::tryTrayAgain()
 {
     qCInfo(lcApplication) << "Trying tray icon, tray available:" << QSystemTrayIcon::isSystemTrayAvailable();
-    _gui->hideAndShowTray();
+    if (_gui) {
+        _gui->hideAndShowTray();
+    }
 }
 
 bool Application::event(QEvent *event)
