@@ -210,6 +210,9 @@ void help()
     std::cout << "  --serverurl [url]      The base URL of the Nextcloud server" << std::endl;
     std::cout << "  --localdirpath [path]  Local folder path for sync (optional)" << std::endl;
     std::cout << "  --remotedirpath [path] Remote folder path to sync, default /" << std::endl;
+    std::cout << "                         Repeat --localdirpath and --remotedirpath in pairs to" << std::endl;
+    std::cout << "                         set up multiple folders. If the account already" << std::endl;
+    std::cout << "                         exists, new folders are added to it." << std::endl;
     std::cout << "  --isvfsenabled [0|1]   Enable virtual files (1) or disable (0)" << std::endl;
     std::cout << "" << std::endl;
 #endif

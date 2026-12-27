@@ -6,12 +6,16 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QMap>
 #include <QProcess>
+#include <QSettings>
 #include <QString>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include "config.h"
+
+using namespace Qt::StringLiterals;
 
 // The binary is named APPLICATION_EXECUTABLEcmd and lives in OWNCLOUD_BIN_PATH.
 // Both macros are provided by the build system at compile time.
@@ -74,6 +78,46 @@ private:
     static QString unreachableServerUrl()
     {
         return QStringLiteral("http://127.0.0.1:1");
+    }
+
+    static QString configFilePath(const QString &confDir)
+    {
+        return QDir{confDir}.filePath(QStringLiteral(APPLICATION_CONFIG_NAME ".cfg"));
+    }
+
+    // With an account already configured, the setup needs neither a server nor a keychain.
+    static void writeExistingAccount(const QString &confDir)
+    {
+        auto settings = QSettings{configFilePath(confDir), QSettings::IniFormat};
+        settings.beginGroup(u"Accounts/0"_s);
+        settings.setValue(u"url"_s, unreachableServerUrl());
+        settings.setValue(u"authType"_s, u"webflow"_s);
+        settings.setValue(u"webflow_user"_s, u"alice"_s);
+        settings.setValue(u"dav_user"_s, u"alice"_s);
+    }
+
+    // Maps the local path of each folder configured for the account to its remote path.
+    static QMap<QString, QString> configuredFolders(const QString &confDir)
+    {
+        auto result = QMap<QString, QString>{};
+        auto settings = QSettings{configFilePath(confDir), QSettings::IniFormat};
+        for (const auto &group : {u"Folders"_s, u"Multifolders"_s, u"FoldersWithPlaceholders"_s}) {
+            settings.beginGroup(u"Accounts/0/"_s + group);
+            const auto aliases = settings.childGroups();
+            for (const auto &alias : aliases) {
+                const auto localPath = QDir::cleanPath(settings.value(alias + u"/localPath"_s).toString());
+                result.insert(localPath, settings.value(alias + u"/targetPath"_s).toString());
+            }
+            settings.endGroup();
+        }
+        return result;
+    }
+
+    static QByteArray setupFolders(const QString &confDir, const QStringList &folderOptions, int *exitCodeOut)
+    {
+        return runCmd(QStringList{u"--confdir"_s, confDir, u"--userid"_s, u"alice"_s, u"--serverurl"_s, unreachableServerUrl(), u"--isvfsenabled"_s, u"0"_s}
+                          + folderOptions,
+                      exitCodeOut);
     }
 
 private Q_SLOTS:
@@ -277,6 +321,92 @@ private Q_SLOTS:
         QCOMPARE(exitCode, 1);
         QVERIFY2(output.contains("Could not fetch username"), output.constData());
         QVERIFY2(!configHasAccount(confDir.path()), "a failed setup must not store an account");
+    }
+
+    void testSetupAddsMultipleFoldersToExistingAccount()
+    {
+        const auto tempDir = QTemporaryDir{};
+        QVERIFY(tempDir.isValid());
+        writeExistingAccount(tempDir.path());
+        const auto first = tempDir.filePath(u"first"_s);
+        const auto second = tempDir.filePath(u"second"_s);
+
+        auto exitCode = -1;
+        const auto output =
+            setupFolders(tempDir.path(),
+                         {u"--localdirpath"_s, first, u"--remotedirpath"_s, u"/a"_s, u"--localdirpath"_s, second, u"--remotedirpath"_s, u"/b"_s},
+                         &exitCode);
+
+        QVERIFY2(exitCode == 0, output.constData());
+        const auto expected = QMap<QString, QString>{{first, u"/a"_s}, {second, u"/b"_s}};
+        QCOMPARE(configuredFolders(tempDir.path()), expected);
+    }
+
+    void testRepeatedSetupOnlyAddsNewFolders()
+    {
+        const auto tempDir = QTemporaryDir{};
+        QVERIFY(tempDir.isValid());
+        writeExistingAccount(tempDir.path());
+        const auto first = tempDir.filePath(u"first"_s);
+        const auto second = tempDir.filePath(u"second"_s);
+        const auto firstOptions = QStringList{u"--localdirpath"_s, first, u"--remotedirpath"_s, u"/a"_s};
+
+        auto exitCode = -1;
+        auto output = setupFolders(tempDir.path(), firstOptions, &exitCode);
+        QVERIFY2(exitCode == 0, output.constData());
+
+        auto syncedFile = QFile{QDir{first}.filePath(u"synced.txt"_s)};
+        QVERIFY(syncedFile.open(QIODevice::WriteOnly));
+        syncedFile.close();
+
+        output = setupFolders(tempDir.path(), firstOptions + QStringList{u"--localdirpath"_s, second, u"--remotedirpath"_s, u"/b"_s}, &exitCode);
+
+        QVERIFY2(exitCode == 0, output.constData());
+        const auto expected = QMap<QString, QString>{{first, u"/a"_s}, {second, u"/b"_s}};
+        QCOMPARE(configuredFolders(tempDir.path()), expected);
+        QVERIFY(syncedFile.exists());
+    }
+
+    void testRejectedFoldersLeaveExistingAccountUnchanged_data()
+    {
+        QTest::addColumn<QStringList>("localDirs");
+        QTest::addColumn<QStringList>("remoteDirs");
+        QTest::addColumn<QByteArray>("expectedOutput");
+
+        QTest::newRow("no folder") << QStringList{} << QStringList{} << "already exists"_ba;
+        QTest::newRow("missing remote folder") << QStringList{u"first"_s, u"second"_s} << QStringList{u"/a"_s} << "one --remotedirpath for each"_ba;
+        QTest::newRow("missing local folder") << QStringList{u"first"_s} << QStringList{u"/a"_s, u"/b"_s} << "one --remotedirpath for each"_ba;
+        QTest::newRow("non-empty folder") << QStringList{u"first"_s, u"used"_s} << QStringList{u"/a"_s, u"/b"_s} << "non-empty"_ba;
+        QTest::newRow("same local folder") << QStringList{u"first"_s, u"first"_s} << QStringList{u"/a"_s, u"/b"_s} << "already being used"_ba;
+        QTest::newRow("nested local folder") << QStringList{u"first"_s, u"first/nested"_s} << QStringList{u"/a"_s, u"/b"_s} << "already being used"_ba;
+    }
+
+    void testRejectedFoldersLeaveExistingAccountUnchanged()
+    {
+        QFETCH(const QStringList, localDirs);
+        QFETCH(const QStringList, remoteDirs);
+        QFETCH(const QByteArray, expectedOutput);
+
+        const auto tempDir = QTemporaryDir{};
+        QVERIFY(tempDir.isValid());
+        writeExistingAccount(tempDir.path());
+        QVERIFY(QDir{tempDir.path()}.mkpath(u"used/content"_s));
+
+        auto options = QStringList{};
+        for (const auto &localDir : localDirs) {
+            options << u"--localdirpath"_s << tempDir.filePath(localDir);
+        }
+        for (const auto &remoteDir : remoteDirs) {
+            options << u"--remotedirpath"_s << remoteDir;
+        }
+
+        auto exitCode = 0;
+        const auto output = setupFolders(tempDir.path(), options, &exitCode);
+
+        QVERIFY2(exitCode != 0, output.constData());
+        QVERIFY2(output.contains(expectedOutput), output.constData());
+        QVERIFY(configHasAccount(tempDir.path()));
+        QVERIFY(configuredFolders(tempDir.path()).isEmpty());
     }
 };
 

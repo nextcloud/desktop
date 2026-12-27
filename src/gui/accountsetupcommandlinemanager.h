@@ -36,8 +36,8 @@ private:
     QString _appPassword;
     QString _userId;
     QUrl _serverUrl;
-    QString _remoteDirPath;
-    QString _localDirPath;
+    QStringList _remoteDirPaths;
+    QStringList _localDirPaths;
     bool _isVfsEnabled = false;
 };
 

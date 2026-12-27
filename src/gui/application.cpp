@@ -111,6 +111,9 @@ static const char optionsC[] =
     "  --localdirpath <path>            Optional local sync folder path.\n"
     "  --isvfsenabled <0|1>             Create a non-VFS (0) or VFS (1) sync folder.\n"
     "  --remotedirpath <path>           Optional remote subfolder path.\n"
+    "                                     Repeat --localdirpath and --remotedirpath in pairs to\n"
+    "                                     set up multiple folders. If the account already exists,\n"
+    "                                     new folders are added to it.\n"
     "  --serverurl <url>                Server URL for the new account.\n";
 
     QString applicationTrPath()
