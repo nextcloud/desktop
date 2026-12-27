@@ -59,42 +59,42 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="320"/>
         <source>Sign up</source>
-        <translation type="unfinished"/>
+        <translation>สมัครสมาชิก</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="332"/>
         <source>Self-host</source>
-        <translation type="unfinished"/>
+        <translation>โฮสต์เอง</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="347"/>
         <source>Proxy settings</source>
-        <translation type="unfinished"/>
+        <translation>การตั้งค่าพร็อกซี</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthFooter.qml" line="27"/>
         <source>Copy link</source>
-        <translation type="unfinished"/>
+        <translation>คัดลอกลิงก์</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthFooter.qml" line="37"/>
         <source>Open</source>
-        <translation type="unfinished"/>
+        <translation>เปิด</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="398"/>
         <source>Connect</source>
-        <translation type="unfinished"/>
+        <translation>เชื่อมต่อ</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="400"/>
         <source>Done</source>
-        <translation type="unfinished"/>
+        <translation>เสร็จสิ้น</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="402"/>
         <source>Log in</source>
-        <translation type="unfinished"/>
+        <translation>เข้าสู่ระบบ</translation>
     </message>
 </context>
 <context>
@@ -103,12 +103,12 @@
         <location filename="../src/gui/activity/qml/ActivitiesWindow.qml" line="20"/>
         <location filename="../src/gui/accountsettings.cpp" line="162"/>
         <source>Activities</source>
-        <translation type="unfinished"/>
+        <translation>กิจกรรม</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivitiesWindow.qml" line="136"/>
         <source>New activities</source>
-        <translation type="unfinished"/>
+        <translation>กิจกรรมใหม่</translation>
     </message>
 </context>
 <context>
@@ -116,12 +116,12 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityFileMenu.qml" line="25"/>
         <source>File details</source>
-        <translation type="unfinished"/>
+        <translation>รายละเอียดไฟล์</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivityFileMenu.qml" line="32"/>
         <source>File actions</source>
-        <translation type="unfinished"/>
+        <translation>การดำเนินการไฟล์</translation>
     </message>
 </context>
 <context>
@@ -129,7 +129,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityFileMenuButton.qml" line="34"/>
         <source>Open file details</source>
-        <translation type="unfinished"/>
+        <translation>เปิดรายละเอียดไฟล์</translation>
     </message>
 </context>
 <context>
@@ -164,7 +164,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="156"/>
         <source>Scroll to top</source>
-        <translation type="unfinished"/>
+        <translation>เลื่อนไปด้านบน</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="185"/>
@@ -178,32 +178,32 @@
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="32"/>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="35"/>
         <source>Advanced options</source>
-        <translation type="unfinished"/>
+        <translation>ตัวเลือกขั้นสูง</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="44"/>
         <source>Ask before syncing folders larger than</source>
-        <translation type="unfinished"/>
+        <translation>ถามก่อนซิงค์โฟลเดอร์ที่ใหญ่กว่า</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="62"/>
         <source>Large folder threshold</source>
-        <translation type="unfinished"/>
+        <translation>เกณฑ์โฟลเดอร์ขนาดใหญ่</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="64"/>
         <source>%1 MB</source>
-        <translation type="unfinished"/>
+        <translation>%1 MB</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="71"/>
         <source>Ask before syncing external storage</source>
-        <translation type="unfinished"/>
+        <translation>ถามก่อนซิงค์ที่เก็บข้อมูลภายนอก</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="90"/>
         <source>Done</source>
-        <translation type="unfinished"/>
+        <translation>เสร็จสิ้น</translation>
     </message>
 </context>
 <context>
@@ -211,22 +211,22 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="44"/>
         <source>New conversation</source>
-        <translation type="unfinished"/>
+        <translation>การสนทนาใหม่</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="70"/>
         <source>Reload conversations</source>
-        <translation type="unfinished"/>
+        <translation>โหลดการสนทนาใหม่</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="100"/>
         <source>Assistant is thinking…</source>
-        <translation type="unfinished"/>
+        <translation>ผู้ช่วยกำลังคิด…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="110"/>
         <source>Retry response generation</source>
-        <translation type="unfinished"/>
+        <translation>ลองสร้างการตอบกลับอีกครั้ง</translation>
     </message>
 </context>
 <context>
@@ -234,12 +234,12 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="24"/>
         <source>No conversation selected</source>
-        <translation type="unfinished"/>
+        <translation>ไม่ได้เลือกการสนทนา</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="27"/>
         <source>Selected conversation</source>
-        <translation type="unfinished"/>
+        <translation>การสนทนาที่เลือก</translation>
     </message>
 </context>
 <context>
@@ -248,22 +248,22 @@
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="37"/>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="40"/>
         <source>Delete assistant task?</source>
-        <translation type="unfinished"/>
+        <translation>ลบงานผู้ช่วยหรือไม่?</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="49"/>
         <source>This removes the task from the server.</source>
-        <translation type="unfinished"/>
+        <translation>สิ่งนี้จะลบงานออกจากเซิร์ฟเวอร์</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="66"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="73"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>ลบ</translation>
     </message>
 </context>
 <context>
@@ -271,7 +271,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantMessageList.qml" line="50"/>
         <source>Start a conversation with Nextcloud Assistant.</source>
-        <translation type="unfinished"/>
+        <translation>เริ่มการสนทนากับผู้ช่วย Nextcloud</translation>
     </message>
 </context>
 <context>
@@ -280,17 +280,17 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskDelegate.qml" line="27"/>
         <source>%1 · %2</source>
         <extracomment>%1 is the assistant task status and %2 is the task's date and time in the locale's short format.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 · %2</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskDelegate.qml" line="60"/>
         <source>Retry</source>
-        <translation type="unfinished"/>
+        <translation>ลองอีกครั้ง</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskDelegate.qml" line="67"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>ลบ</translation>
     </message>
 </context>
 <context>
@@ -298,7 +298,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskList.qml" line="52"/>
         <source>No assistant tasks for this type.</source>
-        <translation type="unfinished"/>
+        <translation>ไม่มีงานผู้ช่วยสำหรับประเภทนี้</translation>
     </message>
 </context>
 <context>
@@ -307,7 +307,7 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskTypeDelegate.qml" line="101"/>
         <source>Select assistant task type %1</source>
         <extracomment>%1 is the name of an assistant task type, for example &quot;Chat&quot;.</extracomment>
-        <translation type="unfinished"/>
+        <translation>เลือกประเภทงานผู้ช่วย %1</translation>
     </message>
 </context>
 <context>
@@ -316,27 +316,27 @@
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="24"/>
         <location filename="../src/gui/accountsettings.cpp" line="164"/>
         <source>Assistant</source>
-        <translation type="unfinished"/>
+        <translation>ผู้ช่วย</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="65"/>
         <source>Type a message</source>
-        <translation type="unfinished"/>
+        <translation>พิมพ์ข้อความ</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="66"/>
         <source>Describe the task</source>
-        <translation type="unfinished"/>
+        <translation>อธิบายงาน</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="138"/>
         <source>AI can make mistakes. Review generated content before using it.</source>
-        <translation type="unfinished"/>
+        <translation>AI อาจผิดพลาดได้ ตรวจสอบเนื้อหาที่สร้างก่อนใช้งาน</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantWindow.qml" line="76"/>
         <source>Send</source>
-        <translation type="unfinished"/>
+        <translation>ส่ง</translation>
     </message>
 </context>
 <context>
@@ -344,32 +344,32 @@
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Connect public share</source>
-        <translation type="unfinished"/>
+        <translation>เชื่อมต่อการแชร์สาธารณะ</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Enter credentials</source>
-        <translation type="unfinished"/>
+        <translation>ป้อนข้อมูลรับรอง</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="31"/>
         <source>Enter the share password if the link is password protected.</source>
-        <translation type="unfinished"/>
+        <translation>ป้อนรหัสผ่านการแชร์หากลิงก์มีการป้องกันด้วยรหัสผ่าน</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="32"/>
         <source>Enter the username and password for this server.</source>
-        <translation type="unfinished"/>
+        <translation>ป้อนชื่อผู้ใช้และรหัสผ่านสำหรับเซิร์ฟเวอร์นี้</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="44"/>
         <source>Username</source>
-        <translation type="unfinished"/>
+        <translation>ชื่อผู้ใช้</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="54"/>
         <source>Password</source>
-        <translation type="unfinished"/>
+        <translation>รหัสผ่าน</translation>
     </message>
 </context>
 <context>
@@ -377,7 +377,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthPage.qml" line="36"/>
         <source>Switch to your browser</source>
-        <translation type="unfinished"/>
+        <translation>สลับไปยังเบราว์เซอร์ของคุณ</translation>
     </message>
 </context>
 <context>
@@ -409,37 +409,37 @@
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="35"/>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="38"/>
         <source>Client certificate</source>
-        <translation type="unfinished"/>
+        <translation>ใบรับรองไคลเอนต์</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="46"/>
         <source>Select a PKCS#12 certificate file and enter its password.</source>
-        <translation type="unfinished"/>
+        <translation>เลือกไฟล์ใบรับรอง PKCS#12 และป้อนรหัสผ่าน</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="59"/>
         <source>Certificate file</source>
-        <translation type="unfinished"/>
+        <translation>ไฟล์ใบรับรอง</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="65"/>
         <source>Choose</source>
-        <translation type="unfinished"/>
+        <translation>เลือก</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="72"/>
         <source>Certificate password</source>
-        <translation type="unfinished"/>
+        <translation>รหัสผ่านใบรับรอง</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="96"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="106"/>
         <source>Connect</source>
-        <translation type="unfinished"/>
+        <translation>เชื่อมต่อ</translation>
     </message>
 </context>
 <context>
@@ -495,12 +495,12 @@
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="239"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
-        <translation type="unfinished"/>
+        <translation>เปิด %1 Desktop</translation>
     </message>
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="246"/>
         <source>Open in Browser</source>
-        <translation type="unfinished"/>
+        <translation>เปิดในเบราว์เซอร์</translation>
     </message>
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="258"/>
@@ -539,13 +539,13 @@
         <location filename="../src/libsync/configfile.cpp" line="794"/>
         <source>Managed by your organization</source>
         <comment>User label when setting is enforced and cannot be changed.</comment>
-        <translation type="unfinished"/>
+        <translation>จัดการโดยองค์กรของคุณ</translation>
     </message>
     <message>
         <location filename="../src/libsync/configfile.cpp" line="796"/>
         <source>Managed by your system administrator</source>
         <comment>User label when setting is enforced and cannot be changed.</comment>
-        <translation type="unfinished"/>
+        <translation>จัดการโดยผู้ดูแลระบบของคุณ</translation>
     </message>
 </context>
 <context>
@@ -566,22 +566,22 @@
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="17"/>
         <source>Delete share?</source>
-        <translation type="unfinished"/>
+        <translation>ลบการแชร์หรือไม่?</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="21"/>
         <source>This removes the share and its access for all recipients.</source>
-        <translation type="unfinished"/>
+        <translation>สิ่งนี้จะลบการแชร์และการเข้าถึงสำหรับผู้รับทั้งหมด</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="28"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>ลบ</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="34"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
 </context>
 <context>
@@ -597,7 +597,7 @@
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="71"/>
         <source>Search emoji</source>
-        <translation type="unfinished"/>
+        <translation>ค้นหาอีโมจิ</translation>
     </message>
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
@@ -607,7 +607,7 @@
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
         <source>No emojis found</source>
-        <translation type="unfinished"/>
+        <translation>ไม่พบอีโมจิ</translation>
     </message>
 </context>
 <context>
@@ -615,7 +615,7 @@
     <message>
         <location filename="../src/gui/tray/EncryptionTokenDiscoveryDialog.qml" line="90"/>
         <source>Discovering the certificates stored on your USB token</source>
-        <translation type="unfinished"/>
+        <translation>กำลังค้นหาใบรับรองที่เก็บในโทเค็น USB ของคุณ</translation>
     </message>
 </context>
 <context>
@@ -631,28 +631,28 @@
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="25"/>
         <source>%1 (required)</source>
-        <translation type="unfinished"/>
+        <translation>%1 (จำเป็น)</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="103"/>
         <source>YYYY-MM-DD</source>
-        <translation type="unfinished"/>
+        <translation>YYYY-MM-DD</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="133"/>
         <source>Enter a valid date within the allowed range.</source>
-        <translation type="unfinished"/>
+        <translation>ป้อนวันที่ที่ถูกต้องภายในช่วงที่อนุญาต</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="288"/>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="347"/>
         <source>This value is shorter than the minimum length.</source>
-        <translation type="unfinished"/>
+        <translation>ค่านี้สั้นกว่าความยาวขั้นต่ำ</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="363"/>
         <source>This setting is not supported by this version of the desktop client.</source>
-        <translation type="unfinished"/>
+        <translation>การตั้งค่านี้ไม่รองรับโดยรุ่นนี้ของไคลเอนต์เดสก์ท็อป</translation>
     </message>
 </context>
 <context>
@@ -660,7 +660,7 @@
     <message>
         <location filename="../src/gui/integration/FileActionsWindow.qml" line="33"/>
         <source>File actions for %1</source>
-        <translation type="unfinished"/>
+        <translation>การดำเนินการไฟล์สำหรับ %1</translation>
     </message>
 </context>
 <context>
@@ -692,7 +692,7 @@
     <message>
         <location filename="../src/gui/macOS/ui/FileProviderFileDelegate.qml" line="88"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>ลบ</translation>
     </message>
 </context>
 <context>
@@ -749,52 +749,52 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="49"/>
         <source>Apply labels</source>
-        <translation type="unfinished"/>
+        <translation>ใช้ป้ายกำกับ</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="201"/>
         <source>Assign labels to the file to manage its sensitivity, retention, and legal hold policies.</source>
-        <translation type="unfinished"/>
+        <translation>กำหนดป้ายกำกับให้ไฟล์เพื่อจัดการนโยบายความอ่อนไหว การเก็บรักษา และการระงับทางกฎหมาย</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
         <source>Sensitivity labels</source>
-        <translation type="unfinished"/>
+        <translation>ป้ายกำกับความอ่อนไหว</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="246"/>
         <source>Retention labels</source>
-        <translation type="unfinished"/>
+        <translation>ป้ายกำกับการเก็บรักษา</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="273"/>
         <source>Legal hold labels</source>
-        <translation type="unfinished"/>
+        <translation>ป้ายกำกับการระงับทางกฎหมาย</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="321"/>
         <source>Reset</source>
-        <translation type="unfinished"/>
+        <translation>รีเซ็ต</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="326"/>
         <source>Apply</source>
-        <translation type="unfinished"/>
+        <translation>ใช้</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="229"/>
         <source>Select sensitivity label</source>
-        <translation type="unfinished"/>
+        <translation>เลือกป้ายกำกับความอ่อนไหว</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="256"/>
         <source>Select retention label</source>
-        <translation type="unfinished"/>
+        <translation>เลือกป้ายกำกับการเก็บรักษา</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="282"/>
         <source>Select legal hold label</source>
-        <translation type="unfinished"/>
+        <translation>เลือกป้ายกำกับการระงับทางกฎหมาย</translation>
     </message>
 </context>
 <context>
@@ -802,7 +802,7 @@
     <message>
         <location filename="../src/gui/localnetworkpermission.cpp" line="21"/>
         <source>Local Network access is disabled. Enable it to connect to the server.</source>
-        <translation type="unfinished"/>
+        <translation>การเข้าถึงเครือข่ายท้องถิ่นถูกปิดใช้งาน เปิดใช้งานเพื่อเชื่อมต่อกับเซิร์ฟเวอร์</translation>
     </message>
 </context>
 <context>
@@ -810,7 +810,7 @@
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="731"/>
         <source>Assistant</source>
-        <translation type="unfinished"/>
+        <translation>ผู้ช่วย</translation>
     </message>
 </context>
 <context>
@@ -818,37 +818,37 @@
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="20"/>
         <source>Undo</source>
-        <translation type="unfinished"/>
+        <translation>เลิกทำ</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="26"/>
         <source>Redo</source>
-        <translation type="unfinished"/>
+        <translation>ทำซ้ำ</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="34"/>
         <source>Cut</source>
-        <translation type="unfinished"/>
+        <translation>ตัด</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="40"/>
         <source>Copy</source>
-        <translation type="unfinished"/>
+        <translation>คัดลอก</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="46"/>
         <source>Paste</source>
-        <translation type="unfinished"/>
+        <translation>วาง</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="52"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>ลบ</translation>
     </message>
     <message>
         <location filename="../src/gui/common/NCContextMenuTextField.qml" line="60"/>
         <source>Select All</source>
-        <translation type="unfinished"/>
+        <translation>เลือกทั้งหมด</translation>
     </message>
 </context>
 <context>
@@ -866,7 +866,7 @@
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="613"/>
         <source>The server enforces strict transport security and does not accept untrusted certificates.</source>
-        <translation type="unfinished"/>
+        <translation>เซิร์ฟเวอร์บังคับใช้ความปลอดภัยการขนส่งอย่างเข้มงวดและไม่ยอมรับใบรับรองที่ไม่น่าเชื่อถือ</translation>
     </message>
 </context>
 <context>
@@ -874,7 +874,7 @@
     <message>
         <location filename="../src/libsync/account.cpp" line="263"/>
         <source>Public Share Link</source>
-        <translation type="unfinished"/>
+        <translation>ลิงก์แชร์สาธารณะ</translation>
     </message>
     <message>
         <location filename="../src/libsync/account.cpp" line="1142"/>
@@ -898,28 +898,29 @@
         <location filename="../src/gui/accountmanager.cpp" line="219"/>
         <source>An account was detected from a legacy desktop client.
 Should the account be imported?</source>
-        <translation type="unfinished"/>
+        <translation>ตรวจพบบัญชีจากไคลเอนต์เดสก์ท็อปรุ่นเก่า
+ต้องการนำเข้าบัญชีหรือไม่?</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="221"/>
         <location filename="../src/gui/accountmanager.cpp" line="357"/>
         <source>Legacy import</source>
-        <translation type="unfinished"/>
+        <translation>นำเข้าจากรุ่นเก่า</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="222"/>
         <source>Import</source>
-        <translation type="unfinished"/>
+        <translation>นำเข้า</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="223"/>
         <source>Skip</source>
-        <translation type="unfinished"/>
+        <translation>ข้าม</translation>
     </message>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="358"/>
         <source>Could not import accounts from legacy client configuration.</source>
-        <translation type="unfinished"/>
+        <translation>ไม่สามารถนำเข้าบัญชีจากการกำหนดค่าไคลเอนต์รุ่นเก่าได้</translation>
     </message>
 </context>
 <context>
@@ -1912,7 +1913,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/application.cpp" line="731"/>
         <source>Legacy import</source>
-        <translation type="unfinished"/>
+        <translation>นำเข้าจากรุ่นเก่า</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="732"/>
@@ -1978,7 +1979,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="106"/>
         <source>Unknown</source>
-        <translation type="unfinished"/>
+        <translation>ไม่ทราบ</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistanttaskmodel.cpp" line="108"/>
@@ -4160,7 +4161,7 @@ Downgrading versions is not possible immediately: changing from stable to enterp
     <message>
         <location filename="../src/gui/infosettings.cpp" line="288"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
 </context>
 <context>
@@ -4178,7 +4179,7 @@ Downgrading versions is not possible immediately: changing from stable to enterp
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="39"/>
         <source>Error</source>
-        <translation type="unfinished"/>
+        <translation>ข้อผิดพลาด</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="55"/>
@@ -4291,7 +4292,7 @@ Downgrading versions is not possible immediately: changing from stable to enterp
     <message>
         <location filename="../src/gui/legacyaccountselectiondialog.cpp" line="21"/>
         <source>Legacy import</source>
-        <translation type="unfinished"/>
+        <translation>นำเข้าจากรุ่นเก่า</translation>
     </message>
     <message>
         <location filename="../src/gui/legacyaccountselectiondialog.cpp" line="24"/>
@@ -5493,7 +5494,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <location filename="../src/gui/settingsdialog.cpp" line="184"/>
         <source>Info</source>
         <extracomment>Name of the Info settings page.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ข้อมูล</translation>
     </message>
     <message>
         <location filename="../src/gui/settingsdialog.cpp" line="377"/>
@@ -5507,7 +5508,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/sharemanager.cpp" line="696"/>
         <source>Error</source>
-        <translation type="unfinished"/>
+        <translation>ข้อผิดพลาด</translation>
     </message>
 </context>
 <context>
@@ -5525,7 +5526,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="562"/>
         <source>Today</source>
-        <translation type="unfinished"/>
+        <translation>วันนี้</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="738"/>
@@ -5629,7 +5630,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="241"/>
         <source>Open in Browser</source>
-        <translation type="unfinished"/>
+        <translation>เปิดในเบราว์เซอร์</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="242"/>
@@ -5721,7 +5722,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="227"/>
         <source>File actions</source>
-        <translation type="unfinished"/>
+        <translation>การดำเนินการไฟล์</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="1329"/>
@@ -5774,7 +5775,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="229"/>
         <source>Apply labels</source>
-        <translation type="unfinished"/>
+        <translation>ใช้ป้ายกำกับ</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="230"/>
@@ -6215,13 +6216,13 @@ Server replied with error: %2</source>
         <location filename="../src/gui/systray.cpp" line="155"/>
         <source>Download</source>
         <extracomment>Name of the macOS notification category for file downloads.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ดาวน์โหลด</translation>
     </message>
     <message>
         <location filename="../src/gui/systray.cpp" line="573"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
-        <translation type="unfinished"/>
+        <translation>เปิด %1 Desktop</translation>
     </message>
     <message>
         <location filename="../src/gui/systray.cpp" line="576"/>
@@ -6249,7 +6250,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="844"/>
         <source>Help</source>
-        <translation type="unfinished"/>
+        <translation>ช่วยเหลือ</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="851"/>
@@ -6377,7 +6378,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1507"/>
         <source>Today</source>
-        <translation type="unfinished"/>
+        <translation>วันนี้</translation>
     </message>
     <message>
         <location filename="../src/gui/search/unifiedsearchresultslistmodel.cpp" line="1510"/>
@@ -6528,7 +6529,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1686"/>
         <source>Public Share Link</source>
-        <translation type="unfinished"/>
+        <translation>ลิงก์แชร์สาธารณะ</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1903"/>
@@ -6561,7 +6562,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2291"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2375"/>
@@ -6631,7 +6632,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="453"/>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="537"/>
         <source>Today</source>
-        <translation type="unfinished"/>
+        <translation>วันนี้</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="456"/>
@@ -6647,17 +6648,17 @@ Server replied with error: %2</source>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="506"/>
         <source>%n minute(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n นาที</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="509"/>
         <source>%n hour(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n ชั่วโมง</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="512"/>
         <source>%n day(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n วัน</numerusform></translation>
     </message>
 </context>
 <context>
@@ -6859,7 +6860,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="77"/>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="80"/>
         <source>Proxy settings</source>
-        <translation type="unfinished"/>
+        <translation>การตั้งค่าพร็อกซี</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="88"/>
@@ -6924,12 +6925,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="208"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ProxySettingsDialog.qml" line="215"/>
         <source>Done</source>
-        <translation type="unfinished"/>
+        <translation>เสร็จสิ้น</translation>
     </message>
 </context>
 <context>
@@ -7183,7 +7184,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/sharing/RecipientPermissionDialog.qml" line="90"/>
         <source>Close</source>
-        <translation type="unfinished"/>
+        <translation>ปิด</translation>
     </message>
 </context>
 <context>
@@ -7235,7 +7236,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/ResolveConflictsDialog.qml" line="152"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
 </context>
 <context>
@@ -7246,7 +7247,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/accountsettings.cpp" line="165"/>
         <source>Search</source>
         <extracomment>Name of the Search feature.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ค้นหา</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="125"/>
@@ -7268,7 +7269,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/search/SearchWindow.qml" line="195"/>
         <location filename="../src/gui/search/SearchWindow.qml" line="264"/>
         <source>Retry</source>
-        <translation type="unfinished"/>
+        <translation>ลองอีกครั้ง</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="228"/>
@@ -7306,7 +7307,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="175"/>
         <source>Log in</source>
-        <translation type="unfinished"/>
+        <translation>เข้าสู่ระบบ</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="190"/>
@@ -7345,7 +7346,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="140"/>
         <source>Close</source>
-        <translation type="unfinished"/>
+        <translation>ปิด</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="146"/>
@@ -7355,7 +7356,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="146"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="154"/>
@@ -7365,7 +7366,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsFrame.qml" line="154"/>
         <source>Save</source>
-        <translation type="unfinished"/>
+        <translation>บันทึก</translation>
     </message>
 </context>
 <context>
@@ -7514,7 +7515,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="36"/>
         <source>File</source>
         <extracomment>Generic fallback name for a shared item when its name is unavailable.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ไฟล์</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="65"/>
@@ -7608,7 +7609,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/sharing/ShareRow.qml" line="59"/>
         <source>Share</source>
         <extracomment>&quot;Share&quot; is a noun referring to a share entry without a recipient name.</extracomment>
-        <translation type="unfinished"/>
+        <translation>แชร์</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="69"/>
@@ -7732,7 +7733,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/wizard/qml/SyncOptionsPage.qml" line="162"/>
         <source>Choose</source>
-        <translation type="unfinished"/>
+        <translation>เลือก</translation>
     </message>
 </context>
 <context>
@@ -7786,7 +7787,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="595"/>
         <source>Open</source>
-        <translation type="unfinished"/>
+        <translation>เปิด</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="608"/>
@@ -7816,7 +7817,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="739"/>
         <source>Search</source>
-        <translation type="unfinished"/>
+        <translation>ค้นหา</translation>
     </message>
 </context>
 <context>
@@ -7846,12 +7847,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="34"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>ยกเลิก</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="40"/>
         <source>Apply</source>
-        <translation type="unfinished"/>
+        <translation>ใช้</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="52"/>
@@ -7862,7 +7863,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="59"/>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="70"/>
         <source>YYYY-MM-DD</source>
-        <translation type="unfinished"/>
+        <translation>YYYY-MM-DD</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchCustomDateRangeDialog.qml" line="63"/>
@@ -7880,7 +7881,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchDetailHeader.qml" line="28"/>
         <source>Back</source>
-        <translation type="unfinished"/>
+        <translation>ย้อนกลับ</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchDetailHeader.qml" line="35"/>
@@ -7894,7 +7895,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="51"/>
         <source>Type</source>
         <extracomment>Search filter for selecting a result provider type.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ประเภท</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="58"/>
@@ -7905,7 +7906,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="103"/>
         <source>Date</source>
         <extracomment>Search filter for restricting results by date.</extracomment>
-        <translation type="unfinished"/>
+        <translation>วันที่</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="111"/>
@@ -7920,7 +7921,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="123"/>
         <source>Today</source>
-        <translation type="unfinished"/>
+        <translation>วันนี้</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="127"/>
@@ -7997,7 +7998,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchPeoplePopup.qml" line="57"/>
         <source>Retry</source>
-        <translation type="unfinished"/>
+        <translation>ลองอีกครั้ง</translation>
     </message>
 </context>
 <context>
@@ -8029,12 +8030,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
         <source>Retry loading more results</source>
-        <translation type="unfinished"/>
+        <translation>ลองโหลดผลลัพธ์เพิ่มเติมอีกครั้ง</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
         <source>Load more results</source>
-        <translation type="unfinished"/>
+        <translation>โหลดผลลัพธ์เพิ่มเติม</translation>
     </message>
 </context>
 <context>
@@ -8042,7 +8043,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultFetchMoreTrigger.qml" line="37"/>
         <source>Load more results</source>
-        <translation type="unfinished"/>
+        <translation>โหลดผลลัพธ์เพิ่มเติม</translation>
     </message>
 </context>
 <context>
@@ -8050,7 +8051,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultItemSkeleton.qml" line="20"/>
         <source>Search result skeleton.</source>
-        <translation type="unfinished"/>
+        <translation>โครงร่างผลลัพธ์การค้นหา</translation>
     </message>
 </context>
 <context>
@@ -8058,7 +8059,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultListItem.qml" line="35"/>
         <source>Load more results</source>
-        <translation type="unfinished"/>
+        <translation>โหลดผลลัพธ์เพิ่มเติม</translation>
     </message>
 </context>
 <context>
@@ -8066,7 +8067,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultNothingFound.qml" line="42"/>
         <source>No results for</source>
-        <translation type="unfinished"/>
+        <translation>ไม่มีผลลัพธ์สำหรับ</translation>
     </message>
 </context>
 <context>
@@ -8075,7 +8076,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/search/UnifiedSearchResultSectionItem.qml" line="26"/>
         <source>Search results section %1</source>
         <extracomment>%1 is the search results section heading, for example &quot;Partial matches&quot;.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ส่วนผลลัพธ์การค้นหา %1</translation>
     </message>
 </context>
 <context>
@@ -8083,12 +8084,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/urischemehandler.cpp" line="124"/>
         <source>Could not handle link</source>
-        <translation type="unfinished"/>
+        <translation>ไม่สามารถจัดการลิงก์ได้</translation>
     </message>
     <message>
         <location filename="../src/gui/urischemehandler.cpp" line="192"/>
         <source>Adding another account is not allowed in this client.</source>
-        <translation type="unfinished"/>
+        <translation>ไม่อนุญาตให้เพิ่มบัญชีอื่นในไคลเอนต์นี้</translation>
     </message>
 </context>
 <context>
@@ -8097,79 +8098,79 @@ Server replied with error: %2</source>
         <location filename="../src/gui/UserStatusWindow.qml" line="22"/>
         <location filename="../src/gui/accountsettings.cpp" line="163"/>
         <source>Online status</source>
-        <translation type="unfinished"/>
+        <translation>สถานะออนไลน์</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="99"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="206"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="218"/>
         <source>Online</source>
-        <translation type="unfinished"/>
+        <translation>ออนไลน์</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="108"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="208"/>
         <source>Away</source>
-        <translation type="unfinished"/>
+        <translation>ไม่อยู่</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="118"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="210"/>
         <source>Busy</source>
-        <translation type="unfinished"/>
+        <translation>ไม่ว่าง</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="127"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="212"/>
         <source>Do not disturb</source>
-        <translation type="unfinished"/>
+        <translation>ห้ามรบกวน</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="128"/>
         <source>Mute all notifications</source>
-        <translation type="unfinished"/>
+        <translation>ปิดเสียงการแจ้งเตือนทั้งหมด</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="139"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="214"/>
         <source>Invisible</source>
-        <translation type="unfinished"/>
+        <translation>มองไม่เห็น</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="140"/>
         <source>Appear offline</source>
-        <translation type="unfinished"/>
+        <translation>แสดงเป็นออฟไลน์</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="156"/>
         <source>Status message</source>
-        <translation type="unfinished"/>
+        <translation>ข้อความสถานะ</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="182"/>
         <source>Choose emoji</source>
-        <translation type="unfinished"/>
+        <translation>เลือกอีโมจิ</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="204"/>
         <source>What is your status?</source>
-        <translation type="unfinished"/>
+        <translation>สถานะของคุณคืออะไร?</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="290"/>
         <location filename="../src/gui/UserStatusWindow.qml" line="311"/>
         <source>Clear status after</source>
-        <translation type="unfinished"/>
+        <translation>ล้างสถานะหลังจาก</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="343"/>
         <source>Clear status message</source>
-        <translation type="unfinished"/>
+        <translation>ล้างข้อความสถานะ</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="354"/>
         <source>Set status message</source>
-        <translation type="unfinished"/>
+        <translation>ตั้งข้อความสถานะ</translation>
     </message>
 </context>
 <context>
@@ -8178,7 +8179,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/UserStatusWindowPredefinedStatusRow.qml" line="30"/>
         <source>%1, resets after %2</source>
         <extracomment>%1 is the status text and %2 is a time string.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1 จะรีเซ็ตหลังจาก %2</translation>
     </message>
 </context>
 <context>
@@ -8206,37 +8207,37 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/common/utility.cpp" line="104"/>
         <source>%L1 TB</source>
-        <translation type="unfinished"/>
+        <translation>%L1 TB</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="289"/>
         <source>%n year(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n ปี</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="290"/>
         <source>%n month(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n เดือน</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="291"/>
         <source>%n day(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n วัน</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="292"/>
         <source>%n hour(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n ชั่วโมง</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="293"/>
         <source>%n minute(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n นาที</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="294"/>
         <source>%n second(s)</source>
-        <translation type="unfinished"><numerusform></numerusform></translation>
+        <translation><numerusform>%n วินาที</numerusform></translation>
     </message>
 </context>
 <context>
@@ -8244,18 +8245,18 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/common/checksums.cpp" line="260"/>
         <source>The checksum header is malformed.</source>
-        <translation type="unfinished"/>
+        <translation>ส่วนหัวเช็คซัมมีรูปแบบไม่ถูกต้อง</translation>
     </message>
     <message>
         <location filename="../src/common/checksums.cpp" line="295"/>
         <source>The checksum header contained an unknown checksum type &quot;%1&quot;</source>
-        <translation type="unfinished"/>
+        <translation>ส่วนหัวเช็คซัมมีประเภทเช็คซัมที่ไม่รู้จัก &quot;%1&quot;</translation>
     </message>
     <message>
         <location filename="../src/common/checksums.cpp" line="301"/>
         <source>The downloaded file does not match the checksum, it will be resumed. &quot;%1&quot; != &quot;%2&quot;</source>
         <extracomment>%1 is the checksum expected from the server. %2 is the checksum calculated from the downloaded file.</extracomment>
-        <translation type="unfinished"/>
+        <translation>ไฟล์ที่ดาวน์โหลดไม่ตรงกับเช็คซัม จะดำเนินการต่อ &quot;%1&quot; != &quot;%2&quot;</translation>
     </message>
 </context>
 <context>
@@ -8263,7 +8264,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/WindowAccountHeader.qml" line="63"/>
         <source>Account avatar</source>
-        <translation type="unfinished"/>
+        <translation>อวาตาร์บัญชี</translation>
     </message>
 </context>
 <context>
@@ -8276,7 +8277,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/main.cpp" line="47"/>
         <source>%1 requires on a working system tray. If you are running XFCE, please follow &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;these instructions&lt;/a&gt;. Otherwise, please install a system tray application such as &quot;trayer&quot; and try again.</source>
-        <translation type="unfinished"/>
+        <translation>%1 ต้องการถาดระบบที่ทำงานได้ หากคุณใช้ XFCE โปรดทำตาม &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;คำแนะนำเหล่านี้&lt;/a&gt; มิฉะนั้นโปรดติดตั้งแอปพลิเคชันถาดระบบเช่น &quot;trayer&quot; แล้วลองอีกครั้ง</translation>
     </message>
 </context>
 <context>
@@ -8285,7 +8286,7 @@ Server replied with error: %2</source>
         <location filename="../src/libsync/theme.cpp" line="669"/>
         <source>&lt;p&gt;&lt;small&gt;Built from Git revision &lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt; on %3, %4 using Qt %5, %6&lt;/small&gt;&lt;/p&gt;</source>
         <extracomment>%1 is the full Git commit URL. %2 is the abbreviated Git revision. %3 is the build date. %4 is the build time. %5 is the Qt version. %6 is the TLS library version.</extracomment>
-        <translation type="unfinished"/>
+        <translation>&lt;p&gt;&lt;small&gt;สร้างจาก Git revision &lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt; เมื่อ %3, %4 โดยใช้ Qt %5, %6&lt;/small&gt;&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -8293,12 +8294,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="27"/>
         <source>Virtual file created</source>
-        <translation type="unfinished"/>
+        <translation>สร้างไฟล์เสมือนแล้ว</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="29"/>
         <source>Replaced by virtual file</source>
-        <translation type="unfinished"/>
+        <translation>ถูกแทนที่ด้วยไฟล์เสมือน</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="31"/>
@@ -8318,7 +8319,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="39"/>
         <source>Server version downloaded, copied changed local file into case conflict conflict file</source>
-        <translation type="unfinished"/>
+        <translation>ดาวน์โหลดรุ่นของเซิร์ฟเวอร์แล้ว คัดลอกไฟล์ท้องถิ่นที่เปลี่ยนแปลงไปยังไฟล์ขัดแย้งตัวพิมพ์</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="41"/>
@@ -8354,12 +8355,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="54"/>
         <source>Updated local virtual files metadata</source>
-        <translation type="unfinished"/>
+        <translation>อัปเดตเมตาดาต้าไฟล์เสมือนท้องถิ่นแล้ว</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="56"/>
         <source>Updated end-to-end encryption metadata</source>
-        <translation type="unfinished"/>
+        <translation>อัปเดตเมตาดาต้าการเข้ารหัสแบบ end-to-end แล้ว</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="59"/>
@@ -8370,42 +8371,42 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="73"/>
         <source>Downloading</source>
-        <translation type="unfinished"/>
+        <translation>กำลังดาวน์โหลด</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="75"/>
         <source>Uploading</source>
-        <translation type="unfinished"/>
+        <translation>กำลังอัปโหลด</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="78"/>
         <source>Deleting</source>
-        <translation type="unfinished"/>
+        <translation>กำลังลบ</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="81"/>
         <source>Moving</source>
-        <translation type="unfinished"/>
+        <translation>กำลังย้าย</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="83"/>
         <source>Ignoring</source>
-        <translation type="unfinished"/>
+        <translation>กำลังละเว้น</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="88"/>
         <source>Updating local metadata</source>
-        <translation type="unfinished"/>
+        <translation>กำลังอัปเดตเมตาดาต้าท้องถิ่น</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="90"/>
         <source>Updating local virtual files metadata</source>
-        <translation type="unfinished"/>
+        <translation>กำลังอัปเดตเมตาดาต้าไฟล์เสมือนท้องถิ่น</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="92"/>
         <source>Updating end-to-end encryption metadata</source>
-        <translation type="unfinished"/>
+        <translation>กำลังอัปเดตเมตาดาต้าการเข้ารหัสแบบ end-to-end</translation>
     </message>
 </context>
 <context>
@@ -8413,12 +8414,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/theme.cpp" line="114"/>
         <source>Sync status is unknown</source>
-        <translation type="unfinished"/>
+        <translation>สถานะการซิงค์ไม่ทราบ</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="117"/>
         <source>Waiting to start syncing</source>
-        <translation type="unfinished"/>
+        <translation>กำลังรอเริ่มการซิงค์</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="120"/>
@@ -8428,27 +8429,27 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/libsync/theme.cpp" line="123"/>
         <source>Sync was successful</source>
-        <translation type="unfinished"/>
+        <translation>การซิงค์สำเร็จ</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="126"/>
         <source>Sync was successful but some files were ignored</source>
-        <translation type="unfinished"/>
+        <translation>การซิงค์สำเร็จแต่บางไฟล์ถูกละเว้น</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="129"/>
         <source>Error occurred during sync</source>
-        <translation type="unfinished"/>
+        <translation>เกิดข้อผิดพลาดระหว่างการซิงค์</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="132"/>
         <source>Error occurred during setup</source>
-        <translation type="unfinished"/>
+        <translation>เกิดข้อผิดพลาดระหว่างการตั้งค่า</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="138"/>
         <source>Stopping sync</source>
-        <translation type="unfinished"/>
+        <translation>กำลังหยุดการซิงค์</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="135"/>
@@ -8486,47 +8487,47 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="93"/>
         <source>Always available locally</source>
-        <translation type="unfinished"/>
+        <translation>พร้อมใช้งานในเครื่องเสมอ</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="95"/>
         <source>Currently available locally</source>
-        <translation type="unfinished"/>
+        <translation>พร้อมใช้งานในเครื่องในขณะนี้</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="97"/>
         <source>Some available online only</source>
-        <translation type="unfinished"/>
+        <translation>บางส่วนพร้อมใช้งานออนไลน์เท่านั้น</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="100"/>
         <source>Available online only</source>
-        <translation type="unfinished"/>
+        <translation>พร้อมใช้งานออนไลน์เท่านั้น</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="109"/>
         <source>Make always available locally</source>
-        <translation type="unfinished"/>
+        <translation>ทำให้พร้อมใช้งานในเครื่องเสมอ</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="111"/>
         <source>Make Always Available Locally</source>
-        <translation type="unfinished"/>
+        <translation>ทำให้พร้อมใช้งานในเครื่องเสมอ</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="119"/>
         <source>Free up local space</source>
-        <translation type="unfinished"/>
+        <translation>เพิ่มพื้นที่ในเครื่อง</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="121"/>
         <source>Free Up Local Space</source>
-        <translation type="unfinished"/>
+        <translation>เพิ่มพื้นที่ในเครื่อง</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="145"/>
         <source>Enable experimental feature?</source>
-        <translation type="unfinished"/>
+        <translation>เปิดใช้งานฟีเจอร์ทดลองหรือไม่?</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="146"/>
@@ -8542,12 +8543,12 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/gui/guiutility.cpp" line="161"/>
         <source>Enable experimental placeholder mode</source>
-        <translation type="unfinished"/>
+        <translation>เปิดใช้งานโหมดตัวแทนทดลอง</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="162"/>
         <source>Stay safe</source>
-        <translation type="unfinished"/>
+        <translation>ปลอดภัยไว้ก่อน</translation>
     </message>
 </context>
 </TS>

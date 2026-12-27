@@ -6117,7 +6117,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="607"/>
         <source>Using virtual files with suffix, but suffix is not set</source>
-        <translation>S&apos;estan utilitzant fitxers virtuals amb sufix però no s&apos;ha definit el sufix</translation>
+        <translation>S&apos;estan utilitzant fitxers virtuals amb sufix, però no s&apos;ha definit el sufix</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="660"/>
