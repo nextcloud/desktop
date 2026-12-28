@@ -22,7 +22,15 @@ using namespace Qt::StringLiterals;
 
 static bool isConflict(const SyncFileItem::Status status)
 {
-    return status == SyncFileItem::Conflict || status == SyncFileItem::FileNameClash || status == SyncFileItem::FileNameInvalid;
+    switch (status) {
+    case SyncFileItem::Conflict:
+    case SyncFileItem::FileNameClash:
+    case SyncFileItem::FileNameInvalid:
+    case SyncFileItem::FileNameInvalidOnServer:
+        return true;
+    default:
+        return false;
+    }
 }
 
 SyncConflictTracker::SyncConflictTracker(AccountState &accountState, const ActivityListModel &activities)
