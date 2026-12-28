@@ -1540,6 +1540,10 @@ bool Application::event(QEvent *event)
         qCInfo(lcApplication) << "Quit requested";
 #endif
         _quitInstance = true;
+        // Quitting waits for running work, which may never end, such as reading a file from an unreachable network drive.
+        constexpr auto quitTimeLimit = std::chrono::seconds{30};
+        qCInfo(lcApplication) << "Ending the process after at most" << quitTimeLimit.count() << "seconds";
+        Utility::endProcessAfter(quitTimeLimit);
         // A native dialog on macOS would still open now and wait for an answer.
         setAttribute(Qt::AA_DontUseNativeDialogs);
         closeWindowsBeforeQuitting();

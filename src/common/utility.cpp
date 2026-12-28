@@ -34,7 +34,9 @@
 
 #include <cmath>
 #include <cstdarg>
+#include <cstdlib>
 #include <cstring>
+#include <thread>
 
 namespace {
 constexpr auto bytes = 1024;
@@ -367,6 +369,19 @@ void Utility::crash()
 {
     volatile int *a = (int *)nullptr;
     *a = 1;
+}
+
+void Utility::endProcessAfter(const std::chrono::milliseconds timeLimit)
+{
+    std::thread([timeLimit] {
+        std::this_thread::sleep_for(timeLimit);
+#ifdef Q_OS_WIN
+        // The regular ways to exit unload the libraries first, which can wait for a blocked thread.
+        TerminateProcess(GetCurrentProcess(), EXIT_FAILURE);
+#else
+        std::_Exit(EXIT_FAILURE);
+#endif
+    }).detach();
 }
 
 // Use this functions to retrieve uint/int (often required by Qt and WIN32) from size_t
