@@ -155,6 +155,34 @@ private Q_SLOTS:
         QVERIFY(primary->serverErrorsResolvedAt() > 0);
     }
 
+    void testUnrelatedConflictDuringSingleItemSync()
+    {
+        auto user = OCC::User{state};
+        const auto account = state->account();
+        sync(folder);
+        QVERIFY(account->syncConflictReport());
+
+        auto activity = OCC::Activity{};
+        activity._id = 0;
+        activity._type = OCC::Activity::SyncFileItemType;
+        activity._folder = folder->alias();
+        activity._dateTime = QDateTime::currentDateTimeUtc();
+        activity._syncFileItemStatus = OCC::SyncFileItem::FileNameInvalid;
+        for (const auto &file : {u"item.txt"_s, u"other.txt"_s}) {
+            ++activity._id;
+            activity._file = file;
+            user.getActivityModel()->addErrorToActivityList(activity, OCC::ActivityListModel::ErrorType::SyncError);
+        }
+        QCOMPARE(user.getActivityModel()->errorsList().size(), 2);
+
+        folder->syncEngine().setSingleItemDiscoveryOptions({u"/"_s, u"item.txt"_s, {}});
+        sync(folder);
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Success);
+        QVERIFY(account->syncConflictReport());
+        QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), 1);
+        QCOMPARE(user.getActivityModel()->errorsList().first()._file, u"other.txt"_s);
+    }
+
     void testPartialSyncPreservesFullDiscovery()
     {
         const auto activities = OCC::ActivityListModel{state.data()};

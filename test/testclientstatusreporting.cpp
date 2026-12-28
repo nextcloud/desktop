@@ -221,6 +221,29 @@ private Q_SLOTS:
         QCOMPARE(reopened.lastSentReport(), report);
     }
 
+    void testRecoveredServerErrorAfterRestart()
+    {
+        account->setSyncConflictReport(std::nullopt);
+        account->reportClientStatus(ReportStatus::DownloadError_ServerError);
+        account->reportClientStatus(ReportStatus::UploadError_ServerError);
+        const auto recorded = QDateTime::currentMSecsSinceEpoch();
+        QVERIFY(QTest::qWaitFor([recorded] {
+            return QDateTime::currentMSecsSinceEpoch() > recorded;
+        }));
+        account->setServerErrorsResolvedAt(QDateTime::currentMSecsSinceEpoch());
+        account->setSyncConflictReport(QVariantMap{});
+        QVERIFY(noFurtherRequests());
+        account->setCapabilities({});
+        account->setSyncConflictReport(std::nullopt);
+        account->setServerErrorsResolvedAt(0);
+        account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
+        account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
+        QVERIFY(QTest::qWaitFor([this] {
+            return !bodyReceivedAndParsed.isEmpty();
+        }));
+        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().size(), 0);
+    }
+
     void testResolvedConflictsStayResolvedAfterRestart()
     {
         account->setSyncConflictReport(std::nullopt);
