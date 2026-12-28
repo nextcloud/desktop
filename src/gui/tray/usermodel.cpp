@@ -448,10 +448,7 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
         }
     });
     connect(folderMan, &FolderMan::folderListChanged, this, [this](const Folder::Map &) {
-        _successfulFullSyncFolders.clear();
-        _account->account()->setServerErrorsResolvedAt(0);
-        _conflictInventoryFolders.clear();
-        _account->account()->setSyncConflictReport(std::nullopt);
+        updateSyncConflictReport();
         updateSyncStatus();
         refreshAccountAlert();
     });
@@ -1252,18 +1249,28 @@ void User::updateSyncConflictReport()
 {
     const auto &folders = FolderMan::instance()->map();
     auto accountFolders = QSet<QString>{};
+    auto inventoryReady = true;
     auto serverErrorsResolvedAt = std::numeric_limits<quint64>::max();
     for (const auto *folder : folders) {
         if (folder->accountState() != _account.data()) {
             continue;
         }
         if (!_conflictInventoryFolders.contains(folder->alias()) || folder->syncEngine().isSyncRunning()) {
-            return;
+            inventoryReady = false;
         }
         accountFolders.insert(folder->alias());
         serverErrorsResolvedAt = std::min(serverErrorsResolvedAt, _successfulFullSyncFolders.value(folder->alias(), 0));
     }
-    if (accountFolders.isEmpty()) {
+    if (_reportFolders != accountFolders) {
+        _reportFolders = accountFolders;
+        _conflictInventoryFolders.intersect(accountFolders);
+        _successfulFullSyncFolders.removeIf([&accountFolders](auto it) {
+            return !accountFolders.contains(it.key());
+        });
+        _account->account()->setServerErrorsResolvedAt(0);
+        _account->account()->setSyncConflictReport(std::nullopt);
+    }
+    if (!inventoryReady || accountFolders.isEmpty()) {
         return;
     }
 

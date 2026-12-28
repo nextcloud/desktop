@@ -70,8 +70,8 @@ void ClientStatusReportingNetwork::sendReportToServer()
         return;
     }
 
-    const auto hasQueuedRecords = !_database->getClientStatusReportingRecords().isEmpty();
-    const auto report = prepareReport();
+    const auto records = _database->getClientStatusReportingRecords();
+    const auto report = prepareReport(records);
     if (report.isEmpty()) {
         qCDebug(lcClientStatusReportingNetwork) << "Skipped sending client status report because no records are queued";
         return;
@@ -81,14 +81,14 @@ void ClientStatusReportingNetwork::sendReportToServer()
     _reportJob = clientStatusReportingJob;
     clientStatusReportingJob->setBody(QJsonDocument::fromVariant(report));
     clientStatusReportingJob->setVerb(SimpleApiJob::Verb::Put);
-    connect(clientStatusReportingJob, &JsonApiJob::jsonReceived, this, [this, report, hasQueuedRecords](const QJsonDocument &json, int statusCode) {
+    connect(clientStatusReportingJob, &JsonApiJob::jsonReceived, this, [this, report, records](const QJsonDocument &json, int statusCode) {
         const auto isSuccess = statusCode == HttpErrorCodeNone || statusCode == HttpErrorCodeSuccess || statusCode == HttpErrorCodeSuccessCreated
             || statusCode == HttpErrorCodeSuccessNoContent;
         if (isSuccess) {
             const auto metaFromJson = json.object().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("meta")).toObject();
             const auto codeFromJson = metaFromJson.value(QStringLiteral("statuscode")).toInt();
             if (codeFromJson == HttpErrorCodeSuccess || codeFromJson == HttpErrorCodeSuccessCreated || codeFromJson == HttpErrorCodeSuccessNoContent) {
-                reportToServerSentSuccessfully(report, hasQueuedRecords);
+                reportToServerSentSuccessfully(report, records);
                 return;
             }
             qCWarning(lcClientStatusReportingNetwork) << "Received error when sending client status report statusCode:" << statusCode << "codeFromJson:" << codeFromJson;
@@ -97,27 +97,24 @@ void ClientStatusReportingNetwork::sendReportToServer()
     clientStatusReportingJob->start();
 }
 
-void ClientStatusReportingNetwork::reportToServerSentSuccessfully(const QVariantMap &report, bool hasQueuedRecords)
+void ClientStatusReportingNetwork::reportToServerSentSuccessfully(const QVariantMap &report, const QVector<ClientStatusReportingRecord> &records)
 {
     qCInfo(lcClientStatusReportingNetwork) << "Succesfully sent client status report";
-    if (hasQueuedRecords && !_database->deleteClientStatusReportingRecords()) {
-        qCWarning(lcClientStatusReportingNetwork) << "Could not delete records after sending the report";
+    if (!records.isEmpty()) {
+        const auto result = _database->acknowledgeRecords(records);
+        if (!result) {
+            qCWarning(lcClientStatusReportingNetwork) << "Could not acknowledge reported events:" << result.error();
+        }
     }
     _database->setLastSentReport(report);
     _database->setLastSentReportTimestamp(QDateTime::currentDateTimeUtc().toMSecsSinceEpoch());
 }
 
-QVariantMap ClientStatusReportingNetwork::prepareReport() const
+QVariantMap ClientStatusReportingNetwork::prepareReport(const QVector<ClientStatusReportingRecord> &records) const
 {
-    const auto records = _database->getClientStatusReportingRecords();
     const auto previousReport = _database->lastSentReport();
     const auto &conflictReport = _account->syncConflictReport();
     const auto resolvedAt = _account->serverErrorsResolvedAt();
-    const auto isResolvedServerError = [resolvedAt](const auto &record) {
-        const auto status = static_cast<ClientStatusReportingStatus>(record._status);
-        return record._lastOccurence < resolvedAt
-            && (status == ClientStatusReportingStatus::UploadError_ServerError || status == ClientStatusReportingStatus::DownloadError_ServerError);
-    };
     const auto clearResolvedServerErrors = [resolvedAt](QVariantMap &report) {
         auto problems = report.value(statusReportCategoryProblems).toMap();
         for (const auto status : {ClientStatusReportingStatus::UploadError_ServerError, ClientStatusReportingStatus::DownloadError_ServerError}) {
@@ -128,68 +125,23 @@ QVariantMap ClientStatusReportingNetwork::prepareReport() const
         }
         report[statusReportCategoryProblems] = problems;
     };
-    const auto hasOtherRecords = std::ranges::any_of(records, [&isResolvedServerError](const auto &record) {
-        return !isResolvedServerError(record) && classifyStatus(static_cast<ClientStatusReportingStatus>(record._status)) != statusReportCategorySyncConflicts;
+    const auto hasOtherRecords = std::ranges::any_of(records, [resolvedAt](const auto &record) {
+        return !isResolvedServerError(record, resolvedAt)
+            && classifyStatus(static_cast<ClientStatusReportingStatus>(record._status)) != statusReportCategorySyncConflicts;
     });
-    if (records.isEmpty() || (_account->usesActivityConflictReports() && !hasOtherRecords)) {
-        // Do not replace unknown server categories with an all-clear after an upgrade.
-        if (!conflictReport || (previousReport.isEmpty() && conflictReport->isEmpty())) {
-            return {};
-        }
-        auto report = previousReport;
-        if (report.isEmpty()) {
-            report[statusReportCategoryProblems] = QVariantMap{};
-            report[statusReportCategoryVirus] = QVariantMap{};
-            report[statusReportCategoryE2eErrors] = QVariantMap{};
-        }
-        report[statusReportCategorySyncConflicts] = *conflictReport;
-        clearResolvedServerErrors(report);
-        // Security Guard expires old reports, even when the same conflicts are still present.
-        return conflictReport->isEmpty() && report == previousReport ? QVariantMap{} : report;
+    const auto inventoryOnly = records.isEmpty() || (_account->usesActivityConflictReports() && !hasOtherRecords);
+    if (inventoryOnly && (!conflictReport || (previousReport.isEmpty() && conflictReport->isEmpty()))) {
+        return {};
     }
 
-    QVariantMap report;
-    report[statusReportCategorySyncConflicts] = QVariantMap{};
-    report[statusReportCategoryProblems] = QVariantMap{};
-    report[statusReportCategoryVirus] = QVariantMap{};
-    report[statusReportCategoryE2eErrors] = QVariantMap{};
-
-    QVariantMap e2eeErrors;
-    QVariantMap problems;
-    QVariantMap syncConflicts;
-    QVariantMap virusDetectedErrors;
-
-    for (const auto &record : records) {
-        if (isResolvedServerError(record)) {
-            continue;
-        }
-        const auto categoryKey = classifyStatus(static_cast<ClientStatusReportingStatus>(record._status));
-
-        if (categoryKey.isEmpty()) {
-            qCWarning(lcClientStatusReportingNetwork) << "Could not classify status:";
-            continue;
-        }
-
-        if (categoryKey == statusReportCategoryE2eErrors) {
-            const auto initialCount = e2eeErrors[QStringLiteral("count")].toInt();
-            e2eeErrors[QStringLiteral("count")] = initialCount + record._numOccurences;
-            e2eeErrors[QStringLiteral("oldest")] = record._lastOccurence;
-            report[categoryKey] = e2eeErrors;
-        } else if (categoryKey == statusReportCategoryProblems) {
-            problems[record._name] = QVariantMap{{QStringLiteral("count"), record._numOccurences}, {QStringLiteral("oldest"), record._lastOccurence}};
-            report[categoryKey] = problems;
-        } else if (categoryKey == statusReportCategorySyncConflicts) {
-            const auto initialCount = syncConflicts[QStringLiteral("count")].toInt();
-            syncConflicts[QStringLiteral("count")] = initialCount + record._numOccurences;
-            syncConflicts[QStringLiteral("oldest")] = record._lastOccurence;
-            report[categoryKey] = syncConflicts;
-        } else if (categoryKey == statusReportCategoryVirus) {
-            const auto initialCount = virusDetectedErrors[QStringLiteral("count")].toInt();
-            virusDetectedErrors[QStringLiteral("count")] = initialCount + record._numOccurences;
-            virusDetectedErrors[QStringLiteral("oldest")] = record._lastOccurence;
-            report[categoryKey] = virusDetectedErrors;
+    auto report = _account->usesActivityConflictReports() ? previousReport : QVariantMap{};
+    for (const auto category : {statusReportCategorySyncConflicts, statusReportCategoryProblems, statusReportCategoryVirus, statusReportCategoryE2eErrors}) {
+        if (!report.contains(category)) {
+            report.insert(category, QVariantMap{});
         }
     }
+
+    mergeRecords(report, records, resolvedAt);
     if (conflictReport) {
         report[statusReportCategorySyncConflicts] = *conflictReport;
     } else if (_account->usesActivityConflictReports() && previousReport.contains(statusReportCategorySyncConflicts)) {
@@ -197,7 +149,46 @@ QVariantMap ClientStatusReportingNetwork::prepareReport() const
         report[statusReportCategorySyncConflicts] = previousReport.value(statusReportCategorySyncConflicts);
     }
     clearResolvedServerErrors(report);
+    // Refresh outstanding conflicts before Security Guard expires the report.
+    if (inventoryOnly && conflictReport->isEmpty() && report == previousReport) {
+        return {};
+    }
     return report;
+}
+
+bool ClientStatusReportingNetwork::isResolvedServerError(const ClientStatusReportingRecord &record, quint64 resolvedAt)
+{
+    const auto status = static_cast<ClientStatusReportingStatus>(record._status);
+    const auto serverError = status == ClientStatusReportingStatus::UploadError_ServerError || status == ClientStatusReportingStatus::DownloadError_ServerError;
+    return serverError && record._lastOccurence < resolvedAt;
+}
+
+void ClientStatusReportingNetwork::mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt)
+{
+    auto problems = report.value(statusReportCategoryProblems).toMap();
+    auto totals = QMap<QByteArray, QVariantMap>{};
+    for (const auto &record : records) {
+        if (isResolvedServerError(record, resolvedAt)) {
+            continue;
+        }
+        const auto category = classifyStatus(static_cast<ClientStatusReportingStatus>(record._status));
+        if (category.isEmpty()) {
+            qCWarning(lcClientStatusReportingNetwork) << "Could not classify status:" << record._status;
+            continue;
+        }
+        if (category == statusReportCategoryProblems) {
+            problems[record._name] = QVariantMap{{u"count"_s, record._numOccurences}, {u"oldest"_s, record._lastOccurence}};
+            continue;
+        }
+
+        auto &total = totals[category];
+        total[u"count"_s] = total.value(u"count"_s).toULongLong() + record._numOccurences;
+        total[u"oldest"_s] = record._lastOccurence;
+    }
+    report[statusReportCategoryProblems] = problems;
+    for (const auto &[category, total] : totals.asKeyValueRange()) {
+        report[category] = total;
+    }
 }
 
 QByteArray ClientStatusReportingNetwork::classifyStatus(const ClientStatusReportingStatus status)

@@ -238,6 +238,7 @@ private:
     bool _isCurrentUser;
     ActivityListModel *_activityModel;
     QVariantMap _accountAlert;
+    QSet<QString> _reportFolders;
     QSet<QString> _conflictInventoryFolders;
     QHash<QString, quint64> _successfulFullSyncFolders;
 

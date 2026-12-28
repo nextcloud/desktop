@@ -14,6 +14,7 @@
 #include <QSharedPointer>
 #include <QString>
 #include <QTimer>
+#include <QVector>
 #include <QtGlobal>
 
 namespace OCC {
@@ -33,8 +34,10 @@ public:
 private:
     void init();
 
-    [[nodiscard]] QVariantMap prepareReport() const;
-    void reportToServerSentSuccessfully(const QVariantMap &report, bool hasQueuedRecords);
+    [[nodiscard]] QVariantMap prepareReport(const QVector<ClientStatusReportingRecord> &records) const;
+    [[nodiscard]] static bool isResolvedServerError(const ClientStatusReportingRecord &record, quint64 resolvedAt);
+    static void mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt);
+    void reportToServerSentSuccessfully(const QVariantMap &report, const QVector<ClientStatusReportingRecord> &records);
 
 private Q_SLOTS:
     void sendReportToServer();

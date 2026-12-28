@@ -30,6 +30,7 @@ public:
     [[nodiscard]] Result<void, QString> setClientStatusReportingRecord(const ClientStatusReportingRecord &record) const;
     [[nodiscard]] QVector<ClientStatusReportingRecord> getClientStatusReportingRecords() const;
     [[nodiscard]] Result<void, QString> deleteClientStatusReportingRecords() const;
+    [[nodiscard]] Result<void, QString> acknowledgeRecords(const QVector<ClientStatusReportingRecord> &records);
 
     [[nodiscard]] QVariantMap lastSentReport() const;
     void setLastSentReport(const QVariantMap &report) const;

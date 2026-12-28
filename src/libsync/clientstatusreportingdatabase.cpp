@@ -8,6 +8,7 @@
 #include <configfile.h>
 
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
@@ -98,6 +99,38 @@ Result<void, QString> ClientStatusReportingDatabase::deleteClientStatusReporting
         qCWarning(lcClientStatusReportingDatabase) << "Could not delete records from clientstatusreporting:" << errorMessage;
         return errorMessage;
     }
+    return {};
+}
+
+Result<void, QString> ClientStatusReportingDatabase::acknowledgeRecords(const QVector<ClientStatusReportingRecord> &records)
+{
+    const auto locker = QMutexLocker(&_mutex);
+    if (!_database.transaction()) {
+        return _database.lastError().text();
+    }
+    auto rollback = qScopeGuard([this] {
+        _database.rollback();
+    });
+
+    // Occurrences added during the request retain their latest timestamp.
+    QSqlQuery query(_database);
+    if (!query.prepare(u"UPDATE clientstatusreporting SET count = count - :sent WHERE name = :name"_s)) {
+        return query.lastError().text();
+    }
+    for (const auto &record : records) {
+        query.bindValue(u":sent"_s, record._numOccurences);
+        query.bindValue(u":name"_s, record._name);
+        if (!query.exec()) {
+            return query.lastError().text();
+        }
+    }
+    if (!query.exec(u"DELETE FROM clientstatusreporting WHERE count = 0"_s)) {
+        return query.lastError().text();
+    }
+    if (!_database.commit()) {
+        return _database.lastError().text();
+    }
+    rollback.dismiss();
     return {};
 }
 
