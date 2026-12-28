@@ -362,10 +362,11 @@ public:
     void reportClientStatus(const ClientStatusReportingStatus status) const;
 
     // An empty map means resolved; nullopt means the activity inventory is not ready.
-    void setSyncConflictReport(std::optional<QVariantMap> report)
+    void setSyncConflictReport(std::optional<QVariantMap> report, std::optional<quint64> resolvedAt = std::nullopt)
     {
         _usesActivityConflictReports = true;
         _syncConflictReport = std::move(report);
+        _serverErrorsResolvedAt = resolvedAt.value_or(_serverErrorsResolvedAt);
         if (_syncConflictReport) {
             Q_EMIT syncConflictInventoryReady();
         }
@@ -380,10 +381,6 @@ public:
     }
 
     // Only server-error events older than this confirmed recovery may be cleared.
-    void setServerErrorsResolvedAt(quint64 timestamp)
-    {
-        _serverErrorsResolvedAt = timestamp;
-    }
     [[nodiscard]] quint64 serverErrorsResolvedAt() const
     {
         return _serverErrorsResolvedAt;

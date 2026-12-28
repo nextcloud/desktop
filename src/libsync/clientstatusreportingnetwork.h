@@ -45,8 +45,6 @@ public:
 
     static int clientStatusReportingTrySendTimerInterval;
     static quint64 repordSendIntervalMs;
-    // this must be set in unit tests on init
-    static QString dbPathForTesting;
 
 private:
     Account *_account = nullptr;

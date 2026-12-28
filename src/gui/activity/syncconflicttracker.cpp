@@ -20,19 +20,6 @@ namespace OCC
 {
 using namespace Qt::StringLiterals;
 
-static bool isConflict(const SyncFileItem::Status status)
-{
-    switch (status) {
-    case SyncFileItem::Conflict:
-    case SyncFileItem::FileNameClash:
-    case SyncFileItem::FileNameInvalid:
-    case SyncFileItem::FileNameInvalidOnServer:
-        return true;
-    default:
-        return false;
-    }
-}
-
 SyncConflictTracker::SyncConflictTracker(AccountState &accountState, ActivityListModel &activities)
     : _accountState(accountState)
     , _activities(activities)
@@ -65,24 +52,30 @@ void SyncConflictTracker::trackSyncCompletion(const QString &folder, SyncEngine 
         &SyncEngine::finished,
         this,
         [this, folder, inventoryKnown, fullSync, engine = &engine](bool success) {
-            // Conflicts themselves can make finished(false); only an empty inventory needs success.
-            const auto hasConflicts = std::ranges::any_of(_activities.errorsList(), [&folder](const auto &activity) {
-                return activity._folder == folder && isConflict(activity._syncFileItemStatus);
-            });
-            const auto completedWithConflicts = engine->progressInfo()->status() == ProgressInfo::Done && hasConflicts;
-            const auto it = _folders.find(folder);
-            if (it == _folders.end()) {
-                return;
-            }
-            it->inventoryKnown = inventoryKnown && (success || completedWithConflicts);
-            if (!success || engine->isAnotherSyncNeeded() != NoFollowUpSync) {
-                it->lastSuccessfulFullSync = 0;
-            } else if (fullSync) {
-                it->lastSuccessfulFullSync = QDateTime::currentMSecsSinceEpoch();
-            }
-            updateReport();
+            onSyncFinished(folder, *engine, fullSync, inventoryKnown, success);
         },
         Qt::SingleShotConnection);
+}
+
+void SyncConflictTracker::onSyncFinished(const QString &folder, const SyncEngine &engine, bool fullSync, bool inventoryKnown, bool success)
+{
+    const auto state = _folders.find(folder);
+    if (state == _folders.end()) {
+        return;
+    }
+
+    // A completed sync can report failure because of the conflicts themselves.
+    const auto folderConflict = [&folder](const auto &activity) {
+        return activity._folder == folder && SyncFileItem::isConflictStatus(activity._syncFileItemStatus);
+    };
+    const auto completed = success || (engine.progressInfo()->status() == ProgressInfo::Done && std::ranges::any_of(_activities.errorsList(), folderConflict));
+    state->inventoryKnown = inventoryKnown && completed;
+    if (!success || engine.isAnotherSyncNeeded() != NoFollowUpSync) {
+        state->lastSuccessfulFullSync = 0;
+    } else if (fullSync) {
+        state->lastSuccessfulFullSync = QDateTime::currentMSecsSinceEpoch();
+    }
+    updateReport();
 }
 
 void SyncConflictTracker::updateFolders()
@@ -104,8 +97,7 @@ void SyncConflictTracker::updateFolders()
         }
     }
     _folders = std::move(states);
-    _accountState.account()->setServerErrorsResolvedAt(0);
-    _accountState.account()->setSyncConflictReport(std::nullopt);
+    _accountState.account()->setSyncConflictReport(std::nullopt, 0);
     _activities.removeActivitiesFromActivityList(obsoleteErrors);
     updateReport();
 }
@@ -129,16 +121,14 @@ void SyncConflictTracker::updateReport()
     auto count = 0;
     auto oldest = std::numeric_limits<qint64>::max();
     for (const auto &activity : errors) {
-        if (_folders.contains(activity._folder) && isConflict(activity._syncFileItemStatus)) {
+        if (_folders.contains(activity._folder) && SyncFileItem::isConflictStatus(activity._syncFileItemStatus)) {
             ++count;
             oldest = std::min(oldest, activity._dateTime.toMSecsSinceEpoch());
         }
     }
-    if (errors.isEmpty() && serverErrorsResolvedAt > 0) {
-        _accountState.account()->setServerErrorsResolvedAt(serverErrorsResolvedAt);
-    }
-    // Publishing the inventory also retires events covered by this recovery.
-    _accountState.account()->setSyncConflictReport(count == 0 ? QVariantMap{} : QVariantMap{{u"count"_s, count}, {u"oldest"_s, oldest}});
+    const auto conflicts = count == 0 ? QVariantMap{} : QVariantMap{{u"count"_s, count}, {u"oldest"_s, oldest}};
+    const auto recovered = errors.isEmpty() && serverErrorsResolvedAt > 0;
+    _accountState.account()->setSyncConflictReport(conflicts, recovered ? std::optional{serverErrorsResolvedAt} : std::nullopt);
 }
 
 }

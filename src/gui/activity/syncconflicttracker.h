@@ -28,6 +28,7 @@ private:
     void updateFolders();
     void onProgress(const QString &alias, const ProgressInfo &progress);
     void trackSyncCompletion(const QString &alias, SyncEngine &engine);
+    void onSyncFinished(const QString &folder, const SyncEngine &engine, bool fullSync, bool inventoryKnown, bool success);
     void updateReport();
 
     AccountState &_accountState;

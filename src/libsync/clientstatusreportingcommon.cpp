@@ -92,15 +92,20 @@ bool isSupersededByInventory(const ClientStatusReportingRecord &record, quint64 
     return category == statusReportCategorySyncConflicts || isResolvedServerError(record, resolvedAt);
 }
 
-static bool mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt, bool useConflictEvents)
+static QVariantMap unresolvedProblems(QVariantMap problems, quint64 resolvedAt)
 {
-    auto problems = report.value(statusReportCategoryProblems).toMap();
     for (const auto status : serverErrors) {
         const auto key = QString::fromUtf8(clientStatusstatusStringFromNumber(status));
         if (problems.value(key).toMap().value(u"oldest"_s).toULongLong() < resolvedAt) {
             problems.remove(key);
         }
     }
+    return problems;
+}
+
+static bool mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt, bool useConflictEvents)
+{
+    auto problems = unresolvedProblems(report.value(statusReportCategoryProblems).toMap(), resolvedAt);
     auto hasNonConflictEvents = false;
     auto totals = QMap<QByteArray, QVariantMap>{};
     for (const auto &record : records) {
@@ -142,17 +147,15 @@ QVariantMap build(const Account &account, const QVariantMap &previousReport, con
         }
     }
     const auto hasNonConflictEvents = mergeRecords(report, records, account.serverErrorsResolvedAt(), useConflictEvents);
-    if (inventory) {
-        report[statusReportCategorySyncConflicts] = *inventory;
+    const auto hasEvents = useInventory ? hasNonConflictEvents : !records.isEmpty();
+    if (!inventory) {
+        return hasEvents ? report : QVariantMap{};
     }
-    if (hasNonConflictEvents || (!useInventory && !records.isEmpty())) {
-        return report;
-    }
+
+    report[statusReportCategorySyncConflicts] = *inventory;
     // Refresh outstanding conflicts before Security Guard expires them. Only clear a known previous report.
-    if (!inventory || (inventory->isEmpty() && (previousReport.isEmpty() || report == previousReport))) {
-        return {};
-    }
-    return report;
+    const auto changed = !previousReport.isEmpty() && report != previousReport;
+    return hasEvents || !inventory->isEmpty() || changed ? report : QVariantMap{};
 }
 }
 }

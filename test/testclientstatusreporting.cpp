@@ -65,8 +65,7 @@ class TestClientStatusReporting : public QObject
     void restartReporting() const
     {
         account->setCapabilities({});
-        account->setSyncConflictReport(std::nullopt);
-        account->setServerErrorsResolvedAt(0);
+        account->setSyncConflictReport(std::nullopt, 0);
         account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
     }
 
@@ -256,8 +255,7 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitFor([recorded] {
             return QDateTime::currentMSecsSinceEpoch() > recorded;
         }));
-        account->setServerErrorsResolvedAt(QDateTime::currentMSecsSinceEpoch());
-        account->setSyncConflictReport(QVariantMap{});
+        account->setSyncConflictReport(QVariantMap{}, QDateTime::currentMSecsSinceEpoch());
         QVERIFY(noFurtherRequests());
         verifyOnlyNewEventAfterRestart();
     }

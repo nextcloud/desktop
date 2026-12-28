@@ -52,7 +52,7 @@ private Q_SLOTS:
         const auto issue = QVariantMap{{u"count"_s, 3}, {u"oldest"_s, firstOccurrence}};
         const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure);
         QTest::newRow("preserve cached problems") << QVariantMap{{hydration._name, issue}, {u"Unknown.Error"_s, issue}} << false;
-        QTest::newRow("empty problems category") << QVariantMap{} << false;
+        QTest::newRow("clear cached errors and conflicts without queued events") << QVariantMap{} << false;
         QTest::newRow("new problem while clearing conflicts") << QVariantMap{{u"Unknown.Error"_s, issue}} << true;
     }
 
@@ -70,24 +70,26 @@ private Q_SLOTS:
             {u"e2ee_errors"_s, issue},
         };
         auto expected = previous;
-        auto records = QVector<OCC::ClientStatusReportingRecord>{download};
+        auto records = QVector<OCC::ClientStatusReportingRecord>{};
         auto problems = cachedProblems;
         problems.insert(upload._name, issue);
         problems.insert(download._name, issue);
         previous[u"problems"_s] = problems;
-        if (newHydrationError) {
+        if (cachedProblems.isEmpty() || newHydrationError) {
             client->setSyncConflictReport(std::nullopt);
             previous[u"sync_conflicts"_s] = issue;
+        } else {
+            client->setSyncConflictReport(QVariantMap{});
+            records.append(download);
+        }
+        if (newHydrationError) {
             const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure, recovery);
             records.append(hydration);
             cachedProblems[hydration._name] = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, recovery}};
-        } else {
-            client->setSyncConflictReport(QVariantMap{});
         }
         QVERIFY(OCC::ClientStatusReport::build(*client, previous, {}).isEmpty());
 
-        client->setServerErrorsResolvedAt(recovery);
-        client->setSyncConflictReport(QVariantMap{});
+        client->setSyncConflictReport(QVariantMap{}, recovery);
         expected[u"problems"_s] = cachedProblems;
         QCOMPARE(OCC::ClientStatusReport::build(*client, previous, records), expected);
         const auto newFailure = eventRecord(ReportStatus::DownloadError_ServerError, recovery);
