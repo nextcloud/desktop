@@ -457,6 +457,19 @@ private Q_SLOTS:
         QVERIFY(qAbs(lightRendering.strongestForeground.hsvHue() - lightPalette.color(QPalette::Text).hsvHue()) <= hueToleranceDegrees);
     }
 
+    void test_globalIgnoreList_initialFocus()
+    {
+        IgnoreListEditor editor;
+        editor.show();
+
+        const auto table = editor.findChild<QTableWidget *>();
+        QVERIFY(table);
+        QCOMPARE(editor.focusWidget(), table);
+        const auto toggle = editor.findChild<QAbstractButton *>(u"syncHiddenFilesCheckBox"_s);
+        QVERIFY(toggle);
+        QVERIFY(toggle->focusPolicy() & Qt::TabFocus);
+    }
+
     void test_globalIgnoreList_hasScopeDescription()
     {
         IgnoreListEditor editor;
