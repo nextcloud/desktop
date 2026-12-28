@@ -5,6 +5,8 @@
 
 #include "account.h"
 #include "accountstate.h"
+#include "activity/activitylistmodel.h"
+#include "activity/syncconflicttracker.h"
 #include "configfile.h"
 #include "folderman.h"
 #include "syncenginetestutils.h"
@@ -88,7 +90,8 @@ private Q_SLOTS:
         QFETCH(QList<OCC::SyncFileItem::Status>, statuses);
         QFETCH(const bool, success);
         QFETCH(const int, expectedCount);
-        auto user = OCC::User{state};
+        auto activities = OCC::ActivityListModel{state.data()};
+        const auto tracker = OCC::SyncConflictTracker{*state, activities};
         const auto account = state->account();
         if (!success) {
             network->currentRemoteState().insert(u"unavailable.txt"_s);
@@ -99,7 +102,7 @@ private Q_SLOTS:
                 return nullptr;
             });
         }
-        connect(folder, &OCC::Folder::progressInfo, &user, [&](const OCC::ProgressInfo &progress) {
+        connect(folder, &OCC::Folder::progressInfo, &activities, [&](const OCC::ProgressInfo &progress) {
             if (progress.status() != OCC::ProgressInfo::Done) {
                 return;
             }
@@ -113,7 +116,7 @@ private Q_SLOTS:
                 activity._id = timestamp;
                 activity._dateTime = QDateTime::fromMSecsSinceEpoch(timestamp++);
                 activity._syncFileItemStatus = status;
-                user.getActivityModel()->addErrorToActivityList(activity, OCC::ActivityListModel::ErrorType::SyncError);
+                activities.addErrorToActivityList(activity, OCC::ActivityListModel::ErrorType::SyncError);
             }
         });
         auto finished = QSignalSpy(&folder->syncEngine(), &OCC::SyncEngine::finished);
@@ -151,7 +154,8 @@ private Q_SLOTS:
 
     void testFolderMembershipChanges()
     {
-        auto user = OCC::User{state};
+        const auto activities = OCC::ActivityListModel{state.data()};
+        const auto tracker = OCC::SyncConflictTracker{*state, activities};
         const auto primary = state->account();
         sync();
         const auto recovered = primary->serverErrorsResolvedAt();

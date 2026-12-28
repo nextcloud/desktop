@@ -243,13 +243,15 @@ set(client_SRCS
     activity/activitydata.cpp
     activity/activitylistmodel.h
     activity/activitylistmodel.cpp
+    activity/folderreportingstate.h
+    activity/syncconflicttracker.cpp
+    activity/syncconflicttracker.h
     tray/asyncimageresponse.cpp
     tray/trayimageprovider.cpp
     tray/trayaccountmenupolicy.h
     tray/trayactivationpolicy.h
     tray/trayaccountappsmodel.h
     tray/trayaccountappsmodel.cpp
-    tray/folderreportingstate.h
     tray/usermodel.h
     tray/usermodel.cpp
     activity/notificationhandler.h

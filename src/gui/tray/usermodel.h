@@ -21,8 +21,8 @@
 #include "accountmanager.h"
 #include "activity/activitydata.h"
 #include "activity/activitylistmodel.h"
+#include "activity/syncconflicttracker.h"
 #include "folderman.h"
-#include "folderreportingstate.h"
 #include "userinfo.h"
 #include "userstatusconnector.h"
 #include "userstatusselectormodel.h"
@@ -229,11 +229,7 @@ private:
     void updateSyncStatus();
     [[nodiscard]] QVariantMap buildAccountAlert() const;
     void refreshAccountAlert();
-    [[nodiscard]] static bool isSyncConflictForReporting(SyncFileItem::Status status);
     void removeOutdatedErrors(const Folder &folder);
-    void trackSyncCompletion(const QString &folder, SyncEngine &engine);
-    void updateReportingFolders(const Folder::Map &folders);
-    void updateSyncConflictReport();
 
     bool notificationAlreadyShown(const qint64 notificationId);
     bool canShowNotification(const qint64 notificationId);
@@ -241,8 +237,8 @@ private:
     AccountStatePtr _account;
     bool _isCurrentUser;
     ActivityListModel *_activityModel;
+    SyncConflictTracker _syncConflictTracker;
     QVariantMap _accountAlert;
-    QHash<QString, FolderReportingState> _folderReportingStates;
 
     QVariantList _trayFolderInfos;
 
