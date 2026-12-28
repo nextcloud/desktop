@@ -80,6 +80,11 @@ static QByteArray classifyStatus(const ClientStatusReportingStatus status)
     return {};
 }
 
+bool isConflictEvent(const ClientStatusReportingRecord &record)
+{
+    return classifyStatus(static_cast<ClientStatusReportingStatus>(record._status)) == statusReportCategorySyncConflicts;
+}
+
 static bool mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt, bool useConflictEvents)
 {
     auto problems = report.value(statusReportCategoryProblems).toMap();

@@ -366,6 +366,9 @@ public:
     {
         _usesActivityConflictReports = true;
         _syncConflictReport = std::move(report);
+        if (_syncConflictReport) {
+            Q_EMIT syncConflictInventoryReady();
+        }
     }
     [[nodiscard]] bool usesActivityConflictReports() const
     {
@@ -508,6 +511,8 @@ public Q_SLOTS:
                           OCC::SyncJournalDb *journalForFolder);
 
 Q_SIGNALS:
+    void syncConflictInventoryReady();
+
     /// Emitted whenever there's network activity
     void propagatorNetworkActivity();
 

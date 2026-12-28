@@ -8,6 +8,7 @@
 #include "clientstatusreportingdatabase.h"
 #include "clientstatusreportingrecord.h"
 #include <networkjobs.h>
+#include <utility>
 
 namespace OCC
 {
@@ -30,11 +31,36 @@ void ClientStatusReportingNetwork::init()
         return;
     }
 
+    if (_account) {
+        connect(_account, &Account::syncConflictInventoryReady, this, &ClientStatusReportingNetwork::discardConflictEvents);
+        if (_account->syncConflictReport()) {
+            discardConflictEvents();
+        }
+    }
+
     _clientStatusReportingSendTimer.setInterval(clientStatusReportingTrySendTimerInterval);
     connect(&_clientStatusReportingSendTimer, &QTimer::timeout, this, &ClientStatusReportingNetwork::sendReportToServer);
     _clientStatusReportingSendTimer.start();
 
     _isInitialized = true;
+}
+
+void ClientStatusReportingNetwork::discardConflictEvents()
+{
+    auto obsolete = _database->getClientStatusReportingRecords();
+    obsolete.removeIf([](const auto &record) {
+        return !ClientStatusReport::isConflictEvent(record);
+    });
+    if (obsolete.isEmpty()) {
+        return;
+    }
+    const auto result = _database->acknowledgeRecords(obsolete);
+    if (!result) {
+        qCWarning(lcClientStatusReportingNetwork) << "Could not discard superseded conflicts:" << result.error();
+        return;
+    }
+    // A late acknowledgement must leave subsequent occurrences of the same conflict queued.
+    _inFlightRecords.removeIf(ClientStatusReport::isConflictEvent);
 }
 
 bool ClientStatusReportingNetwork::isInitialized() const
@@ -68,16 +94,17 @@ void ClientStatusReportingNetwork::sendReportToServer()
 
     const auto clientStatusReportingJob = new JsonApiJob(_account->sharedFromThis(), QStringLiteral("ocs/v2.php/apps/security_guard/diagnostics"));
     _reportJob = clientStatusReportingJob;
+    _inFlightRecords = records;
     clientStatusReportingJob->setBody(QJsonDocument::fromVariant(report));
     clientStatusReportingJob->setVerb(SimpleApiJob::Verb::Put);
-    connect(clientStatusReportingJob, &JsonApiJob::jsonReceived, this, [this, report, records](const QJsonDocument &json, int statusCode) {
+    connect(clientStatusReportingJob, &JsonApiJob::jsonReceived, this, [this, report](const QJsonDocument &json, int statusCode) {
         const auto isSuccess = statusCode == HttpErrorCodeNone || statusCode == HttpErrorCodeSuccess || statusCode == HttpErrorCodeSuccessCreated
             || statusCode == HttpErrorCodeSuccessNoContent;
         if (isSuccess) {
             const auto metaFromJson = json.object().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("meta")).toObject();
             const auto codeFromJson = metaFromJson.value(QStringLiteral("statuscode")).toInt();
             if (codeFromJson == HttpErrorCodeSuccess || codeFromJson == HttpErrorCodeSuccessCreated || codeFromJson == HttpErrorCodeSuccessNoContent) {
-                reportToServerSentSuccessfully(report, records);
+                reportToServerSentSuccessfully(report, std::exchange(_inFlightRecords, {}));
                 return;
             }
             qCWarning(lcClientStatusReportingNetwork) << "Received error when sending client status report statusCode:" << statusCode << "codeFromJson:" << codeFromJson;

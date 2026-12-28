@@ -27,6 +27,7 @@ struct ClientStatusReportingRecord;
 
 namespace ClientStatusReport
 {
+[[nodiscard]] bool isConflictEvent(const ClientStatusReportingRecord &record);
 [[nodiscard]] OWNCLOUDSYNC_EXPORT QVariantMap build(const Account &account,
                                                     const QVariantMap &previousReport,
                                                     const QVector<ClientStatusReportingRecord> &records);

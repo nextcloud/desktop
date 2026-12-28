@@ -33,6 +33,7 @@ public:
 
 private:
     void init();
+    void discardConflictEvents();
 
     void reportToServerSentSuccessfully(const QVariantMap &report, const QVector<ClientStatusReportingRecord> &records);
 
@@ -50,6 +51,7 @@ public:
 private:
     Account *_account = nullptr;
     QPointer<JsonApiJob> _reportJob;
+    QVector<ClientStatusReportingRecord> _inFlightRecords;
 
     QSharedPointer<ClientStatusReportingDatabase> _database;
 

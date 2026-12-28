@@ -38,22 +38,20 @@ SyncConflictTracker::SyncConflictTracker(AccountState &accountState, const Activ
 void SyncConflictTracker::onProgress(const QString &alias, const ProgressInfo &progress)
 {
     if (progress.status() == ProgressInfo::Starting) {
-        if (const auto it = _folders.find(alias); it != _folders.end()) {
-            it->lastSuccessfulFullSync = 0;
-        }
-    } else if (progress.status() == ProgressInfo::Reconcile) {
         const auto *folder = FolderMan::instance()->folder(alias);
         if (folder && folder->accountState() == &_accountState) {
             trackSyncCompletion(alias, folder->syncEngine());
         }
+    } else if (progress.status() == ProgressInfo::Reconcile && _folders.contains(alias)) {
+        _folders[alias].inventoryKnown = false;
+        _accountState.account()->setSyncConflictReport(std::nullopt);
     }
 }
 
 void SyncConflictTracker::trackSyncCompletion(const QString &folder, SyncEngine &engine)
 {
     const auto fullSync = engine.lastLocalDiscoveryStyle() == LocalDiscoveryStyle::FilesystemOnly && !engine.singleItemDiscoveryOptions().isValid();
-    const auto inventoryKnown = std::exchange(_folders[folder].inventoryKnown, false) || fullSync;
-    _accountState.account()->setSyncConflictReport(std::nullopt);
+    const auto inventoryKnown = _folders[folder].inventoryKnown || fullSync;
     connect(
         &engine,
         &SyncEngine::finished,
@@ -69,7 +67,9 @@ void SyncConflictTracker::trackSyncCompletion(const QString &folder, SyncEngine 
                 return;
             }
             it->inventoryKnown = inventoryKnown && (success || completedWithConflicts);
-            if (success && fullSync && engine->isAnotherSyncNeeded() == NoFollowUpSync) {
+            if (!success || engine->isAnotherSyncNeeded() != NoFollowUpSync) {
+                it->lastSuccessfulFullSync = 0;
+            } else if (fullSync) {
                 it->lastSuccessfulFullSync = QDateTime::currentMSecsSinceEpoch();
             }
             updateReport();
