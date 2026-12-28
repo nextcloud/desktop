@@ -59,7 +59,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="320"/>
         <source>Sign up</source>
-        <translation>Registra&apos;t</translation>
+        <translation>Registreu-vos</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="332"/>
@@ -4357,7 +4357,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
 Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
 If enabled, logs will be written to %1</source>
         <translation>El client pot escriure registres de depuració a una carpeta temporal. Aquests registres són molt útils per a diagnosticar els problemes.
-Com que els fitxers de registre poden créixer, el client en crearà un de nou en cada execució de sincronització i comprimirà els anteriors. També suprimirà els fitxers de registre després d&apos;unes hores per evitar consumir massa espai del disc.
+Com que els fitxers de registre poden créixer, el client en crearà un de nou en cada execució de sincronització i comprimirà els anteriors. També suprimirà els fitxers de registre després d&apos;unes hores per a evitar consumir massa espai del disc.
 Si s&apos;habiliten, els registres s&apos;escriuran a %1</translation>
     </message>
     <message>
