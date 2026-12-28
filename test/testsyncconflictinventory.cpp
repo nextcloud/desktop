@@ -42,6 +42,13 @@ class TestSyncConflictInventory : public QObject
         }));
     }
 
+    [[nodiscard]] QString forbidFilename() const
+    {
+        const auto filename = u"blocked.txt"_s;
+        state->account()->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
+        return filename;
+    }
+
     static void createFile(const QString &path)
     {
         auto file = QFile(path);
@@ -133,8 +140,7 @@ private Q_SLOTS:
         QTest::newRow("ordinary conflict") << QList<Status>{Status::Conflict} << false << 1;
         QTest::newRow("case clash") << QList<Status>{Status::FileNameClash} << false << 1;
         QTest::newRow("invalid filename") << QList<Status>{Status::FileNameInvalid} << false << 1;
-        QTest::newRow("successful run with case clash") << QList<Status>{Status::FileNameClash} << true << 1;
-        QTest::newRow("successful run with invalid filename") << QList<Status>{Status::FileNameInvalid} << true << 1;
+        QTest::newRow("successful run with filename conflicts") << QList<Status>{Status::FileNameClash, Status::FileNameInvalid} << true << 2;
         QTest::newRow("mixed errors") << QList<Status>{Status::NormalError, Status::FileNameClash, Status::FileNameInvalid, Status::Conflict} << false << 3;
         QTest::newRow("resolved") << QList<Status>{} << true << 0;
     }
@@ -170,26 +176,6 @@ private Q_SLOTS:
         QCOMPARE(*account->syncConflictReport(), expected);
     }
 
-    void testServerForbiddenName()
-    {
-        auto user = OCC::User{state};
-        const auto account = state->account();
-        const auto filename = u"blocked.txt"_s;
-        account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
-
-        const auto path = folderDir.filePath(filename);
-        const auto cleanupFile = qScopeGuard([&path] {
-            QFile::remove(path);
-        });
-        createFile(path);
-
-        sync(folder);
-        const auto errors = user.getActivityModel()->errorsList();
-        QCOMPARE(errors.size(), 1);
-        QCOMPARE(errors.first()._syncFileItemStatus, OCC::SyncFileItem::FileNameInvalidOnServer);
-        verifyConflictCount(1);
-    }
-
     void testResolvingOneFolderPreservesMatchingConflictInAnother()
     {
         auto secondDir = QTemporaryDir{};
@@ -202,9 +188,7 @@ private Q_SLOTS:
         });
 
         auto user = OCC::User{state};
-        const auto account = state->account();
-        const auto filename = u"blocked.txt"_s;
-        account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
+        const auto filename = forbidFilename();
         const auto firstPath = folderDir.filePath(filename);
         const auto cleanupFile = qScopeGuard([&firstPath] {
             QFile::remove(firstPath);
@@ -221,6 +205,7 @@ private Q_SLOTS:
         const auto remaining = user.getActivityModel()->errorsList();
         QCOMPARE(remaining.size(), 1);
         QCOMPARE(remaining.first()._folder, secondFolder->alias());
+        QCOMPARE(remaining.first()._syncFileItemStatus, OCC::SyncFileItem::FileNameInvalidOnServer);
         verifyConflictCount(1);
     }
 
@@ -233,8 +218,7 @@ private Q_SLOTS:
         QVERIFY(secondFolder);
         auto user = OCC::User{state};
         const auto account = state->account();
-        const auto filename = u"blocked.txt"_s;
-        account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
+        const auto filename = forbidFilename();
         createFile(secondDir.filePath(filename));
         sync(folder);
         sync(secondFolder);

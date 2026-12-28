@@ -47,35 +47,49 @@ private Q_SLOTS:
 
     void testServerErrorCleanupPreservesOtherCategories_data()
     {
-        QTest::addColumn<bool>("keepOtherProblems");
-        QTest::newRow("preserve other problems") << true;
-        QTest::newRow("empty problems category") << false;
+        QTest::addColumn<QVariantMap>("cachedProblems");
+        QTest::addColumn<bool>("newHydrationError");
+        const auto issue = QVariantMap{{u"count"_s, 3}, {u"oldest"_s, firstOccurrence}};
+        const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure);
+        QTest::newRow("preserve cached problems") << QVariantMap{{hydration._name, issue}, {u"Unknown.Error"_s, issue}} << false;
+        QTest::newRow("empty problems category") << QVariantMap{} << false;
+        QTest::newRow("new problem while clearing conflicts") << QVariantMap{{u"Unknown.Error"_s, issue}} << true;
     }
 
     void testServerErrorCleanupPreservesOtherCategories()
     {
-        QFETCH(const bool, keepOtherProblems);
+        QFETCH(QVariantMap, cachedProblems);
+        QFETCH(const bool, newHydrationError);
         const auto client = OCC::Account::create();
-        client->setSyncConflictReport(QVariantMap{});
         const auto issue = QVariantMap{{u"count"_s, 3}, {u"oldest"_s, firstOccurrence}};
         const auto upload = eventRecord(ReportStatus::UploadError_ServerError);
         const auto download = eventRecord(ReportStatus::DownloadError_ServerError);
-        const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure);
-        auto problems = keepOtherProblems ? QVariantMap{{hydration._name, issue}, {u"Unknown.Error"_s, issue}} : QVariantMap{};
-        const auto expected = QVariantMap{
+        auto previous = QVariantMap{
             {u"sync_conflicts"_s, QVariantMap{}},
-            {u"problems"_s, problems},
             {u"virus_detected"_s, issue},
             {u"e2ee_errors"_s, issue},
         };
-        auto previous = expected;
+        auto expected = previous;
+        auto records = QVector<OCC::ClientStatusReportingRecord>{download};
+        auto problems = cachedProblems;
         problems.insert(upload._name, issue);
         problems.insert(download._name, issue);
         previous[u"problems"_s] = problems;
+        if (newHydrationError) {
+            client->setSyncConflictReport(std::nullopt);
+            previous[u"sync_conflicts"_s] = issue;
+            const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure, recovery);
+            records.append(hydration);
+            cachedProblems[hydration._name] = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, recovery}};
+        } else {
+            client->setSyncConflictReport(QVariantMap{});
+        }
         QVERIFY(OCC::ClientStatusReport::build(*client, previous, {}).isEmpty());
 
         client->setServerErrorsResolvedAt(recovery);
-        QCOMPARE(OCC::ClientStatusReport::build(*client, previous, {download}), expected);
+        client->setSyncConflictReport(QVariantMap{});
+        expected[u"problems"_s] = cachedProblems;
+        QCOMPARE(OCC::ClientStatusReport::build(*client, previous, records), expected);
         const auto newFailure = eventRecord(ReportStatus::DownloadError_ServerError, recovery);
         const auto report = OCC::ClientStatusReport::build(*client, expected, {newFailure});
         QCOMPARE(report.value(u"problems"_s).toMap().value(download._name).toMap().value(u"count"_s).toInt(), 1);
@@ -112,43 +126,13 @@ private Q_SLOTS:
         const auto report = OCC::ClientStatusReport::build(*client, previous, records);
         const auto event = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, firstOccurrence}};
         const auto queued = queuedConflicts ? event : QVariantMap{};
-        auto expected = QVariantMap{
+        const auto expected = QVariantMap{
             {u"problems"_s, QVariantMap{{upload._name, event}}},
             {u"e2ee_errors"_s, event},
             {u"virus_detected"_s, event},
             {u"sync_conflicts"_s, cachedReport ? conflicts : queued},
         };
         QCOMPARE(report, expected);
-
-        client->setSyncConflictReport(QVariantMap{});
-        client->setServerErrorsResolvedAt(recovery);
-        expected[u"problems"_s] = QVariantMap{};
-        expected[u"sync_conflicts"_s] = QVariantMap{};
-        QCOMPARE(OCC::ClientStatusReport::build(*client, report, {}), expected);
-    }
-
-    void testCleanupWithNewProblem() const
-    {
-        const auto client = OCC::Account::create();
-        const auto issue = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, firstOccurrence}};
-        const auto upload = eventRecord(ReportStatus::UploadError_ServerError);
-        const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure, recovery);
-        const auto previous = QVariantMap{
-            {u"sync_conflicts"_s, issue},
-            {u"virus_detected"_s, issue},
-            {u"e2ee_errors"_s, issue},
-            {u"problems"_s, QVariantMap{{upload._name, issue}, {u"Unknown.Error"_s, issue}}},
-        };
-        client->setSyncConflictReport(QVariantMap{});
-        client->setServerErrorsResolvedAt(recovery);
-        const auto report = OCC::ClientStatusReport::build(*client, previous, {hydration});
-        const auto problems = report.value(u"problems"_s).toMap();
-        QVERIFY(problems.contains(hydration._name));
-        QVERIFY(!problems.contains(upload._name));
-        QVERIFY(report.value(u"sync_conflicts"_s).toMap().isEmpty());
-        QCOMPARE(problems.value(u"Unknown.Error"_s).toMap(), issue);
-        QCOMPARE(report.value(u"virus_detected"_s).toMap(), issue);
-        QCOMPARE(report.value(u"e2ee_errors"_s).toMap(), issue);
     }
 };
 

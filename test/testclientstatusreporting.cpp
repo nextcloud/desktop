@@ -62,14 +62,22 @@ class TestClientStatusReporting : public QObject
         });
     }
 
-    void verifyReportedStatuses(const QByteArray &hydrationKey) const
+    void restartReporting() const
     {
-        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s), 3);
-        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 2);
-        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().value(u"count"_s), 2);
-        const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
-        QCOMPARE(problems.size(), 3);
-        QCOMPARE(problems.value(hydrationKey).toMap().value(u"count"_s), 3);
+        account->setCapabilities({});
+        account->setSyncConflictReport(std::nullopt);
+        account->setServerErrorsResolvedAt(0);
+        account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
+    }
+
+    void verifyOnlyNewEventAfterRestart()
+    {
+        restartReporting();
+        account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
+        QVERIFY(waitForReport());
+        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 1);
+        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s), QVariantMap{});
+        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s), QVariantMap{});
     }
 
     void verifyConflictCleared(const QVariantMap &problems) const
@@ -148,14 +156,16 @@ private Q_SLOTS:
             ReportStatus::UploadError_Virus_Detected,
             ReportStatus::UploadError_Virus_Detected,
         };
-        for (auto round = 0; round < 2; ++round) {
-            for (const auto status : events) {
-                account->reportClientStatus(status);
-            }
-            QVERIFY(waitForEmptyQueue(database));
-            verifyReportedStatuses(hydrationKey);
-            bodyReceivedAndParsed.clear();
+        for (const auto status : events) {
+            account->reportClientStatus(status);
         }
+        QVERIFY(waitForEmptyQueue(database));
+        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s), 3);
+        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 2);
+        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().value(u"count"_s), 2);
+        const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
+        QCOMPARE(problems.size(), 3);
+        QCOMPARE(problems.value(hydrationKey).toMap().value(u"count"_s), 3);
     }
 
     void testNothingReportedAndNothingSent()
@@ -182,10 +192,7 @@ private Q_SLOTS:
         }));
         bodyReceivedAndParsed.clear();
 
-        // A restart or reconciliation has no inventory yet, rather than zero conflicts.
-        account->setSyncConflictReport(std::nullopt);
-        account->setCapabilities({});
-        account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
+        restartReporting();
         QVERIFY(noFurtherRequests());
 
         // Refresh outstanding conflicts when the reporting interval elapses, even without new events.
@@ -252,13 +259,7 @@ private Q_SLOTS:
         account->setServerErrorsResolvedAt(QDateTime::currentMSecsSinceEpoch());
         account->setSyncConflictReport(QVariantMap{});
         QVERIFY(noFurtherRequests());
-        account->setCapabilities({});
-        account->setSyncConflictReport(std::nullopt);
-        account->setServerErrorsResolvedAt(0);
-        account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
-        account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
-        QVERIFY(waitForReport());
-        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().size(), 0);
+        verifyOnlyNewEventAfterRestart();
     }
 
     void testResolvedConflictsStayResolvedAfterRestart()
@@ -269,13 +270,7 @@ private Q_SLOTS:
         account->setSyncConflictReport(QVariantMap{});
         QCOMPARE(requestCount, 0);
 
-        account->setCapabilities({});
-        account->setSyncConflictReport(std::nullopt);
-        account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
-        account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
-        QVERIFY(waitForReport());
-        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 1);
-        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s), QVariantMap{});
+        verifyOnlyNewEventAfterRestart();
     }
 
     void testInventorySupersedesOnlyEarlierConflicts()
@@ -311,6 +306,9 @@ private Q_SLOTS:
             QCOMPARE(record._numOccurences, 1);
         }
         QVERIFY(waitForEmptyQueue(database));
+        const auto upload = OCC::clientStatusstatusStringFromNumber(ReportStatus::UploadError_ServerError);
+        const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
+        QCOMPARE(problems.value(upload).toMap().value(u"count"_s).toInt(), 1);
         QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s).toInt(), 1);
     }
 
