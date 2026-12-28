@@ -42,6 +42,21 @@ class TestSyncConflictInventory : public QObject
         }));
     }
 
+    static void createFile(const QString &path)
+    {
+        auto file = QFile(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const auto content = "content"_ba;
+        QCOMPARE(file.write(content), content.size());
+    }
+
+    void verifyConflictCount(int expected) const
+    {
+        const auto &report = state->account()->syncConflictReport();
+        QVERIFY(report);
+        QCOMPARE(report->value(u"count"_s).toInt(), expected);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -143,21 +158,60 @@ private Q_SLOTS:
         const auto filename = u"blocked.txt"_s;
         account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
 
-        auto file = QFile(folderDir.filePath(filename));
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        const auto cleanupFile = qScopeGuard([&file] {
-            file.remove();
+        const auto path = folderDir.filePath(filename);
+        const auto cleanupFile = qScopeGuard([&path] {
+            QFile::remove(path);
         });
-        const auto content = "content"_ba;
-        QCOMPARE(file.write(content), content.size());
-        file.close();
+        createFile(path);
 
         sync(folder);
         const auto errors = user.getActivityModel()->errorsList();
         QCOMPARE(errors.size(), 1);
         QCOMPARE(errors.first()._syncFileItemStatus, OCC::SyncFileItem::FileNameInvalidOnServer);
-        QVERIFY(account->syncConflictReport());
-        QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), 1);
+        verifyConflictCount(1);
+    }
+
+    void testResolvingOneFolderPreservesMatchingConflictInAnother()
+    {
+        const auto manager = OCC::FolderMan::instance();
+        manager->removeFolder(folder);
+        auto secondDir = QTemporaryDir{};
+        const auto addFolder = [&](const QTemporaryDir &directory, const QString &remoteName) {
+            network->currentRemoteState().mkdir(remoteName);
+            auto definition = folderDefinition(directory.path());
+            definition.targetPath = u"/"_s + remoteName;
+            return manager->addFolder(state.data(), definition);
+        };
+        folder = addFolder(folderDir, u"First"_s);
+        QVERIFY(folder);
+        QVERIFY(secondDir.isValid());
+        const auto secondFolder = addFolder(secondDir, u"Second"_s);
+        QVERIFY(secondFolder);
+        const auto cleanupFolder = qScopeGuard([manager, secondFolder] {
+            manager->removeFolder(secondFolder);
+        });
+
+        auto user = OCC::User{state};
+        const auto account = state->account();
+        const auto filename = u"blocked.txt"_s;
+        account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
+        const auto firstPath = folderDir.filePath(filename);
+        const auto cleanupFile = qScopeGuard([&firstPath] {
+            QFile::remove(firstPath);
+        });
+        createFile(firstPath);
+        createFile(secondDir.filePath(filename));
+
+        sync(folder);
+        sync(secondFolder);
+        verifyConflictCount(2);
+
+        QVERIFY(QFile::remove(firstPath));
+        sync(folder);
+        const auto remaining = user.getActivityModel()->errorsList();
+        QCOMPARE(remaining.size(), 1);
+        QCOMPARE(remaining.first()._folder, secondFolder->alias());
+        verifyConflictCount(1);
     }
 
     void testFailedSyncAndRecovery()
