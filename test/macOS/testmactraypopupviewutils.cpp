@@ -251,6 +251,15 @@ private Q_SLOTS:
         }
     }
 
+    void configuredPanelWorksWhileDialogIsOpen()
+    {
+        @autoreleasepool {
+            const auto panel = makePanel();
+            ViewUtils::configurePopupPanel(panel);
+            QVERIFY(panel.worksWhenModal);
+        }
+    }
+
     void reconfiguringPanelReleasesPreviousHierarchy()
     {
         NSPanel *__attribute__((objc_precise_lifetime)) panel = nil;
