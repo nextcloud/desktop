@@ -80,9 +80,16 @@ static QByteArray classifyStatus(const ClientStatusReportingStatus status)
     return {};
 }
 
-bool isConflictEvent(const ClientStatusReportingRecord &record)
+static bool isResolvedServerError(const ClientStatusReportingRecord &record, quint64 resolvedAt)
 {
-    return classifyStatus(static_cast<ClientStatusReportingStatus>(record._status)) == statusReportCategorySyncConflicts;
+    const auto status = static_cast<ClientStatusReportingStatus>(record._status);
+    return record._lastOccurence < resolvedAt && std::ranges::find(serverErrors, status) != serverErrors.end();
+}
+
+bool isSupersededByInventory(const ClientStatusReportingRecord &record, quint64 resolvedAt)
+{
+    const auto category = classifyStatus(static_cast<ClientStatusReportingStatus>(record._status));
+    return category == statusReportCategorySyncConflicts || isResolvedServerError(record, resolvedAt);
 }
 
 static bool mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt, bool useConflictEvents)
@@ -98,7 +105,7 @@ static bool mergeRecords(QVariantMap &report, const QVector<ClientStatusReportin
     auto totals = QMap<QByteArray, QVariantMap>{};
     for (const auto &record : records) {
         const auto status = static_cast<ClientStatusReportingStatus>(record._status);
-        if (record._lastOccurence < resolvedAt && std::ranges::find(serverErrors, status) != serverErrors.end()) {
+        if (isResolvedServerError(record, resolvedAt)) {
             continue;
         }
         const auto category = classifyStatus(status);

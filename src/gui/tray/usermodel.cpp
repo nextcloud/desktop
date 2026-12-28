@@ -1175,6 +1175,7 @@ void User::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
 void User::removeOutdatedErrors(const Folder &folder)
 {
     const auto &engine = folder.syncEngine();
+    const auto &singleItem = engine.singleItemDiscoveryOptions();
     const auto style = engine.lastLocalDiscoveryStyle();
     auto outdatedErrors = ActivityList{};
     for (const auto errorsList = _activityModel->errorsList(); const auto &activity : errorsList) {
@@ -1186,6 +1187,9 @@ void User::removeOutdatedErrors(const Folder &folder)
             continue;
         }
 
+        if (singleItem.isValid() && activity._file != singleItem.filePathRelative) {
+            continue;
+        }
         if (style == LocalDiscoveryStyle::FilesystemOnly) {
             outdatedErrors.append(activity);
             continue;

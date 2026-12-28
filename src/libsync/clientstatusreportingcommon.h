@@ -27,7 +27,7 @@ struct ClientStatusReportingRecord;
 
 namespace ClientStatusReport
 {
-[[nodiscard]] bool isConflictEvent(const ClientStatusReportingRecord &record);
+[[nodiscard]] bool isSupersededByInventory(const ClientStatusReportingRecord &record, quint64 resolvedAt);
 [[nodiscard]] OWNCLOUDSYNC_EXPORT QVariantMap build(const Account &account,
                                                     const QVariantMap &previousReport,
                                                     const QVector<ClientStatusReportingRecord> &records);

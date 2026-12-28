@@ -33,7 +33,7 @@ public:
 
 private:
     void init();
-    void discardConflictEvents();
+    void discardSupersededEvents();
 
     void reportToServerSentSuccessfully(const QVariantMap &report, const QVector<ClientStatusReportingRecord> &records);
 

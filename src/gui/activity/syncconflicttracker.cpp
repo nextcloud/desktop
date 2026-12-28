@@ -118,10 +118,11 @@ void SyncConflictTracker::updateReport()
             oldest = std::min(oldest, activity._dateTime.toMSecsSinceEpoch());
         }
     }
-    _accountState.account()->setSyncConflictReport(count == 0 ? QVariantMap{} : QVariantMap{{u"count"_s, count}, {u"oldest"_s, oldest}});
     if (errors.isEmpty() && serverErrorsResolvedAt > 0) {
         _accountState.account()->setServerErrorsResolvedAt(serverErrorsResolvedAt);
     }
+    // Publishing the inventory also retires events covered by this recovery.
+    _accountState.account()->setSyncConflictReport(count == 0 ? QVariantMap{} : QVariantMap{{u"count"_s, count}, {u"oldest"_s, oldest}});
 }
 
 }

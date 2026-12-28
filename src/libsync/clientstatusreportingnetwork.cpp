@@ -7,6 +7,7 @@
 #include "account.h"
 #include "clientstatusreportingdatabase.h"
 #include "clientstatusreportingrecord.h"
+#include <algorithm>
 #include <networkjobs.h>
 #include <utility>
 
@@ -32,9 +33,9 @@ void ClientStatusReportingNetwork::init()
     }
 
     if (_account) {
-        connect(_account, &Account::syncConflictInventoryReady, this, &ClientStatusReportingNetwork::discardConflictEvents);
+        connect(_account, &Account::syncConflictInventoryReady, this, &ClientStatusReportingNetwork::discardSupersededEvents);
         if (_account->syncConflictReport()) {
-            discardConflictEvents();
+            discardSupersededEvents();
         }
     }
 
@@ -45,22 +46,24 @@ void ClientStatusReportingNetwork::init()
     _isInitialized = true;
 }
 
-void ClientStatusReportingNetwork::discardConflictEvents()
+void ClientStatusReportingNetwork::discardSupersededEvents()
 {
     auto obsolete = _database->getClientStatusReportingRecords();
-    obsolete.removeIf([](const auto &record) {
-        return !ClientStatusReport::isConflictEvent(record);
+    obsolete.removeIf([resolvedAt = _account->serverErrorsResolvedAt()](const auto &record) {
+        return !ClientStatusReport::isSupersededByInventory(record, resolvedAt);
     });
     if (obsolete.isEmpty()) {
         return;
     }
     const auto result = _database->acknowledgeRecords(obsolete);
     if (!result) {
-        qCWarning(lcClientStatusReportingNetwork) << "Could not discard superseded conflicts:" << result.error();
+        qCWarning(lcClientStatusReportingNetwork) << "Could not discard superseded events:" << result.error();
         return;
     }
-    // A late acknowledgement must leave subsequent occurrences of the same conflict queued.
-    _inFlightRecords.removeIf(ClientStatusReport::isConflictEvent);
+    // A late acknowledgement must leave subsequent occurrences of the same event queued.
+    _inFlightRecords.removeIf([&obsolete](const auto &record) {
+        return std::ranges::find(obsolete, record._name, &ClientStatusReportingRecord::_name) != obsolete.end();
+    });
 }
 
 bool ClientStatusReportingNetwork::isInitialized() const
