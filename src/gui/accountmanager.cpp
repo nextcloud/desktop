@@ -219,10 +219,10 @@ bool AccountManager::restoreFromLegacySettings()
                     tr("An account was detected from a legacy desktop client.\n"
                         "Should the account be imported?");
                 QMessageBox importMessageBox(QMessageBox::Question, tr("Legacy import"), importQuestion);
-                importMessageBox.addButton(tr("Import"), QMessageBox::AcceptRole);
-                const auto skipButton = importMessageBox.addButton(tr("Skip"), QMessageBox::DestructiveRole);
+                const auto importButton = importMessageBox.addButton(tr("Import"), QMessageBox::AcceptRole);
+                importMessageBox.addButton(tr("Skip"), QMessageBox::DestructiveRole);
                 importMessageBox.exec();
-                if (importMessageBox.clickedButton() == skipButton) {
+                if (importMessageBox.clickedButton() != importButton) {
                     return false;
                 }
                 selectedAccountIds = childGroups;

@@ -51,18 +51,19 @@
 #include "macOS/quitrequest_mac.h"
 #endif
 
+#include <QAbstractButton>
+#include <QDesktopServices>
+#include <QFileOpenEvent>
+#include <QGuiApplication>
+#include <QHttp2Configuration>
 #include <QLocale>
-#include <QTranslator>
 #include <QMenu>
 #include <QMessageBox>
-#include <QDesktopServices>
-#include <QGuiApplication>
-#include <QVersionNumber>
-#include <QRandomGenerator>
-#include <QHttp2Configuration>
 #include <QPushButton>
-#include <QAbstractButton>
-#include <QFileOpenEvent>
+#include <QRandomGenerator>
+#include <QTranslator>
+#include <QVersionNumber>
+#include <QWindow>
 
 #include <iostream>
 
@@ -132,6 +133,16 @@ static const char optionsC[] =
             return QString::fromLatin1(SHAREDIR "/" APPLICATION_EXECUTABLE "/i18n/");
         }
 #endif
+    }
+
+    void closeWindowsBeforeQuitting()
+    {
+        const auto windows = QGuiApplication::topLevelWindows();
+        for (const auto window : windows) {
+            if (!window->close()) {
+                qCWarning(lcApplication) << "Quitting although a window refused to close:" << window;
+            }
+        }
     }
 
 #if defined(Q_OS_MACOS)
@@ -450,6 +461,11 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
 
     // create accounts and folders from a legacy desktop client or from the current config file
     setupAccountsAndFolders();
+    if (_quitInstance) {
+        // Quit was requested while a question was open. exec() ignores requests from before it, so repeat it.
+        QTimer::singleShot(0, qApp, &QApplication::quit);
+        return;
+    }
     applyRequestedSyncPaused();
 
     if (AccountSetupCommandLineManager::instance()->isCommandLineParsed()) {
@@ -773,7 +789,9 @@ void Application::parseOptionsRemoteCommand(const QStringList &options)
     applyRequestedSyncPaused();
     if (_quitInstance) {
         qCInfo(lcApplication) << "Quitting because another instance was started with --quit";
-        qApp->quit();
+        // quit() does nothing before exec(), for example while a question is open at start-up.
+        QEvent quitEvent{QEvent::Quit};
+        sendEvent(this, &quitEvent);
     }
 
     handleUriFromOptions();
@@ -1521,6 +1539,12 @@ bool Application::event(QEvent *event)
 #else
         qCInfo(lcApplication) << "Quit requested";
 #endif
+        _quitInstance = true;
+        // A native dialog on macOS would still open now and wait for an answer.
+        setAttribute(Qt::AA_DontUseNativeDialogs);
+        closeWindowsBeforeQuitting();
+        // QGuiApplication cancels quitting when a window refuses to close, such as a question without a cancel button.
+        return QCoreApplication::event(event);
     }
     return QGuiApplication::event(event);
 }

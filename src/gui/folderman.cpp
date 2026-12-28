@@ -523,7 +523,7 @@ bool FolderMan::ensureJournalGone(const QString &journalDbFile)
                "that no application is currently using it.")
                 .arg(QDir::fromNativeSeparators(QDir::cleanPath(journalDbFile))),
             QMessageBox::Retry | QMessageBox::Abort);
-        if (ret == QMessageBox::Abort) {
+        if (ret != QMessageBox::Retry) {
             return false;
         }
     }

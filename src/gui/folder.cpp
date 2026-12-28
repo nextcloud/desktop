@@ -1829,6 +1829,10 @@ void Folder::slotAboutToRemoveAllFiles(SyncFileItem::Direction dir, std::functio
     bool oldPaused = syncPaused();
     setSyncPaused(true);
     connect(msgBox, &QMessageBox::finished, this, [msgBox, keepBtn, callback, oldPaused, this] {
+        if (!msgBox->clickedButton()) {
+            // Quitting can end the question without an answer, which must not delete any files.
+            return;
+        }
         const bool cancel = msgBox->clickedButton() == keepBtn;
         callback(cancel);
         if (cancel) {
