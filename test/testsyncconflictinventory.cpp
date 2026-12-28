@@ -57,6 +57,20 @@ class TestSyncConflictInventory : public QObject
         QCOMPARE(report->value(u"count"_s).toInt(), expected);
     }
 
+    OCC::Folder *setupTwoFolders(const QTemporaryDir &secondDir)
+    {
+        const auto manager = OCC::FolderMan::instance();
+        manager->removeFolder(folder);
+        const auto addFolder = [this, manager](const QTemporaryDir &directory, const QString &remoteName) {
+            network->currentRemoteState().mkdir(remoteName);
+            auto definition = folderDefinition(directory.path());
+            definition.targetPath = u"/"_s + remoteName;
+            return manager->addFolder(state.data(), definition);
+        };
+        folder = addFolder(folderDir, u"First"_s);
+        return addFolder(secondDir, u"Second"_s);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -173,22 +187,13 @@ private Q_SLOTS:
 
     void testResolvingOneFolderPreservesMatchingConflictInAnother()
     {
-        const auto manager = OCC::FolderMan::instance();
-        manager->removeFolder(folder);
         auto secondDir = QTemporaryDir{};
-        const auto addFolder = [&](const QTemporaryDir &directory, const QString &remoteName) {
-            network->currentRemoteState().mkdir(remoteName);
-            auto definition = folderDefinition(directory.path());
-            definition.targetPath = u"/"_s + remoteName;
-            return manager->addFolder(state.data(), definition);
-        };
-        folder = addFolder(folderDir, u"First"_s);
-        QVERIFY(folder);
         QVERIFY(secondDir.isValid());
-        const auto secondFolder = addFolder(secondDir, u"Second"_s);
+        const auto secondFolder = setupTwoFolders(secondDir);
+        QVERIFY(folder);
         QVERIFY(secondFolder);
-        const auto cleanupFolder = qScopeGuard([manager, secondFolder] {
-            manager->removeFolder(secondFolder);
+        const auto cleanupFolder = qScopeGuard([secondFolder] {
+            OCC::FolderMan::instance()->removeFolder(secondFolder);
         });
 
         auto user = OCC::User{state};
@@ -212,6 +217,53 @@ private Q_SLOTS:
         QCOMPARE(remaining.size(), 1);
         QCOMPARE(remaining.first()._folder, secondFolder->alias());
         verifyConflictCount(1);
+    }
+
+    void testRemovedFolderDoesNotBlockRecovery()
+    {
+        auto secondDir = QTemporaryDir{};
+        QVERIFY(secondDir.isValid());
+        const auto secondFolder = setupTwoFolders(secondDir);
+        QVERIFY(folder);
+        QVERIFY(secondFolder);
+        auto user = OCC::User{state};
+        const auto account = state->account();
+        const auto filename = u"blocked.txt"_s;
+        account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
+        createFile(secondDir.filePath(filename));
+        sync(folder);
+        sync(secondFolder);
+        verifyConflictCount(1);
+
+        OCC::FolderMan::instance()->removeFolder(secondFolder);
+        folder->slotNextSyncFullLocalDiscovery();
+        sync(folder);
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Success);
+        QVERIFY(user.getActivityModel()->errorsList().isEmpty());
+        QVERIFY(account->serverErrorsResolvedAt() > 0);
+    }
+
+    void testRemovalPreservesOtherSyncErrors()
+    {
+        auto secondDir = QTemporaryDir{};
+        QVERIFY(secondDir.isValid());
+        const auto secondFolder = setupTwoFolders(secondDir);
+        QVERIFY(folder);
+        QVERIFY(secondFolder);
+        auto user = OCC::User{state};
+        const auto model = user.getActivityModel();
+        auto error = OCC::Activity{};
+        error._type = OCC::Activity::SyncResultType;
+        error._syncResultStatus = OCC::SyncResult::Error;
+        for (const auto &alias : {QString{}, folder->alias(), secondFolder->alias()}) {
+            error._folder = alias;
+            model->addErrorToActivityList(error, OCC::ActivityListModel::ErrorType::SyncError);
+        }
+        OCC::FolderMan::instance()->removeFolder(secondFolder);
+        const auto remaining = model->errorsList();
+        QCOMPARE(remaining.size(), 2);
+        QCOMPARE(remaining.first()._folder, folder->alias());
+        QVERIFY(remaining.last()._folder.isEmpty());
     }
 
     void testFailedSyncAndRecovery()
@@ -264,7 +316,7 @@ private Q_SLOTS:
 
     void testPartialSyncPreservesFullDiscovery()
     {
-        const auto activities = OCC::ActivityListModel{state.data()};
+        auto activities = OCC::ActivityListModel{state.data()};
         const auto tracker = OCC::SyncConflictTracker{*state, activities};
         const auto account = state->account();
         sync(folder);
@@ -295,7 +347,7 @@ private Q_SLOTS:
 
     void testFolderMembershipChanges()
     {
-        const auto activities = OCC::ActivityListModel{state.data()};
+        auto activities = OCC::ActivityListModel{state.data()};
         const auto tracker = OCC::SyncConflictTracker{*state, activities};
         const auto primary = state->account();
         sync(folder);
