@@ -4,9 +4,11 @@
  */
 
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import QtQuick.Window
 
+import Style
 import "../../../src/gui/activity/qml"
 
 Item {
@@ -96,6 +98,21 @@ Item {
             activityListView.positionViewAtEnd();
             compare(activityListView.currentIndex, activityListView.count - 1);
             tryCompare(activityList, "atYBeginning", false);
+        }
+
+        function test_activityListHighlight()
+        {
+            activityListView.currentIndex = 0;
+            tryVerify(() => activityListView.highlightItem !== null);
+            const highlight = activityListView.highlightItem;
+            compare(highlight.radius, Style.slightlyRoundedButtonRadius);
+            compare(highlight.anchors.leftMargin, Style.standardSpacing);
+            compare(highlight.anchors.rightMargin, Style.standardSpacing);
+        }
+
+        function test_scrollBarAppearsAsNeeded()
+        {
+            compare(activityList.ScrollBar.vertical.policy, ScrollBar.AsNeeded);
         }
 
         function test_reopeningResetsViewport()
