@@ -13,6 +13,7 @@
 #include "testhelper.h"
 #include "tray/usermodel.h"
 
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -30,12 +31,14 @@ class TestSyncConflictInventory : public QObject
     FakeQNAM *network = nullptr;
     OCC::Folder *folder = nullptr;
 
-    void sync() const
+    static void sync(OCC::Folder *target)
     {
-        auto finished = QSignalSpy(folder, &OCC::Folder::syncFinished);
-        folder->prepareToSync();
-        folder->startSync();
-        QTRY_COMPARE(finished.size(), 1);
+        auto finished = QSignalSpy(target, &OCC::Folder::syncFinished);
+        target->prepareToSync();
+        target->startSync();
+        QVERIFY(QTest::qWaitFor([&finished] {
+            return finished.size() == 1;
+        }));
     }
 
 private Q_SLOTS:
@@ -120,7 +123,7 @@ private Q_SLOTS:
             }
         });
         auto finished = QSignalSpy(&folder->syncEngine(), &OCC::SyncEngine::finished);
-        sync();
+        sync(folder);
         QCOMPARE(finished.size(), 1);
         QCOMPARE(finished.first().first().toBool(), success);
         QVERIFY(account->syncConflictReport());
@@ -139,17 +142,48 @@ private Q_SLOTS:
         network->setOverride([this](auto operation, const auto &request, QIODevice *) {
             return new FakeErrorReply{operation, request, network, serviceUnavailable};
         });
-        sync();
+        sync(folder);
         QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Error);
         QVERIFY(!primary->syncConflictReport());
         QCOMPARE(primary->serverErrorsResolvedAt(), 0);
 
         network->setOverride({});
-        sync();
+        sync(folder);
         QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Success);
         QVERIFY(primary->syncConflictReport());
         QVERIFY(primary->syncConflictReport()->isEmpty());
         QVERIFY(primary->serverErrorsResolvedAt() > 0);
+    }
+
+    void testPartialSyncPreservesFullDiscovery()
+    {
+        const auto activities = OCC::ActivityListModel{state.data()};
+        const auto tracker = OCC::SyncConflictTracker{*state, activities};
+        const auto account = state->account();
+        sync(folder);
+        const auto recovered = account->serverErrorsResolvedAt();
+        QVERIFY(recovered > 0);
+
+        const auto manager = OCC::FolderMan::instance();
+        auto second = QTemporaryDir{};
+        QVERIFY(second.isValid());
+        auto definition = folderDefinition(second.path());
+        definition.targetPath = u"/"_s;
+        const auto added = manager->addFolder(state.data(), definition);
+        QVERIFY(added);
+        const auto cleanupFolder = qScopeGuard([manager, added] {
+            manager->removeFolder(added);
+        });
+        QCOMPARE(account->serverErrorsResolvedAt(), 0);
+
+        folder->syncEngine().setSingleItemDiscoveryOptions({u"/"_s, u"item.txt"_s, {}});
+        sync(folder);
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Success);
+        QCOMPARE(account->serverErrorsResolvedAt(), 0);
+
+        sync(added);
+        QCOMPARE(added->syncResult().status(), OCC::SyncResult::Success);
+        QCOMPARE(account->serverErrorsResolvedAt(), recovered);
     }
 
     void testFolderMembershipChanges()
@@ -157,7 +191,7 @@ private Q_SLOTS:
         const auto activities = OCC::ActivityListModel{state.data()};
         const auto tracker = OCC::SyncConflictTracker{*state, activities};
         const auto primary = state->account();
-        sync();
+        sync(folder);
         const auto recovered = primary->serverErrorsResolvedAt();
         QVERIFY(recovered > 0);
         const auto manager = OCC::FolderMan::instance();

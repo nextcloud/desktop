@@ -34,6 +34,8 @@ class TestClientStatusReporting : public QObject
     int requestCount = 0;
     QByteArray response = successfulResponse;
     QList<ReportStatus> eventsDuringRequest;
+    QVector<OCC::ClientStatusReportingRecord> pendingAfterResolution;
+    bool resolveDuringRequest = false;
     static constexpr auto pollIntervalMs = 100;
     static constexpr auto reportIntervalMs = 3 * pollIntervalMs;
     static constexpr auto quietPeriodMs = reportIntervalMs + 2 * pollIntervalMs;
@@ -66,6 +68,7 @@ private Q_SLOTS:
         bodyReceivedAndParsed.clear();
         requestCount = 0;
         eventsDuringRequest.clear();
+        resolveDuringRequest = false;
         response = successfulResponse;
         auto *fakeQnam = new FakeQNAM({});
         account = OCC::Account::create();
@@ -84,6 +87,11 @@ private Q_SLOTS:
             }
             const auto reqBody = device->peek(device->bytesAvailable());
             bodyReceivedAndParsed = QJsonDocument::fromJson(reqBody).toVariant().toMap();
+            if (std::exchange(resolveDuringRequest, false)) {
+                account->setSyncConflictReport(QVariantMap{});
+                pendingAfterResolution = OCC::ClientStatusReportingDatabase(account.data()).getClientStatusReportingRecords();
+                account->setSyncConflictReport(std::nullopt);
+            }
             for (const auto status : std::exchange(eventsDuringRequest, {})) {
                 account->reportClientStatus(status);
             }
@@ -203,6 +211,44 @@ private Q_SLOTS:
         }
         const auto reopened = OCC::ClientStatusReportingDatabase(other.data());
         QCOMPARE(reopened.lastSentReport(), report);
+    }
+
+    void testResolvedConflictsStayResolvedAfterRestart()
+    {
+        account->setSyncConflictReport(std::nullopt);
+        account->reportClientStatus(ReportStatus::DownloadError_ConflictCaseClash);
+        account->reportClientStatus(ReportStatus::DownloadError_ConflictInvalidCharacters);
+        account->setSyncConflictReport(QVariantMap{});
+        QCOMPARE(requestCount, 0);
+
+        account->setCapabilities({});
+        account->setSyncConflictReport(std::nullopt);
+        account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
+        account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
+        QVERIFY(QTest::qWaitFor([this] {
+            return !bodyReceivedAndParsed.isEmpty();
+        }));
+        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 1);
+        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s), QVariantMap{});
+    }
+
+    void testInventorySupersedesOnlyEarlierConflicts()
+    {
+        const auto database = OCC::ClientStatusReportingDatabase(account.data());
+        account->setSyncConflictReport(std::nullopt);
+        account->reportClientStatus(ReportStatus::DownloadError_ConflictCaseClash);
+        account->reportClientStatus(ReportStatus::UploadError_ServerError);
+        resolveDuringRequest = true;
+        eventsDuringRequest = {ReportStatus::DownloadError_ConflictCaseClash};
+        QVERIFY(QTest::qWaitFor([&database] {
+            return database.getLastSentReportTimestamp() > 0;
+        }));
+        QCOMPARE(pendingAfterResolution.size(), 1);
+        QCOMPARE(pendingAfterResolution.first()._status, static_cast<int>(ReportStatus::UploadError_ServerError));
+        const auto pending = database.getClientStatusReportingRecords();
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.first()._status, static_cast<int>(ReportStatus::DownloadError_ConflictCaseClash));
+        QCOMPARE(pending.first()._numOccurences, 1);
     }
 
     void testEventsDuringRequest()
