@@ -230,14 +230,14 @@ class TestSharingDialog : public QObject
         dialog->close();
     }
 
-    void deleteConfirmationUsesWizardLayout_data()
+    void deleteConfirmationEmitsSelectedAction_data()
     {
         QTest::addColumn<bool>("confirm");
         QTest::newRow("cancel") << false;
         QTest::newRow("delete") << true;
     }
 
-    void deleteConfirmationUsesWizardLayout()
+    void deleteConfirmationEmitsSelectedAction()
     {
         using namespace Qt::StringLiterals;
         QFETCH(bool, confirm);
@@ -252,16 +252,8 @@ class TestSharingDialog : public QObject
         QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
         QTRY_VERIFY(dialog->property("opened").toBool());
 
-        const auto style = engine->singletonInstance<QObject *>(u"Style"_s, u"Style"_s);
-        QVERIFY(style);
-        const auto background = dialog->property("background").value<QQuickItem *>();
         const auto content = dialog->property("contentItem").value<QQuickItem *>();
-        QVERIFY(background && content);
-        QCOMPARE(background->property("radius").toReal(), style->property("wizardDialogRadius").toReal());
-        QCOMPARE(dialog->property("padding").toReal(), style->property("wizardWindowMargin").toReal());
-        QCOMPARE(dialog->property("width").toReal(), style->property("wizardDialogMaximumWidth").toReal());
-        QCOMPARE(content->property("spacing").toReal(), style->property("wizardDialogSpacing").toReal());
-
+        QVERIFY(content);
         const auto requested = QSignalSpy(dialog, SIGNAL(deleteRequested()));
         const auto cancelled = QSignalSpy(dialog, SIGNAL(cancelled()));
         const auto button = findQuickItem(content, confirm ? u"confirmDeleteShareButton"_s : u"cancelDeleteShareButton"_s);

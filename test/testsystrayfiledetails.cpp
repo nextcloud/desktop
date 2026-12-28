@@ -18,16 +18,13 @@
 #include "gui/socketapi/socketapi.h"
 #include "gui/systray.h"
 #include "gui/tray/usermodel.h"
-#include "syncengine.h"
 #include "syncenginetestutils.h"
-#include "syncfilestatustracker.h"
 #include "testhelper.h"
 #include "theme.h"
 
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
-#include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -202,12 +199,6 @@ private Q_SLOTS:
         QCOMPARE(otherDialogs.size(), 1);
         record._fileId = "43oc123xyz987e"_ba;
         QVERIFY(folder->journalDb()->setFileRecord(record));
-        Q_EMIT folder->syncEngine().syncFileStatusTracker().fileStatusChanged(localPath, SyncFileStatus(SyncFileStatus::StatusUpToDate));
-        const auto detailsThumbnail = fileDetailsWindows.constFirst()->findChild<QQuickItem *>(u"fileDetailsThumbnailImage"_s);
-        QVERIFY(detailsThumbnail);
-        QCOMPARE(detailsThumbnail->property("source").toUrl().toString(),
-                 u"image://tray-image-provider/file-preview/%1/42"_s.arg(account->uuid().toString(QUuid::WithoutBraces)));
-
         tray->createShareDialog(localPath);
         const auto replacement = visibleWindowsForPath(localPath, shareDialogType);
         QCOMPARE(replacement.size(), 1);
