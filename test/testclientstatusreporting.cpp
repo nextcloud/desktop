@@ -15,6 +15,7 @@
 #include "tray/usermodel.h"
 
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -24,7 +25,7 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-static QByteArray fake200Response = R"({"ocs":{"meta":{"status":"success","statuscode":200},"data":[]}})";
+const QByteArray successfulResponse = R"({"ocs":{"meta":{"status":"success","statuscode":200},"data":[]}})";
 }
 
 class TestClientStatusReporting : public QObject
@@ -39,6 +40,7 @@ public:
     QTemporaryDir configDir;
     QString dbFilePath;
     QVariantMap bodyReceivedAndParsed;
+    QByteArray response = successfulResponse;
     QList<OCC::ClientStatusReportingStatus> eventsDuringRequest;
 
 private Q_SLOTS:
@@ -83,7 +85,7 @@ private Q_SLOTS:
             for (const auto status : std::exchange(eventsDuringRequest, {})) {
                 account->reportClientStatus(status);
             }
-            reply = new FakePayloadReply(op, req, fake200Response, fakeQnam);
+            reply = new FakePayloadReply(op, req, response, fakeQnam);
             return reply;
         });
     }
@@ -112,9 +114,7 @@ private Q_SLOTS:
             account->reportClientStatus(OCC::ClientStatusReportingStatus::UploadError_Virus_Detected);
             account->reportClientStatus(OCC::ClientStatusReportingStatus::UploadError_Virus_Detected);
 
-            QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-
-            QVERIFY(!bodyReceivedAndParsed.isEmpty());
+            QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
 
             // we must have 3 virus_detected category statuses
             const auto virusDetectedErrorsReceived = bodyReceivedAndParsed.value("virus_detected").toMap();
@@ -151,6 +151,7 @@ private Q_SLOTS:
 
     void testCurrentConflictsAndCleanup()
     {
+        const auto database = OCC::ClientStatusReportingDatabase(account.data());
         const auto oldest = QDateTime::currentMSecsSinceEpoch();
         const auto snapshot = QVariantMap{{u"count"_s, 5}, {u"oldest"_s, oldest}};
         account->setSyncConflictReport(snapshot);
@@ -158,10 +159,10 @@ private Q_SLOTS:
             account->reportClientStatus(OCC::ClientStatusReportingStatus::DownloadError_ConflictCaseClash);
         }
         account->reportClientStatus(OCC::ClientStatusReportingStatus::DownloadError_ServerError);
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
+        QTRY_COMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
         const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
         QVERIFY(!problems.isEmpty());
+        QTRY_COMPARE(database.lastSentReport(), bodyReceivedAndParsed);
         bodyReceivedAndParsed.clear();
 
         // A restart or reconciliation has no inventory yet, rather than zero conflicts.
@@ -178,24 +179,21 @@ private Q_SLOTS:
         bodyReceivedAndParsed.clear();
 
         // A malformed acknowledgement must not discard the report or suppress retries.
-        fake200Response = "{}";
+        const auto restoreResponse = QScopedValueRollback(response, QByteArray("{}"));
         account->setSyncConflictReport(QVariantMap{});
         account->reportClientStatus(OCC::ClientStatusReportingStatus::DownloadError_ConflictCaseClash);
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QVERIFY(!bodyReceivedAndParsed.isEmpty());
+        QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
         QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
         bodyReceivedAndParsed.clear();
 
-        fake200Response = R"({"ocs":{"meta":{"status":"failure","statuscode":500}}})";
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QVERIFY(!bodyReceivedAndParsed.isEmpty());
+        response = R"({"ocs":{"meta":{"status":"failure","statuscode":500}}})";
+        QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
         bodyReceivedAndParsed.clear();
 
-        fake200Response = R"({"ocs":{"meta":{"status":"success","statuscode":200},"data":[]}})";
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QVERIFY(!bodyReceivedAndParsed.isEmpty());
+        response = successfulResponse;
+        QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
         QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
         bodyReceivedAndParsed.clear();
@@ -203,9 +201,9 @@ private Q_SLOTS:
         QVERIFY(bodyReceivedAndParsed.isEmpty());
         // Ordinary file conflicts need a report even without legacy conflict events.
         account->setSyncConflictReport(snapshot);
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
+        QTRY_COMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
+        QTRY_COMPARE(database.lastSentReport(), bodyReceivedAndParsed);
         bodyReceivedAndParsed.clear();
         account->setSyncConflictReport(std::nullopt);
     }
@@ -246,18 +244,17 @@ private Q_SLOTS:
         record._lastOccurence = 10;
         QVERIFY(database.setClientStatusReportingRecord(record).isValid());
         account->setServerErrorsResolvedAt(20);
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
         auto expectedReport = previousReport;
         expectedReport[u"problems"_s] = retainedProblems;
-        QCOMPARE(bodyReceivedAndParsed, expectedReport);
-        QVERIFY(database.getClientStatusReportingRecords().isEmpty());
+        QTRY_COMPARE(bodyReceivedAndParsed, expectedReport);
+        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
         bodyReceivedAndParsed.clear();
 
         // New failures after recovery must still be reported.
         record._lastOccurence = 30;
         QVERIFY(database.setClientStatusReportingRecord(record).isValid());
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().value(downloadKey).toMap().value(u"count"_s).toInt(), 1);
+        QTRY_COMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().value(downloadKey).toMap().value(u"count"_s).toInt(), 1);
+        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
         bodyReceivedAndParsed.clear();
         account->setServerErrorsResolvedAt(0);
         account->setSyncConflictReport(std::nullopt);
