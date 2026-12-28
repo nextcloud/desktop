@@ -73,10 +73,6 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 
-#ifdef Q_OS_MACOS
-#include "foregroundbackground_interface.h"
-#endif
-
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "libsync/networkjobs.h"
 #include "macOS/fileprovider.h"
@@ -686,11 +682,6 @@ void ownCloudGui::slotShowSettings()
     if (_settingsDialog.isNull()) {
         _settingsDialog = new SettingsDialog(this);
         _settingsDialog->setAttribute(Qt::WA_DeleteOnClose, true);
-
-#ifdef Q_OS_MACOS
-        auto *fgbg = new ForegroundBackground();
-        _settingsDialog->installEventFilter(fgbg);
-#endif
 
         connect(_tray.data(), &Systray::hideSettingsDialog,
                 _settingsDialog.data(), &SettingsDialog::close);

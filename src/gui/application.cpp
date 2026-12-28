@@ -42,6 +42,7 @@
 #include <windows.h>
 #include "shellextensionsserver.h"
 #elif defined(Q_OS_MACOS)
+#include "macOS/dockicon_mac.h"
 #include "macOS/fileprovider.h"
 #include "macOS/fileprovidersettingscontroller.h"
 #include "macOS/findersyncbrokerregistrar.h"
@@ -279,6 +280,7 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
 #elif defined(Q_OS_MACOS)
     // Must run before the tray creates any Qt Quick window.
     Mac::preferLowPowerGpu(this);
+    Mac::showDockIconWhileWindowIsOpen(this);
 #endif
 
     // TODO: Can't set this without breaking current config paths

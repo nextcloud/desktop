@@ -306,6 +306,8 @@ IF( APPLE )
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
         macOS/localnetworkpermission.mm
+        macOS/dockicon_mac.h
+        macOS/dockicon_mac.mm
         macOS/lowpowergpu_mac.h
         macOS/lowpowergpu_mac.mm
         macOS/quitrequest_mac.h
@@ -366,9 +368,6 @@ IF( APPLE )
         macOS/findersyncxpc_mac.mm
         macOS/findersyncservice.h
         macOS/findersyncservice.mm
-        foregroundbackground_interface.h
-        foregroundbackground_mac.mm
-        foregroundbackground_cocoa.mm
         nativetitlebar_mac.h
         nativetitlebar_mac.mm
         folderwatcher_mac.cpp)
@@ -388,6 +387,7 @@ IF( APPLE )
         macOS/trayaccountpopup/ncsectionheaderrow.mm
         systray_mac_common.mm
         notificationsoundplayer_mac.mm
+        macOS/dockicon_mac.mm
         macOS/lowpowergpu_mac.mm
         macOS/quitrequest_mac.mm
         macOS/macsandboxfilepicker.mm
@@ -414,8 +414,6 @@ IF( APPLE )
         macOS/fileproviderxpc_mac.mm
         macOS/fileproviderxpc_mac_utils.mm
         macOS/progressobserver.m
-        foregroundbackground_mac.mm
-        foregroundbackground_cocoa.mm
         nativetitlebar_mac.mm
         socketapi/socketapi_mac.mm
         APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc
