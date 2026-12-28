@@ -363,7 +363,7 @@ import OSLog
         basedOn itemTemplate: NSFileProviderItem,
         fields: NSFileProviderItemFields,
         contents url: URL?,
-        options _: NSFileProviderCreateItemOptions = [],
+        options: NSFileProviderCreateItemOptions = [],
         request: NSFileProviderRequest,
         completionHandler: @Sendable @escaping (
             NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?
@@ -398,6 +398,13 @@ import OSLog
             logger.debug("Not creating item because database is unavailable.", [.item: itemTemplate.itemIdentifier])
             insertErrorAction(actionId)
             completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
+            return Progress()
+        }
+
+        // Keep new items trashed before upload local. Reimports and deletion conflicts can have a remote identity.
+        if itemTemplate.parentItemIdentifier == .trashContainer, options.isEmpty {
+            removeSyncAction(actionId)
+            completionHandler(itemTemplate, [], false, NSFileProviderError(.excludedFromSync))
             return Progress()
         }
 
