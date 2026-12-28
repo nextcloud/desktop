@@ -1839,7 +1839,7 @@ Deze actie breekt alle synchronisaties af die op dit moment bezig zijn.</transla
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="434"/>
         <source>Zip Archives</source>
-        <translation>Zip-archieven</translation>
+        <translation>Ziparchieven</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="447"/>

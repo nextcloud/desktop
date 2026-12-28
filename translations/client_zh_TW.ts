@@ -22,12 +22,12 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="149"/>
         <source>The secure connection failed. You can retry without encryption, or add a client certificate and try again.</source>
-        <translation>無法建立安全連線。您可以嘗試不使用加密重新連線，或新增客戶端憑證後再試一次。</translation>
+        <translation>無法建立安全連線。您可以嘗試不使用加密重新連線，或新增用戶端憑證後再試一次。</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="150"/>
         <source>The secure connection failed. You can add a client certificate and try again.</source>
-        <translation>無法建立安全連線。您可以新增客戶端憑證後再試一次。</translation>
+        <translation>無法建立安全連線。您可以新增用戶端憑證後再試一次。</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="171"/>
@@ -44,7 +44,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="193"/>
         <source>Use client certificate</source>
-        <translation>使用客戶端憑證</translation>
+        <translation>使用用戶端憑證</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="284"/>
@@ -409,7 +409,7 @@
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="35"/>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="38"/>
         <source>Client certificate</source>
-        <translation>客戶端憑證</translation>
+        <translation>用戶端憑證</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ClientCertificateDialog.qml" line="46"/>
@@ -530,7 +530,7 @@
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="281"/>
         <source>Quit sync client</source>
-        <translation>退出同步客戶端</translation>
+        <translation>退出同步用戶端</translation>
     </message>
 </context>
 <context>
@@ -652,7 +652,7 @@
     <message>
         <location filename="../src/gui/sharing/FieldDelegate.qml" line="363"/>
         <source>This setting is not supported by this version of the desktop client.</source>
-        <translation>此版本的桌面客戶端不支援此設定。</translation>
+        <translation>此版本的桌面用戶端不支援此設定。</translation>
     </message>
 </context>
 <context>
@@ -898,7 +898,7 @@
         <location filename="../src/gui/accountmanager.cpp" line="219"/>
         <source>An account was detected from a legacy desktop client.
 Should the account be imported?</source>
-        <translation>偵測到來自舊版桌面客戶端的帳號。
+        <translation>偵測到來自舊版桌面用戶端的帳號。
 應該匯入帳號嗎？</translation>
     </message>
     <message>
@@ -920,7 +920,7 @@ Should the account be imported?</source>
     <message>
         <location filename="../src/gui/accountmanager.cpp" line="358"/>
         <source>Could not import accounts from legacy client configuration.</source>
-        <translation>無法從舊版客戶端組態設定中匯入帳號。</translation>
+        <translation>無法從舊版用戶端組態設定中匯入帳號。</translation>
     </message>
 </context>
 <context>
@@ -982,7 +982,7 @@ Should the account be imported?</source>
         <location filename="../src/gui/accountsettings.ui" line="640"/>
         <location filename="../src/gui/accountsettings.cpp" line="1533"/>
         <source>Log out, log back in, or remove this account from the client.</source>
-        <translation>請登出、重新登入，或從客戶端移除此帳號。</translation>
+        <translation>請登出、重新登入，或從用戶端移除此帳號。</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="656"/>
@@ -1095,9 +1095,8 @@ Should the account be imported?</source>
         <location filename="../src/gui/accountsettings.cpp" line="500"/>
         <source>You cannot encrypt this folder because the end-to-end encryption is not set-up yet on this device.
 Would you like to do this now?</source>
-        <translation>您無法加密此資料夾，因為裝置上尚未設定端到端加密。
-要現在設定嗎？
-</translation>
+        <translation>因為裝置上尚未設定端到端加密，所以您無法加密此資料夾。
+您想要現在設定嗎？</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="524"/>
@@ -1311,7 +1310,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1532"/>
         <source>Remove this public share connection from the client.</source>
-        <translation>從客戶端移除此公開分享連線。</translation>
+        <translation>從用戶端移除此公開分享連線。</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1720"/>
@@ -1356,7 +1355,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1977"/>
         <source>Set up encryption</source>
-        <translation>設置加密</translation>
+        <translation>設定加密</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1479"/>
@@ -1762,7 +1761,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/activity/activitylistmodel.cpp" line="823"/>
         <source>Network error occurred: client will retry syncing.</source>
-        <translation>遇到網路錯誤：客戶端將會重試同步。</translation>
+        <translation>遇到網路錯誤：用戶端將會重試同步。</translation>
     </message>
 </context>
 <context>
@@ -1796,7 +1795,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="210"/>
         <source>seconds (if &lt;a href=&quot;https://github.com/nextcloud/notify_push&quot;&gt;Client Push&lt;/a&gt; is unavailable)</source>
-        <translation>秒（若&lt;a href=&quot;https://github.com/nextcloud/notify_push&quot;&gt;客戶端推播&lt;/a&gt;不可用）</translation>
+        <translation>秒（若&lt;a href=&quot;https://github.com/nextcloud/notify_push&quot;&gt;用戶端推播&lt;/a&gt;不可用）</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="250"/>
@@ -1859,7 +1858,7 @@ This action will abort any currently running synchronization.</source>
         <location filename="../src/gui/application.cpp" line="193"/>
         <source>Some settings were configured in %1 versions of this client and use features that are not available in this version.&lt;br&gt;&lt;br&gt;Continuing will mean &lt;b&gt;%2 these settings&lt;/b&gt;.&lt;br&gt;&lt;br&gt;The current configuration file was already backed up to &lt;i&gt;%3&lt;/i&gt;.</source>
         <extracomment>%1 is either &quot;newer&quot; or &quot;older&quot;. %2 is either &quot;ignoring&quot; or &quot;deleting&quot;. %3 is a list of configuration backup file paths.</extracomment>
-        <translation>有些設定是在此客戶端的 %1 版本中設定的，並使用了此版本中無法使用的功能。&lt;br&gt;&lt;br&gt;繼續則代表 &lt;b&gt;%2 這些設定&lt;/b&gt;。&lt;br&gt;&lt;br&gt;目前設定組態檔已備份至 &lt;i&gt;%3&lt;/i&gt;。</translation>
+        <translation>有些設定是在此用戶端的 %1 版本中設定的，並使用了此版本中無法使用的功能。&lt;br&gt;&lt;br&gt;繼續則代表 &lt;b&gt;%2 這些設定&lt;/b&gt;。&lt;br&gt;&lt;br&gt;目前設定組態檔已備份至 &lt;i&gt;%3&lt;/i&gt;。</translation>
     </message>
     <message>
         <location filename="../src/gui/application.cpp" line="199"/>
@@ -1925,7 +1924,7 @@ This action will abort any currently running synchronization.</source>
         <source>Imported %1 and %2 from a legacy desktop client.
 %3</source>
         <comment>number of accounts and folders imported. list of users.</comment>
-        <translation>已從舊版桌面客戶端匯入 %1 與 %2。
+        <translation>已從舊版桌面用戶端匯入 %1 與 %2。
 %3</translation>
     </message>
     <message>
@@ -2075,7 +2074,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/libsync/bulkpropagatordownloadjob.cpp" line="142"/>
         <source>The file %1 is currently in use</source>
-        <translation>檔案 %1 正在使用中</translation>
+        <translation>檔案 %1 目前正在使用中</translation>
     </message>
 </context>
 <context>
@@ -2129,7 +2128,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
         <source>The file %1 is currently in use</source>
-        <translation>檔案 %1 目前使用中</translation>
+        <translation>檔案 %1 目前正在使用中</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
@@ -2528,7 +2527,7 @@ This action will abort any currently running synchronization.</source>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="360"/>
         <source>Directory not accessible on client, permission denied</source>
-        <translation>客戶端無法存取目錄，取用遭拒</translation>
+        <translation>用戶端無法存取目錄，取用遭拒</translation>
     </message>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="364"/>
@@ -2564,7 +2563,7 @@ This action will abort any currently running synchronization.</source>
         <location filename="../src/gui/editlocallyjob.cpp" line="38"/>
         <location filename="../src/gui/editlocallyjob.cpp" line="314"/>
         <source>An error occurred during setup.</source>
-        <translation>設置時發生錯誤。</translation>
+        <translation>設定時發生錯誤。</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="44"/>
@@ -2821,7 +2820,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
         <source>Locked by %1 - Expires in %2 minute(s)</source>
         <comment>remaining time before lock expires</comment>
-        <translation><numerusform>被 %1 鎖定 - %2分鐘後過期</numerusform></translation>
+        <translation><numerusform>被 %1 鎖定 - %2 分鐘後過期</numerusform></translation>
     </message>
 </context>
 <context>
@@ -3036,7 +3035,7 @@ This means that the synchronization client might not upload local changes immedi
 %1</source>
         <translation>無法可靠地追蹤要同步的資料夾內容更動。
 
-這代表同步的客戶端可能無法即時上傳本地的更動，而只能每隔一段時間（預設為2小時）才能掃描並上傳一次本機變更。
+這代表同步的用戶端可能無法即時上傳本地的更動，而只能每隔一段時間（預設為2小時）才能掃描並上傳一次本機變更。
 
 %1</translation>
     </message>
@@ -3198,7 +3197,7 @@ Alternatively, you can restore all deleted files by downloading them from the se
     <message>
         <location filename="../src/gui/folderman.cpp" line="2042"/>
         <source>Setup error.</source>
-        <translation>設置錯誤。</translation>
+        <translation>設定錯誤。</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2045"/>
@@ -3320,7 +3319,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="215"/>
         <source>Error while loading the list of folders from the server.</source>
-        <translation>從伺服器端載入資料夾列表時發生錯誤。</translation>
+        <translation>從伺服器端載入資料夾清單時發生錯誤。</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="256"/>
@@ -3393,7 +3392,7 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="219"/>
         <source>Fetching folder list from server …</source>
-        <translation>正在從伺服器擷取資料夾列表…</translation>
+        <translation>正在從伺服器擷取資料夾清單…</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1076"/>
@@ -3788,12 +3787,12 @@ For advanced users: this issue might be related to multiple sync database files 
     <message>
         <location filename="../src/gui/sharing/unifiedshare.cpp" line="75"/>
         <source>View only</source>
-        <translation>僅檢視</translation>
+        <translation>僅供檢視</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/unifiedshare.cpp" line="78"/>
         <source>Can edit</source>
-        <translation>可編輯</translation>
+        <translation>可以編輯</translation>
     </message>
 </context>
 <context>
@@ -4076,7 +4075,7 @@ Items where deletion is allowed will be deleted if they prevent a directory from
     <message>
         <location filename="../src/gui/infosettings.ui" line="51"/>
         <source>Desktop client x.x.x</source>
-        <translation>桌面客戶端 x.x.x</translation>
+        <translation>桌面用戶端 x.x.x</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="74"/>
@@ -4155,7 +4154,7 @@ Items where deletion is allowed will be deleted if they prevent a directory from
 
 Downgrading versions is not possible immediately: changing from beta to stable means waiting for the new stable version.</source>
         <comment>list of available update channels to non enterprise users and downgrading warning</comment>
-        <translation>- 測試：包含可能未經徹底測試的的新功能版本
+        <translation>- 測試：包含可能未經徹底測試的新功能版本
 - 每日：包含每日建立的版本，僅用於測試與開發
 
 無法立即降級版本：從測試版變更為穩定版必須等待新的穩定版本才能更新。</translation>
@@ -4367,8 +4366,8 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
 Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
 If enabled, logs will be written to %1</source>
-        <translation>客戶端可以將除錯日誌寫入暫存資料夾中。這些紀錄檔對診斷問題非常有用。
-紀錄檔會變大，所以客戶端將會在每次同步時開啟一個新檔案，並壓縮較舊的。它將會在數小時後刪除紀錄檔案，以避免消耗太多磁碟空間。
+        <translation>用戶端可以將除錯日誌寫入暫存資料夾中。這些紀錄檔對診斷問題非常有用。
+紀錄檔會變大，所以用戶端將會在每次同步時開啟一個新檔案，並壓縮較舊的。它將會在數小時後刪除紀錄檔案，以避免消耗太多磁碟空間。
 若啟用，紀錄檔會寫入 %1</translation>
     </message>
     <message>
@@ -4380,7 +4379,7 @@ If enabled, logs will be written to %1</source>
         <location filename="../src/gui/logbrowser.cpp" line="73"/>
         <source>This setting persists across client restarts.
 A log file or directory specified on the command line overrides this setting.</source>
-        <translation>此設定在客戶端重新啟動後仍然有效。
+        <translation>此設定在用戶端重新啟動後仍然有效。
 在命令列指定的紀錄檔或目錄會覆寫此設定。</translation>
     </message>
     <message>
@@ -4446,7 +4445,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="406"/>
         <source>&lt;p&gt;A new version of the %1 Client is available.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; is available for download. The installed version is %3.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;%1 客戶端有新版本了。&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; 可供下載，目前安裝的版本是 %3。&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;%1 用戶端有新版本了。&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; 可供下載，目前安裝的版本是 %3。&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="447"/>
@@ -4456,7 +4455,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="453"/>
         <source>&lt;p&gt;A new version of the %1 Client is available but the updating process failed.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; has been downloaded. The installed version is %3. If you confirm restart and update, your computer may reboot to complete the installation.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;%1 客戶端有新版本可用，但更新過程失敗。&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; 已下載。 目前安裝的版本是 %3。如果您確認重新啟動和更新，您的電腦可能需要重新啟動以完成安裝。&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;%1 用戶端有新版本可用，但更新過程失敗。&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; 已下載。 目前安裝的版本是 %3。如果您確認重新啟動和更新，您的電腦可能需要重新啟動以完成安裝。&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="466"/>
@@ -5551,7 +5550,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="559"/>
         <source>%1 days</source>
-        <translation>%1天</translation>
+        <translation>%1 天</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="561"/>
@@ -5640,7 +5639,7 @@ A log file or directory specified on the command line overrides this setting.</s
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="236"/>
         <source>Send private link by email …</source>
-        <translation>經由電子郵件發送私人連結…</translation>
+        <translation>經由電子郵件傳送私人連結……</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="235"/>
@@ -5807,7 +5806,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="1459"/>
         <source>Expires in %1 minutes</source>
         <comment>remaining time before lock expires</comment>
-        <translation><numerusform>%1分鐘後過期</numerusform></translation>
+        <translation><numerusform>%1 分鐘後過期</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="229"/>
@@ -6317,7 +6316,7 @@ Server replied with error: %2</source>
         <location filename="../src/libsync/theme.cpp" line="471"/>
         <source>%1 Desktop Client Version %2</source>
         <comment>%1 is application name. %2 is the human version string.</comment>
-        <translation>%1 桌面客戶端版本 %2</translation>
+        <translation>%1 桌面用戶端版本 %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="688"/>
@@ -6696,7 +6695,7 @@ Server replied with error: %2</source>
     <message numerus="yes">
         <location filename="../src/gui/userstatusselectormodel.cpp" line="512"/>
         <source>%n day(s)</source>
-        <translation><numerusform>%n天</numerusform></translation>
+        <translation><numerusform>%n 天</numerusform></translation>
     </message>
 </context>
 <context>
@@ -6806,7 +6805,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="315"/>
         <source>The server on account %1 runs an unsupported version %2. Using this client with unsupported server versions is untested and potentially dangerous. Proceed at your own risk.</source>
-        <translation>帳號 %1 所在的伺服器執行了不支援的版本 %2。將此客戶端搭配不支援的伺服器版本一同使用，此行為未經測試且有潛在危險。若要繼續，請自負風險。</translation>
+        <translation>帳號 %1 所在的伺服器執行了不支援的版本 %2。將此用戶端搭配不支援的伺服器版本一同使用，此行為未經測試且有潛在危險。若要繼續，請自負風險。</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="327"/>
@@ -8127,7 +8126,7 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/urischemehandler.cpp" line="192"/>
         <source>Adding another account is not allowed in this client.</source>
-        <translation>此客戶端不允許新增其他帳號。</translation>
+        <translation>此用戶端不允許新增其他帳號。</translation>
     </message>
 </context>
 <context>
@@ -8260,7 +8259,7 @@ Server replied with error: %2</source>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="291"/>
         <source>%n day(s)</source>
-        <translation><numerusform>%n天</numerusform></translation>
+        <translation><numerusform>%n 天</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="292"/>
@@ -8283,18 +8282,18 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/common/checksums.cpp" line="260"/>
         <source>The checksum header is malformed.</source>
-        <translation>校驗檢查碼標頭異常。</translation>
+        <translation>檢查碼標頭異常。</translation>
     </message>
     <message>
         <location filename="../src/common/checksums.cpp" line="295"/>
         <source>The checksum header contained an unknown checksum type &quot;%1&quot;</source>
-        <translation>校驗檢查碼標頭包含了未知的檢查碼類型「%1」</translation>
+        <translation>檢查碼標頭包含了未知的檢查碼類型「%1」</translation>
     </message>
     <message>
         <location filename="../src/common/checksums.cpp" line="301"/>
         <source>The downloaded file does not match the checksum, it will be resumed. &quot;%1&quot; != &quot;%2&quot;</source>
         <extracomment>%1 is the checksum expected from the server. %2 is the checksum calculated from the downloaded file.</extracomment>
-        <translation>下載的檔案與校驗檢查碼不相符，將會還原。「%1」!=「%2」</translation>
+        <translation>下載的檔案與檢查碼不相符，將會還原。「%1」!=「%2」</translation>
     </message>
 </context>
 <context>
@@ -8515,12 +8514,12 @@ Server replied with error: %2</source>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="77"/>
         <source>Could not open email client</source>
-        <translation>無法開啟郵件客戶端</translation>
+        <translation>無法開啟郵件用戶端</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="78"/>
         <source>There was an error when launching the email client to create a new message. Maybe no default email client is configured?</source>
-        <translation>開啟郵件客戶端並撰寫新郵件時發生錯誤。可能未設定預設郵件客戶端？</translation>
+        <translation>開啟郵件用戶端並撰寫新郵件時發生錯誤。可能未設定預設郵件用戶端？</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="93"/>
