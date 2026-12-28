@@ -14,7 +14,6 @@
 #include "common/syncfilestatus.h"
 #include "common/syncjournalfilerecord.h"
 
-#include "gui/accountstate.h"
 #include "gui/filetagmodel.h"
 
 namespace OCC {
@@ -53,7 +52,6 @@ public:
     [[nodiscard]] bool sharingAvailable() const;
 
 public Q_SLOTS:
-    void setSharingSnapshot(OCC::AccountState *state, const QVariantMap &item);
     void setLocalPath(const QString &localPath);
 
 Q_SIGNALS:
@@ -78,8 +76,6 @@ private:
     QPointer<Folder> _folder;
     SyncJournalFileRecord _fileRecord;
     SyncJournalFileLockInfo _filelockState;
-    QVariantMap _sharingSnapshot;
-    QPointer<AccountState> _sharingAccount;
     QString _lockExpireString;
     SyncFileStatus _syncStatus;
     QMetaObject::Connection _fileStatusConnection;

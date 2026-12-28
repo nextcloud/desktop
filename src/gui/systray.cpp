@@ -28,7 +28,6 @@
 
 #include <QCursor>
 #include <QEvent>
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QMenu>
 #include <QMouseEvent>
@@ -834,7 +833,7 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
     qCDebug(lcSystray).nospace() << "Opening new file details dialog localPath=" << localPath << " fileId=" << resolvedFileId;
 
     if (opensUnifiedSharing) {
-        createUnifiedSharingDialog(folder->accountState(), localPath, resolvedFileId, remotePath);
+        createUnifiedSharingDialog(folder->accountState()->account(), localPath, resolvedFileId, remotePath);
         return;
     }
 
@@ -881,14 +880,13 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
     }
 }
 
-void Systray::createUnifiedSharingDialog(AccountState *const accountState, const QString &localPath, const QString &fileId, const QString &remotePath)
+void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QString &localPath, const QString &fileId, const QString &remotePath)
 {
     if (!_trayEngine) {
         qCWarning(lcSystray) << "Could not open unified sharing dialog for" << localPath << "as no tray engine was available";
         return;
     }
 
-    const auto account = accountState->account();
     // A window retained while sharing another file can now refer to a replacement at this path.
     for (const auto dialog : std::as_const(_unifiedSharingDialogs)) {
         if (dialog && dialog->property("localPath").toString() == localPath
@@ -900,17 +898,11 @@ void Systray::createUnifiedSharingDialog(AccountState *const accountState, const
         return;
     }
 
-    auto fileSnapshot = QVariantMap{{u"localPath"_s, localPath}, {u"fileId"_s, fileId}};
-    if (const auto info = QFileInfo(localPath); info.exists()) {
-        fileSnapshot.insert(u"directory"_s, info.isDir());
-        fileSnapshot.insert(u"size"_s, info.size());
-        fileSnapshot.insert(u"modified"_s, info.lastModified().toSecsSinceEpoch());
-    }
-    const auto initialProperties = QVariantMap{
-        {u"account"_s, QVariant::fromValue(account)},
-        {u"accountState"_s, QVariant::fromValue(accountState)},
-        {u"fileSnapshot"_s, fileSnapshot},
-        {u"remotePath"_s, remotePath},
+    const QVariantMap initialProperties{
+        {"account", QVariant::fromValue(account)},
+        {"localPath", localPath},
+        {"fileId", fileId},
+        {"remotePath", remotePath},
     };
 
     QQmlComponent fileDetailsDialog(trayEngine(), "com.nextcloud.desktopclient.sharing"_L1, "ShareDialog"_L1);
@@ -976,7 +968,7 @@ void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId,
         return;
     }
 
-    createUnifiedSharingDialog(accountState.data(), localPath, fileId, remoteItemPath);
+    createUnifiedSharingDialog(accountState->account(), localPath, fileId, remoteItemPath);
 }
 
 void Systray::createFileProviderFileActionsDialog(const QString &fileId,

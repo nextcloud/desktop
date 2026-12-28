@@ -36,19 +36,6 @@ QString FileDetails::localPath() const
     return _localPath;
 }
 
-void FileDetails::setSharingSnapshot(AccountState *const state, const QVariantMap &item)
-{
-    if (!state || !state->account() || item.isEmpty()) {
-        return;
-    }
-    _sharingAccount = state;
-    _sharingSnapshot = item;
-    _localPath = item.value(u"localPath"_s).toString();
-    _fileInfo = QFileInfo(_localPath);
-    Q_EMIT isFolderChanged();
-    Q_EMIT fileChanged();
-}
-
 void FileDetails::setLocalPath(const QString &localPath)
 {
     if(localPath.isEmpty()) {
@@ -126,10 +113,7 @@ QString FileDetails::name() const
 
 QString FileDetails::sizeString() const
 {
-    if (!_sharingSnapshot.isEmpty() && !_sharingSnapshot.contains(u"size"_s)) {
-        return {};
-    }
-    return _locale.formattedDataSize(_sharingSnapshot.isEmpty() ? _fileInfo.size() : _sharingSnapshot.value(u"size"_s).toLongLong());
+    return _locale.formattedDataSize(_fileInfo.size());
 }
 
 QString FileDetails::lastChangedString() const
@@ -140,12 +124,7 @@ QString FileDetails::lastChangedString() const
     static constexpr auto secsInMonth = secsInDay * 30;
     static constexpr auto secsInYear = secsInMonth * 12;
 
-    if (!_sharingSnapshot.isEmpty() && !_sharingSnapshot.contains(u"modified"_s)) {
-        return {};
-    }
-    const auto modified =
-        _sharingSnapshot.isEmpty() ? _fileInfo.lastModified() : QDateTime::fromSecsSinceEpoch(_sharingSnapshot.value(u"modified"_s).toLongLong());
-    const auto elapsedSecs = modified.secsTo(QDateTime::currentDateTime());
+    const auto elapsedSecs = _fileInfo.lastModified().secsTo(QDateTime::currentDateTime());
 
     if(elapsedSecs < 60) {
         const auto elapsedSecsAsInt = static_cast<int>(elapsedSecs);
@@ -175,19 +154,12 @@ QString FileDetails::iconUrl() const
 
 QString FileDetails::thumbnailUrl() const
 {
-    auto state = _sharingAccount.data();
-    auto fileId = _sharingSnapshot.value(u"fileId"_s).toByteArray();
-    if (_sharingSnapshot.isEmpty()) {
-        if (!_folder || !_fileRecord.isValid() || _fileRecord.isDirectory()) {
-            return {};
-        }
-        state = _folder->accountState();
-        fileId = _fileRecord.numericFileId();
-    }
-    if (!state || _sharingSnapshot.value(u"directory"_s).toBool()) {
+    if (!_folder || !_fileRecord.isValid() || _fileRecord.isDirectory() || !_folder->accountState()) {
         return {};
     }
-    const auto account = state->account();
+
+    const auto account = _folder->accountState()->account();
+    const auto fileId = _fileRecord.numericFileId();
     if (!account || account->uuid().isNull() || fileId.isEmpty()) {
         return {};
     }
@@ -252,7 +224,7 @@ void FileDetails::updateLockExpireString()
 
 bool FileDetails::isFolder() const
 {
-    return _sharingSnapshot.isEmpty() ? _fileInfo.isDir() : _sharingSnapshot.value(u"directory"_s).toBool();
+    return _fileInfo.isDir();
 }
 
 FileTagModel *FileDetails::fileTagModel() const
