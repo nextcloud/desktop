@@ -13,6 +13,7 @@
 #include "testhelper.h"
 #include "tray/usermodel.h"
 
+#include <QFile>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -133,6 +134,30 @@ private Q_SLOTS:
             QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), expectedCount);
             QCOMPARE(account->syncConflictReport()->value(u"oldest"_s).toLongLong(), statuses.first() == OCC::SyncFileItem::NormalError ? 2 : 1);
         }
+    }
+
+    void testServerForbiddenName()
+    {
+        auto user = OCC::User{state};
+        const auto account = state->account();
+        const auto filename = u"blocked.txt"_s;
+        account->setCapabilities({{u"files"_s, QVariantMap{{u"forbidden_filenames"_s, QVariantList{filename}}}}});
+
+        auto file = QFile(folderDir.filePath(filename));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const auto cleanupFile = qScopeGuard([&file] {
+            file.remove();
+        });
+        const auto content = "content"_ba;
+        QCOMPARE(file.write(content), content.size());
+        file.close();
+
+        sync(folder);
+        const auto errors = user.getActivityModel()->errorsList();
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(errors.first()._syncFileItemStatus, OCC::SyncFileItem::FileNameInvalidOnServer);
+        QVERIFY(account->syncConflictReport());
+        QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), 1);
     }
 
     void testFailedSyncAndRecovery()
