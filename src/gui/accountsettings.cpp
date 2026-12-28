@@ -27,7 +27,7 @@
 #include "folderstatusmodel.h"
 #include "folderwizard.h"
 #include "guiutility.h"
-#include "ignorelisteditor.h"
+#include "ignorelist/ignorelisteditor.h"
 #include "networksettings.h"
 #include "owncloudsetupwizard.h"
 #include "syncresult.h"

@@ -170,7 +170,7 @@
   <customwidget>
    <class>IgnoreListTableWidget</class>
    <extends>QWidget</extends>
-   <header>ignorelisttablewidget.h</header>
+   <header>ignorelist/ignorelisttablewidget.h</header>
    <container>1</container>
   </customwidget>
   <customwidget>

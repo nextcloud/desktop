@@ -18,7 +18,8 @@
 #include "macOS/fileproviderxpc.h"
 #endif
 
-namespace OCC {
+namespace OCC
+{
 
 static constexpr int patternCol = 0;
 static constexpr int deletableCol = 1;
@@ -42,14 +43,10 @@ IgnoreListTableWidget::IgnoreListTableWidget(QWidget *parent)
             .arg(Theme::instance()->appNameGUI().toHtmlEscaped()));
 
     ui->removePushButton->setEnabled(false);
-    connect(ui->tableWidget, &QTableWidget::itemSelectionChanged,
-            this, &IgnoreListTableWidget::slotItemSelectionChanged);
-    connect(ui->removePushButton, &QAbstractButton::clicked,
-            this, &IgnoreListTableWidget::slotRemoveCurrentItem);
-    connect(ui->addPushButton, &QAbstractButton::clicked,
-            this, &IgnoreListTableWidget::slotAddPattern);
-    connect(ui->removeAllPushButton, &QAbstractButton::clicked,
-            this, &IgnoreListTableWidget::slotRemoveAllItems);
+    connect(ui->tableWidget, &QTableWidget::itemSelectionChanged, this, &IgnoreListTableWidget::slotItemSelectionChanged);
+    connect(ui->removePushButton, &QAbstractButton::clicked, this, &IgnoreListTableWidget::slotRemoveCurrentItem);
+    connect(ui->addPushButton, &QAbstractButton::clicked, this, &IgnoreListTableWidget::slotAddPattern);
+    connect(ui->removeAllPushButton, &QAbstractButton::clicked, this, &IgnoreListTableWidget::slotRemoveAllItems);
 
     ui->tableWidget->resizeColumnsToContents();
     ui->tableWidget->horizontalHeader()->setSectionResizeMode(patternCol, QHeaderView::Stretch);
@@ -113,7 +110,7 @@ void IgnoreListTableWidget::slotWriteIgnoreFile(const QString &file)
         const auto message = tr("Could not save changes to “%1”.").arg(file);
         QMessageBox::warning(this, tr("Could not save exclusions"), message);
     }
-    ignores.close(); //close the file before reloading stuff.
+    ignores.close(); // close the file before reloading stuff.
 
     const auto folderMan = FolderMan::instance();
 

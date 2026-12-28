@@ -9,10 +9,12 @@
 
 class QAbstractButton;
 
-namespace OCC {
+namespace OCC
+{
 
-namespace Ui {
-    class IgnoreListTableWidget;
+namespace Ui
+{
+class IgnoreListTableWidget;
 }
 
 class IgnoreListTableWidget : public QWidget

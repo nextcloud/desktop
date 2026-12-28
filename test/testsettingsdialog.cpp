@@ -11,7 +11,7 @@
 #include "common/vfs.h"
 #include "configfile.h"
 #include "folderman.h"
-#include "ignorelisteditor.h"
+#include "ignorelist/ignorelisteditor.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
 

@@ -34,8 +34,8 @@
 #include "theme.h"
 
 #include "accountsettings.h"
-#include "ignorelisteditor.h"
-#include "ignorelisttablewidget.h"
+#include "ignorelist/ignorelisteditor.h"
+#include "ignorelist/ignorelisttablewidget.h"
 
 using namespace OCC;
 using namespace Qt::StringLiterals;

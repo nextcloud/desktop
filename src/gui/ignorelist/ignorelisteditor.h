@@ -12,10 +12,12 @@
 class QListWidgetItem;
 class QAbstractButton;
 
-namespace OCC {
+namespace OCC
+{
 
-namespace Ui {
-    class IgnoreListEditor;
+namespace Ui
+{
+class IgnoreListEditor;
 }
 
 /**
