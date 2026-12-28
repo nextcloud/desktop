@@ -1152,11 +1152,11 @@ void User::slotNotifyServerFinished(const QString &reply, int replyCode)
 void User::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
 {
     if (progress.status() == ProgressInfo::Reconcile) {
-        const auto f = FolderMan::instance()->folder(folder);
-        if (!f || !isActivityOfCurrentAccount(f)) {
+        const auto syncFolder = FolderMan::instance()->folder(folder);
+        if (!syncFolder || !isActivityOfCurrentAccount(syncFolder)) {
             return;
         }
-        removeOutdatedErrors(*f);
+        removeOutdatedErrors(*syncFolder);
     }
 
     if (progress.status() != ProgressInfo::Done) {

@@ -144,14 +144,19 @@ private Q_SLOTS:
         const auto oldest = QDateTime::currentMSecsSinceEpoch();
         const auto snapshot = QVariantMap{{u"count"_s, 5}, {u"oldest"_s, oldest}};
         account->setSyncConflictReport(snapshot);
-        for (auto i = 0; i < 10; ++i) {
+        for (auto eventIndex = 0; eventIndex < 10; ++eventIndex) {
             account->reportClientStatus(ReportStatus::DownloadError_ConflictCaseClash);
         }
         account->reportClientStatus(ReportStatus::DownloadError_ServerError);
-        QTRY_COMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
+        QVERIFY(QTest::qWaitFor([this] {
+            return !bodyReceivedAndParsed.isEmpty();
+        }));
+        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
         const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
         QVERIFY(!problems.isEmpty());
-        QTRY_COMPARE(database.lastSentReport(), bodyReceivedAndParsed);
+        QVERIFY(QTest::qWaitFor([this, &database] {
+            return database.lastSentReport() == bodyReceivedAndParsed;
+        }));
         bodyReceivedAndParsed.clear();
 
         // A restart or reconciliation has no inventory yet, rather than zero conflicts.
@@ -162,7 +167,10 @@ private Q_SLOTS:
 
         // Refresh outstanding conflicts when the reporting interval elapses, even without new events.
         account->setSyncConflictReport(snapshot);
-        QTRY_COMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
+        QVERIFY(QTest::qWaitFor([this] {
+            return !bodyReceivedAndParsed.isEmpty();
+        }));
+        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
     }
 
