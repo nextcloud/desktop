@@ -96,7 +96,7 @@ Page {
                 id: headerTextLayout
 
                 readonly property bool showFileLockedString: root.fileDetails.lockExpireString !== ""
-                readonly property color secondaryTextColor: Qt.alpha(Qt.platform.os === "osx" ? root.palette.windowText : root.palette.text, Style.fileDetailsSecondaryTextOpacity)
+                readonly property color secondaryTextColor: Qt.alpha(Qt.platform.os === "osx" ? root.palette.windowText : root.palette.text, Style.secondaryTextOpacity)
 
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
@@ -263,9 +263,6 @@ Page {
             id: fileActivityView
 
             readonly property int swipeIndex: SwipeView.index
-
-            delegateHorizontalPadding: root.intendedPadding
-            systemListStyle: true
 
             accountState: root.accountState
             localPath: root.localPath

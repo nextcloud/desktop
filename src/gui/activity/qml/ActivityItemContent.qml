@@ -16,8 +16,7 @@ RowLayout {
     id: root
 
     required property color adaptiveTextColor
-    property color secondaryTextColor: adaptiveTextColor
-    property bool systemListStyle: false
+    required property color secondaryTextColor
 
     property variant activityData: {{}}
 
@@ -146,7 +145,7 @@ RowLayout {
                 elide: Text.ElideRight
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                font: root.systemListStyle ? Qt.font({pointSize: Style.defaultFontPtSize}) : Qt.font({pixelSize: Style.topLinePixelSize})
+                font.pointSize: Style.defaultFontPtSize
                 visible: text !== ""
                 color: root.adaptiveTextColor
             }
@@ -163,7 +162,7 @@ RowLayout {
                 height: (text === "") ? 0 : implicitHeight
 
                 text: root.activityData.dateTime
-                font: root.systemListStyle ? Qt.font({pointSize: Style.smallFontPtSize}) : Qt.font({pixelSize: Style.subLinePixelSize})
+                font.pointSize: Style.smallFontPtSize
                 visible: text !== ""
                 color: root.secondaryTextColor
             }
@@ -232,7 +231,7 @@ RowLayout {
                 elide: Text.ElideRight
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                font: root.systemListStyle ? Qt.font({pointSize: Style.smallFontPtSize}) : Qt.font({pixelSize: Style.subLinePixelSize})
+                font.pointSize: Style.smallFontPtSize
                 visible: text !== ""
                 color: root.secondaryTextColor
             }

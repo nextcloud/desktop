@@ -18,9 +18,6 @@ ScrollView {
     property bool isFileActivityList: false
     property int iconSize: Style.trayListItemIconSize
     property color accentColor: Style.accentColor
-    property int delegateHorizontalPadding: 0
-    // Draws rows like a system list: system font sizes, secondary timestamps, separators and scroll bars only when needed
-    property bool systemListStyle: false
 
     property bool scrollingToTop: false
 
@@ -47,7 +44,7 @@ ScrollView {
     focus: false
 
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    ScrollBar.vertical.policy: systemListStyle ? ScrollBar.AsNeeded : ScrollBar.AlwaysOn
+    ScrollBar.vertical.policy: ScrollBar.AsNeeded
     ScrollBar.vertical.width: Math.max(ScrollBar.vertical.implicitWidth, Style.minimumScrollBarWidth)
     ScrollBar.vertical.minimumSize: Style.minimumScrollBarThumbSize
 
@@ -94,10 +91,10 @@ ScrollView {
         highlight: Rectangle {
             id: activityHover
             anchors.fill: activityList.currentItem
-            anchors.leftMargin: controlRoot.systemListStyle ? Style.standardSpacing : 0
+            anchors.leftMargin: Style.standardSpacing
             anchors.rightMargin: anchors.leftMargin
             color: palette.highlight
-            radius: controlRoot.systemListStyle ? Style.slightlyRoundedButtonRadius : Style.mediumRoundedButtonRadius
+            radius: Style.slightlyRoundedButtonRadius
             visible: activityList.activeFocus && activityList.currentItem !== null
         }
 
@@ -116,7 +113,6 @@ ScrollView {
             id: activityItem
 
             width: activityList.contentItem.width
-            horizontalPadding: controlRoot.delegateHorizontalPadding > 0 ? controlRoot.delegateHorizontalPadding : padding
             background: Item {
                 Rectangle {
                     anchors.left: parent.left
@@ -130,12 +126,11 @@ ScrollView {
                     readonly property bool touchesHighlight: activityList.activeFocus
                                                              && (index === activityList.currentIndex || index === activityList.currentIndex - 1)
 
-                    visible: controlRoot.systemListStyle && index < activityList.count - 1 && !touchesHighlight
+                    visible: index < activityList.count - 1 && !touchesHighlight
                 }
             }
 
             isFileActivityList: controlRoot.isFileActivityList
-            systemListStyle: controlRoot.systemListStyle
             accentColor: controlRoot.accentColor
             activityModel: controlRoot.model
             iconSize: controlRoot.iconSize

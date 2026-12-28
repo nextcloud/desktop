@@ -22,13 +22,12 @@ ItemDelegate {
 
     property bool isFileActivityList: false
 
-    property bool systemListStyle: false
-
     readonly property bool isChatActivity: model.objectType === "chat" || model.objectType === "room" || model.objectType === "call"
     readonly property bool isTalkReplyPossible: root.activityModel !== null && model.conversationToken !== ""
     property bool isTalkReplyOptionVisible: model.messageSent !== ""
 
     padding: Style.standardSpacing
+    horizontalPadding: Style.standardSpacing * 2
 
     Accessible.role: Accessible.ListItem
     Accessible.name: (model.path !== "" && model.displayPath !== "") ? qsTr("Open %1 locally").arg(model.displayPath) : model.message
@@ -48,8 +47,7 @@ ItemDelegate {
             id: activityContent
 
             adaptiveTextColor: root.activeFocus ? palette.highlightedText : palette.text
-            secondaryTextColor: root.activeFocus || !root.systemListStyle ? adaptiveTextColor : Qt.alpha(adaptiveTextColor, Style.fileDetailsSecondaryTextOpacity)
-            systemListStyle: root.systemListStyle
+            secondaryTextColor: root.activeFocus ? adaptiveTextColor : Qt.alpha(adaptiveTextColor, Style.secondaryTextOpacity)
 
             Layout.fillWidth: true
             Layout.minimumHeight: Style.minActivityHeight
