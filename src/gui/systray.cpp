@@ -763,32 +763,23 @@ bool Systray::raiseDialogs()
 
 bool Systray::raiseFileDetailDialogs(QVector<QQuickWindow *> &dialogs, const QString &localPath)
 {
-    if (dialogs.empty()) {
-        return false;
-    }
+    dialogs.removeIf([this](QQuickWindow *dialog) {
+        if (dialog && dialog->isVisible()) {
+            return false;
+        }
+        if (dialog) {
+            destroyDialog(dialog);
+        }
+        return true;
+    });
 
     auto raised = false;
-    auto it = dialogs.begin();
-    while (it != dialogs.end()) {
-        const auto dialog = *it;
-        auto nullDialog = dialog == nullptr;
-
-        if (!nullDialog && !dialog->isVisible()) {
-            destroyDialog(dialog);
-            nullDialog = true;
-        }
-
-        if (nullDialog) {
-            it = dialogs.erase(it);
-            continue;
-        }
+    for (const auto dialog : std::as_const(dialogs)) {
         if (localPath.isEmpty() || dialog->property("localPath").toString() == localPath) {
-            dialog->show();
             dialog->raise();
             dialog->requestActivate();
             raised = true;
         }
-        ++it;
     }
     return raised;
 }
