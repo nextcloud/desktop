@@ -12,6 +12,8 @@ namespace Mac {
 
 /**
  * @brief Keeps native URL handling and the background activity alive while the application runs.
+ *
+ * It also lets the application quit while a dialog is open.
  * @ingroup gui
  */
 class CocoaInitializer

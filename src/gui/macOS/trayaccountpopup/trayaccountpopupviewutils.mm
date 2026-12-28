@@ -89,6 +89,8 @@ NSStackView *configurePopupPanel(NSPanel *panel)
     panel.level = NSPopUpMenuWindowLevel;
     panel.hasShadow = YES;
     panel.releasedWhenClosed = NO;
+    // Otherwise the panel shows but ignores clicks, also on "Quit", while a dialog blocks the other windows.
+    panel.worksWhenModal = YES;
     panel.backgroundColor = NSColor.clearColor;
     panel.opaque = NO;
 
