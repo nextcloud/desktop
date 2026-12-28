@@ -23,6 +23,7 @@
 
 #ifdef Q_OS_MACOS
 #include "foregroundbackground_interface.h"
+#include "nativetitlebar_mac.h"
 #endif
 
 #include <QCursor>
@@ -31,6 +32,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QNetworkDiskCache>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickWindow>
@@ -104,6 +106,18 @@ void configureMacOSExpandedQuickWindow(QQuickWindow *window)
 
     auto *dragHandle = new QuickWindowDragHandle(window);
     window->installEventFilter(dragHandle);
+}
+
+void configureSharingTitleBar(QQuickWindow *window)
+{
+    if (QGuiApplication::platformName() != "cocoa"_L1) {
+        return;
+    }
+    const auto applyStyle = [window] {
+        styleNativeTitleBar(window, /*hideTitleText=*/false);
+    };
+    QObject::connect(window, &QQuickWindow::colorChanged, window, applyStyle);
+    applyStyle();
 }
 #endif
 }
@@ -749,35 +763,25 @@ bool Systray::raiseDialogs()
 
 bool Systray::raiseFileDetailDialogs(QVector<QQuickWindow *> &dialogs, const QString &localPath)
 {
-    if (dialogs.empty()) {
-        return false;
-    }
-
-    auto it = dialogs.begin();
-    while (it != dialogs.end()) {
-        const auto dialog = *it;
-        auto nullDialog = dialog == nullptr;
-
-        if (!nullDialog && !dialog->isVisible()) {
-            destroyDialog(dialog);
-            nullDialog = true;
+    dialogs.removeIf([this](QQuickWindow *dialog) {
+        if (dialog && dialog->isVisible()) {
+            return false;
         }
+        if (dialog) {
+            destroyDialog(dialog);
+        }
+        return true;
+    });
 
-        if (!nullDialog && (localPath.isEmpty() || dialog->property("localPath").toString() == localPath)) {
-            dialog->show();
+    auto raised = false;
+    for (const auto dialog : std::as_const(dialogs)) {
+        if (localPath.isEmpty() || dialog->property("localPath").toString() == localPath) {
             dialog->raise();
             dialog->requestActivate();
-
-            ++it;
-            continue;
+            raised = true;
         }
-
-        it = dialogs.erase(it);
-        continue;
     }
-
-    // If it is empty then we have raised no dialogs, so return false (and vice-versa)
-    return !dialogs.empty();
+    return raised;
 }
 
 bool Systray::opensUnifiedSharingDialog(const FileDetailsPage page, const bool unifiedSharingAvailable, const QString &fileId)
@@ -811,11 +815,9 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
 
     const auto unifiedSharingAvailable = folder->accountState()->account()->capabilities().unifiedSharingAvailable();
     const auto opensUnifiedSharing = opensUnifiedSharingDialog(page, unifiedSharingAvailable, resolvedFileId);
-    if (raiseFileDetailDialogs(opensUnifiedSharing ? _unifiedSharingDialogs : _fileDetailDialogs, localPath)) {
+    if (!opensUnifiedSharing && raiseFileDetailDialogs(_fileDetailDialogs, localPath)) {
         qCDebug(lcSystray) << "Reopening an existing file details dialog for " << localPath;
-        if (!opensUnifiedSharing) {
-            Q_EMIT showFileDetailsPage(localPath, page);
-        }
+        Q_EMIT showFileDetailsPage(localPath, page);
         return;
     }
 
@@ -831,12 +833,12 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
                              << "because no server file ID was available; falling back to the existing file details view";
     }
 
-    const QVariantMap initialProperties{
-        {"accountState", QVariant::fromValue(folder->accountState())},
-        {"localPath", localPath},
+    const auto initialProperties = QVariantMap{
+        {u"accountState"_s, QVariant::fromValue(folder->accountState())},
+        {u"localPath"_s, localPath},
     };
 
-    QQmlComponent fileDetailsDialog(trayEngine(), QStringLiteral("qrc:/qml/src/gui/filedetails/FileDetailsWindow.qml"));
+    QQmlComponent fileDetailsDialog(trayEngine(), u"qrc:/qml/src/gui/filedetails/FileDetailsWindow.qml"_s);
 
     if (!fileDetailsDialog.isError()) {
         const auto createdDialog = fileDetailsDialog.createWithInitialProperties(initialProperties);
@@ -847,6 +849,12 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
             return;
         }
 
+        const auto trackedFolder = QPointer<Folder>(folder);
+        connect(FolderMan::instance(), &FolderMan::folderListChanged, dialog, [dialog, trackedFolder](const Folder::Map &folders) {
+            if (!trackedFolder || folders.value(trackedFolder->alias()) != trackedFolder.data()) {
+                dialog->close();
+            }
+        });
         _fileDetailDialogs.append(dialog);
         Utility::rememberWindowGeometry(dialog, u"FileDetailsWindow"_s);
 
@@ -864,6 +872,17 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
 {
     if (!_trayEngine) {
         qCWarning(lcSystray) << "Could not open unified sharing dialog for" << localPath << "as no tray engine was available";
+        return;
+    }
+
+    // A window retained while sharing another file can now refer to a replacement at this path.
+    for (const auto dialog : std::as_const(_unifiedSharingDialogs)) {
+        if (dialog && dialog->property("localPath").toString() == localPath
+            && (dialog->property("account").value<AccountPtr>() != account || dialog->property("fileId").toString() != fileId)) {
+            dialog->close();
+        }
+    }
+    if (raiseFileDetailDialogs(_unifiedSharingDialogs, localPath)) {
         return;
     }
 
@@ -891,12 +910,11 @@ void Systray::createUnifiedSharingDialog(const AccountPtr &account, const QStrin
 
     _unifiedSharingDialogs.append(dialog);
 
-#if defined(Q_OS_MACOS)
-    configureMacOSExpandedQuickWindow(dialog);
-#endif
-
     Utility::rememberWindowGeometry(dialog, u"ShareDialog"_s);
     dialog->show();
+#ifdef Q_OS_MACOS
+    configureSharingTitleBar(dialog);
+#endif
     dialog->raise();
     dialog->requestActivate();
 }
@@ -931,11 +949,6 @@ void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId,
                                                        const QString &remoteItemPath,
                                                        const QString &fileProviderDomainIdentifier)
 {
-    if (raiseFileDetailDialogs(_unifiedSharingDialogs, localPath)) {
-        qCDebug(lcSystray) << "Reopening an existing unified sharing dialog for" << localPath;
-        return;
-    }
-
     const auto accountState = AccountManager::instance()->accountFromFileProviderDomainIdentifier(fileProviderDomainIdentifier);
     if (!accountState) {
         qCWarning(lcSystray) << "Could not open unified sharing dialog for" << localPath << "no account found for domain identifier"

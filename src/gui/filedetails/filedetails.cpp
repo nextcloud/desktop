@@ -8,6 +8,10 @@
 #include "accountstate.h"
 #include "filedetails.h"
 #include "folderman.h"
+#include "syncengine.h"
+#include "syncfilestatustracker.h"
+
+using namespace Qt::StringLiterals;
 
 namespace OCC {
 
@@ -52,6 +56,8 @@ void FileDetails::setLocalPath(const QString &localPath)
     _fileWatcher.addPath(localPath);
     connect(&_fileWatcher, &QFileSystemWatcher::fileChanged, this, &FileDetails::refreshFileDetails);
 
+    disconnect(_folderDestroyedConnection);
+    disconnect(_fileStatusConnection);
     _folder = FolderMan::instance()->folderForPath(_localPath);
     Q_ASSERT(_folder);
     if (!_folder) {
@@ -59,14 +65,23 @@ void FileDetails::setLocalPath(const QString &localPath)
         return;
     }
 
-    const auto file = _localPath.mid(_folder->cleanPath().length() + 1);
+    _folderDestroyedConnection = connect(_folder, &QObject::destroyed, this, [this] {
+        _fileRecord = {};
+        _syncStatus = SyncFileStatus::StatusNone;
+        Q_EMIT syncStatusChanged();
+        Q_EMIT fileChanged();
+    });
 
-    if (!_folder->journalDb()->getFileRecord(file, &_fileRecord)) {
-        qCWarning(lcFileDetails) << "Invalid file record for path:"
-                                 << _localPath
-                                 << "will not load file details.";
+    const auto relativePath = _localPath.mid(_folder->cleanPath().size() + 1);
+    auto &fileStatusTracker = _folder->syncEngine().syncFileStatusTracker();
+    _fileStatusConnection = connect(&fileStatusTracker, &SyncFileStatusTracker::fileStatusChanged, this, &FileDetails::slotFileStatusChanged);
+    _syncStatus = fileStatusTracker.fileStatus(relativePath);
+    Q_EMIT syncStatusChanged();
+
+    if (!_folder->journalDb()->getFileRecord(relativePath, &_fileRecord)) {
+        _fileRecord = {};
+        qCWarning(lcFileDetails) << "Invalid file record for path:" << _localPath;
     }
-
     _filelockState = _fileRecord._lockstate;
     updateLockExpireString();
 
@@ -135,6 +150,49 @@ QString FileDetails::lastChangedString() const
 QString FileDetails::iconUrl() const
 {
     return QStringLiteral("image://tray-image-provider/:/fileicon") + _localPath;
+}
+
+QString FileDetails::thumbnailUrl() const
+{
+    if (!_folder || !_fileRecord.isValid() || _fileRecord.isDirectory() || !_folder->accountState()) {
+        return {};
+    }
+
+    const auto account = _folder->accountState()->account();
+    const auto fileId = _fileRecord.numericFileId();
+    if (!account || account->uuid().isNull() || fileId.isEmpty()) {
+        return {};
+    }
+
+    return u"image://tray-image-provider/file-preview/%1/%2"_s.arg(account->uuid().toString(QUuid::WithoutBraces), QString::fromLatin1(fileId));
+}
+
+QString FileDetails::syncStatusString() const
+{
+    switch (_syncStatus.tag()) {
+    case SyncFileStatus::StatusSync:
+        return tr("Syncing", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusWarning:
+        return tr("Synced with warnings", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusUpToDate:
+        return tr("Synced", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusError:
+        return tr("Sync error", "sync status of the file shown in the file details");
+    case SyncFileStatus::StatusExcluded:
+        return tr("Excluded from sync", "sync status of the file shown in the file details");
+    default:
+        return {};
+    }
+}
+
+void FileDetails::slotFileStatusChanged(const QString &systemFileName, const SyncFileStatus fileStatus)
+{
+    if (!_folder || systemFileName != _localPath || fileStatus == _syncStatus) {
+        return;
+    }
+
+    _syncStatus = fileStatus;
+    Q_EMIT syncStatusChanged();
 }
 
 QString FileDetails::lockExpireString() const

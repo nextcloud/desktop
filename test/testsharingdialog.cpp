@@ -23,6 +23,7 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
 
@@ -227,6 +228,40 @@ class TestSharingDialog : public QObject
         QCoreApplication::processEvents();
 
         dialog->close();
+    }
+
+    void deleteConfirmationEmitsSelectedAction_data()
+    {
+        QTest::addColumn<bool>("confirm");
+        QTest::newRow("cancel") << false;
+        QTest::newRow("delete") << true;
+    }
+
+    void deleteConfirmationEmitsSelectedAction()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(bool, confirm);
+        const auto engine = Systray::instance()->trayEngine();
+        auto component = QQmlComponent(engine, u"com.nextcloud.desktopclient.sharing"_s, u"ShareDialog"_s);
+        const auto window = std::unique_ptr<QObject>(component.createWithInitialProperties({
+            {u"account"_s, QVariant::fromValue(AccountManager::createAccount())},
+        }));
+        QVERIFY2(window, qPrintable(component.errorString()));
+        const auto dialog = window->findChild<QObject *>(u"deleteShareConfirmation"_s);
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+
+        const auto content = dialog->property("contentItem").value<QQuickItem *>();
+        QVERIFY(content);
+        const auto requested = QSignalSpy(dialog, SIGNAL(deleteRequested()));
+        const auto cancelled = QSignalSpy(dialog, SIGNAL(cancelled()));
+        const auto button = findQuickItem(content, confirm ? u"confirmDeleteShareButton"_s : u"cancelDeleteShareButton"_s);
+        QVERIFY(button && button->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(requested.count(), confirm ? 1 : 0);
+        QCOMPARE(cancelled.count(), confirm ? 0 : 1);
     }
 
     void confirmsCopiedLinksInsideTheDialog()

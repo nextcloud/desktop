@@ -18,7 +18,6 @@ ScrollView {
     property bool isFileActivityList: false
     property int iconSize: Style.trayListItemIconSize
     property color accentColor: Style.accentColor
-    property int delegateHorizontalPadding: 0
 
     property bool scrollingToTop: false
 
@@ -45,7 +44,7 @@ ScrollView {
     focus: false
 
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    ScrollBar.vertical.policy: ScrollBar.AlwaysOn
+    ScrollBar.vertical.policy: ScrollBar.AsNeeded
     ScrollBar.vertical.width: Math.max(ScrollBar.vertical.implicitWidth, Style.minimumScrollBarWidth)
     ScrollBar.vertical.minimumSize: Style.minimumScrollBarThumbSize
 
@@ -92,8 +91,10 @@ ScrollView {
         highlight: Rectangle {
             id: activityHover
             anchors.fill: activityList.currentItem
+            anchors.leftMargin: Style.standardSpacing
+            anchors.rightMargin: anchors.leftMargin
             color: palette.highlight
-            radius: Style.mediumRoundedButtonRadius
+            radius: Style.slightlyRoundedButtonRadius
             visible: activityList.activeFocus && activityList.currentItem !== null
         }
 
@@ -109,8 +110,13 @@ ScrollView {
         }
 
         delegate: ActivityItem {
-            background: null
+            id: activityItem
+
             width: activityList.contentItem.width
+            background: ActivityItemBackground {
+                delegate: activityItem
+                row: index
+            }
 
             isFileActivityList: controlRoot.isFileActivityList
             accentColor: controlRoot.accentColor

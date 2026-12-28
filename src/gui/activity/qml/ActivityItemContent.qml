@@ -16,6 +16,7 @@ RowLayout {
     id: root
 
     required property color adaptiveTextColor
+    required property color secondaryTextColor
 
     property variant activityData: {{}}
 
@@ -144,7 +145,7 @@ RowLayout {
                 elide: Text.ElideRight
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                font.pixelSize: Style.topLinePixelSize
+                font.pointSize: Style.defaultFontPtSize
                 visible: text !== ""
                 color: root.adaptiveTextColor
             }
@@ -161,9 +162,9 @@ RowLayout {
                 height: (text === "") ? 0 : implicitHeight
 
                 text: root.activityData.dateTime
-                font.pixelSize: Style.subLinePixelSize
+                font.pointSize: Style.smallFontPtSize
                 visible: text !== ""
-                color: root.adaptiveTextColor
+                color: root.secondaryTextColor
             }
 
             Row {
@@ -230,9 +231,9 @@ RowLayout {
                 elide: Text.ElideRight
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                font.pixelSize: Style.subLinePixelSize
+                font.pointSize: Style.smallFontPtSize
                 visible: text !== ""
-                color: root.adaptiveTextColor
+                color: root.secondaryTextColor
             }
 
             Item {

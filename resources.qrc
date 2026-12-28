@@ -11,6 +11,7 @@
         <file>src/gui/ErrorBox.qml</file>
         <file>src/gui/filedetails/FileActivityView.qml</file>
         <file>src/gui/filedetails/FileDetailsPage.qml</file>
+        <file>src/gui/filedetails/FileDetailsThumbnail.qml</file>
         <file>src/gui/filedetails/FileDetailsView.qml</file>
         <file>src/gui/filedetails/FileDetailsWindow.qml</file>
         <file>src/gui/filedetails/FileTag.qml</file>
@@ -25,6 +26,7 @@
         <file>src/gui/filedetails/ShareView.qml</file>
         <file>src/gui/activity/qml/SyncStatus.qml</file>
         <file>src/gui/activity/qml/ActivityItem.qml</file>
+        <file>src/gui/activity/qml/ActivityItemBackground.qml</file>
         <file>src/gui/tray/AutoSizingMenu.qml</file>
         <file>src/gui/activity/qml/ActivityList.qml</file>
         <file>src/gui/activity/qml/ActivityItemContextMenu.qml</file>

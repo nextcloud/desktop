@@ -6,17 +6,62 @@
 #include "asyncimageresponse.h"
 #include "trayimageutils.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QIcon>
 #include <QMimeDatabase>
+#include <QNetworkReply>
 #include <QPainter>
+#include <QPromise>
 #include <QSvgRenderer>
+#include <QUrlQuery>
+#include <utility>
 
 #include "accountmanager.h"
+#include "common/utility.h"
 
 using namespace Qt::StringLiterals;
 
 namespace {
+
+OCC::AccountPtr resolveImageUrl(const QString &imagePath, QUrl &url)
+{
+    const auto accounts = OCC::AccountManager::instance()->accounts();
+    if (!imagePath.startsWith(u"file-preview/"_s)) {
+        url = QUrl(imagePath);
+        for (const auto &state : accounts) {
+            if (state && state->account() && imagePath.startsWith(state->account()->url().toString())) {
+                return state->account();
+            }
+        }
+        return {};
+    }
+
+    const auto parts = imagePath.split(u'/');
+    if (parts.size() != 3 || parts.last().isEmpty()) {
+        return {};
+    }
+    const auto uuid = QUuid::fromString(parts[1]);
+    if (uuid.isNull()) {
+        return {};
+    }
+    for (const auto &state : accounts) {
+        if (!state || !state->account() || state->account()->uuid() != uuid) {
+            continue;
+        }
+        constexpr auto thumbnailPixelSize = 256;
+        const auto size = QString::number(thumbnailPixelSize);
+        QUrlQuery query;
+        query.addQueryItem(u"fileId"_s, parts[2]);
+        query.addQueryItem(u"x"_s, size);
+        query.addQueryItem(u"y"_s, size);
+        query.addQueryItem(u"a"_s, u"true"_s);
+        url = OCC::Utility::concatUrlPath(state->account()->url(), u"index.php/core/preview"_s, query);
+        return state->account();
+    }
+    return {};
+}
 
 QImage aspectFitImage(const QImage &sourceImage, const QSize &requestedSize)
 {
@@ -84,52 +129,48 @@ void AsyncImageResponse::processNextImage()
         return;
     }
 
-    OCC::AccountPtr accountInRequestedServer = nullptr;
+    ++_index;
+    // Account lookup and reply access belong on the application thread.
+    // A destroyed reply cancels its promise, letting the provider try the next image.
+    QPromise<QByteArray> promise;
+    promise.start();
+    const auto watcher = new QFutureWatcher<QByteArray>(this);
+    connect(watcher, &QFutureWatcher<QByteArray>::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        processImageData(watcher->future().resultCount() ? watcher->result() : QByteArray{});
+    });
+    watcher->setFuture(promise.future());
 
-    const auto accountsList = OCC::AccountManager::instance()->accounts();
-    for (const auto &account : accountsList) {
-        if (account && account->account() && imagePath.startsWith(account->account()->url().toString())) {
-           accountInRequestedServer = account->account();
-           break;
-        }
-    }
-
-    if (accountInRequestedServer) {
-        const QUrl iconUrl(_imagePaths.at(_index));
-        if (iconUrl.isValid() && !iconUrl.scheme().isEmpty()) {
-            // fetch the remote resource in the thread of the account (or rather its QNAM)
-            // for some reason trying to use `accountInRequestedServer` causes clang 21 to crash for me :(
-            // Hold the QNAM alive via its QSharedPointer for the whole request: resetNetworkAccessManager()
-            // (e.g. on wake from sleep) reassigns the account's QNAM and deleteLater()s the old one, which
-            // would otherwise take our in-flight reply with it and crash processNetworkReply() on another
-            // thread. reply->deleteLater() below breaks the resulting QNAM<->reply<->lambda ref cycle.
-            const auto accountQnam = accountInRequestedServer->sharedNetworkAccessManager();
-            QMetaObject::invokeMethod(accountQnam.data(), [this, accountInRequestedServer, accountQnam, iconUrl]() -> void {
-                const auto reply = accountInRequestedServer->sendRawRequest("GET"_ba, iconUrl);
-                connect(reply, &QNetworkReply::finished, this, [this, reply, accountQnam]() -> void {
-                    QMetaObject::invokeMethod(this, [this, reply, accountQnam]() -> void {
-                        processNetworkReply(reply);
-                        reply->deleteLater();
-                    });
-                });
+    QMetaObject::invokeMethod(
+        QCoreApplication::instance(),
+        [imagePath, promise = std::move(promise)]() mutable {
+            auto url = QUrl{};
+            const auto account = resolveImageUrl(imagePath, url);
+            if (!account || !account->networkAccessManager() || !url.isValid() || url.scheme().isEmpty()) {
+                promise.finish();
+                return;
+            }
+            auto request = QNetworkRequest{};
+            request.setTransferTimeout();
+            const auto reply = account->sendRawRequest("GET"_ba, url, request);
+            connect(OCC::AccountManager::instance(), &OCC::AccountManager::accountRemoved, reply, [reply, uuid = account->uuid()](OCC::AccountState *state) {
+                if (state->account()->uuid() == uuid) {
+                    reply->abort();
+                }
             });
-
-            ++_index;
-            return;
-        }
-    }
-
-    setImageAndEmitFinished();
+            connect(reply, &QNetworkReply::finished, reply, [reply, promise = std::move(promise)]() mutable {
+                if (reply->error() == QNetworkReply::NoError) {
+                    promise.addResult(reply->readAll());
+                }
+                promise.finish();
+                reply->deleteLater();
+            });
+        },
+        Qt::QueuedConnection);
 }
 
-void AsyncImageResponse::processNetworkReply(QNetworkReply *reply)
+void AsyncImageResponse::processImageData(const QByteArray &imageData)
 {
-    if (!reply) {
-        setImageAndEmitFinished();
-        return;
-    }
-
-    const QByteArray imageData = reply->readAll();
     // server returns "[]" for some some file previews (have no idea why), so, we use another image
     // from the list if available
     if (imageData.isEmpty() || imageData == "[]"_ba) {
