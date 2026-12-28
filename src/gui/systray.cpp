@@ -843,18 +843,10 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
                              << "because no server file ID was available; falling back to the existing file details view";
     }
 
-    showFileDetailsWindow(folder->accountState(), localPath, page);
-}
-
-void Systray::showFileDetailsWindow(AccountState *const accountState, const QString &localPath, const FileDetailsPage page, const QVariantMap &providerItem)
-{
-    auto initialProperties = QVariantMap{
-        {u"accountState"_s, QVariant::fromValue(accountState)},
+    const auto initialProperties = QVariantMap{
+        {u"accountState"_s, QVariant::fromValue(folder->accountState())},
         {u"localPath"_s, localPath},
     };
-    if (!providerItem.isEmpty()) {
-        initialProperties.insert(u"providerItem"_s, providerItem);
-    }
 
     QQmlComponent fileDetailsDialog(trayEngine(), u"qrc:/qml/src/gui/filedetails/FileDetailsWindow.qml"_s);
 
@@ -867,16 +859,12 @@ void Systray::showFileDetailsWindow(AccountState *const accountState, const QStr
             return;
         }
 
-        if (!providerItem.isEmpty()) {
-            dialog->setProperty("providerSnapshot", providerItem);
-        } else {
-            const auto folder = QPointer<Folder>(FolderMan::instance()->folderForPath(localPath));
-            connect(FolderMan::instance(), &FolderMan::folderListChanged, dialog, [dialog, folder](const Folder::Map &folders) {
-                if (!folder || folders.value(folder->alias()) != folder.data()) {
-                    dialog->close();
-                }
-            });
-        }
+        const auto trackedFolder = QPointer<Folder>(folder);
+        connect(FolderMan::instance(), &FolderMan::folderListChanged, dialog, [dialog, trackedFolder](const Folder::Map &folders) {
+            if (!trackedFolder || folders.value(trackedFolder->alias()) != trackedFolder.data()) {
+                dialog->close();
+            }
+        });
         _fileDetailDialogs.append(dialog);
         Utility::rememberWindowGeometry(dialog, u"FileDetailsWindow"_s);
 
@@ -974,34 +962,6 @@ void Systray::slotShowFileProviderFileActionsDialog(const QString &fileId,
                                                     const QString &fileProviderDomainIdentifier)
 {
     createFileProviderFileActionsDialog(fileId, localPath, remoteItemPath, fileProviderDomainIdentifier);
-}
-
-void Systray::slotShowFileProviderLegacySharingDialog(const QVariantMap &item, const QString &domainIdentifier)
-{
-    const auto state = AccountManager::instance()->accountFromFileProviderDomainIdentifier(domainIdentifier);
-    const auto localPath = item.value(u"localPath"_s).toString();
-    const auto remotePath = item.value(u"remotePath"_s).toString();
-    if (!_trayEngine || !state || !state->account() || !QDir::isAbsolutePath(localPath) || !remotePath.startsWith(u'/') || remotePath.size() < 2
-        || QDir::cleanPath(remotePath) != remotePath || item.value(u"fileId"_s).toLongLong() <= 0) {
-        qCWarning(lcSystray) << "Cannot open File Provider sharing for domain" << domainIdentifier;
-        return;
-    }
-    if (!state->account()->capabilities().shareAPI()) {
-        showMessage(tr("Sharing is disabled"), tr("This item cannot be shared."), QSystemTrayIcon::Warning);
-        return;
-    }
-    // A replacement at the same Finder path can have a different server identity.
-    for (const auto dialog : std::as_const(_fileDetailDialogs)) {
-        if (dialog && dialog->property("localPath").toString() == localPath
-            && (dialog->property("accountState").value<AccountState *>() != state.data() || dialog->property("providerSnapshot").toMap() != item)) {
-            dialog->close();
-        }
-    }
-    if (raiseFileDetailDialogs(_fileDetailDialogs, localPath)) {
-        Q_EMIT showFileDetailsPage(localPath, FileDetailsPage::Sharing);
-        return;
-    }
-    showFileDetailsWindow(state.data(), localPath, FileDetailsPage::Sharing, item);
 }
 
 void Systray::slotShowFileProviderUnifiedSharingDialog(const QString &fileId,

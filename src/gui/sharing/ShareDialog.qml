@@ -152,7 +152,7 @@ WizardStyledWindow {
     }
 
     Component.onCompleted: {
-        dialog.fileDetails.setProviderItem(dialog.accountState, dialog.fileSnapshot)
+        dialog.fileDetails.setSharingSnapshot(dialog.accountState, dialog.fileSnapshot)
         controllerObject.account = dialog.account
         controllerObject.initialize(dialog.fileId)
     }

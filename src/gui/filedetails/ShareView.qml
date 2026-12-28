@@ -16,7 +16,6 @@ import "../"
 ColumnLayout {
     id: root
 
-    property var providerItem: null
     property string localPath: ""
     property var accountState: ({})
     property FileDetails fileDetails: FileDetails {}
@@ -39,12 +38,7 @@ ColumnLayout {
 
     readonly property ShareModel shareModel: ShareModel {
         accountState: root.accountState
-        localPath: root.providerItem ? "" : root.localPath
-        Component.onCompleted: {
-            if (root.providerItem) {
-                setProviderItem(root.providerItem)
-            }
-        }
+        localPath: root.localPath
 
         onSharesChanged: root.waitingForSharesToChange = false
 
@@ -72,15 +66,6 @@ ColumnLayout {
     }
 
     property StackView rootStackView: StackView {}
-
-    function retryProviderLookup(): void {
-        if (root.providerItem && root.shareModel.providerLookupFailed) {
-            errorBox.text = ""
-            errorBox.visible = false
-            root.waitingForSharesToChange = true
-            root.shareModel.setProviderItem(root.providerItem)
-        }
-    }
 
     Dialog {
         id: shareRequiresPasswordDialog
@@ -131,27 +116,18 @@ ColumnLayout {
 
     ErrorBox {
         id: errorBox
-        objectName: "sharingErrorBox"
 
         Layout.fillWidth: true
         Layout.leftMargin: root.horizontalPadding
         Layout.rightMargin: root.horizontalPadding
 
-        showCloseButton: !root.shareModel.providerLookupFailed
+        showCloseButton: true
         visible: false
 
         onCloseButtonClicked: {
             text = "";
             visible = false;
         }
-    }
-
-    Button {
-        objectName: "retryProviderLookupButton"
-        Layout.alignment: Qt.AlignHCenter
-        visible: root.shareModel.providerLookupFailed
-        text: qsTr("Retry")
-        onClicked: root.retryProviderLookup()
     }
 
     RowLayout {
@@ -307,23 +283,15 @@ ColumnLayout {
         }
     }
 
-    NCBusyIndicator {
-        Layout.alignment: Qt.AlignCenter
-        running: root.providerItem !== null && shareModel.fetchOngoing && !root.sharingPossible
-        visible: running
-    }
-
     Loader {
         id: sharingNotPossibleView
-        objectName: "sharingNotPossibleView"
 
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.leftMargin: root.horizontalPadding
         Layout.rightMargin: root.horizontalPadding
 
-        active: !root.sharingPossible && !(root.providerItem && (shareModel.fetchOngoing || shareModel.providerLookupFailed))
-        visible: active
+        active: !root.sharingPossible
 
         sourceComponent: Column {
             anchors.left: parent.left

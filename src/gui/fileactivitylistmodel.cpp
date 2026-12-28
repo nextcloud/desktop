@@ -15,7 +15,6 @@ FileActivityListModel::FileActivityListModel(QObject *parent)
     : ActivityListModel(nullptr, parent)
 {
     setDisplayActions(false);
-    connect(this, &FileActivityListModel::providerFileIdChanged, this, &FileActivityListModel::load);
     connect(this, &FileActivityListModel::accountStateChanged, this, &FileActivityListModel::load);
 }
 
@@ -38,18 +37,7 @@ void FileActivityListModel::setLocalPath(const QString &localPath)
 
 void FileActivityListModel::load()
 {
-    if (!accountState() || currentlyFetching()) {
-        return;
-    }
-
-    if (!_providerFileId.isEmpty()) {
-        _objectId = _providerFileId.toLongLong();
-        if (_objectId > 0) {
-            slotRefreshActivity();
-        }
-        return;
-    }
-    if (_localPath.isEmpty()) {
+    if (!accountState() || _localPath.isEmpty() || currentlyFetching()) {
         return;
     }
 
@@ -68,13 +56,13 @@ void FileActivityListModel::load()
         return;
     }
 
-    _objectId = record.numericFileId().toLongLong();
+    _objectId = record.numericFileId().toInt();
     slotRefreshActivity();
 }
 
 void FileActivityListModel::startFetchJob()
 {
-    if (!accountState()->isConnected() || _objectId <= 0) {
+    if (!accountState()->isConnected() || _objectId == -1) {
         return;
     }
     setAndRefreshCurrentlyFetching(true);

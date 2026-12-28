@@ -36,34 +36,15 @@ QString FileDetails::localPath() const
     return _localPath;
 }
 
-void FileDetails::setProviderItem(AccountState *const state, const QVariantMap &item)
+void FileDetails::setSharingSnapshot(AccountState *const state, const QVariantMap &item)
 {
     if (!state || !state->account() || item.isEmpty()) {
         return;
     }
-    _providerAccount = state;
-    _providerItem = item;
+    _sharingAccount = state;
+    _sharingSnapshot = item;
     _localPath = item.value(u"localPath"_s).toString();
     _fileInfo = QFileInfo(_localPath);
-    _sharingAvailable = state->account()->capabilities().shareAPI();
-    const auto remotePath = item.value(u"remotePath"_s).toString();
-    _fileTagModel = remotePath.isEmpty() ? nullptr : std::make_unique<FileTagModel>(remotePath, state->account());
-    if (const auto status = item.value(u"status"_s).toString(); status == u"error"_s) {
-        _syncStatus = SyncFileStatus::StatusError;
-    } else if (status == u"syncing"_s) {
-        _syncStatus = SyncFileStatus::StatusSync;
-    } else if (status == u"synced"_s) {
-        _syncStatus = SyncFileStatus::StatusUpToDate;
-    } else {
-        _syncStatus = SyncFileStatus::StatusNone;
-    }
-    _filelockState._lockTime = QDateTime::currentSecsSinceEpoch();
-    _filelockState._lockTimeout = item.value(u"lockExpiry"_s).toLongLong() - _filelockState._lockTime;
-    _filelockState._locked = _filelockState._lockTimeout > 0;
-    _filelockState._lockOwnerDisplayName = item.value(u"lockOwner"_s).toString();
-    updateLockExpireString();
-    Q_EMIT fileTagModelChanged();
-    Q_EMIT syncStatusChanged();
     Q_EMIT isFolderChanged();
     Q_EMIT fileChanged();
 }
@@ -145,10 +126,10 @@ QString FileDetails::name() const
 
 QString FileDetails::sizeString() const
 {
-    if (!_providerItem.isEmpty() && !_providerItem.contains(u"size"_s)) {
+    if (!_sharingSnapshot.isEmpty() && !_sharingSnapshot.contains(u"size"_s)) {
         return {};
     }
-    return _locale.formattedDataSize(_providerItem.isEmpty() ? _fileInfo.size() : _providerItem.value(u"size"_s).toLongLong());
+    return _locale.formattedDataSize(_sharingSnapshot.isEmpty() ? _fileInfo.size() : _sharingSnapshot.value(u"size"_s).toLongLong());
 }
 
 QString FileDetails::lastChangedString() const
@@ -159,10 +140,11 @@ QString FileDetails::lastChangedString() const
     static constexpr auto secsInMonth = secsInDay * 30;
     static constexpr auto secsInYear = secsInMonth * 12;
 
-    if (!_providerItem.isEmpty() && !_providerItem.contains(u"modified"_s)) {
+    if (!_sharingSnapshot.isEmpty() && !_sharingSnapshot.contains(u"modified"_s)) {
         return {};
     }
-    const auto modified = _providerItem.isEmpty() ? _fileInfo.lastModified() : QDateTime::fromSecsSinceEpoch(_providerItem.value(u"modified"_s).toLongLong());
+    const auto modified =
+        _sharingSnapshot.isEmpty() ? _fileInfo.lastModified() : QDateTime::fromSecsSinceEpoch(_sharingSnapshot.value(u"modified"_s).toLongLong());
     const auto elapsedSecs = modified.secsTo(QDateTime::currentDateTime());
 
     if(elapsedSecs < 60) {
@@ -193,16 +175,16 @@ QString FileDetails::iconUrl() const
 
 QString FileDetails::thumbnailUrl() const
 {
-    auto state = _providerAccount.data();
-    auto fileId = _providerItem.value(u"fileId"_s).toByteArray();
-    if (_providerItem.isEmpty()) {
+    auto state = _sharingAccount.data();
+    auto fileId = _sharingSnapshot.value(u"fileId"_s).toByteArray();
+    if (_sharingSnapshot.isEmpty()) {
         if (!_folder || !_fileRecord.isValid() || _fileRecord.isDirectory()) {
             return {};
         }
         state = _folder->accountState();
         fileId = _fileRecord.numericFileId();
     }
-    if (!state || _providerItem.value(u"directory"_s).toBool()) {
+    if (!state || _sharingSnapshot.value(u"directory"_s).toBool()) {
         return {};
     }
     const auto account = state->account();
@@ -270,7 +252,7 @@ void FileDetails::updateLockExpireString()
 
 bool FileDetails::isFolder() const
 {
-    return _providerItem.isEmpty() ? _fileInfo.isDir() : _providerItem.value(u"directory"_s).toBool();
+    return _sharingSnapshot.isEmpty() ? _fileInfo.isDir() : _sharingSnapshot.value(u"directory"_s).toBool();
 }
 
 FileTagModel *FileDetails::fileTagModel() const

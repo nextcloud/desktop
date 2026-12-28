@@ -19,7 +19,6 @@ Page {
     signal closeButtonClicked
 
     property var accountState: ({})
-    property var providerItem: null
     property string localPath: ""
 
     // We want the SwipeView to "spill" over the edges of the window to really
@@ -38,12 +37,7 @@ Page {
 
     property FileDetails fileDetails: FileDetails {
         id: fileDetails
-        localPath: root.providerItem ? "" : root.localPath
-        Component.onCompleted: {
-            if (root.providerItem) {
-                setProviderItem(root.accountState, root.providerItem)
-            }
-        }
+        localPath: root.localPath
     }
 
     Connections {
@@ -60,9 +54,6 @@ Page {
                     break;
                 case Systray.FileDetailsPage.Sharing:
                     swipeView.currentIndex = shareViewLoader.swipeIndex;
-                    if (root.providerItem && shareViewLoader.item) {
-                        shareViewLoader.item.retryProviderLookup()
-                    }
                     break;
                 }
             }
@@ -277,8 +268,7 @@ Page {
             systemListStyle: true
 
             accountState: root.accountState
-            providerFileId: root.providerItem ? root.providerItem.fileId : ""
-            localPath: root.providerItem ? "" : root.localPath
+            localPath: root.localPath
             iconSize: root.iconSize
         }
 
@@ -297,7 +287,6 @@ Page {
                 anchors.fill: parent
 
                 accountState: root.accountState
-                providerItem: root.providerItem
                 localPath: root.localPath
                 fileDetails: root.fileDetails
                 horizontalPadding: root.intendedPadding
