@@ -72,7 +72,7 @@ QVector<ClientStatusReportingRecord> ClientStatusReportingDatabase::getClientSta
 {
     QVector<ClientStatusReportingRecord> records;
 
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
 
     QSqlQuery query(_database);
     if (!query.prepare(QStringLiteral("SELECT * FROM clientstatusreporting")) || !query.exec()) {
@@ -144,7 +144,7 @@ Result<void, QString> ClientStatusReportingDatabase::setClientStatusReportingRec
 
     const auto recordCopy = record;
 
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
 
     QSqlQuery query(_database);
 
@@ -240,7 +240,7 @@ bool ClientStatusReportingDatabase::addColumn(const QString &tableName, const QS
 
 QVariantMap ClientStatusReportingDatabase::lastSentReport() const
 {
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
     QSqlQuery query(_database);
     if (!query.exec(u"SELECT value FROM keyvalue WHERE key = 'lastSentReport'"_s)) {
         qCWarning(lcClientStatusReportingDatabase) << "Could not read last report:" << query.lastError().text();
@@ -251,7 +251,7 @@ QVariantMap ClientStatusReportingDatabase::lastSentReport() const
 
 void ClientStatusReportingDatabase::setLastSentReport(const QVariantMap &report) const
 {
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
     QSqlQuery query(_database);
     query.prepare(u"INSERT OR REPLACE INTO keyvalue (key, value) VALUES ('lastSentReport', :value)"_s);
     query.bindValue(u":value"_s, QJsonDocument::fromVariant(report).toJson(QJsonDocument::Compact));
@@ -262,7 +262,7 @@ void ClientStatusReportingDatabase::setLastSentReport(const QVariantMap &report)
 
 quint64 ClientStatusReportingDatabase::getLastSentReportTimestamp() const
 {
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
     QSqlQuery query(_database);
     const auto prepareResult = query.prepare(QStringLiteral("SELECT value FROM keyvalue WHERE key = (:key)"));
     query.bindValue(QStringLiteral(":key"), lastSentReportTimestamp);
@@ -279,7 +279,7 @@ quint64 ClientStatusReportingDatabase::getLastSentReportTimestamp() const
 
 Result<void, QString> ClientStatusReportingDatabase::setStatusNamesHash(const QByteArray &hash) const
 {
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
     QSqlQuery query(_database);
     const auto prepareResult = query.prepare(QStringLiteral("INSERT OR REPLACE INTO keyvalue (key, value) VALUES(:key, :value);"));
     query.bindValue(QStringLiteral(":key"), statusNamesHash);
@@ -294,7 +294,7 @@ Result<void, QString> ClientStatusReportingDatabase::setStatusNamesHash(const QB
 
 QByteArray ClientStatusReportingDatabase::getStatusNamesHash() const
 {
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
     QSqlQuery query(_database);
     const auto prepareResult = query.prepare(QStringLiteral("SELECT value FROM keyvalue WHERE key = (:key)"));
     query.bindValue(QStringLiteral(":key"), statusNamesHash);
@@ -316,7 +316,7 @@ bool ClientStatusReportingDatabase::isInitialized() const
 
 void ClientStatusReportingDatabase::setLastSentReportTimestamp(const quint64 timestamp) const
 {
-    QMutexLocker locker(&_mutex);
+    const auto locker = QMutexLocker(&_mutex);
     QSqlQuery query(_database);
     const auto prepareResult = query.prepare(QStringLiteral("INSERT OR REPLACE INTO keyvalue (key, value) VALUES(:key, :value);"));
     query.bindValue(QStringLiteral(":key"), lastSentReportTimestamp);

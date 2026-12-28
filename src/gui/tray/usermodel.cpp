@@ -1159,19 +1159,17 @@ void User::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
         removeOutdatedErrors(*f);
     }
 
-    if (progress.status() == ProgressInfo::Done) {
-        // We keep track very well of pending conflicts.
-        // Inform other components about them.
-        QStringList conflicts;
-        for (const auto &activity : _activityModel->errorsList()) {
-            if (activity._folder == folder
-                && activity._syncFileItemStatus == SyncFileItem::Conflict) {
-                conflicts.append(activity._file);
-            }
-        }
-
-        Q_EMIT ProgressDispatcher::instance()->folderConflicts(folder, conflicts);
+    if (progress.status() != ProgressInfo::Done) {
+        return;
     }
+
+    auto conflicts = QStringList{};
+    for (const auto &activity : _activityModel->errorsList()) {
+        if (activity._folder == folder && activity._syncFileItemStatus == SyncFileItem::Conflict) {
+            conflicts.append(activity._file);
+        }
+    }
+    Q_EMIT ProgressDispatcher::instance()->folderConflicts(folder, conflicts);
 }
 
 void User::removeOutdatedErrors(const Folder &folder)
