@@ -18,7 +18,6 @@ public:
 
 private:
     void processNextImage();
-    void requestFilePreview(const QString &imagePath);
     void processImageData(const QByteArray &imageData);
 
     QImage _image;

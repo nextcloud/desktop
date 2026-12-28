@@ -16,7 +16,7 @@
 #include <QPromise>
 #include <QSvgRenderer>
 #include <QUrlQuery>
-#include <memory>
+#include <utility>
 
 #include "accountmanager.h"
 #include "common/utility.h"
@@ -25,18 +25,27 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-OCC::AccountPtr resolveFilePreview(const QString &imagePath, QUrl &iconUrl)
+OCC::AccountPtr resolveImageUrl(const QString &imagePath, QUrl &url)
 {
-    const auto parts = QUrl(imagePath).path().split(u'/');
-    if (parts.size() != 3 || parts[1].isEmpty() || parts[2].isEmpty()) {
+    const auto accounts = OCC::AccountManager::instance()->accounts();
+    if (!imagePath.startsWith(u"file-preview/"_s)) {
+        url = QUrl(imagePath);
+        for (const auto &state : accounts) {
+            if (state && state->account() && imagePath.startsWith(state->account()->url().toString())) {
+                return state->account();
+            }
+        }
         return {};
     }
 
+    const auto parts = imagePath.split(u'/');
+    if (parts.size() != 3 || parts.last().isEmpty()) {
+        return {};
+    }
     const auto uuid = QUuid::fromString(parts[1]);
     if (uuid.isNull()) {
         return {};
     }
-    const auto accounts = OCC::AccountManager::instance()->accounts();
     for (const auto &state : accounts) {
         if (!state || !state->account() || state->account()->uuid() != uuid) {
             continue;
@@ -48,7 +57,7 @@ OCC::AccountPtr resolveFilePreview(const QString &imagePath, QUrl &iconUrl)
         query.addQueryItem(u"x"_s, size);
         query.addQueryItem(u"y"_s, size);
         query.addQueryItem(u"a"_s, u"true"_s);
-        iconUrl = OCC::Utility::concatUrlPath(state->account()->url(), u"index.php/core/preview"_s, query);
+        url = OCC::Utility::concatUrlPath(state->account()->url(), u"index.php/core/preview"_s, query);
         return state->account();
     }
     return {};
@@ -120,65 +129,25 @@ void AsyncImageResponse::processNextImage()
         return;
     }
 
-    if (imagePath.startsWith(u"file-preview/"_s)) {
-        ++_index;
-        requestFilePreview(imagePath);
-        return;
-    }
-
-    OCC::AccountPtr accountInRequestedServer = nullptr;
-    const auto iconUrl = QUrl(imagePath);
-    const auto accountsList = OCC::AccountManager::instance()->accounts();
-    for (const auto &account : accountsList) {
-        if (account && account->account() && imagePath.startsWith(account->account()->url().toString())) {
-            accountInRequestedServer = account->account();
-            break;
-        }
-    }
-
-    if (!accountInRequestedServer || !iconUrl.isValid() || iconUrl.scheme().isEmpty()) {
-        setImageAndEmitFinished();
-        return;
-    }
-
-    // fetch the remote resource in the thread of the account (or rather its QNAM)
-    // for some reason trying to use `accountInRequestedServer` causes clang 21 to crash for me :(
-    // Hold the QNAM alive via its QSharedPointer for the whole request: resetNetworkAccessManager()
-    // (e.g. on wake from sleep) reassigns the account's QNAM and deleteLater()s the old one, which
-    // would otherwise take our in-flight reply with it and crash readAll() on another
-    // thread. reply->deleteLater() below breaks the resulting QNAM<->reply<->lambda ref cycle.
-    const auto accountQnam = accountInRequestedServer->sharedNetworkAccessManager();
-    QMetaObject::invokeMethod(accountQnam.data(), [this, accountInRequestedServer, accountQnam, iconUrl]() -> void {
-        const auto reply = accountInRequestedServer->sendRawRequest("GET"_ba, iconUrl);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, accountQnam]() -> void {
-            QMetaObject::invokeMethod(this, [this, reply, accountQnam]() -> void {
-                processImageData(reply->readAll());
-                reply->deleteLater();
-            });
-        });
-    });
     ++_index;
-}
-
-void AsyncImageResponse::requestFilePreview(const QString &imagePath)
-{
-    // Keep the account list and the reply on the application thread. Only bytes
-    // cross back to the image provider, even if the network manager is replaced.
-    const auto promise = std::make_shared<QPromise<QByteArray>>();
-    promise->start();
+    // Account lookup and reply access belong on the application thread.
+    // A destroyed reply cancels its promise, letting the provider try the next image.
+    QPromise<QByteArray> promise;
+    promise.start();
     const auto watcher = new QFutureWatcher<QByteArray>(this);
     connect(watcher, &QFutureWatcher<QByteArray>::finished, this, [this, watcher] {
+        watcher->deleteLater();
         processImageData(watcher->future().resultCount() ? watcher->result() : QByteArray{});
     });
-    watcher->setFuture(promise->future());
+    watcher->setFuture(promise.future());
 
     QMetaObject::invokeMethod(
         QCoreApplication::instance(),
-        [imagePath, promise] {
+        [imagePath, promise = std::move(promise)]() mutable {
             auto url = QUrl{};
-            const auto account = resolveFilePreview(imagePath, url);
+            const auto account = resolveImageUrl(imagePath, url);
             if (!account || !account->networkAccessManager() || !url.isValid() || url.scheme().isEmpty()) {
-                promise->finish();
+                promise.finish();
                 return;
             }
             auto request = QNetworkRequest{};
@@ -189,11 +158,11 @@ void AsyncImageResponse::requestFilePreview(const QString &imagePath)
                     reply->abort();
                 }
             });
-            connect(reply, &QNetworkReply::finished, reply, [reply, promise] {
+            connect(reply, &QNetworkReply::finished, reply, [reply, promise = std::move(promise)]() mutable {
                 if (reply->error() == QNetworkReply::NoError) {
-                    promise->addResult(reply->readAll());
+                    promise.addResult(reply->readAll());
                 }
-                promise->finish();
+                promise.finish();
                 reply->deleteLater();
             });
         },
