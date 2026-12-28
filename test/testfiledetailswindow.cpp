@@ -353,12 +353,12 @@ private Q_SLOTS:
         QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
         QVERIFY(activityTab->property("checked").toBool());
 
-        QVERIFY(QMetaObject::invokeMethod(sharingTab, "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(sharingTab, "click"));
         QCOMPARE(swipeView->property("currentIndex").toInt(), 1);
         QVERIFY(sharingTab->property("checked").toBool());
         QVERIFY(!activityTab->property("checked").toBool());
 
-        QVERIFY(QMetaObject::invokeMethod(activityTab, "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(activityTab, "click"));
         QCOMPARE(swipeView->property("currentIndex").toInt(), 0);
         QVERIFY(activityTab->property("checked").toBool());
         QVERIFY(!sharingTab->property("checked").toBool());
@@ -401,17 +401,14 @@ private Q_SLOTS:
 #ifdef Q_OS_MACOS
         QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::ExpandedClientAreaHint));
         QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::NoTitleBarBackgroundHint));
-        const auto expectedBackgroundColor = windowColor;
-        const auto expectedTextColor = windowTextColor;
-#else
-        const auto expectedBackgroundColor = baseColor;
-        const auto expectedTextColor = textColor;
 #endif
-        QCOMPARE(page->property("backgroundColor").value<QColor>(), expectedBackgroundColor);
+        const auto pageBackground = page->property("background").value<QQuickItem *>();
+        QVERIFY(pageBackground);
+        QCOMPARE(pageBackground->property("color").value<QColor>(), windowColor);
         const auto status = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsSyncStatus"_s);
         QVERIFY(status);
         const auto color = status->property("color").value<QColor>();
-        QCOMPARE(color.rgb(), expectedTextColor.rgb());
+        QCOMPARE(color.rgb(), windowTextColor.rgb());
         QVERIFY(color.alphaF() > 0.5);
         for (const auto &name : {u"fileDetailsActivityTab"_s, u"fileDetailsSharingTab"_s}) {
             const auto tab = fileDetailsWindow->findChild<QQuickItem *>(name);

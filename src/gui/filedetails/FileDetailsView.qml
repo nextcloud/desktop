@@ -23,7 +23,7 @@ StackView {
     property bool backgroundsVisible: true
 
     background: Rectangle {
-        color: fileDetailsPage.backgroundColor
+        color: palette.window
         visible: root.backgroundsVisible
     }
 

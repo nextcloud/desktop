@@ -21,42 +21,25 @@ Page {
     property var accountState: ({})
     property string localPath: ""
 
-    // We want the SwipeView to "spill" over the edges of the window to really
-    // make it look nice. If we apply page-wide padding, however, the swipe
-    // contents only go as far as the page contents, clipped by the padding.
-    // This property reflects the padding we intend to display, but not the real
-    // padding, which we have to apply selectively to achieve our desired effect.
+    // Pad the header and rows individually so the swipe area spans the window.
     property int intendedPadding: Style.standardSpacing * 2
     property int iconSize: 32
     property StackView rootStackView: StackView {}
     property bool showCloseButton: false
     property bool backgroundsVisible: true
     property color accentColor: Style.ncBlue
-    // On macOS the window background continues the title bar, like in Finder's Get Info window
-    readonly property color backgroundColor: Qt.platform.os === "osx" ? palette.window : palette.base
 
     property FileDetails fileDetails: FileDetails {
-        id: fileDetails
         localPath: root.localPath
     }
 
     Connections {
         target: Systray
         function onShowFileDetailsPage(fileLocalPath, page) {
-            if (!root.fileDetails.sharingAvailable && page == Systray.FileDetailsPage.Sharing) {
-                return;
+            if (fileLocalPath !== root.localPath || (page === Systray.FileDetailsPage.Sharing && !root.fileDetails.sharingAvailable)) {
+                return
             }
-
-            if (fileLocalPath === root.localPath) {
-                switch(page) {
-                case Systray.FileDetailsPage.Activity:
-                    swipeView.currentIndex = fileActivityView.swipeIndex;
-                    break;
-                case Systray.FileDetailsPage.Sharing:
-                    swipeView.currentIndex = shareViewLoader.swipeIndex;
-                    break;
-                }
-            }
+            viewBar.setCurrentIndex(page)
         }
     }
 
@@ -64,7 +47,7 @@ Page {
     bottomPadding: intendedPadding
 
     background: Rectangle {
-        color: root.backgroundColor
+        color: palette.window
         visible: root.backgroundsVisible
     }
 
@@ -72,8 +55,6 @@ Page {
         spacing: root.intendedPadding
 
         RowLayout {
-            id: headerRowLayout
-
             Layout.fillWidth: true
             Layout.topMargin: root.topPadding
             Layout.leftMargin: root.intendedPadding
@@ -82,10 +63,6 @@ Page {
             spacing: root.intendedPadding
 
             FileDetailsThumbnail {
-                id: fileIcon
-
-                Layout.preferredWidth: Style.fileDetailsThumbnailSize
-                Layout.preferredHeight: Style.fileDetailsThumbnailSize
                 Layout.alignment: Qt.AlignVCenter
 
                 iconSource: root.fileDetails.iconUrl
@@ -95,8 +72,7 @@ Page {
             ColumnLayout {
                 id: headerTextLayout
 
-                readonly property bool showFileLockedString: root.fileDetails.lockExpireString !== ""
-                readonly property color secondaryTextColor: Qt.alpha(Qt.platform.os === "osx" ? root.palette.windowText : root.palette.text, Style.secondaryTextOpacity)
+                readonly property color secondaryTextColor: Qt.alpha(root.palette.windowText, Style.secondaryTextOpacity)
 
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
@@ -104,19 +80,16 @@ Page {
                 spacing: Style.extraSmallSpacing
 
                 EnforcedPlainTextLabel {
-                    id: fileNameLabel
-
                     Layout.fillWidth: true
 
                     text: root.fileDetails.name
+                    color: palette.windowText
                     font.pointSize: Style.subheaderFontPtSize
                     font.bold: true
                     wrapMode: Text.Wrap
                 }
 
                 EnforcedPlainTextLabel {
-                    id: fileDetailsLabel
-
                     Layout.fillWidth: true
 
                     text: `${root.fileDetails.sizeString} · ${root.fileDetails.lastChangedString}`
@@ -125,7 +98,6 @@ Page {
                 }
 
                 EnforcedPlainTextLabel {
-                    id: syncStatusLabel
                     objectName: "fileDetailsSyncStatus"
 
                     Layout.fillWidth: true
@@ -137,14 +109,12 @@ Page {
                 }
 
                 EnforcedPlainTextLabel {
-                    id: fileLockedLabel
-
                     Layout.fillWidth: true
 
                     text: root.fileDetails.lockExpireString
                     color: headerTextLayout.secondaryTextColor
                     wrapMode: Text.Wrap
-                    visible: headerTextLayout.showFileLockedString
+                    visible: text !== ""
                 }
 
                 Row {
@@ -181,10 +151,9 @@ Page {
                         id: overflowTag
 
                         readonly property int totalFileTags: tagRepeater.fileTagModel?.totalTags ?? 0
-                        readonly property int maxFileTags: tagRepeater.maxTags
 
-                        visible: totalFileTags > maxFileTags
-                        text: "+" + String(totalFileTags - maxFileTags)
+                        visible: totalFileTags > tagRepeater.maxTags
+                        text: "+" + String(totalFileTags - tagRepeater.maxTags)
 
                         HoverHandler {
                             id: hoverHandler
@@ -200,8 +169,6 @@ Page {
             }
 
             Button {
-                id: closeButton
-
                 Layout.preferredWidth: Style.activityListButtonWidth
                 Layout.preferredHeight: Style.activityListButtonHeight
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
@@ -216,9 +183,7 @@ Page {
 
         Basic.TabBar {
             id: viewBar
-            objectName: "fileDetailsViewBar"
-
-            readonly property color trackColor: Qt.tint(palette.window, Qt.alpha(palette.windowText, Style.separatorOpacity))
+            currentIndex: swipeView.currentIndex
 
             Layout.leftMargin: root.intendedPadding
             Layout.rightMargin: root.intendedPadding
@@ -228,15 +193,13 @@ Page {
             spacing: 0
             background: Rectangle {
                 radius: height / 2
-                color: viewBar.trackColor
+                color: Qt.tint(palette.window, Qt.alpha(palette.windowText, Style.separatorOpacity))
             }
 
             NCTabButton {
                 objectName: "fileDetailsActivityTab"
                 //: Name of the Activity feature.
                 text: qsTr("Activity")
-                checked: swipeView.currentIndex === fileActivityView.swipeIndex
-                onClicked: swipeView.currentIndex = fileActivityView.swipeIndex
             }
 
             NCTabButton {
@@ -245,8 +208,6 @@ Page {
                 height: visible ? implicitHeight : 0
                 //: Name of the Sharing feature.
                 text: qsTr("Sharing")
-                checked: swipeView.currentIndex === shareViewLoader.swipeIndex
-                onClicked: swipeView.currentIndex = shareViewLoader.swipeIndex
                 visible: root.fileDetails.sharingAvailable
             }
         }
@@ -258,31 +219,19 @@ Page {
 
         anchors.fill: parent
         clip: true
+        currentIndex: viewBar.currentIndex
+        interactive: root.fileDetails.sharingAvailable
 
         FileActivityView {
-            id: fileActivityView
-
-            readonly property int swipeIndex: SwipeView.index
-
             accountState: root.accountState
             localPath: root.localPath
             iconSize: root.iconSize
         }
 
         Loader {
-            id: shareViewLoader
-
-            readonly property int swipeIndex: SwipeView.index
-
-            width: swipeView.width
-            height: swipeView.height
             active: root.fileDetails.sharingAvailable
 
             sourceComponent: ShareView {
-                id: shareView
-
-                anchors.fill: parent
-
                 accountState: root.accountState
                 localPath: root.localPath
                 fileDetails: root.fileDetails

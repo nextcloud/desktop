@@ -25,7 +25,6 @@ Item {
     Accessible.ignored: true
 
     Image {
-        id: iconImage
         objectName: "fileDetailsIconImage"
 
         anchors.fill: parent
@@ -33,7 +32,6 @@ Item {
         sourceSize.width: root.pixelSize
         sourceSize.height: root.pixelSize
         fillMode: Image.PreserveAspectFit
-        smooth: true
         visible: !root.showsThumbnail
     }
 
@@ -48,14 +46,12 @@ Item {
         sourceSize.height: root.pixelSize
         fillMode: Image.PreserveAspectFit
         asynchronous: true
-        smooth: true
         visible: root.showsThumbnail
     }
 
     // Hairline frame around the painted preview, so white pages stand out from the window like in Finder
     Rectangle {
-        x: thumbnailImage.x + (thumbnailImage.width - thumbnailImage.paintedWidth) / 2
-        y: thumbnailImage.y + (thumbnailImage.height - thumbnailImage.paintedHeight) / 2
+        anchors.centerIn: thumbnailImage
         width: thumbnailImage.paintedWidth
         height: thumbnailImage.paintedHeight
         color: "transparent"
