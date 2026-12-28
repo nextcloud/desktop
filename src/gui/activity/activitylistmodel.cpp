@@ -870,7 +870,7 @@ void ActivityListModel::removeActivitiesFromActivityList(const ActivityList &act
     }
 
     const auto shouldRemove = [&activities](const Activity &activity) {
-        if (activity._type == Activity::SyncFileItemType) {
+        if (activity._type == Activity::SyncFileItemType || activity._type == Activity::SyncResultType) {
             return containsActivityInFolder(activities, activity);
         }
         return activities.contains(activity);

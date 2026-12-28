@@ -33,7 +33,7 @@ static bool isConflict(const SyncFileItem::Status status)
     }
 }
 
-SyncConflictTracker::SyncConflictTracker(AccountState &accountState, const ActivityListModel &activities)
+SyncConflictTracker::SyncConflictTracker(AccountState &accountState, ActivityListModel &activities)
     : _accountState(accountState)
     , _activities(activities)
 {
@@ -96,9 +96,17 @@ void SyncConflictTracker::updateFolders()
     if (states == _folders) {
         return;
     }
+    auto obsoleteErrors = ActivityList{};
+    for (const auto &activity : _activities.errorsList()) {
+        const auto syncError = activity._type == Activity::SyncFileItemType || activity._type == Activity::SyncResultType;
+        if (syncError && _folders.contains(activity._folder) && !states.contains(activity._folder)) {
+            obsoleteErrors.append(activity);
+        }
+    }
     _folders = std::move(states);
     _accountState.account()->setServerErrorsResolvedAt(0);
     _accountState.account()->setSyncConflictReport(std::nullopt);
+    _activities.removeActivitiesFromActivityList(obsoleteErrors);
     updateReport();
 }
 

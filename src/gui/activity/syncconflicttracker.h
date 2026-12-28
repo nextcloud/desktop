@@ -22,7 +22,7 @@ class SyncConflictTracker final : public QObject
     Q_OBJECT
 
 public:
-    SyncConflictTracker(AccountState &accountState, const ActivityListModel &activities);
+    SyncConflictTracker(AccountState &accountState, ActivityListModel &activities);
 
 private:
     void updateFolders();
@@ -31,7 +31,7 @@ private:
     void updateReport();
 
     AccountState &_accountState;
-    const ActivityListModel &_activities;
+    ActivityListModel &_activities;
     QHash<QString, FolderReportingState> _folders;
 };
 
