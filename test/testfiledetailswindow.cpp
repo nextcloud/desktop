@@ -221,8 +221,16 @@ private Q_SLOTS:
         QTRY_VERIFY(thumbnail->isVisible());
     }
 
-    void removingAccountCancelsOutstandingPreview()
+    void removingAccountCancelsOutstandingImage_data()
     {
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("file preview") << true;
+        QTest::newRow("activity icon") << false;
+    }
+
+    void removingAccountCancelsOutstandingImage()
+    {
+        QFETCH(bool, preview);
         auto pending = QPointer<FakeHangingReply>{};
         FakeFolder fakeFolder{FileInfo{}};
         const auto manager = AccountManager::instance();
@@ -233,16 +241,14 @@ private Q_SLOTS:
             }
         });
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation operation, QNetworkRequest request, QIODevice *) -> QNetworkReply * {
-            if (request.url().path().endsWith(u"/core/preview"_s)) {
-                // This fake otherwise simulates a timeout on the next event loop turn.
-                request.setTransferTimeout(0);
-                pending = new FakeHangingReply(operation, request, &fakeFolder.syncEngine());
-                return pending;
-            }
-            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+            request.setTransferTimeout(0);
+            pending = new FakeHangingReply(operation, request, &fakeFolder.syncEngine());
+            return pending;
         });
 
-        const auto path = u"file-preview/%1/42"_s.arg(fakeFolder.account()->uuid().toString(QUuid::WithoutBraces));
+        const auto account = fakeFolder.account();
+        const auto path =
+            preview ? u"file-preview/%1/42"_s.arg(account->uuid().toString(QUuid::WithoutBraces)) : account->url().toString() + u"/activity.svg"_s;
         AsyncImageResponse response(path, {});
         QSignalSpy finished(&response, &QQuickImageResponse::finished);
         QTRY_VERIFY(pending);
