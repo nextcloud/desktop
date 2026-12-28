@@ -34,9 +34,6 @@ public:
 private:
     void init();
 
-    [[nodiscard]] QVariantMap prepareReport(const QVector<ClientStatusReportingRecord> &records) const;
-    [[nodiscard]] static bool isResolvedServerError(const ClientStatusReportingRecord &record, quint64 resolvedAt);
-    static void mergeRecords(QVariantMap &report, const QVector<ClientStatusReportingRecord> &records, quint64 resolvedAt);
     void reportToServerSentSuccessfully(const QVariantMap &report, const QVector<ClientStatusReportingRecord> &records);
 
 private Q_SLOTS:
@@ -44,8 +41,6 @@ private Q_SLOTS:
 
 public:
     [[nodiscard]] bool isInitialized() const;
-
-    static QByteArray classifyStatus(const ClientStatusReportingStatus status);
 
     static int clientStatusReportingTrySendTimerInterval;
     static quint64 repordSendIntervalMs;

@@ -5,6 +5,8 @@
 #pragma once
 
 #include "owncloudlib.h"
+#include <QVariantMap>
+#include <QVector>
 #include <QtCore/qbytearray.h>
 
 namespace OCC {
@@ -19,4 +21,14 @@ enum class ClientStatusReportingStatus {
     Count,
 };
 QByteArray OWNCLOUDSYNC_EXPORT clientStatusstatusStringFromNumber(const ClientStatusReportingStatus status);
+
+class Account;
+struct ClientStatusReportingRecord;
+
+namespace ClientStatusReport
+{
+[[nodiscard]] OWNCLOUDSYNC_EXPORT QVariantMap build(const Account &account,
+                                                    const QVariantMap &previousReport,
+                                                    const QVector<ClientStatusReportingRecord> &records);
+}
 }

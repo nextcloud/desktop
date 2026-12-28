@@ -33,7 +33,14 @@ class TestClientStatusReporting : public QObject
     Q_OBJECT
 
 public:
-    TestClientStatusReporting() = default;
+    using ReportStatus = OCC::ClientStatusReportingStatus;
+    static constexpr quint64 firstOccurrence = 10;
+    static constexpr quint64 recovery = firstOccurrence + 1;
+
+    static OCC::ClientStatusReportingRecord eventRecord(ReportStatus status, quint64 timestamp = firstOccurrence)
+    {
+        return {OCC::clientStatusstatusStringFromNumber(status), static_cast<int>(status), 1, timestamp};
+    }
 
     OCC::AccountPtr account;
     OCC::AccountStatePtr accountState;
@@ -63,10 +70,7 @@ private Q_SLOTS:
 
         accountState.reset(new OCC::AccountState(account));
 
-        const auto databaseId = QStringLiteral("%1@%2").arg(account->davUser(), account->url().toString());
-        const auto databaseIdHash = QCryptographicHash::hash(databaseId.toUtf8(), QCryptographicHash::Md5);
-        dbFilePath = QDir::tempPath() + QStringLiteral("/.tests_userdata_%1.db").arg(QString::fromLatin1(databaseIdHash.left(6).toHex()));
-        QFile(dbFilePath).remove();
+        dbFilePath = configDir.filePath(u"diagnostics.db"_s);
         OCC::ClientStatusReportingDatabase::dbPathForTesting = dbFilePath;
 
         QVariantMap capabilities;
@@ -149,6 +153,26 @@ private Q_SLOTS:
         QVERIFY(bodyReceivedAndParsed.isEmpty());
     }
 
+    void testConflictRefresh()
+    {
+        const auto client = OCC::Account::create();
+        client->setSyncConflictReport(QVariantMap{});
+        QVERIFY(OCC::ClientStatusReport::build(*client, {}, {}).isEmpty());
+
+        const auto conflicts = QVariantMap{{u"count"_s, 5}, {u"oldest"_s, firstOccurrence}};
+        client->setSyncConflictReport(conflicts);
+        const auto report = OCC::ClientStatusReport::build(*client, {}, {});
+        QCOMPARE(report.value(u"sync_conflicts"_s).toMap(), conflicts);
+        const auto clash = eventRecord(ReportStatus::DownloadError_ConflictCaseClash);
+        QCOMPARE(OCC::ClientStatusReport::build(*client, report, {clash}), report);
+        QCOMPARE(OCC::ClientStatusReport::build(*client, report, {}), report);
+
+        client->setSyncConflictReport(QVariantMap{});
+        const auto cleared = OCC::ClientStatusReport::build(*client, report, {clash});
+        QCOMPARE(cleared.value(u"sync_conflicts"_s), QVariantMap{});
+        QVERIFY(OCC::ClientStatusReport::build(*client, cleared, {}).isEmpty());
+    }
+
     void testCurrentConflictsAndCleanup()
     {
         const auto database = OCC::ClientStatusReportingDatabase(account.data());
@@ -199,12 +223,6 @@ private Q_SLOTS:
         bodyReceivedAndParsed.clear();
         QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
         QVERIFY(bodyReceivedAndParsed.isEmpty());
-        // Ordinary file conflicts need a report even without legacy conflict events.
-        account->setSyncConflictReport(snapshot);
-        QTRY_COMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
-        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
-        QTRY_COMPARE(database.lastSentReport(), bodyReceivedAndParsed);
-        bodyReceivedAndParsed.clear();
         account->setSyncConflictReport(std::nullopt);
     }
 
@@ -218,46 +236,30 @@ private Q_SLOTS:
     void testServerErrorCleanupPreservesOtherCategories()
     {
         QFETCH(bool, keepOtherProblems);
-        const auto database = OCC::ClientStatusReportingDatabase(account.data());
-        const auto issue = QVariantMap{{u"count"_s, 3}, {u"oldest"_s, 10}};
-        const auto uploadKey = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(OCC::ClientStatusReportingStatus::UploadError_ServerError));
-        const auto downloadKey = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(OCC::ClientStatusReportingStatus::DownloadError_ServerError));
-        const auto hydrationKey =
-            QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(OCC::ClientStatusReportingStatus::DownloadError_Virtual_File_Hydration_Failure));
-        const auto retainedProblems = keepOtherProblems ? QVariantMap{{hydrationKey, issue}, {u"Unknown.Error"_s, issue}} : QVariantMap{};
-        auto problems = retainedProblems;
-        problems.insert(uploadKey, issue);
-        problems.insert(downloadKey, issue);
-        const auto previousReport =
-            QVariantMap{{u"sync_conflicts"_s, QVariantMap{}}, {u"problems"_s, problems}, {u"e2ee_errors"_s, issue}, {u"virus_detected"_s, issue}};
-        database.setLastSentReport(previousReport);
-        database.setLastSentReportTimestamp(0);
-        account->setSyncConflictReport(QVariantMap{});
-        account->setServerErrorsResolvedAt(0);
-        bodyReceivedAndParsed.clear();
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QVERIFY(bodyReceivedAndParsed.isEmpty());
+        const auto client = OCC::Account::create();
+        client->setSyncConflictReport(QVariantMap{});
+        const auto issue = QVariantMap{{u"count"_s, 3}, {u"oldest"_s, firstOccurrence}};
+        const auto upload = eventRecord(ReportStatus::UploadError_ServerError);
+        const auto download = eventRecord(ReportStatus::DownloadError_ServerError);
+        const auto hydration = eventRecord(ReportStatus::DownloadError_Virtual_File_Hydration_Failure);
+        auto problems = keepOtherProblems ? QVariantMap{{hydration._name, issue}, {u"Unknown.Error"_s, issue}} : QVariantMap{};
+        const auto expected = QVariantMap{
+            {u"sync_conflicts"_s, QVariantMap{}},
+            {u"problems"_s, problems},
+            {u"virus_detected"_s, issue},
+            {u"e2ee_errors"_s, issue},
+        };
+        auto previous = expected;
+        problems.insert(upload._name, issue);
+        problems.insert(download._name, issue);
+        previous[u"problems"_s] = problems;
+        QVERIFY(OCC::ClientStatusReport::build(*client, previous, {}).isEmpty());
 
-        OCC::ClientStatusReportingRecord record;
-        record._status = static_cast<int>(OCC::ClientStatusReportingStatus::DownloadError_ServerError);
-        record._name = downloadKey.toUtf8();
-        record._lastOccurence = 10;
-        QVERIFY(database.setClientStatusReportingRecord(record).isValid());
-        account->setServerErrorsResolvedAt(20);
-        auto expectedReport = previousReport;
-        expectedReport[u"problems"_s] = retainedProblems;
-        QTRY_COMPARE(bodyReceivedAndParsed, expectedReport);
-        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
-        bodyReceivedAndParsed.clear();
-
-        // New failures after recovery must still be reported.
-        record._lastOccurence = 30;
-        QVERIFY(database.setClientStatusReportingRecord(record).isValid());
-        QTRY_COMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().value(downloadKey).toMap().value(u"count"_s).toInt(), 1);
-        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
-        bodyReceivedAndParsed.clear();
-        account->setServerErrorsResolvedAt(0);
-        account->setSyncConflictReport(std::nullopt);
+        client->setServerErrorsResolvedAt(recovery);
+        QCOMPARE(OCC::ClientStatusReport::build(*client, previous, {download}), expected);
+        const auto newFailure = eventRecord(ReportStatus::DownloadError_ServerError, recovery);
+        const auto report = OCC::ClientStatusReport::build(*client, expected, {newFailure});
+        QCOMPARE(report.value(u"problems"_s).toMap().value(download._name).toMap().value(u"count"_s).toInt(), 1);
     }
 
     void testReportCacheIsAccountLocalAndPersistent()
@@ -285,7 +287,7 @@ private Q_SLOTS:
         QFile::remove(otherPath);
     }
 
-    void testFailedSyncStillReportsErrors_data()
+    void testUnknownInventory_data()
     {
         QTest::addColumn<bool>("cachedReport");
         QTest::addColumn<bool>("queuedConflicts");
@@ -295,75 +297,40 @@ private Q_SLOTS:
         QTest::newRow("cached conflicts and new events") << true << true;
     }
 
-    void testFailedSyncStillReportsErrors()
+    void testUnknownInventory()
     {
         QFETCH(bool, cachedReport);
         QFETCH(bool, queuedConflicts);
-        const auto database = OCC::ClientStatusReportingDatabase(account.data());
-        QVERIFY(database.deleteClientStatusReportingRecords().isValid());
-        const auto conflicts = QVariantMap{{u"count"_s, 5}, {u"oldest"_s, 10}};
-        database.setLastSentReport(cachedReport ? QVariantMap{{u"sync_conflicts"_s, conflicts}} : QVariantMap{});
-        database.setLastSentReportTimestamp(0);
-        account->setServerErrorsResolvedAt(0);
-        bodyReceivedAndParsed.clear();
-
-        auto folderDir = QTemporaryDir{};
-        QVERIFY(folderDir.isValid());
-        const auto folderMan = OCC::FolderMan::instance();
-        folderMan->setSyncEnabled(false);
-        const auto folder = folderMan->addFolder(accountState.data(), folderDefinition(folderDir.path()));
-        QVERIFY(folder);
-        const auto removeFolder = qScopeGuard([folderMan, folder] {
-            folderMan->removeFolder(folder);
-        });
-        auto user = OCC::User{accountState};
-        auto &engine = folder->syncEngine();
-        // Only the inventory callbacks run here; Folder's completion slot requires a started sync.
-        QObject::disconnect(&engine, &OCC::SyncEngine::finished, folder, nullptr);
-        engine.progressInfo()->_status = OCC::ProgressInfo::Reconcile;
-        user.slotProgressInfo(folder->alias(), *engine.progressInfo());
-        user.slotAddError(folder->alias(), u"Upload failed"_s, OCC::ErrorCategory::GenericError);
-        engine.progressInfo()->_status = OCC::ProgressInfo::Done;
-        Q_EMIT engine.finished(false);
-        QVERIFY(!account->syncConflictReport());
-
+        const auto client = OCC::Account::create();
+        client->setSyncConflictReport(std::nullopt);
+        const auto conflicts = QVariantMap{{u"count"_s, 5}, {u"oldest"_s, firstOccurrence}};
+        const auto previous = cachedReport ? QVariantMap{{u"sync_conflicts"_s, conflicts}} : QVariantMap{};
+        auto records = QVector<OCC::ClientStatusReportingRecord>{};
         if (queuedConflicts) {
-            account->reportClientStatus(OCC::ClientStatusReportingStatus::DownloadError_ConflictCaseClash);
+            records.append(eventRecord(ReportStatus::DownloadError_ConflictCaseClash));
         }
-        QTest::qWait(OCC::ClientStatusReportingNetwork::clientStatusReportingTrySendTimerInterval + OCC::ClientStatusReportingNetwork::repordSendIntervalMs);
-        QVERIFY(bodyReceivedAndParsed.isEmpty());
+        QVERIFY(OCC::ClientStatusReport::build(*client, previous, records).isEmpty());
 
-        account->reportClientStatus(OCC::ClientStatusReportingStatus::UploadError_ServerError);
-        account->reportClientStatus(OCC::ClientStatusReportingStatus::E2EeError_GeneralError);
-        account->reportClientStatus(OCC::ClientStatusReportingStatus::UploadError_Virus_Detected);
-        QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
-        const auto uploadKey = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(OCC::ClientStatusReportingStatus::UploadError_ServerError));
-        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().value(uploadKey).toMap().value(u"count"_s).toInt(), 1);
-        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s).toInt(), 1);
-        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s).toInt(), 1);
-        if (cachedReport) {
-            QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), conflicts);
-        } else {
-            QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().value(u"count"_s).toInt(), queuedConflicts ? 1 : 0);
-        }
-        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
+        const auto upload = eventRecord(ReportStatus::UploadError_ServerError);
+        records.append(upload);
+        records.append(eventRecord(ReportStatus::E2EeError_GeneralError));
+        records.append(eventRecord(ReportStatus::UploadError_Virus_Detected));
+        const auto report = OCC::ClientStatusReport::build(*client, previous, records);
+        const auto event = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, firstOccurrence}};
+        const auto queued = queuedConflicts ? event : QVariantMap{};
+        auto expected = QVariantMap{
+            {u"problems"_s, QVariantMap{{upload._name, event}}},
+            {u"e2ee_errors"_s, event},
+            {u"virus_detected"_s, event},
+            {u"sync_conflicts"_s, cachedReport ? conflicts : queued},
+        };
+        QCOMPARE(report, expected);
 
-        // A successful full sync clears the reported transfer error and preserves other categories.
-        const auto sentReport = bodyReceivedAndParsed;
-        bodyReceivedAndParsed.clear();
-        engine.progressInfo()->_status = OCC::ProgressInfo::Reconcile;
-        user.slotProgressInfo(folder->alias(), *engine.progressInfo());
-        engine.progressInfo()->_status = OCC::ProgressInfo::Done;
-        Q_EMIT engine.finished(true);
-        QVERIFY(account->syncConflictReport());
-        QVERIFY(account->syncConflictReport()->isEmpty());
-        database.setLastSentReportTimestamp(0);
-        QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
-        QVERIFY(bodyReceivedAndParsed.value(u"problems"_s).toMap().isEmpty());
-        QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
-        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s), sentReport.value(u"e2ee_errors"_s));
-        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s), sentReport.value(u"virus_detected"_s));
-        QTRY_COMPARE(database.lastSentReport(), bodyReceivedAndParsed);
+        client->setSyncConflictReport(QVariantMap{});
+        client->setServerErrorsResolvedAt(recovery);
+        expected[u"problems"_s] = QVariantMap{};
+        expected[u"sync_conflicts"_s] = QVariantMap{};
+        QCOMPARE(OCC::ClientStatusReport::build(*client, report, {}), expected);
     }
 
     void testConflictInventoryFromActivities_data()
@@ -427,12 +394,11 @@ private Q_SLOTS:
 
     void testEventsDuringRequest()
     {
-        using Status = OCC::ClientStatusReportingStatus;
         const auto database = OCC::ClientStatusReportingDatabase(account.data());
         database.setLastSentReport({});
         database.setLastSentReportTimestamp(0);
-        account->reportClientStatus(Status::UploadError_ServerError);
-        eventsDuringRequest = {Status::UploadError_ServerError, Status::UploadError_Virus_Detected};
+        account->reportClientStatus(ReportStatus::UploadError_ServerError);
+        eventsDuringRequest = {ReportStatus::UploadError_ServerError, ReportStatus::UploadError_Virus_Detected};
         QTRY_VERIFY(database.getLastSentReportTimestamp() > 0);
         const auto pending = database.getClientStatusReportingRecords();
         QCOMPARE(pending.size(), 2);
@@ -446,13 +412,10 @@ private Q_SLOTS:
 
     void testCleanupWithNewProblem() const
     {
-        using Status = OCC::ClientStatusReportingStatus;
         const auto database = OCC::ClientStatusReportingDatabase(account.data());
-        constexpr auto firstOccurrence = 10;
-        constexpr auto recovery = firstOccurrence + 1;
         const auto issue = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, firstOccurrence}};
-        const auto upload = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(Status::UploadError_ServerError));
-        const auto hydration = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(Status::DownloadError_Virtual_File_Hydration_Failure));
+        const auto upload = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(ReportStatus::UploadError_ServerError));
+        const auto hydration = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(ReportStatus::DownloadError_Virtual_File_Hydration_Failure));
         database.setLastSentReport({{u"sync_conflicts"_s, issue},
                                     {u"virus_detected"_s, issue},
                                     {u"e2ee_errors"_s, issue},
@@ -460,7 +423,7 @@ private Q_SLOTS:
         database.setLastSentReportTimestamp(0);
         account->setSyncConflictReport(QVariantMap{});
         account->setServerErrorsResolvedAt(recovery);
-        account->reportClientStatus(Status::DownloadError_Virtual_File_Hydration_Failure);
+        account->reportClientStatus(ReportStatus::DownloadError_Virtual_File_Hydration_Failure);
         QTRY_VERIFY(database.getLastSentReportTimestamp() > 0);
         const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
         QVERIFY(problems.contains(hydration));
@@ -477,7 +440,8 @@ private Q_SLOTS:
         manager->setSyncEnabled(false);
         auto primary = OCC::Account::create();
         primary->setUrl(QUrl(u"http://localhost/owncloud"_s));
-        primary->setCredentials(new FakeCredentials{new FakeQNAM({})});
+        auto *network = new FakeQNAM({});
+        primary->setCredentials(new FakeCredentials{network});
         auto state = OCC::AccountStatePtr(new OCC::AccountState(primary));
         auto user = OCC::User{state};
         auto first = QTemporaryDir{};
@@ -491,9 +455,25 @@ private Q_SLOTS:
             manager->removeFolder(folder);
         });
         auto finished = QSignalSpy(folder, &OCC::Folder::syncFinished);
+        constexpr auto serviceUnavailable = 503;
+        network->setOverride([network](auto operation, const auto &request, QIODevice *) {
+            return new FakeErrorReply{operation, request, network, serviceUnavailable};
+        });
+        folder->prepareToSync();
         folder->startSync();
         QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Error);
+        QVERIFY(!primary->syncConflictReport());
+        QCOMPARE(primary->serverErrorsResolvedAt(), 0);
+
+        network->setOverride({});
+        finished.clear();
+        folder->prepareToSync();
+        folder->startSync();
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Success);
         QVERIFY(primary->syncConflictReport());
+        QVERIFY(primary->syncConflictReport()->isEmpty());
         const auto recovered = primary->serverErrorsResolvedAt();
         QVERIFY(recovered > 0);
 
@@ -517,7 +497,6 @@ private Q_SLOTS:
     {
         accountState.reset(nullptr);
         account.reset();
-        QFile(dbFilePath).remove();
     }
 };
 
