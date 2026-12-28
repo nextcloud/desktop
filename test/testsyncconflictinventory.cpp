@@ -71,6 +71,27 @@ class TestSyncConflictInventory : public QObject
         return addFolder(secondDir, u"Second"_s);
     }
 
+    void addErrorsOnCompletion(OCC::ActivityListModel &activities, const QList<OCC::SyncFileItem::Status> &statuses)
+    {
+        connect(folder, &OCC::Folder::progressInfo, &activities, [this, &activities, statuses](const OCC::ProgressInfo &progress) {
+            if (progress.status() != OCC::ProgressInfo::Done) {
+                return;
+            }
+            QVERIFY(!state->account()->syncConflictReport());
+            auto timestamp = qint64{1};
+            for (const auto status : statuses) {
+                auto activity = OCC::Activity{};
+                activity._type = OCC::Activity::SyncFileItemType;
+                activity._folder = folder->alias();
+                activity._file = QString::number(timestamp);
+                activity._id = timestamp;
+                activity._dateTime = QDateTime::fromMSecsSinceEpoch(timestamp++);
+                activity._syncFileItemStatus = status;
+                activities.addErrorToActivityList(activity, OCC::ActivityListModel::ErrorType::SyncError);
+            }
+        });
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -135,34 +156,18 @@ private Q_SLOTS:
                 return nullptr;
             });
         }
-        connect(folder, &OCC::Folder::progressInfo, &activities, [&](const OCC::ProgressInfo &progress) {
-            if (progress.status() != OCC::ProgressInfo::Done) {
-                return;
-            }
-            QVERIFY(!account->syncConflictReport());
-            auto timestamp = qint64{1};
-            for (const auto status : statuses) {
-                auto activity = OCC::Activity{};
-                activity._type = OCC::Activity::SyncFileItemType;
-                activity._folder = folder->alias();
-                activity._file = QString::number(timestamp);
-                activity._id = timestamp;
-                activity._dateTime = QDateTime::fromMSecsSinceEpoch(timestamp++);
-                activity._syncFileItemStatus = status;
-                activities.addErrorToActivityList(activity, OCC::ActivityListModel::ErrorType::SyncError);
-            }
-        });
+        addErrorsOnCompletion(activities, statuses);
         auto finished = QSignalSpy(&folder->syncEngine(), &OCC::SyncEngine::finished);
         sync(folder);
         QCOMPARE(finished.size(), 1);
         QCOMPARE(finished.first().first().toBool(), success);
         QVERIFY(account->syncConflictReport());
-        if (expectedCount == 0) {
-            QVERIFY(account->syncConflictReport()->isEmpty());
-        } else {
-            QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), expectedCount);
-            QCOMPARE(account->syncConflictReport()->value(u"oldest"_s).toLongLong(), statuses.first() == OCC::SyncFileItem::NormalError ? 2 : 1);
+        auto expected = QVariantMap{};
+        if (expectedCount > 0) {
+            const auto oldest = statuses.first() == OCC::SyncFileItem::NormalError ? 2 : 1;
+            expected = {{u"count"_s, expectedCount}, {u"oldest"_s, oldest}};
         }
+        QCOMPARE(*account->syncConflictReport(), expected);
     }
 
     void testServerForbiddenName()
@@ -345,33 +350,38 @@ private Q_SLOTS:
         QCOMPARE(account->serverErrorsResolvedAt(), recovered);
     }
 
+    void testFolderMembershipChanges_data()
+    {
+        QTest::addColumn<bool>("sameAccount");
+        QTest::newRow("same account") << true;
+        QTest::newRow("other account") << false;
+    }
+
     void testFolderMembershipChanges()
     {
+        QFETCH(const bool, sameAccount);
         auto activities = OCC::ActivityListModel{state.data()};
         const auto tracker = OCC::SyncConflictTracker{*state, activities};
         const auto primary = state->account();
         sync(folder);
         const auto recovered = primary->serverErrorsResolvedAt();
         QVERIFY(recovered > 0);
-        const auto manager = OCC::FolderMan::instance();
+
         auto second = QTemporaryDir{};
         QVERIFY(second.isValid());
         auto account = OCC::Account::create();
         account->setUrl(QUrl(u"http://example.de"_s));
         account->setCredentials(new FakeCredentials{new FakeQNAM({})});
-        auto accountState = OCC::AccountStatePtr(new OCC::AccountState(account));
-        const auto other = manager->addFolder(accountState.data(), folderDefinition(second.path()));
-        QVERIFY(other);
-        const auto preserved = primary->syncConflictReport().has_value();
-        manager->removeFolder(other);
-        QVERIFY(preserved);
-        QCOMPARE(primary->serverErrorsResolvedAt(), recovered);
-
-        const auto added = manager->addFolder(state.data(), folderDefinition(second.path()));
+        const auto other = OCC::AccountStatePtr(new OCC::AccountState(account));
+        const auto manager = OCC::FolderMan::instance();
+        const auto added = manager->addFolder(sameAccount ? state.data() : other.data(), folderDefinition(second.path()));
         QVERIFY(added);
-        const auto invalidated = !primary->syncConflictReport() && primary->serverErrorsResolvedAt() == 0;
+        const auto inventoryKnown = primary->syncConflictReport().has_value();
+        const auto resolvedAt = primary->serverErrorsResolvedAt();
         manager->removeFolder(added);
-        QVERIFY(invalidated);
+
+        QCOMPARE(inventoryKnown, !sameAccount);
+        QCOMPARE(resolvedAt, sameAccount ? 0 : recovered);
         QVERIFY(primary->syncConflictReport());
         QCOMPARE(primary->serverErrorsResolvedAt(), recovered);
     }

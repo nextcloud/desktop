@@ -48,6 +48,36 @@ class TestClientStatusReporting : public QObject
         return !QTest::qWaitFor(receivedRequest, quietPeriodMs);
     }
 
+    [[nodiscard]] bool waitForReport() const
+    {
+        return QTest::qWaitFor([this] {
+            return !bodyReceivedAndParsed.isEmpty();
+        });
+    }
+
+    static bool waitForEmptyQueue(const OCC::ClientStatusReportingDatabase &database)
+    {
+        return QTest::qWaitFor([&database] {
+            return database.getClientStatusReportingRecords().isEmpty();
+        });
+    }
+
+    void verifyReportedStatuses(const QByteArray &hydrationKey) const
+    {
+        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s), 3);
+        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 2);
+        QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().value(u"count"_s), 2);
+        const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
+        QCOMPARE(problems.size(), 3);
+        QCOMPARE(problems.value(hydrationKey).toMap().value(u"count"_s), 3);
+    }
+
+    void verifyConflictCleared(const QVariantMap &problems) const
+    {
+        QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
+        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -122,13 +152,8 @@ private Q_SLOTS:
             for (const auto status : events) {
                 account->reportClientStatus(status);
             }
-            QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
-            QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s), 3);
-            QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 2);
-            QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().value(u"count"_s), 2);
-            const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
-            QCOMPARE(problems.size(), 3);
-            QCOMPARE(problems.value(hydrationKey).toMap().value(u"count"_s), 3);
+            QVERIFY(waitForEmptyQueue(database));
+            verifyReportedStatuses(hydrationKey);
             bodyReceivedAndParsed.clear();
         }
     }
@@ -148,9 +173,7 @@ private Q_SLOTS:
             account->reportClientStatus(ReportStatus::DownloadError_ConflictCaseClash);
         }
         account->reportClientStatus(ReportStatus::DownloadError_ServerError);
-        QVERIFY(QTest::qWaitFor([this] {
-            return !bodyReceivedAndParsed.isEmpty();
-        }));
+        QVERIFY(waitForReport());
         QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
         const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
         QVERIFY(!problems.isEmpty());
@@ -167,9 +190,7 @@ private Q_SLOTS:
 
         // Refresh outstanding conflicts when the reporting interval elapses, even without new events.
         account->setSyncConflictReport(snapshot);
-        QVERIFY(QTest::qWaitFor([this] {
-            return !bodyReceivedAndParsed.isEmpty();
-        }));
+        QVERIFY(waitForReport());
         QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap(), snapshot);
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
     }
@@ -186,19 +207,17 @@ private Q_SLOTS:
         const auto failure = QByteArray(R"({"ocs":{"meta":{"status":"failure","statuscode":500}}})");
         for (const auto &reply : {QByteArray("{}"), failure}) {
             response = reply;
-            QTRY_VERIFY(!bodyReceivedAndParsed.isEmpty());
-            QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
-            QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
+            QVERIFY(waitForReport());
+            verifyConflictCleared(problems);
             QCOMPARE(database.lastSentReport(), previous);
             QCOMPARE(database.getClientStatusReportingRecords().size(), 1);
             bodyReceivedAndParsed.clear();
         }
 
         response = successfulResponse;
-        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
+        QVERIFY(waitForEmptyQueue(database));
         QCOMPARE(database.lastSentReport(), bodyReceivedAndParsed);
-        QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
-        QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap(), problems);
+        verifyConflictCleared(problems);
         QVERIFY(noFurtherRequests());
     }
 
@@ -238,9 +257,7 @@ private Q_SLOTS:
         account->setServerErrorsResolvedAt(0);
         account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
         account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
-        QVERIFY(QTest::qWaitFor([this] {
-            return !bodyReceivedAndParsed.isEmpty();
-        }));
+        QVERIFY(waitForReport());
         QCOMPARE(bodyReceivedAndParsed.value(u"problems"_s).toMap().size(), 0);
     }
 
@@ -256,9 +273,7 @@ private Q_SLOTS:
         account->setSyncConflictReport(std::nullopt);
         account->setCapabilities({{u"security_guard"_s, QVariantMap{{u"diagnostics"_s, true}}}});
         account->reportClientStatus(ReportStatus::E2EeError_GeneralError);
-        QVERIFY(QTest::qWaitFor([this] {
-            return !bodyReceivedAndParsed.isEmpty();
-        }));
+        QVERIFY(waitForReport());
         QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap().value(u"count"_s), 1);
         QCOMPARE(bodyReceivedAndParsed.value(u"sync_conflicts"_s), QVariantMap{});
     }
@@ -287,13 +302,15 @@ private Q_SLOTS:
         const auto database = OCC::ClientStatusReportingDatabase(account.data());
         account->reportClientStatus(ReportStatus::UploadError_ServerError);
         eventsDuringRequest = {ReportStatus::UploadError_ServerError, ReportStatus::UploadError_Virus_Detected};
-        QTRY_VERIFY(database.getLastSentReportTimestamp() > 0);
+        QVERIFY(QTest::qWaitFor([&database] {
+            return database.getLastSentReportTimestamp() > 0;
+        }));
         const auto pending = database.getClientStatusReportingRecords();
         QCOMPARE(pending.size(), 2);
         for (const auto &record : pending) {
             QCOMPARE(record._numOccurences, 1);
         }
-        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
+        QVERIFY(waitForEmptyQueue(database));
         QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s).toInt(), 1);
     }
 
