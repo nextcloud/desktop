@@ -19,6 +19,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <utility>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -37,6 +39,7 @@ public:
     QTemporaryDir configDir;
     QString dbFilePath;
     QVariantMap bodyReceivedAndParsed;
+    QList<OCC::ClientStatusReportingStatus> eventsDuringRequest;
 
 private Q_SLOTS:
     void initTestCase()
@@ -77,6 +80,9 @@ private Q_SLOTS:
             QNetworkReply *reply = nullptr;
             const auto reqBody = device->peek(device->bytesAvailable());
             bodyReceivedAndParsed = QJsonDocument::fromJson(reqBody).toVariant().toMap();
+            for (const auto status : std::exchange(eventsDuringRequest, {})) {
+                account->reportClientStatus(status);
+            }
             reply = new FakePayloadReply(op, req, fake200Response, fakeQnam);
             return reply;
         });
@@ -420,6 +426,94 @@ private Q_SLOTS:
             QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), expectedCount);
             QCOMPARE(account->syncConflictReport()->value(u"oldest"_s).toLongLong(), statuses.first() == OCC::SyncFileItem::NormalError ? 2 : 1);
         }
+    }
+
+    void testEventsDuringRequest()
+    {
+        using Status = OCC::ClientStatusReportingStatus;
+        const auto database = OCC::ClientStatusReportingDatabase(account.data());
+        database.setLastSentReport({});
+        database.setLastSentReportTimestamp(0);
+        account->reportClientStatus(Status::UploadError_ServerError);
+        eventsDuringRequest = {Status::UploadError_ServerError, Status::UploadError_Virus_Detected};
+        QTRY_VERIFY(database.getLastSentReportTimestamp() > 0);
+        const auto pending = database.getClientStatusReportingRecords();
+        QCOMPARE(pending.size(), 2);
+        for (const auto &record : pending) {
+            QCOMPARE(record._numOccurences, 1);
+        }
+        database.setLastSentReportTimestamp(0);
+        QTRY_VERIFY(database.getClientStatusReportingRecords().isEmpty());
+        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap().value(u"count"_s).toInt(), 1);
+    }
+
+    void testCleanupWithNewProblem() const
+    {
+        using Status = OCC::ClientStatusReportingStatus;
+        const auto database = OCC::ClientStatusReportingDatabase(account.data());
+        constexpr auto firstOccurrence = 10;
+        constexpr auto recovery = firstOccurrence + 1;
+        const auto issue = QVariantMap{{u"count"_s, 1}, {u"oldest"_s, firstOccurrence}};
+        const auto upload = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(Status::UploadError_ServerError));
+        const auto hydration = QString::fromUtf8(OCC::clientStatusstatusStringFromNumber(Status::DownloadError_Virtual_File_Hydration_Failure));
+        database.setLastSentReport({{u"sync_conflicts"_s, issue},
+                                    {u"virus_detected"_s, issue},
+                                    {u"e2ee_errors"_s, issue},
+                                    {u"problems"_s, QVariantMap{{upload, issue}, {u"Unknown.Error"_s, issue}}}});
+        database.setLastSentReportTimestamp(0);
+        account->setSyncConflictReport(QVariantMap{});
+        account->setServerErrorsResolvedAt(recovery);
+        account->reportClientStatus(Status::DownloadError_Virtual_File_Hydration_Failure);
+        QTRY_VERIFY(database.getLastSentReportTimestamp() > 0);
+        const auto problems = bodyReceivedAndParsed.value(u"problems"_s).toMap();
+        QVERIFY(problems.contains(hydration));
+        QVERIFY(!problems.contains(upload));
+        QVERIFY(bodyReceivedAndParsed.value(u"sync_conflicts"_s).toMap().isEmpty());
+        QCOMPARE(problems.value(u"Unknown.Error"_s).toMap(), issue);
+        QCOMPARE(bodyReceivedAndParsed.value(u"virus_detected"_s).toMap(), issue);
+        QCOMPARE(bodyReceivedAndParsed.value(u"e2ee_errors"_s).toMap(), issue);
+    }
+
+    void testFolderMembershipChanges() const
+    {
+        const auto manager = OCC::FolderMan::instance();
+        manager->setSyncEnabled(false);
+        auto primary = OCC::Account::create();
+        primary->setUrl(QUrl(u"http://localhost/owncloud"_s));
+        primary->setCredentials(new FakeCredentials{new FakeQNAM({})});
+        auto state = OCC::AccountStatePtr(new OCC::AccountState(primary));
+        auto user = OCC::User{state};
+        auto first = QTemporaryDir{};
+        auto second = QTemporaryDir{};
+        QVERIFY(first.isValid() && second.isValid());
+        auto definition = folderDefinition(first.path());
+        definition.targetPath = u"/"_s;
+        const auto folder = manager->addFolder(state.data(), definition);
+        QVERIFY(folder);
+        const auto cleanup = qScopeGuard([manager, folder] {
+            manager->removeFolder(folder);
+        });
+        auto finished = QSignalSpy(folder, &OCC::Folder::syncFinished);
+        folder->startSync();
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(primary->syncConflictReport());
+        const auto recovered = primary->serverErrorsResolvedAt();
+        QVERIFY(recovered > 0);
+
+        const auto other = manager->addFolder(accountState.data(), folderDefinition(second.path()));
+        QVERIFY(other);
+        const auto preserved = primary->syncConflictReport().has_value();
+        manager->removeFolder(other);
+        QVERIFY(preserved);
+        QCOMPARE(primary->serverErrorsResolvedAt(), recovered);
+
+        const auto added = manager->addFolder(state.data(), folderDefinition(second.path()));
+        QVERIFY(added);
+        const auto invalidated = !primary->syncConflictReport() && primary->serverErrorsResolvedAt() == 0;
+        manager->removeFolder(added);
+        QVERIFY(invalidated);
+        QVERIFY(primary->syncConflictReport());
+        QCOMPARE(primary->serverErrorsResolvedAt(), recovered);
     }
 
     void cleanupTestCase()
