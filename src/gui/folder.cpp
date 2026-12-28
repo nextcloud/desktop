@@ -1822,7 +1822,10 @@ void Folder::slotAboutToRemoveAllFiles(SyncFileItem::Direction dir, std::functio
     auto msgBox = new QMessageBox(QMessageBox::Warning, tr("Remove all files?"),
                                   msg.arg(shortGuiLocalPath()), QMessageBox::NoButton);
     msgBox->setAttribute(Qt::WA_DeleteOnClose);
-    msgBox->setWindowFlags(msgBox->windowFlags() | Qt::WindowStaysOnTopHint);
+    // This resets the window flags, so it comes first. Without it, open() resets them on macOS.
+    msgBox->setWindowModality(Qt::WindowModal);
+    // Without a cancel button, QMessageBox ignores attempts to close it, so do not offer a close button.
+    msgBox->setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowStaysOnTopHint);
     msgBox->addButton(tr("Proceed with Deletion"), QMessageBox::DestructiveRole);
     QPushButton *keepBtn = msgBox->addButton(isDownDirection ? tr("Restore Files to Server") : tr("Restore Files from Server"),
                                              QMessageBox::AcceptRole);
