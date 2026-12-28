@@ -74,6 +74,7 @@ IgnoreListEditor::IgnoreListEditor(QWidget *parent, const QString &folderPath)
     setupTableReadOnlyItems();
     const auto userConfig = cfgFile.excludeFile(ConfigFile::Scope::UserScope);
     ui->ignoreTableWidget->readIgnoreFile(userConfig);
+    ui->ignoreTableWidget->setFocus();
 
     connect(this, &QDialog::accepted, [=, this]() {
         ui->ignoreTableWidget->slotWriteIgnoreFile(userConfig);

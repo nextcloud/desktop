@@ -31,6 +31,7 @@ IgnoreListTableWidget::IgnoreListTableWidget(QWidget *parent)
 {
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     ui->setupUi(this);
+    setFocusProxy(ui->tableWidget);
 
     ui->descriptionLabel->setText(
         //: %1 is the application name. Keep the example patterns inside the code tags unchanged.
