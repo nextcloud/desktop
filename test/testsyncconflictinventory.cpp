@@ -1,0 +1,184 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "account.h"
+#include "accountstate.h"
+#include "configfile.h"
+#include "folderman.h"
+#include "syncenginetestutils.h"
+#include "testhelper.h"
+#include "tray/usermodel.h"
+
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class TestSyncConflictInventory : public QObject
+{
+    Q_OBJECT
+
+    static constexpr auto serviceUnavailable = 503;
+    QTemporaryDir configDir;
+    QTemporaryDir folderDir;
+    OCC::AccountStatePtr state;
+    FakeQNAM *network = nullptr;
+    OCC::Folder *folder = nullptr;
+
+    void sync() const
+    {
+        auto finished = QSignalSpy(folder, &OCC::Folder::syncFinished);
+        folder->prepareToSync();
+        folder->startSync();
+        QTRY_COMPARE(finished.size(), 1);
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(configDir.isValid());
+        OCC::ConfigFile::setConfDir(configDir.path());
+        OCC::FolderMan::instance()->setSyncEnabled(false);
+    }
+
+    void init()
+    {
+        QVERIFY(folderDir.isValid());
+        auto account = OCC::Account::create();
+        account->setUrl(QUrl(u"http://localhost/owncloud"_s));
+        network = new FakeQNAM({});
+        account->setCredentials(new FakeCredentials{network});
+        state.reset(new OCC::AccountState(account));
+        auto definition = folderDefinition(folderDir.path());
+        definition.targetPath = u"/"_s;
+        folder = OCC::FolderMan::instance()->addFolder(state.data(), definition);
+        QVERIFY(folder);
+    }
+
+    void cleanup()
+    {
+        if (folder) {
+            OCC::FolderMan::instance()->removeFolder(folder);
+            folder = nullptr;
+        }
+        state.reset();
+    }
+
+    void testConflictInventoryFromActivities_data()
+    {
+        using Status = OCC::SyncFileItem::Status;
+        QTest::addColumn<QList<Status>>("statuses");
+        QTest::addColumn<bool>("success");
+        QTest::addColumn<int>("expectedCount");
+        QTest::newRow("ordinary conflict") << QList<Status>{Status::Conflict} << false << 1;
+        QTest::newRow("case clash") << QList<Status>{Status::FileNameClash} << false << 1;
+        QTest::newRow("invalid filename") << QList<Status>{Status::FileNameInvalid} << false << 1;
+        QTest::newRow("successful run with case clash") << QList<Status>{Status::FileNameClash} << true << 1;
+        QTest::newRow("successful run with invalid filename") << QList<Status>{Status::FileNameInvalid} << true << 1;
+        QTest::newRow("mixed errors") << QList<Status>{Status::NormalError, Status::FileNameClash, Status::FileNameInvalid, Status::Conflict} << false << 3;
+        QTest::newRow("resolved") << QList<Status>{} << true << 0;
+    }
+
+    void testConflictInventoryFromActivities()
+    {
+        QFETCH(QList<OCC::SyncFileItem::Status>, statuses);
+        QFETCH(const bool, success);
+        QFETCH(const int, expectedCount);
+        auto user = OCC::User{state};
+        const auto account = state->account();
+        if (!success) {
+            network->currentRemoteState().insert(u"unavailable.txt"_s);
+            network->setOverride([this](auto operation, const auto &request, QIODevice *) -> QNetworkReply * {
+                if (operation == QNetworkAccessManager::GetOperation) {
+                    return new FakeErrorReply{operation, request, network, serviceUnavailable};
+                }
+                return nullptr;
+            });
+        }
+        connect(folder, &OCC::Folder::progressInfo, &user, [&](const OCC::ProgressInfo &progress) {
+            if (progress.status() != OCC::ProgressInfo::Done) {
+                return;
+            }
+            QVERIFY(!account->syncConflictReport());
+            auto timestamp = qint64{1};
+            for (const auto status : statuses) {
+                auto activity = OCC::Activity{};
+                activity._type = OCC::Activity::SyncFileItemType;
+                activity._folder = folder->alias();
+                activity._file = QString::number(timestamp);
+                activity._id = timestamp;
+                activity._dateTime = QDateTime::fromMSecsSinceEpoch(timestamp++);
+                activity._syncFileItemStatus = status;
+                user.getActivityModel()->addErrorToActivityList(activity, OCC::ActivityListModel::ErrorType::SyncError);
+            }
+        });
+        auto finished = QSignalSpy(&folder->syncEngine(), &OCC::SyncEngine::finished);
+        sync();
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished.first().first().toBool(), success);
+        QVERIFY(account->syncConflictReport());
+        if (expectedCount == 0) {
+            QVERIFY(account->syncConflictReport()->isEmpty());
+        } else {
+            QCOMPARE(account->syncConflictReport()->value(u"count"_s).toInt(), expectedCount);
+            QCOMPARE(account->syncConflictReport()->value(u"oldest"_s).toLongLong(), statuses.first() == OCC::SyncFileItem::NormalError ? 2 : 1);
+        }
+    }
+
+    void testFailedSyncAndRecovery()
+    {
+        auto user = OCC::User{state};
+        const auto primary = state->account();
+        network->setOverride([this](auto operation, const auto &request, QIODevice *) {
+            return new FakeErrorReply{operation, request, network, serviceUnavailable};
+        });
+        sync();
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Error);
+        QVERIFY(!primary->syncConflictReport());
+        QCOMPARE(primary->serverErrorsResolvedAt(), 0);
+
+        network->setOverride({});
+        sync();
+        QCOMPARE(folder->syncResult().status(), OCC::SyncResult::Success);
+        QVERIFY(primary->syncConflictReport());
+        QVERIFY(primary->syncConflictReport()->isEmpty());
+        QVERIFY(primary->serverErrorsResolvedAt() > 0);
+    }
+
+    void testFolderMembershipChanges()
+    {
+        auto user = OCC::User{state};
+        const auto primary = state->account();
+        sync();
+        const auto recovered = primary->serverErrorsResolvedAt();
+        QVERIFY(recovered > 0);
+        const auto manager = OCC::FolderMan::instance();
+        auto second = QTemporaryDir{};
+        QVERIFY(second.isValid());
+        auto account = OCC::Account::create();
+        account->setUrl(QUrl(u"http://example.de"_s));
+        account->setCredentials(new FakeCredentials{new FakeQNAM({})});
+        auto accountState = OCC::AccountStatePtr(new OCC::AccountState(account));
+        const auto other = manager->addFolder(accountState.data(), folderDefinition(second.path()));
+        QVERIFY(other);
+        const auto preserved = primary->syncConflictReport().has_value();
+        manager->removeFolder(other);
+        QVERIFY(preserved);
+        QCOMPARE(primary->serverErrorsResolvedAt(), recovered);
+
+        const auto added = manager->addFolder(state.data(), folderDefinition(second.path()));
+        QVERIFY(added);
+        const auto invalidated = !primary->syncConflictReport() && primary->serverErrorsResolvedAt() == 0;
+        manager->removeFolder(added);
+        QVERIFY(invalidated);
+        QVERIFY(primary->syncConflictReport());
+        QCOMPARE(primary->serverErrorsResolvedAt(), recovered);
+    }
+};
+
+QTEST_MAIN(TestSyncConflictInventory)
+#include "testsyncconflictinventory.moc"

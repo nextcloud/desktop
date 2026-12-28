@@ -270,7 +270,9 @@ nextcloud_add_test(FileTagModel)
 nextcloud_add_test(SyncConflictsModel)
 set_tests_properties(SyncConflictsModelTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(DateFieldBackend)
+nextcloud_add_test(ClientStatusReport)
 nextcloud_add_test(ClientStatusReporting)
+nextcloud_add_test(SyncConflictInventory)
 
 nextcloud_add_test(FileSystem)
 
