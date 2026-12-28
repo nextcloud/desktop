@@ -249,6 +249,7 @@ set(client_SRCS
     tray/trayactivationpolicy.h
     tray/trayaccountappsmodel.h
     tray/trayaccountappsmodel.cpp
+    tray/folderreportingstate.h
     tray/usermodel.h
     tray/usermodel.cpp
     activity/notificationhandler.h

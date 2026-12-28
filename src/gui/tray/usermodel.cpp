@@ -447,8 +447,9 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
             refreshAccountAlert();
         }
     });
-    connect(folderMan, &FolderMan::folderListChanged, this, [this](const Folder::Map &) {
-        updateSyncConflictReport();
+    updateReportingFolders(folderMan->map());
+    connect(folderMan, &FolderMan::folderListChanged, this, [this](const Folder::Map &folders) {
+        updateReportingFolders(folders);
         updateSyncStatus();
         refreshAccountAlert();
     });
@@ -1155,74 +1156,17 @@ void User::slotNotifyServerFinished(const QString &reply, int replyCode)
 void User::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
 {
     if (progress.status() == ProgressInfo::Starting) {
-        const auto *f = FolderMan::instance()->folder(folder);
-        if (f && f->accountState() == _account.data()) {
-            _successfulFullSyncFolders.remove(folder);
+        if (const auto state = _folderReportingStates.find(folder); state != _folderReportingStates.end()) {
+            state->lastSuccessfulFullSync = 0;
         }
     }
     if (progress.status() == ProgressInfo::Reconcile) {
-        // Wipe all non-persistent entries - as well as the persistent ones
-        // in cases where a local discovery was done.
-        auto f = FolderMan::instance()->folder(folder);
-        if (!f) {
+        const auto f = FolderMan::instance()->folder(folder);
+        if (!f || !isActivityOfCurrentAccount(f)) {
             return;
         }
-        if (f->accountState() != _account.data()) {
-            return;
-        }
-        auto &engine = f->syncEngine();
-        const auto style = engine.lastLocalDiscoveryStyle();
-        const auto fullSync = style == LocalDiscoveryStyle::FilesystemOnly && !engine.singleItemDiscoveryOptions().isValid();
-        const auto inventoryKnown = _conflictInventoryFolders.remove(folder) || fullSync;
-        _account->account()->setSyncConflictReport(std::nullopt);
-        connect(
-            &engine,
-            &SyncEngine::finished,
-            this,
-            [this, folder, inventoryKnown, fullSync, engine = &engine](bool success) {
-                // Conflicts themselves can make finished(false); only an empty inventory needs success.
-                const auto hasConflicts = std::ranges::any_of(_activityModel->errorsList(), [&folder](const auto &activity) {
-                    return activity._folder == folder && isSyncConflictForReporting(activity._syncFileItemStatus);
-                });
-                if (inventoryKnown && (success || (engine->progressInfo()->status() == ProgressInfo::Done && hasConflicts))) {
-                    _conflictInventoryFolders.insert(folder);
-                }
-                if (success && fullSync && engine->isAnotherSyncNeeded() == NoFollowUpSync) {
-                    _successfulFullSyncFolders.insert(folder, QDateTime::currentMSecsSinceEpoch());
-                }
-                updateSyncConflictReport();
-            },
-            Qt::SingleShotConnection);
-        auto outdatedErrors = ActivityList{};
-        for (const auto errorsList = _activityModel->errorsList(); const auto &activity : errorsList) {
-            if (activity._expireAtMsecs != -1) {
-                // we process expired activities in a different slot
-                continue;
-            }
-            if (activity._folder != folder) {
-                continue;
-            }
-
-            if (style == LocalDiscoveryStyle::FilesystemOnly) {
-                outdatedErrors.append(activity);
-                continue;
-            }
-
-            if (const auto filePath = QString{f->path() + activity._file}; !FileSystem::fileExists(filePath)) {
-                outdatedErrors.append(activity);
-                continue;
-            }
-
-            auto path = QFileInfo(activity._file).dir().path().toUtf8();
-            if (path == ".") {
-                path.clear();
-            }
-
-            if (engine.shouldDiscoverLocally(path)) {
-                outdatedErrors.append(activity);
-            }
-        }
-        _activityModel->removeActivitiesFromActivityList(outdatedErrors);
+        trackSyncCompletion(folder, f->syncEngine());
+        removeOutdatedErrors(*f);
     }
 
     if (progress.status() == ProgressInfo::Done) {
@@ -1240,44 +1184,113 @@ void User::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
     }
 }
 
+void User::removeOutdatedErrors(const Folder &folder)
+{
+    const auto &engine = folder.syncEngine();
+    const auto style = engine.lastLocalDiscoveryStyle();
+    auto outdatedErrors = ActivityList{};
+    for (const auto errorsList = _activityModel->errorsList(); const auto &activity : errorsList) {
+        if (activity._expireAtMsecs != -1) {
+            // we process expired activities in a different slot
+            continue;
+        }
+        if (activity._folder != folder.alias()) {
+            continue;
+        }
+
+        if (style == LocalDiscoveryStyle::FilesystemOnly) {
+            outdatedErrors.append(activity);
+            continue;
+        }
+
+        if (const auto filePath = QString{folder.path() + activity._file}; !FileSystem::fileExists(filePath)) {
+            outdatedErrors.append(activity);
+            continue;
+        }
+
+        auto path = QFileInfo(activity._file).dir().path().toUtf8();
+        if (path == ".") {
+            path.clear();
+        }
+
+        if (engine.shouldDiscoverLocally(path)) {
+            outdatedErrors.append(activity);
+        }
+    }
+    _activityModel->removeActivitiesFromActivityList(outdatedErrors);
+}
+
+void User::trackSyncCompletion(const QString &folder, SyncEngine &engine)
+{
+    const auto fullSync = engine.lastLocalDiscoveryStyle() == LocalDiscoveryStyle::FilesystemOnly && !engine.singleItemDiscoveryOptions().isValid();
+    auto &state = _folderReportingStates[folder];
+    const auto inventoryKnown = state.inventoryKnown || fullSync;
+    state.inventoryKnown = false;
+    _account->account()->setSyncConflictReport(std::nullopt);
+    connect(
+        &engine,
+        &SyncEngine::finished,
+        this,
+        [this, folder, inventoryKnown, fullSync, engine = &engine](bool success) {
+            // Conflicts themselves can make finished(false); only an empty inventory needs success.
+            const auto hasConflicts = std::ranges::any_of(_activityModel->errorsList(), [&folder](const auto &activity) {
+                return activity._folder == folder && isSyncConflictForReporting(activity._syncFileItemStatus);
+            });
+            const auto completedWithConflicts = engine->progressInfo()->status() == ProgressInfo::Done && hasConflicts;
+            const auto it = _folderReportingStates.find(folder);
+            if (it == _folderReportingStates.end()) {
+                return;
+            }
+            it->inventoryKnown = inventoryKnown && (success || completedWithConflicts);
+            if (success && fullSync && engine->isAnotherSyncNeeded() == NoFollowUpSync) {
+                it->lastSuccessfulFullSync = QDateTime::currentMSecsSinceEpoch();
+            }
+            updateSyncConflictReport();
+        },
+        Qt::SingleShotConnection);
+}
+
 bool User::isSyncConflictForReporting(const SyncFileItem::Status status)
 {
     return status == SyncFileItem::Conflict || status == SyncFileItem::FileNameClash || status == SyncFileItem::FileNameInvalid;
 }
 
+void User::updateReportingFolders(const Folder::Map &folders)
+{
+    auto states = QHash<QString, FolderReportingState>{};
+    for (const auto *folder : folders) {
+        if (isActivityOfCurrentAccount(folder)) {
+            states.insert(folder->alias(), _folderReportingStates.value(folder->alias()));
+        }
+    }
+    if (states == _folderReportingStates) {
+        return;
+    }
+    _folderReportingStates = std::move(states);
+    _account->account()->setServerErrorsResolvedAt(0);
+    _account->account()->setSyncConflictReport(std::nullopt);
+    updateSyncConflictReport();
+}
+
 void User::updateSyncConflictReport()
 {
-    const auto &folders = FolderMan::instance()->map();
-    auto accountFolders = QSet<QString>{};
-    auto inventoryReady = true;
-    auto serverErrorsResolvedAt = std::numeric_limits<quint64>::max();
-    for (const auto *folder : folders) {
-        if (folder->accountState() != _account.data()) {
-            continue;
-        }
-        if (!_conflictInventoryFolders.contains(folder->alias()) || folder->syncEngine().isSyncRunning()) {
-            inventoryReady = false;
-        }
-        accountFolders.insert(folder->alias());
-        serverErrorsResolvedAt = std::min(serverErrorsResolvedAt, _successfulFullSyncFolders.value(folder->alias(), 0));
-    }
-    if (_reportFolders != accountFolders) {
-        _reportFolders = accountFolders;
-        _conflictInventoryFolders.intersect(accountFolders);
-        _successfulFullSyncFolders.removeIf([&accountFolders](auto it) {
-            return !accountFolders.contains(it.key());
-        });
-        _account->account()->setServerErrorsResolvedAt(0);
-        _account->account()->setSyncConflictReport(std::nullopt);
-    }
-    if (!inventoryReady || accountFolders.isEmpty()) {
+    if (_folderReportingStates.isEmpty()) {
         return;
+    }
+    auto serverErrorsResolvedAt = std::numeric_limits<quint64>::max();
+    const auto &folders = FolderMan::instance()->map();
+    for (const auto &[alias, state] : std::as_const(_folderReportingStates).asKeyValueRange()) {
+        const auto *folder = folders.value(alias);
+        if (!state.inventoryKnown || !folder || folder->syncEngine().isSyncRunning()) {
+            return;
+        }
+        serverErrorsResolvedAt = std::min(serverErrorsResolvedAt, state.lastSuccessfulFullSync);
     }
 
     auto count = 0;
     auto oldest = std::numeric_limits<qint64>::max();
     for (const auto &activity : _activityModel->errorsList()) {
-        if (accountFolders.contains(activity._folder) && isSyncConflictForReporting(activity._syncFileItemStatus)) {
+        if (_folderReportingStates.contains(activity._folder) && isSyncConflictForReporting(activity._syncFileItemStatus)) {
             ++count;
             oldest = std::min(oldest, activity._dateTime.toMSecsSinceEpoch());
         }
