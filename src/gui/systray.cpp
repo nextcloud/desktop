@@ -859,9 +859,6 @@ void Systray::createFileDetailsDialog(const QString &localPath, const FileDetail
         Utility::rememberWindowGeometry(dialog, u"FileDetailsWindow"_s);
 
         dialog->show();
-#ifdef Q_OS_MACOS
-        configureSharingTitleBar(dialog);
-#endif
         dialog->raise();
         dialog->requestActivate();
         Q_EMIT showFileDetailsPage(localPath, page);
