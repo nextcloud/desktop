@@ -34,7 +34,6 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrlQuery>
-#include <utility>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -46,16 +45,13 @@ namespace
 {
 const auto reportPath = u"Documents/report.pdf"_s;
 
-/** @brief Finds the item named @p objectName among the visual descendants of @p item. */
-QQuickItem *findItem(QQuickItem *item, const QString &objectName)
+/** @brief Returns the visible file details window for @p localPath, or nullptr. */
+QQuickWindow *visibleFileDetailsWindow(const QString &localPath)
 {
-    const auto childItems = item->childItems();
-    for (const auto child : childItems) {
-        if (child->objectName() == objectName) {
-            return child;
-        }
-        if (const auto found = findItem(child, objectName)) {
-            return found;
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (const auto window : windows) {
+        if (window->isVisible() && window->property("localPath").toString() == localPath) {
+            return qobject_cast<QQuickWindow *>(window);
         }
     }
     return nullptr;
@@ -72,32 +68,25 @@ auto setUpReportFolder(FakeFolder &fakeFolder)
         return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
     });
 
-    return qScopeGuard([folderPath = fakeFolder.localPath()] {
-        // Waiting for an image also processes deferred deletion of replaced windows.
-        auto windows = QList<QPointer<QQuickWindow>>{};
-        const auto topLevels = QGuiApplication::topLevelWindows();
-        for (const auto window : topLevels) {
-            if (window->property("localPath").toString().startsWith(folderPath)) {
-                windows.append(qobject_cast<QQuickWindow *>(window));
+    const auto state = AccountManager::instance()->addAccount(fakeFolder.account());
+    return qScopeGuard([path = QString(fakeFolder.localPath() + reportPath), state] {
+        const auto window = QPointer<QQuickWindow>(visibleFileDetailsWindow(path));
+        for (const auto &name : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
+            if (!window) {
+                break;
+            }
+            const auto image = QPointer<QQuickItem>(window->findChild<QQuickItem *>(name));
+            if (!QTest::qWaitFor([image] {
+                    return !image || image->property("status").toInt() != imageLoadingStatus;
+                })) {
+                QTest::qFail(qPrintable(name + u" did not finish loading"_s), __FILE__, __LINE__);
             }
         }
-        for (const auto &window : std::as_const(windows)) {
-            for (const auto &name : {u"fileDetailsIconImage"_s, u"fileDetailsThumbnailImage"_s}) {
-                if (!window) {
-                    break;
-                }
-                const auto image = QPointer<QQuickItem>(findItem(window->contentItem(), name));
-                if (!QTest::qWaitFor([image] {
-                        return !image || image->property("status").toInt() != imageLoadingStatus;
-                    })) {
-                    QTest::qFail(qPrintable(name + u" did not finish loading"_s), __FILE__, __LINE__);
-                }
-            }
-            if (window) {
-                window->close();
-            }
+        if (window) {
+            window->close();
         }
         FolderMan::instance()->unloadAndDeleteAllFolders();
+        AccountManager::instance()->removeAccountState(state);
     });
 }
 
@@ -120,16 +109,14 @@ Folder *addPausedFolderWithRecord(FakeFolder &fakeFolder, const QString &relativ
     return folder->journalDb()->setFileRecord(record) ? folder : nullptr;
 }
 
-/** @brief Returns the visible file details window for @p localPath, or nullptr. */
-QQuickWindow *visibleFileDetailsWindow(const QString &localPath)
+QQuickWindow *openReport(FakeFolder &fakeFolder)
 {
-    const auto windows = QGuiApplication::topLevelWindows();
-    for (const auto window : windows) {
-        if (window->isVisible() && window->property("localPath").toString() == localPath) {
-            return qobject_cast<QQuickWindow *>(window);
-        }
+    if (!addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile)) {
+        return nullptr;
     }
-    return nullptr;
+    const auto path = QString(fakeFolder.localPath() + reportPath);
+    Systray::instance()->createFileActivityDialog(path);
+    return visibleFileDetailsWindow(path);
 }
 }
 
@@ -166,12 +153,7 @@ private Q_SLOTS:
     {
         FakeFolder fakeFolder{FileInfo{}};
         const auto cleanup = setUpReportFolder(fakeFolder);
-        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
-
-        const auto localPath = QString(fakeFolder.localPath() + reportPath);
-        Systray::instance()->createFileActivityDialog(localPath);
-
-        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        const auto fileDetailsWindow = openReport(fakeFolder);
         QVERIFY(fileDetailsWindow);
         QCOMPARE(fileDetailsWindow->title(), u"File details of report.pdf · %1"_s.arg(Theme::instance()->appNameGUI()));
     }
@@ -188,13 +170,10 @@ private Q_SLOTS:
         FakeFolder fakeFolder{FileInfo{}};
         const auto manager = AccountManager::instance();
         const auto otherState = manager->addAccount(otherFolder.account());
-        const auto ownerState = manager->addAccount(fakeFolder.account());
-        const auto removeAccounts = qScopeGuard([&] {
-            manager->removeAccountState(ownerState);
+        const auto removeOtherAccount = qScopeGuard([&] {
             manager->removeAccountState(otherState);
         });
         const auto cleanup = setUpReportFolder(fakeFolder);
-        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
         const auto accountUrl = fakeFolder.account()->url();
         QCOMPARE(otherFolder.account()->url(), accountUrl);
 
@@ -205,7 +184,8 @@ private Q_SLOTS:
             }
             return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
         });
-        Systray::instance()->createFileActivityDialog(fakeFolder.localPath() + reportPath);
+        const auto window = openReport(fakeFolder);
+        QVERIFY(window);
         QTRY_VERIFY(!previewUrl.isEmpty());
         QCOMPARE(previewUrl.host(), accountUrl.host());
         QCOMPARE(previewUrl.path(), accountUrl.path() + u"/index.php/core/preview"_s);
@@ -214,9 +194,7 @@ private Q_SLOTS:
         QCOMPARE(query.queryItemValue(u"x"_s), u"256"_s);
         QCOMPARE(query.queryItemValue(u"y"_s), u"256"_s);
         QCOMPARE(query.queryItemValue(u"a"_s), u"true"_s);
-        const auto window = visibleFileDetailsWindow(fakeFolder.localPath() + reportPath);
-        QVERIFY(window);
-        const auto thumbnail = findItem(window->contentItem(), u"fileDetailsThumbnailImage"_s);
+        const auto thumbnail = window->findChild<QQuickItem *>(u"fileDetailsThumbnailImage"_s);
         QVERIFY(thumbnail);
         QTRY_VERIFY(thumbnail->isVisible());
     }
@@ -263,20 +241,14 @@ private Q_SLOTS:
     void headerKeepsPreviewWhileSyncStatusChanges()
     {
         FakeFolder fakeFolder{FileInfo{}};
-        const auto manager = AccountManager::instance();
-        const auto state = manager->addAccount(fakeFolder.account());
-        const auto removeAccount = qScopeGuard([&] {
-            manager->removeAccountState(state);
-        });
         const auto cleanup = setUpReportFolder(fakeFolder);
-        const auto folder = addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile);
-        QVERIFY(folder);
-        const auto localPath = QString(fakeFolder.localPath() + reportPath);
-        Systray::instance()->createFileActivityDialog(localPath);
-        const auto window = visibleFileDetailsWindow(localPath);
+        const auto window = openReport(fakeFolder);
         QVERIFY(window);
-        const auto thumbnail = findItem(window->contentItem(), u"fileDetailsThumbnailImage"_s);
-        const auto status = findItem(window->contentItem(), u"fileDetailsSyncStatus"_s);
+        const auto localPath = QString(fakeFolder.localPath() + reportPath);
+        const auto folder = FolderMan::instance()->folderForPath(localPath);
+        QVERIFY(folder);
+        const auto thumbnail = window->findChild<QQuickItem *>(u"fileDetailsThumbnailImage"_s);
+        const auto status = window->findChild<QQuickItem *>(u"fileDetailsSyncStatus"_s);
         QVERIFY(thumbnail && status);
         const auto preview = thumbnail->property("source").toUrl();
         QVERIFY(preview.path().endsWith(u"/42"_s));
@@ -305,17 +277,12 @@ private Q_SLOTS:
         FakeFolder second{FileInfo{}};
         const auto firstCleanup = setUpReportFolder(first);
         const auto secondCleanup = setUpReportFolder(second);
-        const auto folder = addPausedFolderWithRecord(first, reportPath, ItemTypeFile);
-        QVERIFY(folder);
-        QVERIFY(addPausedFolderWithRecord(second, reportPath, ItemTypeFile));
-
+        QVERIFY(openReport(first));
+        QVERIFY(openReport(second));
         const auto firstPath = QString(first.localPath() + reportPath);
         const auto secondPath = QString(second.localPath() + reportPath);
-        Systray::instance()->createFileActivityDialog(firstPath);
-        Systray::instance()->createFileActivityDialog(secondPath);
-        QVERIFY(visibleFileDetailsWindow(firstPath));
-        QVERIFY(visibleFileDetailsWindow(secondPath));
-
+        const auto folder = FolderMan::instance()->folderForPath(firstPath);
+        QVERIFY(folder);
         FolderMan::instance()->removeFolder(folder);
         QVERIFY(!visibleFileDetailsWindow(firstPath));
         QVERIFY(visibleFileDetailsWindow(secondPath));
@@ -371,17 +338,12 @@ private Q_SLOTS:
     {
         FakeFolder fakeFolder{FileInfo{}};
         const auto cleanup = setUpReportFolder(fakeFolder);
-        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
-
-        const auto localPath = QString(fakeFolder.localPath() + reportPath);
-        Systray::instance()->createFileActivityDialog(localPath);
-        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        const auto fileDetailsWindow = openReport(fakeFolder);
         QVERIFY(fileDetailsWindow);
 
-        const auto contentItem = fileDetailsWindow->contentItem();
-        const auto swipeView = findItem(contentItem, u"fileDetailsSwipeView"_s);
-        const auto activityTab = findItem(contentItem, u"fileDetailsActivityTab"_s);
-        const auto sharingTab = findItem(contentItem, u"fileDetailsSharingTab"_s);
+        const auto swipeView = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsSwipeView"_s);
+        const auto activityTab = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsActivityTab"_s);
+        const auto sharingTab = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsSharingTab"_s);
         QVERIFY(swipeView);
         QVERIFY(activityTab);
         QVERIFY(sharingTab);
@@ -405,17 +367,8 @@ private Q_SLOTS:
     void headerFallsBackToFileIconAndFollowsPalette()
     {
         FakeFolder fakeFolder{FileInfo{}};
-        const auto manager = AccountManager::instance();
-        const auto state = manager->addAccount(fakeFolder.account());
-        const auto removeAccount = qScopeGuard([&] {
-            manager->removeAccountState(state);
-        });
         const auto cleanup = setUpReportFolder(fakeFolder);
-        QVERIFY(addPausedFolderWithRecord(fakeFolder, reportPath, ItemTypeFile));
-
-        const auto localPath = QString(fakeFolder.localPath() + reportPath);
-        Systray::instance()->createFileActivityDialog(localPath);
-        const auto fileDetailsWindow = visibleFileDetailsWindow(localPath);
+        const auto fileDetailsWindow = openReport(fakeFolder);
         QVERIFY(fileDetailsWindow);
 
         const auto palette = fileDetailsWindow->property("palette").value<QObject *>();
@@ -431,9 +384,8 @@ private Q_SLOTS:
         QVERIFY(palette->setProperty("text", textColor));
         QVERIFY(palette->setProperty("windowText", windowTextColor));
 
-        const auto contentItem = fileDetailsWindow->contentItem();
-        const auto thumbnailImage = findItem(contentItem, u"fileDetailsThumbnailImage"_s);
-        const auto iconImage = findItem(contentItem, u"fileDetailsIconImage"_s);
+        const auto thumbnailImage = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsThumbnailImage"_s);
+        const auto iconImage = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsIconImage"_s);
         QVERIFY(thumbnailImage);
         QVERIFY(iconImage);
         QVERIFY(!thumbnailImage->property("source").toUrl().isEmpty());
@@ -444,7 +396,7 @@ private Q_SLOTS:
         QVERIFY(iconImage->property("visible").toBool());
         QVERIFY(!thumbnailImage->property("visible").toBool());
 
-        const auto page = findItem(contentItem, u"fileDetailsPage"_s);
+        const auto page = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsPage"_s);
         QVERIFY(page);
 #ifdef Q_OS_MACOS
         QVERIFY(!fileDetailsWindow->flags().testFlag(Qt::ExpandedClientAreaHint));
@@ -456,13 +408,13 @@ private Q_SLOTS:
         const auto expectedTextColor = textColor;
 #endif
         QCOMPARE(page->property("backgroundColor").value<QColor>(), expectedBackgroundColor);
-        const auto status = findItem(contentItem, u"fileDetailsSyncStatus"_s);
+        const auto status = fileDetailsWindow->findChild<QQuickItem *>(u"fileDetailsSyncStatus"_s);
         QVERIFY(status);
         const auto color = status->property("color").value<QColor>();
         QCOMPARE(color.rgb(), expectedTextColor.rgb());
         QVERIFY(color.alphaF() > 0.5);
         for (const auto &name : {u"fileDetailsActivityTab"_s, u"fileDetailsSharingTab"_s}) {
-            const auto tab = findItem(contentItem, name);
+            const auto tab = fileDetailsWindow->findChild<QQuickItem *>(name);
             QVERIFY(tab);
             const auto background = tab->property("background").value<QQuickItem *>();
             const auto label = tab->property("contentItem").value<QQuickItem *>();
