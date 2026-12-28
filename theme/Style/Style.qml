@@ -220,11 +220,8 @@ QtObject {
     property int activityListButtonIconSize: 18
     property int minimumActivityItemHeight: 24
 
-    readonly property real secondaryTextOpacity: 0.75
     readonly property int fileDetailsThumbnailSize: 64
     readonly property int segmentedTabMinimumWidth: 96
-    // Opacity of list separators and similar hairlines, drawn in the text colour
-    readonly property real separatorOpacity: 0.1
     // The small system font, e.g. 11 pt next to the regular 13 pt on macOS
     readonly property int smallFontPtSize: defaultFontPtSize - 2
 
@@ -329,6 +326,17 @@ QtObject {
     property int activityListScrollToTopTimerInterval: 50
 
     property int activityListScrollToTopVelocity: 10000
+
+    readonly property real secondaryTextOpacity: 0.75
+    readonly property real separatorOpacity: 0.1
+
+    function secondaryTextColor(foreground, highlighted = false) {
+        return highlighted ? foreground : Qt.alpha(foreground, secondaryTextOpacity)
+    }
+
+    function separatorColor(foreground: color): color {
+        return Qt.alpha(foreground, separatorOpacity)
+    }
 
     function variableSize(size) {
         return size * (1 + Math.min(pixelSize / 100, 1));

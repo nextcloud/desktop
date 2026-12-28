@@ -47,7 +47,7 @@ ItemDelegate {
             id: activityContent
 
             adaptiveTextColor: root.activeFocus ? palette.highlightedText : palette.text
-            secondaryTextColor: root.activeFocus ? adaptiveTextColor : Qt.alpha(adaptiveTextColor, Style.secondaryTextOpacity)
+            secondaryTextColor: Style.secondaryTextColor(adaptiveTextColor, root.activeFocus)
 
             Layout.fillWidth: true
             Layout.minimumHeight: Style.minActivityHeight

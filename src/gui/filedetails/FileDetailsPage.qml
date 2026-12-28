@@ -72,7 +72,7 @@ Page {
             ColumnLayout {
                 id: headerTextLayout
 
-                readonly property color secondaryTextColor: Qt.alpha(root.palette.windowText, Style.secondaryTextOpacity)
+                readonly property color secondaryTextColor: Style.secondaryTextColor(root.palette.windowText)
 
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
@@ -193,7 +193,7 @@ Page {
             spacing: 0
             background: Rectangle {
                 radius: height / 2
-                color: Qt.tint(palette.window, Qt.alpha(palette.windowText, Style.separatorOpacity))
+                color: Style.separatorColor(palette.windowText)
             }
 
             NCTabButton {

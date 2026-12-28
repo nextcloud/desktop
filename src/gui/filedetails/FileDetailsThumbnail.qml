@@ -56,7 +56,7 @@ Item {
         height: thumbnailImage.paintedHeight
         color: "transparent"
         border.width: Style.normalBorderWidth
-        border.color: Qt.alpha(palette.windowText, Style.separatorOpacity)
+        border.color: Style.separatorColor(palette.windowText)
         visible: root.showsThumbnail
     }
 }

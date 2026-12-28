@@ -113,21 +113,9 @@ ScrollView {
             id: activityItem
 
             width: activityList.contentItem.width
-            background: Item {
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.leftMargin: activityItem.leftPadding
-                    anchors.rightMargin: activityItem.rightPadding
-                    height: Style.normalBorderWidth
-                    color: Qt.alpha(palette.windowText, Style.separatorOpacity)
-                    // Hidden next to the highlighted row, whose rounded highlight separates it already
-                    readonly property bool touchesHighlight: activityList.activeFocus
-                                                             && (index === activityList.currentIndex || index === activityList.currentIndex - 1)
-
-                    visible: index < activityList.count - 1 && !touchesHighlight
-                }
+            background: ActivityItemBackground {
+                delegate: activityItem
+                row: index
             }
 
             isFileActivityList: controlRoot.isFileActivityList

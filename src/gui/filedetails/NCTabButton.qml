@@ -19,9 +19,9 @@ Basic.TabButton {
     background: Rectangle {
         radius: height / 2
         color: tabButton.checked ? tabButton.palette.base
-                                 : tabButton.pressed ? Qt.alpha(palette.windowText, Style.separatorOpacity) : "transparent"
+                                 : tabButton.pressed ? Style.separatorColor(palette.windowText) : "transparent"
         border.width: tabButton.checked || tabButton.visualFocus ? Style.normalBorderWidth : 0
-        border.color: tabButton.visualFocus ? palette.highlight : Qt.alpha(palette.shadow, Style.separatorOpacity)
+        border.color: tabButton.visualFocus ? palette.highlight : Style.separatorColor(palette.shadow)
     }
 
     contentItem: EnforcedPlainTextLabel {
