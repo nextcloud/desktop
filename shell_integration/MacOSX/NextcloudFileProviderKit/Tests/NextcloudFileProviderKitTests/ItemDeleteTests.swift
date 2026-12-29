@@ -84,6 +84,8 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             account: Self.account
         )
         targetMetadata.serverUrl = folderRemote.remotePath
+        targetMetadata.downloaded = true
+        targetMetadata.etag = "unchanged"
         targetMetadata.lock = true
         targetMetadata.lockOwner = Self.account.id
         targetMetadata.lockOwnerDisplayName = "Test User"
@@ -959,18 +961,15 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             remoteInterface: remoteInterface
         )
 
-        var target = scenario.targetMetadata
-        target.downloaded = true
-        target.etag = "unchanged"
-        Self.dbManager.addItemMetadata(target)
-        let before = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: target.ocId))
+        let targetID = scenario.targetMetadata.ocId
+        let before = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: targetID))
         XCTAssertTrue(before.lock)
         XCTAssertTrue(Self.dbManager.markReported([before]))
         let anchor = before.syncTime
         let previous = try XCTUnwrap(Self.dbManager.pendingWorkingSetChanges(since: anchor))
-        XCTAssertFalse(previous.updated.contains { $0.ocId == target.ocId })
+        XCTAssertFalse(previous.updated.contains { $0.ocId == targetID })
 
-        let (error, notifiedLocks) = await deleteLockFile(scenario.lockItem, targetID: scenario.targetMetadata.ocId)
+        let (error, notifiedLocks) = await deleteLockFile(scenario.lockItem, targetID: targetID)
         XCTAssertEqual(notifiedLocks, [false])
 
         XCTAssertEqual(
@@ -984,7 +983,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         )
 
         let pending = try XCTUnwrap(Self.dbManager.pendingWorkingSetChanges(since: anchor))
-        let updated = try XCTUnwrap(pending.updated.first { $0.ocId == target.ocId })
+        let updated = try XCTUnwrap(pending.updated.first { $0.ocId == targetID })
         XCTAssertFalse(updated.lock)
         XCTAssertEqual(updated.etag, before.etag)
         XCTAssertGreaterThan(updated.syncTime, anchor)
@@ -1171,6 +1170,7 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             ocId: targetRemote.identifier, fileName: targetFileName, account: Self.account
         )
         targetMetadata.serverUrl += "/folder"
+        targetMetadata.lock = true
         Self.dbManager.addItemMetadata(targetMetadata)
 
         let lockFileName = "~MyDoc~0kjyv(.idlk"
@@ -1189,7 +1189,8 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager
         )
 
-        let error = await lockItem.delete(dbManager: Self.dbManager)
+        let (error, notifiedLocks) = await deleteLockFile(lockItem, targetID: targetMetadata.ocId)
+        XCTAssertEqual(notifiedLocks, [false])
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: lockFileMetadata.ocId)?.deleted, true)
         XCTAssertNil(error)
         XCTAssertFalse(
