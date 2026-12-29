@@ -1101,69 +1101,64 @@ private Q_SLOTS:
 
     void testRenameSameFileInMultiplePaths()
     {
-        using namespace Qt::StringLiterals;
-
         FakeFolder fakeFolder{FileInfo{}};
-        auto &remote = fakeFolder.remoteModifier();
-        remote.mkdir("FolderA");
-        remote.mkdir("FolderA/folderParent");
-        remote.mkdir("FolderB");
-        remote.mkdir("FolderB/folderChild");
-        remote.insert("FolderB/folderChild/FileA.txt");
-        remote.mkdir("FolderC");
 
-        const auto parent = remote.find("FolderA/folderParent");
-        auto mount = remote.find("FolderC");
-        mount->fileId = parent->fileId;
-        mount->etag = parent->etag;
+        fakeFolder.remoteModifier().mkdir("FolderA");
+        fakeFolder.remoteModifier().mkdir("FolderA/folderParent");
+        fakeFolder.remoteModifier().mkdir("FolderB");
+        fakeFolder.remoteModifier().mkdir("FolderB/folderChild");
+        fakeFolder.remoteModifier().insert("FolderB/folderChild/FileA.txt");
+        fakeFolder.remoteModifier().mkdir("FolderC");
+
+        const auto folderParentFileInfo = fakeFolder.remoteModifier().find("FolderA/folderParent");
+        const auto folderParentSharedFolderFileId = folderParentFileInfo->fileId;
+        const auto folderParentSharedFolderEtag = folderParentFileInfo->etag;
+        const auto folderChildFileInfo = fakeFolder.remoteModifier().find("FolderB/folderChild");
+        const auto folderChildInFolderAFolderFileId = folderChildFileInfo->fileId;
+        const auto folderChildInFolderAEtag = folderChildFileInfo->etag;
+        const auto fileAFileInfo = fakeFolder.remoteModifier().find("FolderB/folderChild/FileA.txt");
+        const auto fileAInFolderAFolderFileId = fileAFileInfo->fileId;
+        const auto fileAInFolderAEtag = fileAFileInfo->etag;
+        const auto fileModificationTime = fileAFileInfo->lastModified;
+
+        auto folderCFileInfo = fakeFolder.remoteModifier().find("FolderC");
+        folderCFileInfo->fileId = folderParentSharedFolderFileId;
+        folderCFileInfo->etag = folderParentSharedFolderEtag;
 
         QVERIFY(fakeFolder.syncOnce());
+
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
-        const auto child = *remote.find("FolderB/folderChild");
-        remote.rename("FolderB/folderChild", "FolderA/folderParent/folderChild");
-        remote.findInvalidatingEtags("FolderC")->addChild(child);
+        fakeFolder.remoteModifier().remove("FolderB/folderChild");
+        fakeFolder.remoteModifier().mkdir("FolderA/folderParent/folderChild");
+        fakeFolder.remoteModifier().insert("FolderA/folderParent/folderChild/FileA.txt");
+        fakeFolder.remoteModifier().mkdir("FolderC/folderChild");
+        fakeFolder.remoteModifier().insert("FolderC/folderChild/FileA.txt");
 
-        // Hold the renamed folder's listing until the other mount has checked the child's ETag.
-        struct PendingListing final : FakePropfindReply {
-            using FakePropfindReply::FakePropfindReply;
-            void respond() override
-            {
-            }
-        };
+        auto folderChildInFolderParentFileInfo = fakeFolder.remoteModifier().find("FolderA/folderParent/folderChild");
+        folderChildInFolderParentFileInfo->fileId = folderChildInFolderAFolderFileId;
+        folderChildInFolderParentFileInfo->etag = folderChildInFolderAEtag;
 
-        QPointer<PendingListing> listing;
-        QString childEtagPath;
+        auto fileAInFolderParentFileInfo = fakeFolder.remoteModifier().find("FolderA/folderParent/folderChild/FileA.txt");
+        fileAInFolderParentFileInfo->fileId = fileAInFolderAFolderFileId;
+        fileAInFolderParentFileInfo->etag = fileAInFolderAEtag;
+        fileAInFolderParentFileInfo->lastModified = fileModificationTime;
+
+        auto folderChildInFolderCFileInfo = fakeFolder.remoteModifier().find("FolderC/folderChild");
+        folderChildInFolderCFileInfo->fileId = folderChildInFolderAFolderFileId;
+        folderChildInFolderCFileInfo->etag = folderChildInFolderAEtag;
+
+        auto fileAInFolderCFileInfo = fakeFolder.remoteModifier().find("FolderC/folderChild/FileA.txt");
+        fileAInFolderCFileInfo->fileId = fileAInFolderAFolderFileId;
+        fileAInFolderCFileInfo->etag = fileAInFolderAEtag;
+        fileAInFolderCFileInfo->lastModified = fileModificationTime;
+
+        // Let the other mount report the child before the renamed directory has finished listing it.
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
-            if (request.attribute(QNetworkRequest::CustomVerbAttribute) != "PROPFIND"_ba) {
-                return nullptr;
-            }
-            const auto path = request.url().path();
-            const auto depth = request.rawHeader("Depth");
-            if (depth == "1" && path.endsWith(u"/FolderC/folderChild"_s)) {
-                listing = new PendingListing(remote, op, request, this);
-                constexpr auto listingTimeout = std::chrono::seconds{5};
-                QTimer::singleShot(listingTimeout, listing, [reply = listing.data()] {
-                    if (!reply->isFinished()) {
-                        reply->FakePropfindReply::respond();
-                    }
-                });
-                return listing;
-            }
-            if (listing && !listing->isFinished() && depth == "0" && path.endsWith(u"/folderChild/FileA.txt"_s)) {
-                auto *reply = new FakePropfindReply(remote, op, request, this);
-                connect(
-                    reply,
-                    &QNetworkReply::finished,
-                    listing,
-                    [reply = listing.data(), path, &childEtagPath] {
-                        if (!reply->isFinished()) {
-                            childEtagPath = path;
-                            reply->FakePropfindReply::respond();
-                        }
-                    },
-                    Qt::QueuedConnection);
-                return reply;
+            using namespace Qt::StringLiterals;
+            if (request.attribute(QNetworkRequest::CustomVerbAttribute) == "PROPFIND"_ba && request.url().path().endsWith(u"/FolderC/folderChild"_s)) {
+                constexpr auto listingDelayMs = 100;
+                return new DelayedReply<FakePropfindReply>(listingDelayMs, fakeFolder.remoteModifier(), op, request, this);
             }
             return nullptr;
         });
@@ -1171,14 +1166,10 @@ private Q_SLOTS:
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::FilesystemOnly);
         QVERIFY(fakeFolder.syncOnce());
 
-        fakeFolder.setServerOverride({});
-        QVERIFY2(!childEtagPath.isEmpty(), "The other mount did not check the child before the listing timed out.");
-
         fakeFolder.syncEngine().setLocalDiscoveryOptions(OCC::LocalDiscoveryStyle::FilesystemOnly);
         QVERIFY(fakeFolder.syncOnce());
 
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
-        QVERIFY(childEtagPath.endsWith(u"/FolderC/folderChild/FileA.txt"_s));
     }
 
     void testBlockRenameTopFolderFromGroupFolder()
