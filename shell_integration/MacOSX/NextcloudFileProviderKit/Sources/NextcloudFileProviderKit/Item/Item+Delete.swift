@@ -48,7 +48,7 @@ public extension Item {
         progress: Progress = Progress(),
         ignoredFiles: IgnoredFilesMatcher? = nil,
         dbManager: FilesDatabaseManager,
-        changeNotifier: (any ChangeNotificationInterface)? = nil
+        changeNotifier: (any ChangeNotificationInterface)?
     ) async -> Error? {
         // `childItemCount` is nil both for a file and for a directory nobody has enumerated, so
         // a directory whose contents are unknown must not be treated as empty here.
