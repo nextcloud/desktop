@@ -37,7 +37,7 @@ public:
 
     /** @brief Requests the account's Assistant chat conversations. */
     virtual void fetchChatConversations(quint64 requestGeneration);
-    /** @brief Deletes a chat conversation and its messages from the server. */
+    /// Deletes a chat conversation and its messages from the server.
     virtual void deleteChatConversation(qint64 conversationId, quint64 requestGeneration);
     /** @brief Requests the messages of a chat conversation. */
     virtual void fetchChatMessages(qint64 conversationId, quint64 requestGeneration);
@@ -47,7 +47,7 @@ public:
     virtual void
     createChatMessage(qint64 sessionId, const QString &role, const QString &content, qint64 timestamp, bool firstHumanMessage, quint64 requestGeneration);
     /** @brief Starts response generation for a chat conversation. */
-    virtual void generateChatSession(qint64 conversationId, quint64 requestGeneration, int agencyConfirm = -1);
+    virtual void generateChatSession(qint64 conversationId, quint64 requestGeneration, int agencyConfirm);
     /** @brief Checks a running chat response-generation task. */
     virtual void checkChatGeneration(qint64 taskId, qint64 sessionId, quint64 requestGeneration);
     /** @brief Requests the current generation state of a chat conversation. */
@@ -84,8 +84,6 @@ private:
     QPointer<JsonApiJob> _generateChatSessionJob;
     QPointer<JsonApiJob> _checkChatGenerationJob;
     QPointer<JsonApiJob> _checkChatSessionJob;
-
-    Q_DISABLE_COPY_MOVE(AssistantClient)
 };
 
 }

@@ -68,7 +68,7 @@ void AssistantClient::fetchChatConversations(quint64 requestGeneration)
     _chatConversationsJob->start();
 }
 
-void AssistantClient::deleteChatConversation(qint64 conversationId, quint64 requestGeneration)
+void AssistantClient::deleteChatConversation(const qint64 conversationId, const quint64 requestGeneration)
 {
     if (_deleteChatConversationJob || conversationId <= 0) {
         return;
@@ -79,10 +79,13 @@ void AssistantClient::deleteChatConversation(qint64 conversationId, quint64 requ
     auto params = QUrlQuery{};
     params.addQueryItem(u"sessionId"_s, QString::number(conversationId));
     _deleteChatConversationJob->addQueryParams(params);
-    connect(_deleteChatConversationJob, &JsonApiJob::jsonReceived, this, [this, conversationId, requestGeneration](const QJsonDocument &json, int statusCode) {
-        _deleteChatConversationJob = nullptr;
-        Q_EMIT chatConversationDeleted(requestGeneration, conversationId, json, statusCode);
-    });
+    connect(_deleteChatConversationJob,
+            &JsonApiJob::jsonReceived,
+            this,
+            [this, conversationId, requestGeneration](const QJsonDocument &json, const int statusCode) {
+                _deleteChatConversationJob = nullptr;
+                Q_EMIT chatConversationDeleted(requestGeneration, conversationId, json, statusCode);
+            });
     _deleteChatConversationJob->start();
 }
 
@@ -153,7 +156,7 @@ void AssistantClient::createChatMessage(qint64 sessionId,
     _createChatMessageJob->start();
 }
 
-void AssistantClient::generateChatSession(qint64 conversationId, quint64 requestGeneration, int agencyConfirm)
+void AssistantClient::generateChatSession(const qint64 conversationId, const quint64 requestGeneration, const int agencyConfirm)
 {
     if (_generateChatSessionJob) {
         return;
