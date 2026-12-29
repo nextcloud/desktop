@@ -371,6 +371,7 @@ private:
     bool _init = true;
     void buildUserList();
     void addAccsToUserList();
+    void removeUser(AccountState *accountState);
     void setInitialUser();
 };
 

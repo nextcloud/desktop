@@ -117,6 +117,12 @@ public:
     /// Move from SignedOut state to Disconnected (attempting to connect)
     void signIn();
 
+    /** Signs a removed account out for good and ends everything that it does in the background.
+     *
+     * The tray and open windows can keep this object alive after the removal.
+     */
+    void stopForRemoval();
+
     bool isConnected() const;
 #ifdef BUILD_FILE_PROVIDER_MODULE
     [[nodiscard]] bool canDiscoverFileProviderDavUser(const ConnectionValidator *validator = nullptr) const;
@@ -228,6 +234,7 @@ private:
     ConnectionStatus _lastConnectionValidatorStatus = ConnectionStatus::Undefined;
     QStringList _connectionErrors;
     bool _waitingForNewCredentials = false;
+    bool _stoppedForRemoval = false;
     QDateTime _timeOfLastETagCheck;
     QPointer<ConnectionValidator> _connectionValidator;
     bool _networkRetryPending = false;

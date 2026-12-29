@@ -834,6 +834,9 @@ void AccountManager::removeAccountState(OCC::AccountState *account, AccountRemov
     const auto copy = *it; // keep a reference to the shared pointer so it does not delete it just yet
     _accounts.erase(it);
 
+    // Nothing may save the account again. Forgetting its E2E keys below already asks for that.
+    disconnect(account->account().data(), nullptr, this, nullptr);
+
     if (removalMode == AccountRemovalMode::ForgetSensitiveData) {
         if (!account->account()->remoteWipeCleanupComplete()) {
             account->account()->deleteAppToken();
@@ -859,6 +862,9 @@ void AccountManager::removeAccountState(OCC::AccountState *account, AccountRemov
 
     Q_EMIT accountSyncConnectionRemoved(account);
     Q_EMIT accountRemoved(account);
+
+    // Last, so that the folders and the macOS domain are gone before the account changes its state.
+    account->stopForRemoval();
 }
 
 void AccountManager::updateServerHasValidSubscriptionConfig()

@@ -369,6 +369,14 @@ void Account::trySetupClientStatusReporting()
     }
 }
 
+void Account::stopBackgroundCommunication()
+{
+    _pushNotificationsReconnectTimer.stop();
+    delete _pushNotifications;
+    _pushNotifications = nullptr;
+    _clientStatusReporting.reset();
+}
+
 void Account::reportClientStatus(const ClientStatusReportingStatus status) const
 {
     if (_clientStatusReporting) {

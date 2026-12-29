@@ -124,7 +124,7 @@ void AccountState::setState(State state)
 
         if (_state == SignedOut) {
             _connectionStatus = ConnectionValidator::Undefined;
-            if (oldState != _state && oldState == Disconnected) {
+            if (oldState != _state && oldState == Disconnected && !_stoppedForRemoval) {
                 qCInfo(lcAccountState) << "Invalid credentials for" << _account->url().toString() << "login needed";
                 setState(AskingCredentials);
             }
@@ -215,6 +215,22 @@ void AccountState::signIn()
         _waitingForNewCredentials = false;
         setState(Disconnected);
     }
+}
+
+void AccountState::stopForRemoval()
+{
+    _stoppedForRemoval = true;
+    _checkConnectionTimer.stop();
+    _checkServerAvailibilityTimer.stop();
+    disconnect(_account.data(), nullptr, this, nullptr);
+    _account->stopBackgroundCommunication();
+
+    if (_connectionValidator) {
+        _connectionValidator->deleteLater();
+        _connectionValidator = nullptr;
+    }
+
+    setState(SignedOut);
 }
 
 bool AccountState::isConnected() const
@@ -328,7 +344,7 @@ void AccountState::checkConnectivity()
 {
     qCInfo(lcAccountState()) << "check connectivity";
 
-    if (isSignedOut() || _waitingForNewCredentials) {
+    if (_stoppedForRemoval || isSignedOut() || _waitingForNewCredentials) {
         return;
     }
 
