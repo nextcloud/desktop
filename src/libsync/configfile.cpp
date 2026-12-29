@@ -1309,7 +1309,7 @@ int ConfigFile::deleteFilesThreshold() const
     return settings.value(QLatin1String(deleteFilesThresholdC), deleteFilesThresholdDefaultValue).toInt();
 }
 
-void ConfigFile::setDeleteFilesThreshold(int thresholdValue)
+void ConfigFile::setDeleteFilesThreshold(int thresholdValue) const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
     settings.setValue(QLatin1String(deleteFilesThresholdC), thresholdValue);
@@ -1339,7 +1339,7 @@ QString ConfigFile::logDir() const
     return settings.value(QLatin1String(logDirC), defaultLogDir).toString();
 }
 
-void ConfigFile::setLogDir(const QString &dir)
+void ConfigFile::setLogDir(const QString &dir) const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
     settings.setValue(QLatin1String(logDirC), dir);
