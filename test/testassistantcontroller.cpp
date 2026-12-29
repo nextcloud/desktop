@@ -114,6 +114,11 @@ struct ControllerFixture {
         client->deliverChatSessionCheck(client->lastChatSessionCheckGeneration, ocsResponse(QJsonObject{}));
     }
 
+    void deliverPendingActions(const QJsonArray &actions)
+    {
+        client->deliverChatSessionCheck(client->lastChatSessionCheckGeneration, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}}));
+    }
+
     AccountPtr account;
     AccountStatePtr accountState;
     FakeAssistantClient *client;
@@ -347,6 +352,113 @@ private Q_SLOTS:
         fixture.controller.startNewChat();
         fixture.controller.answerPendingActions(true);
         QCOMPARE(fixture.client->generateChatSessionCount, 1);
+    }
+
+    void invalidActionMessageStopsGeneration_data()
+    {
+        QTest::addColumn<QJsonObject>("reply");
+        QTest::newRow("empty") << QJsonObject{};
+        QTest::newRow("invalid-id") << message(0, 42, u"human"_s, {});
+        QTest::newRow("other-session") << message(2, 43, u"human"_s, {});
+        QTest::newRow("wrong-role") << message(2, 42, u"assistant"_s, {});
+    }
+
+    void invalidActionMessageStopsGeneration()
+    {
+        QFETCH(QJsonObject, reply);
+        auto fixture = ControllerFixture{};
+        fixture.controller.selectChatConversation(42);
+        fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
+        const auto actions = QJsonArray{QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{}}}};
+        fixture.deliverPendingActions(actions);
+        fixture.controller.answerPendingActions(true);
+        fixture.deliverPendingActions(actions);
+        QCOMPARE(fixture.client->createChatMessageCount, 1);
+        fixture.client->deliverChatMessageCreated(fixture.client->lastChatMessageCreateGeneration, ocsResponse(reply));
+        QCOMPARE(fixture.client->generateChatSessionCount, 0);
+        QVERIFY(!fixture.controller.requestInProgress());
+        QVERIFY(!fixture.controller.error().isEmpty());
+    }
+
+    void changedActionsInvalidateDecision_data()
+    {
+        QTest::addColumn<bool>("confirm");
+        QTest::addColumn<bool>("removed");
+        QTest::newRow("confirm-changed") << true << false;
+        QTest::newRow("cancel-changed") << false << false;
+        QTest::newRow("confirm-removed") << true << true;
+    }
+
+    void changedActionsInvalidateDecision()
+    {
+        QFETCH(bool, confirm);
+        QFETCH(bool, removed);
+        auto fixture = ControllerFixture{};
+        fixture.controller.selectChatConversation(42);
+        fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
+        auto action = QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{{u"title"_s, u"Roadmap"_s}}}};
+        fixture.deliverPendingActions({action});
+        fixture.controller.answerPendingActions(confirm);
+        QVERIFY(fixture.controller.requestInProgress());
+
+        action.insert(u"args"_s, QJsonObject{{u"title"_s, u"Budget"_s}});
+        fixture.deliverPendingActions(removed ? QJsonArray{} : QJsonArray{action});
+        QVERIFY(!fixture.controller.requestInProgress());
+        QVERIFY(!fixture.controller.error().isEmpty());
+        QVERIFY(fixture.controller.pendingActions().isEmpty());
+        QCOMPARE(fixture.client->createChatMessageCount, 0);
+        QCOMPARE(fixture.client->generateChatSessionCount, 0);
+    }
+
+    void failedActionRefreshClearsProposal_data()
+    {
+        QTest::addColumn<bool>("answer");
+        QTest::addColumn<bool>("running");
+        QTest::newRow("reload-session-error") << false << false;
+        QTest::newRow("reload-running-poll-error") << false << true;
+        QTest::newRow("confirm-session-error") << true << false;
+        QTest::newRow("confirm-running-poll-error") << true << true;
+    }
+
+    void failedActionRefreshClearsProposal()
+    {
+        QFETCH(bool, answer);
+        QFETCH(bool, running);
+        auto fixture = ControllerFixture{};
+        fixture.controller.selectChatConversation(42);
+        fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
+        const auto actions = QJsonArray{QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{}}}};
+        fixture.deliverPendingActions(actions);
+        QVERIFY(!fixture.controller.pendingActions().isEmpty());
+
+        if (answer) {
+            fixture.controller.answerPendingActions(true);
+        } else {
+            fixture.controller.loadData();
+            QVERIFY(fixture.controller.pendingActions().isEmpty());
+            const auto generation = fixture.client->lastTaskTypesGeneration;
+            fixture.client->deliverTaskTypes(generation, chatTaskTypesResponse());
+            fixture.client->deliverChatConversations(generation, conversationsResponse({conversation(42, u"Conversation"_s)}));
+            fixture.client->deliverChatMessages(generation, humanMessageResponse(42));
+        }
+        QCOMPARE(fixture.client->chatSessionCheckCount, 2);
+        const auto check = fixture.client->lastChatSessionCheckGeneration;
+        if (running) {
+            fixture.client->deliverChatSessionCheck(check, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}, {u"messageTaskId"_s, 9}}));
+            QVERIFY(fixture.controller.thinking());
+            QVERIFY(fixture.controller.pendingActions().isEmpty());
+            fixture.client->deliverChatGenerationCheck(check, {}, 500);
+        } else {
+            fixture.client->deliverChatSessionCheck(check, {}, 500);
+        }
+        QVERIFY(!fixture.controller.requestInProgress());
+        QVERIFY(!fixture.controller.error().isEmpty());
+        QVERIFY(fixture.controller.pendingActions().isEmpty());
+        QVERIFY(!fixture.controller.showRetryResponseGeneration());
+        fixture.controller.answerPendingActions(true);
+        QCOMPARE(fixture.client->chatSessionCheckCount, 2);
+        QCOMPARE(fixture.client->createChatMessageCount, 0);
+        QCOMPARE(fixture.client->generateChatSessionCount, 0);
     }
 
     void actionFailureDoesNotReplayDecision_data()
