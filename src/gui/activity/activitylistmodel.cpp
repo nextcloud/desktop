@@ -39,6 +39,14 @@ constexpr auto defaultRecentActivityPreviewCount = 5;
 
 namespace {
 
+// Identical relative paths and errors can produce the same activity ID in different sync folders.
+bool containsActivityInFolder(const ActivityList &activities, const Activity &activity)
+{
+    return std::ranges::any_of(activities, [&activity](const auto &entry) {
+        return entry == activity && entry._folder == activity._folder;
+    });
+}
+
 // Newest first; equal times keep the list order
 void sortRowsNewestFirst(QList<int> &rows, const ActivityList &activities)
 {
@@ -812,9 +820,7 @@ void ActivityListModel::addErrorToActivityList(const Activity &activity, const E
     }
 
     // Each sync reports its errors again, e.g. every ignored file
-    const auto isAlreadyListed = std::ranges::any_of(_notificationErrorsLists, [&activity](const auto &listedError) {
-        return listedError == activity && listedError._folder == activity._folder;
-    });
+    const auto isAlreadyListed = containsActivityInFolder(_notificationErrorsLists, activity);
 
     if (shouldAddError && !isAlreadyListed) {
         qCWarning(lcActivity) << "Error successfully added to the notification list: " << type << activity._message << activity._subject << activity._syncResultStatus << activity._syncFileItemStatus;
@@ -864,6 +870,9 @@ void ActivityListModel::removeActivitiesFromActivityList(const ActivityList &act
     }
 
     const auto shouldRemove = [&activities](const Activity &activity) {
+        if (activity._type == Activity::SyncFileItemType || activity._type == Activity::SyncResultType) {
+            return containsActivityInFolder(activities, activity);
+        }
         return activities.contains(activity);
     };
 

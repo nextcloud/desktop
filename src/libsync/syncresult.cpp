@@ -119,65 +119,46 @@ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
         _folderStructureWasChanged = true;
     }
 
-    if(item->_status == SyncFileItem::FileLocked){
-        _numLockedItems++;
-        if (!_firstItemLocked) {
-            _firstItemLocked = item;
+    const auto recordItem = [&item](int &count, SyncFileItemPtr &first) {
+        ++count;
+        if (!first) {
+            first = item;
         }
+    };
+    if (item->_status == SyncFileItem::FileLocked) {
+        recordItem(_numLockedItems, _firstItemLocked);
     }
 
-    // Process the item to the gui
     if (item->_status == SyncFileItem::FatalError || item->_status == SyncFileItem::NormalError) {
         //: this displays an error string (%2) for a file %1
         appendErrorString(QObject::tr("%1: %2").arg(item->_file, item->_errorString));
-        _numErrorItems++;
-        if (!_firstItemError) {
-            _firstItemError = item;
-        }
-    } else if (item->_status == SyncFileItem::Conflict || item->_status == SyncFileItem::FileNameInvalid || item->_status == SyncFileItem::FileNameInvalidOnServer || item->_status == SyncFileItem::FileNameClash) {
+        recordItem(_numErrorItems, _firstItemError);
+    } else if (SyncFileItem::isConflictStatus(item->_status)) {
         if (item->_instruction == CSYNC_INSTRUCTION_CONFLICT) {
-            _numNewConflictItems++;
-            if (!_firstNewConflictItem) {
-                _firstNewConflictItem = item;
-            }
+            recordItem(_numNewConflictItems, _firstNewConflictItem);
         } else {
-            _numOldConflictItems++;
+            ++_numOldConflictItems;
         }
-    } else {
-        if (!item->hasErrorStatus() && item->_status != SyncFileItem::FileIgnored && item->_direction == SyncFileItem::Down) {
-            switch (item->_instruction) {
-            case CSYNC_INSTRUCTION_NEW:
-            case CSYNC_INSTRUCTION_TYPE_CHANGE:
-                _numNewItems++;
-                if (!_firstItemNew) {
-                    _firstItemNew = item;
-                }
-                break;
-            case CSYNC_INSTRUCTION_REMOVE:
-                _numRemovedItems++;
-                if (!_firstItemDeleted) {
-                    _firstItemDeleted = item;
-                }
-                break;
-            case CSYNC_INSTRUCTION_SYNC:
-                _numUpdatedItems++;
-                if (!_firstItemUpdated) {
-                    _firstItemUpdated = item;
-                }
-                break;
-            case CSYNC_INSTRUCTION_RENAME:
-                if (!_firstItemRenamed) {
-                    _firstItemRenamed = item;
-                }
-                _numRenamedItems++;
-                break;
-            default:
-                // nothing.
-                break;
-            }
-        } else if (item->_instruction == CSYNC_INSTRUCTION_IGNORE) {
-            _foundFilesNotSynced = true;
+    } else if (!item->hasErrorStatus() && item->_status != SyncFileItem::FileIgnored && item->_direction == SyncFileItem::Down) {
+        switch (item->_instruction) {
+        case CSYNC_INSTRUCTION_NEW:
+        case CSYNC_INSTRUCTION_TYPE_CHANGE:
+            recordItem(_numNewItems, _firstItemNew);
+            break;
+        case CSYNC_INSTRUCTION_REMOVE:
+            recordItem(_numRemovedItems, _firstItemDeleted);
+            break;
+        case CSYNC_INSTRUCTION_SYNC:
+            recordItem(_numUpdatedItems, _firstItemUpdated);
+            break;
+        case CSYNC_INSTRUCTION_RENAME:
+            recordItem(_numRenamedItems, _firstItemRenamed);
+            break;
+        default:
+            break;
         }
+    } else if (item->_instruction == CSYNC_INSTRUCTION_IGNORE) {
+        _foundFilesNotSynced = true;
     }
 }
 

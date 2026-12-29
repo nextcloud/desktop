@@ -39,6 +39,7 @@
 #endif
 
 #include <memory>
+#include <optional>
 
 class QSettings;
 class QNetworkReply;
@@ -360,6 +361,31 @@ public:
 
     void reportClientStatus(const ClientStatusReportingStatus status) const;
 
+    // An empty map means resolved; nullopt means the activity inventory is not ready.
+    void setSyncConflictReport(std::optional<QVariantMap> report, std::optional<quint64> resolvedAt = std::nullopt)
+    {
+        _usesActivityConflictReports = true;
+        _syncConflictReport = std::move(report);
+        _serverErrorsResolvedAt = resolvedAt.value_or(_serverErrorsResolvedAt);
+        if (_syncConflictReport) {
+            Q_EMIT syncConflictInventoryReady();
+        }
+    }
+    [[nodiscard]] bool usesActivityConflictReports() const
+    {
+        return _usesActivityConflictReports;
+    }
+    [[nodiscard]] const std::optional<QVariantMap> &syncConflictReport() const
+    {
+        return _syncConflictReport;
+    }
+
+    // Only server-error events older than this confirmed recovery may be cleared.
+    [[nodiscard]] quint64 serverErrorsResolvedAt() const
+    {
+        return _serverErrorsResolvedAt;
+    }
+
     [[nodiscard]] std::shared_ptr<UserStatusConnector> userStatusConnector() const;
 
     void setLockFileState(const QString &serverRelativePath,
@@ -482,6 +508,8 @@ public Q_SLOTS:
                           OCC::SyncJournalDb *journalForFolder);
 
 Q_SIGNALS:
+    void syncConflictInventoryReady();
+
     /// Emitted whenever there's network activity
     void propagatorNetworkActivity();
 
@@ -550,6 +578,9 @@ private Q_SLOTS:
     void removeLockStatusChangeInprogress(const QString &serverRelativePath, const OCC::SyncFileItemEnums::LockStatus lockStatus);
 
 private:
+    std::optional<QVariantMap> _syncConflictReport;
+    bool _usesActivityConflictReports = false;
+    quint64 _serverErrorsResolvedAt = 0;
     Account(QObject *parent = nullptr);
     void setSharedThis(AccountPtr sharedThis);
     void updateServerColors();
