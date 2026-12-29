@@ -2816,6 +2816,36 @@ Varētu būt sarežģījums ar OpenSSL bibliotēkām.</translation>
         <comment>years elapsed since file last modified</comment>
         <translation><numerusform>pirms %1 gadiem</numerusform><numerusform>pirms %1 gada</numerusform><numerusform>pirms %1 gadiem</numerusform></translation>
     </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="174"/>
+        <source>Syncing</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="176"/>
+        <source>Synced with warnings</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="178"/>
+        <source>Synced</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="180"/>
+        <source>Sync error</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="182"/>
+        <source>Excluded from sync</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
         <source>Locked by %1 - Expires in %2 minute(s)</source>

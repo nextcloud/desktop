@@ -137,12 +137,12 @@
 <context>
     <name>ActivityItem</name>
     <message>
-        <location filename="../src/gui/activity/qml/ActivityItem.qml" line="32"/>
+        <location filename="../src/gui/activity/qml/ActivityItem.qml" line="33"/>
         <source>Open %1 locally</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/activity/qml/ActivityItem.qml" line="38"/>
+        <location filename="../src/gui/activity/qml/ActivityItem.qml" line="39"/>
         <source>In %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -150,7 +150,7 @@
 <context>
     <name>ActivityItemContent</name>
     <message>
-        <location filename="../src/gui/activity/qml/ActivityItemContent.qml" line="203"/>
+        <location filename="../src/gui/activity/qml/ActivityItemContent.qml" line="204"/>
         <location filename="../src/gui/activity/activitydata.cpp" line="315"/>
         <source>Dismiss</source>
         <translation type="unfinished"></translation>
@@ -159,17 +159,17 @@
 <context>
     <name>ActivityList</name>
     <message>
-        <location filename="../src/gui/activity/qml/ActivityList.qml" line="57"/>
+        <location filename="../src/gui/activity/qml/ActivityList.qml" line="56"/>
         <source>Activity list</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/activity/qml/ActivityList.qml" line="156"/>
+        <location filename="../src/gui/activity/qml/ActivityList.qml" line="162"/>
         <source>Scroll to top</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/activity/qml/ActivityList.qml" line="185"/>
+        <location filename="../src/gui/activity/qml/ActivityList.qml" line="191"/>
         <source>No activities yet</source>
         <translation type="unfinished"></translation>
     </message>
@@ -566,22 +566,22 @@
 <context>
     <name>DeleteShareConfirmation</name>
     <message>
-        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="17"/>
+        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="22"/>
         <source>Delete share?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="21"/>
+        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="51"/>
         <source>This removes the share and its access for all recipients.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="28"/>
+        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="75"/>
         <source>Delete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="34"/>
+        <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="68"/>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
@@ -668,13 +668,13 @@
 <context>
     <name>FileDetailsPage</name>
     <message>
-        <location filename="../src/gui/filedetails/FileDetailsPage.qml" line="220"/>
+        <location filename="../src/gui/filedetails/FileDetailsPage.qml" line="202"/>
         <source>Activity</source>
         <extracomment>Name of the Activity feature.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/gui/filedetails/FileDetailsPage.qml" line="230"/>
+        <location filename="../src/gui/filedetails/FileDetailsPage.qml" line="210"/>
         <source>Sharing</source>
         <extracomment>Name of the Sharing feature.</extracomment>
         <translation type="unfinished"></translation>
@@ -2760,7 +2760,7 @@ This can be an issue with your OpenSSL libraries.</source>
 <context>
     <name>OCC::FileDetails</name>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="116"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="131"/>
         <source>%1 second(s) ago</source>
         <comment>seconds elapsed since file last modified</comment>
         <translation>
@@ -2769,7 +2769,7 @@ This can be an issue with your OpenSSL libraries.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="119"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="134"/>
         <source>%1 minute(s) ago</source>
         <comment>minutes elapsed since file last modified</comment>
         <translation>
@@ -2778,7 +2778,7 @@ This can be an issue with your OpenSSL libraries.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="122"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="137"/>
         <source>%1 hour(s) ago</source>
         <comment>hours elapsed since file last modified</comment>
         <translation>
@@ -2787,7 +2787,7 @@ This can be an issue with your OpenSSL libraries.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="125"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="140"/>
         <source>%1 day(s) ago</source>
         <comment>days elapsed since file last modified</comment>
         <translation>
@@ -2796,7 +2796,7 @@ This can be an issue with your OpenSSL libraries.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="128"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="143"/>
         <source>%1 month(s) ago</source>
         <comment>months elapsed since file last modified</comment>
         <translation>
@@ -2805,7 +2805,7 @@ This can be an issue with your OpenSSL libraries.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="131"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="146"/>
         <source>%1 year(s) ago</source>
         <comment>years elapsed since file last modified</comment>
         <translation>
@@ -2813,8 +2813,38 @@ This can be an issue with your OpenSSL libraries.</source>
             <numerusform>%1 years ago</numerusform>
         </translation>
     </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="174"/>
+        <source>Syncing</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="176"/>
+        <source>Synced with warnings</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="178"/>
+        <source>Synced</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="180"/>
+        <source>Sync error</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="182"/>
+        <source>Excluded from sync</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"></translation>
+    </message>
     <message numerus="yes">
-        <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="221"/>
         <source>Locked by %1 - Expires in %2 minute(s)</source>
         <comment>remaining time before lock expires</comment>
         <translation>
@@ -6227,7 +6257,7 @@ Server replied with error: %2</source>
 <context>
     <name>OCC::Systray</name>
     <message>
-        <location filename="../src/gui/systray.cpp" line="155"/>
+        <location filename="../src/gui/systray.cpp" line="169"/>
         <source>Download</source>
         <extracomment>Name of the macOS notification category for file downloads.</extracomment>
         <translation type="unfinished"></translation>
