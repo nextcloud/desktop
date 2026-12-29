@@ -72,6 +72,7 @@ import OSLog
 
     var syncActions = Set<UUID>()
     var errorActions = Set<UUID>()
+    private var lastBatchFailed = false
     var actionsLock = NSLock()
 
     // Serialization state for `setupDomainAccount(…)`. See the method for details.
@@ -182,6 +183,7 @@ import OSLog
         let oldActions = syncActions
         syncActions.remove(actionId)
         errorActions.insert(actionId)
+        recordBatchOutcomeIfFinished(oldActions: oldActions)
         actionsLock.unlock()
         updatedSyncStateReporting(oldActions: oldActions)
     }
@@ -193,8 +195,16 @@ import OSLog
         let oldActions = syncActions
         syncActions.remove(actionId)
         errorActions.remove(actionId)
+        recordBatchOutcomeIfFinished(oldActions: oldActions)
         actionsLock.unlock()
         updatedSyncStateReporting(oldActions: oldActions)
+    }
+
+    /// Called with actionsLock held so the next batch starts with no pending errors.
+    private func recordBatchOutcomeIfFinished(oldActions: Set<UUID>) {
+        guard !oldActions.isEmpty, syncActions.isEmpty else { return }
+        lastBatchFailed = !errorActions.isEmpty
+        errorActions.removeAll()
     }
 
     func completeSyncAction(_ actionId: UUID, error: Error?) {
@@ -1196,8 +1206,7 @@ import OSLog
         if oldActions.isEmpty, !syncActions.isEmpty {
             argument = "SYNC_STARTED"
         } else if !oldActions.isEmpty, syncActions.isEmpty {
-            argument = errorActions.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
-            errorActions = []
+            argument = lastBatchFailed ? "SYNC_FAILED" : "SYNC_FINISHED"
         }
 
         actionsLock.unlock()
@@ -1214,16 +1223,12 @@ import OSLog
 
     /// Reports the extension's current synchronization state to the app unconditionally.
     ///
-    /// Unlike ``updatedSyncStateReporting(oldActions:)``, which is edge-triggered and deliberately
-    /// bails when sync activity has not changed, this always emits a report. The main app opens an
-    /// XPC connection to the extension on launch; at that point it needs the current resting state
-    /// — typically idle, i.e. "all good" — otherwise it falls back to the misleading
-    /// "Some files could not be synced!" message. See
+    /// On reconnect, report active work or replay the last completed batch's outcome while idle.
     /// https://github.com/nextcloud/desktop/issues/10053.
     func reportCurrentSyncState() {
         actionsLock.lock()
         let syncing = !syncActions.isEmpty
-        let failed = !errorActions.isEmpty
+        let failed = lastBatchFailed || !errorActions.isEmpty
         actionsLock.unlock()
 
         let argument = if syncing {
