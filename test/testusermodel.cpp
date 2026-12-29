@@ -58,6 +58,29 @@ private Q_SLOTS:
         _accountState = nullptr;
     }
 
+    void listFollowsRemovedAndReaddedAccount()
+    {
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://other.example.com"_s));
+        const auto network = new FakeQNAM({});
+        network->setOverride([network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakeErrorReply(operation, request, network, 404);
+        });
+        account->setCredentials(new FakeCredentials(network));
+        const auto manager = AccountManager::instance();
+        const auto users = UserModel::instance();
+        manager->removeAccountState(manager->addAccount(account));
+
+        QCOMPARE(users->rowCount(), 1);
+        QVERIFY(users->findUserForAccount(_accountState));
+
+        // The account wizard adds the same account again after it could not create the sync folder.
+        const auto accountState = manager->addAccount(account);
+        QCOMPARE(users->rowCount(), 2);
+        QCOMPARE(users->findUserForAccount(accountState)->accountState().data(), accountState);
+        manager->removeAccountState(accountState);
+    }
+
     void ignoredFileItemDoesNotRaiseAccountAlert()
     {
         auto user = UserModel::instance()->findUserForAccount(_accountState);

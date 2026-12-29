@@ -19,6 +19,7 @@
 #include "configfile.h"
 #include "logger.h"
 #include "managedsettingstestutils.h"
+#include "pushnotificationstestutils.h"
 #include "syncenginetestutils.h"
 
 using namespace OCC;
@@ -27,6 +28,39 @@ using namespace Qt::StringLiterals;
 namespace
 {
 constexpr auto accountSettingsVersion = 13;
+
+// Differs from the ports of the other tests with a push server, so all of them can run in parallel.
+constexpr quint16 webSocketPort = 12347;
+
+//! @brief Credentials that were already read from the keychain, for an account whose server rejects and counts every request.
+class CountingCredentials : public FakeCredentials
+{
+public:
+    CountingCredentials()
+        : FakeCredentials(nullptr)
+    {
+        _wasFetched = true;
+    }
+
+    [[nodiscard]] QNetworkAccessManager *createQNAM() const override
+    {
+        const auto networkAccessManager = new FakeQNAM({});
+        networkAccessManager->setOverride(
+            [this, networkAccessManager](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+                ++_requestCount;
+                return new FakeErrorReply(operation, request, networkAccessManager, 404);
+            });
+        return networkAccessManager;
+    }
+
+    [[nodiscard]] int requestCount() const
+    {
+        return _requestCount;
+    }
+
+private:
+    mutable int _requestCount = 0;
+};
 }
 
 class TestAccountManager : public QObject
@@ -255,6 +289,86 @@ private Q_SLOTS:
         } else {
             QVERIFY2(!found, qPrintable(u"Expected no account for userId '%1' but found one"_s.arg(incomingUserId)));
         }
+    }
+
+    // ---------------------------------------------------------------------------
+    // removed accounts, which the tray and open windows can keep alive
+    // ---------------------------------------------------------------------------
+
+    void testRemovedAccountSendsNoMoreRequests_data()
+    {
+        QTest::addColumn<bool>("connected");
+        QTest::addColumn<bool>("keepCredentials");
+
+        QTest::newRow("connected, deleted") << true << false;
+        QTest::newRow("connected, credentials kept") << true << true;
+        QTest::newRow("disconnected, deleted") << false << false;
+        QTest::newRow("disconnected, credentials kept") << false << true;
+    }
+
+    //! @brief More requests could ask the user to log in to the removed account again.
+    void testRemovedAccountSendsNoMoreRequests()
+    {
+        QFETCH(bool, connected);
+        QFETCH(bool, keepCredentials);
+
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example.com"_s));
+        const auto credentials = new CountingCredentials;
+        account->setCredentials(credentials);
+        const auto manager = AccountManager::instance();
+        const auto accountState = AccountStatePtr{manager->addAccount(account)};
+        if (connected) {
+            Q_EMIT account->pushNotificationsReady(account);
+        }
+        QCOMPARE(accountState->isConnected(), connected);
+
+        if (keepCredentials) {
+            manager->removeAccountState(accountState.data());
+        } else {
+            manager->deleteAccount(accountState.data());
+        }
+        const auto requestCount = credentials->requestCount();
+
+        // Starts the same check as the timer, which runs about once a minute.
+        accountState->systemOnlineConfigurationChanged();
+        QTest::qWait(100);
+        // The tray and open windows still hold the account. They must not start it again.
+        accountState->signIn();
+        QTest::qWait(100);
+        QCOMPARE(credentials->requestCount(), requestCount);
+    }
+
+    //! @brief The server must not go on pushing changes to an account that is gone.
+    void testRemovedAccountClosesPushConnection()
+    {
+        FakeWebSocketServer pushServer(webSocketPort);
+        const auto account =
+            FakeWebSocketServer::createAccount(u"alice"_s, u"password"_s, QUrl(u"http://localhost"_s), QUrl(u"ws://localhost:%1"_s.arg(webSocketPort)));
+        account->setCredentials(new CountingCredentials);
+        const auto accountState = AccountStatePtr{AccountManager::instance()->addAccount(account)};
+        const auto connection = QPointer<QWebSocket>(pushServer.authenticateAccount(account));
+        QVERIFY(connection);
+
+        AccountManager::instance()->removeAccountState(accountState.data());
+
+        QTRY_VERIFY(!connection);
+    }
+
+    //! @brief Forgetting the certificate asks for the account to be saved, which must not bring it back.
+    void testDeletedAccountWithCertificateStaysOutOfTheSettings()
+    {
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example.com"_s));
+        account->setCredentials(new CountingCredentials);
+        const auto accountState = AccountManager::instance()->addAccount(account);
+        account->setEncryptionCertificateFingerprint("fingerprint"_ba);
+        const auto settings = ConfigFile::settingsWithGroup(u"Accounts"_s);
+        QVERIFY(settings->childGroups().contains(account->id()));
+
+        AccountManager::instance()->deleteAccount(accountState);
+
+        QVERIFY(!settings->childGroups().contains(account->id()));
     }
 
     // ---------------------------------------------------------------------------
