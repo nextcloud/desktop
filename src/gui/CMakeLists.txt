@@ -124,8 +124,6 @@ set(client_SRCS
     ignorelisttablewidget.cpp
     lockwatcher.h
     lockwatcher.cpp
-    logbrowser.h
-    logbrowser.cpp
     networkinformation.h
     networkinformation.cpp
     networksettings.h

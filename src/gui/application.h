@@ -79,8 +79,6 @@ public:
 
     void showMainDialog();
     bool handleUriSchemeRequest(const QUrl &url);
-    [[nodiscard]] bool hasLogOutputOverride() const;
-    void setTemporaryFolderLoggingEnabled(bool enabled);
 
     [[nodiscard]] ownCloudGui *gui() const;
 
@@ -119,7 +117,6 @@ Q_SIGNALS:
     void folderStateChanged(OCC::Folder *);
     void isShowingSettingsDialog();
     void systemPaletteChanged();
-    void logOutputChanged();
 
 protected Q_SLOTS:
     void slotParseMessage(const QByteArray &msg);
@@ -141,7 +138,6 @@ private:
     Application(int &argc, char **argv, StartupMode startupMode);
 
     void setHelp();
-    void setupLogOutput(bool temporaryFolder);
     [[nodiscard]] QStringList summarizeCommandLineOptions() const;
 
     void handleUriFromOptions();
@@ -180,7 +176,6 @@ private:
 
     // options from command line:
     QStringList _startupCommandLineOptions;
-    bool _showLogWindow = false;
     bool _quitInstance = false;
     std::optional<bool> _requestedSyncPaused;
     QString _logFile;

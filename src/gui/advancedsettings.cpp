@@ -70,14 +70,6 @@ ZipEntry fileInfoToZipEntry(const QFileInfo &info)
     };
 }
 
-void appendLogDirectory(QVector<ZipEntry> &list, const QString &path, const QString &archivePrefix, const QStringList &nameFilters = {})
-{
-    const auto files = QDir(path).entryInfoList(nameFilters, QDir::Files);
-    for (const auto &file : files) {
-        list.append({file.absoluteFilePath(), archivePrefix + file.fileName()});
-    }
-}
-
 QVector<ZipEntry> syncFolderToDatabaseZipEntry(OCC::Folder *f)
 {
     QVector<ZipEntry> result;
@@ -106,17 +98,13 @@ QVector<ZipEntry> createDebugArchiveFileList()
     list.append(fileInfoToZipEntry(QFileInfo(cfg.configFile())));
 
     const auto logger = OCC::Logger::instance();
-    const auto logDir = logger->logDir();
-
-    if (!logDir.isEmpty()) {
-        appendLogDirectory(list, logDir, u"logs/"_s);
+    if (const auto logDir = logger->logDir(); !logDir.isEmpty()) {
+        const auto files = QDir(logDir).entryInfoList(QDir::Files);
+        for (const auto &file : files) {
+            list.append({file.absoluteFilePath(), u"logs/"_s + file.fileName()});
+        }
     } else if (!logger->logFile().isEmpty()) {
         list.append(fileInfoToZipEntry(QFileInfo(logger->logFile())));
-    }
-
-    const auto temporaryLogDir = logger->lastTemporaryLogDir();
-    if (!temporaryLogDir.isEmpty() && (logDir.isEmpty() || QDir(temporaryLogDir) != QDir(logDir))) {
-        appendLogDirectory(list, temporaryLogDir, u"temporary-logs/"_s, {u"*_nextcloud.log.*"_s, u"*_permanent_delete.log.*"_s});
     }
 
     const auto folders = OCC::FolderMan::instance()->map().values();

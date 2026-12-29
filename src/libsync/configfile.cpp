@@ -65,7 +65,6 @@ static constexpr char chunkSizeC[] = "chunkSize";
 static constexpr char minChunkSizeC[] = "minChunkSize";
 static constexpr char maxChunkSizeC[] = "maxChunkSize";
 static constexpr char targetChunkUploadDurationC[] = "targetChunkUploadDuration";
-static constexpr char automaticLogDirC[] = "logToTemporaryLogDir";
 static constexpr char logDirC[] = "logDir";
 static constexpr char logDebugC[] = "logDebug";
 static constexpr char logExpireC[] = "logExpire";
@@ -1310,7 +1309,7 @@ int ConfigFile::deleteFilesThreshold() const
     return settings.value(QLatin1String(deleteFilesThresholdC), deleteFilesThresholdDefaultValue).toInt();
 }
 
-void ConfigFile::setDeleteFilesThreshold(int thresholdValue)
+void ConfigFile::setDeleteFilesThreshold(int thresholdValue) const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
     settings.setValue(QLatin1String(deleteFilesThresholdC), thresholdValue);
@@ -1333,18 +1332,6 @@ void ConfigFile::setMonoIcons(bool useMonoIcons)
     settings.setValue(QLatin1String(monoIconsC), useMonoIcons);
 }
 
-bool ConfigFile::automaticLogDir() const
-{
-    QSettings settings(configFile(), QSettings::IniFormat);
-    return settings.value(QLatin1String(automaticLogDirC), false).toBool();
-}
-
-void ConfigFile::setAutomaticLogDir(bool enabled)
-{
-    QSettings settings(configFile(), QSettings::IniFormat);
-    settings.setValue(QLatin1String(automaticLogDirC), enabled);
-}
-
 QString ConfigFile::logDir() const
 {
     const auto defaultLogDir = QString(configPath() + QStringLiteral("/logs"));
@@ -1352,7 +1339,7 @@ QString ConfigFile::logDir() const
     return settings.value(QLatin1String(logDirC), defaultLogDir).toString();
 }
 
-void ConfigFile::setLogDir(const QString &dir)
+void ConfigFile::setLogDir(const QString &dir) const
 {
     QSettings settings(configFile(), QSettings::IniFormat);
     settings.setValue(QLatin1String(logDirC), dir);
