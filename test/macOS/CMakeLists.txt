@@ -90,6 +90,7 @@ set(native_tests
     MacTrayHoverView
     MacTrayAccountRow
     MacTrayRows
+    MacTrayPopup
     MacNotificationCenter
 )
 if(BUILD_FILE_PROVIDER_MODULE)
