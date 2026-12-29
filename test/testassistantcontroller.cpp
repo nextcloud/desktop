@@ -319,10 +319,14 @@ private Q_SLOTS:
                                                     {u"args"_s, QJsonObject{{u"title"_s, u"Roadmap"_s}, {u"attendees"_s, QJsonArray{u"Alice"_s}}}},
                                                     {u"destructive"_s, false},
                                                     {u"impulse_radius"_s, u"group"_s}}};
-        fixture.client->deliverChatSessionCheck(generation, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}}));
+        fixture.deliverPendingActions(actions);
         QCOMPARE(fixture.controller.pendingActions(), actions.toVariantList());
         QVERIFY(!fixture.controller.showRetryResponseGeneration());
         fixture.controller.answerPendingActions(confirm);
+        QCOMPARE(fixture.client->chatSessionCheckCount, 2);
+        QCOMPARE(fixture.client->lastChatSessionCheckConversationId, 42);
+        QCOMPARE(fixture.client->createChatMessageCount, 0);
+        fixture.deliverPendingActions(actions);
         QCOMPARE(fixture.client->createChatMessageCount, 1);
         QCOMPARE(fixture.client->lastChatMessageRole, u"human"_s);
         QVERIFY(fixture.client->lastChatMessageContent.isEmpty());
@@ -334,8 +338,11 @@ private Q_SLOTS:
         QVERIFY(!fixture.controller.requestInProgress());
         QCOMPARE(fixture.controller.pendingActions(), actions.toVariantList());
         fixture.controller.answerPendingActions(confirm);
+        fixture.deliverPendingActions(actions);
         generation = fixture.client->lastChatMessageCreateGeneration;
-        fixture.client->deliverChatMessageCreated(generation, QJsonDocument{message(2, 42, u"human"_s, {})});
+        auto decision = message(2, 42, u"human"_s, {});
+        decision.insert(u"session_id"_s, decision.take(u"sessionId"_s));
+        fixture.client->deliverChatMessageCreated(generation, QJsonDocument{decision});
         QCOMPARE(fixture.client->lastAgencyConfirm, confirm ? 1 : 0);
         QCOMPARE(fixture.client->lastGeneratedConversationId, 42);
         QVERIFY(fixture.controller.pendingActions().isEmpty());
@@ -478,8 +485,9 @@ private Q_SLOTS:
         auto generation = fixture.client->lastChatMessagesGeneration;
         fixture.client->deliverChatMessages(generation, humanMessageResponse(42));
         const auto actions = QJsonArray{QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{}}}};
-        fixture.client->deliverChatSessionCheck(generation, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}}));
+        fixture.deliverPendingActions(actions);
         fixture.controller.answerPendingActions(true);
+        fixture.deliverPendingActions(actions);
         generation = fixture.client->lastChatMessageCreateGeneration;
         fixture.client->deliverChatMessageCreated(generation, QJsonDocument{message(2, 42, u"human"_s, {})});
         if (timeout) {
@@ -507,7 +515,7 @@ private Q_SLOTS:
         QCOMPARE(fixture.client->lastChatSessionCheckGeneration, generation);
         QCOMPARE(fixture.client->lastChatSessionCheckConversationId, 42);
         QVERIFY(fixture.controller.requestInProgress());
-        fixture.client->deliverChatSessionCheck(generation, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}}));
+        fixture.deliverPendingActions(actions);
         QCOMPARE(fixture.controller.pendingActions(), actions.toVariantList());
         QVERIFY(!fixture.controller.requestInProgress());
         QVERIFY(fixture.controller.error().isEmpty());
@@ -545,9 +553,10 @@ private Q_SLOTS:
         const auto result = message(4, 42, u"assistant"_s, confirm ? u"Event created"_s : u"Event cancelled"_s);
         const auto actions = QJsonArray{QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{}}}};
         fixture.client->deliverChatMessages(generation, QJsonDocument{QJsonArray{question, proposal}});
-        fixture.client->deliverChatSessionCheck(generation, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}}));
+        fixture.deliverPendingActions(actions);
 
         fixture.controller.answerPendingActions(confirm);
+        fixture.deliverPendingActions(actions);
         generation = fixture.client->lastChatMessageCreateGeneration;
         fixture.client->deliverChatMessageCreated(generation, QJsonDocument{decision});
         QCOMPARE(fixture.client->lastAgencyConfirm, confirm ? 1 : 0);

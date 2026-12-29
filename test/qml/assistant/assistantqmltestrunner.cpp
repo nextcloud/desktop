@@ -240,14 +240,16 @@ public:
     Q_INVOKABLE void seedPendingActions(bool malformed = false)
     {
         using namespace Qt::StringLiterals;
-        selectConversationAndCompleteMessages();
+        _controller->selectChatConversation(42);
+        _client->deliverChatMessages(_client->lastChatMessagesGeneration, ocsResponse(QJsonArray{message()}));
         const auto action = malformed
             ? QJsonObject{}
             : QJsonObject{{u"name"_s, u"Schedule a calendar event"_s},
                           {u"args"_s, QJsonObject{{u"title"_s, u"Roadmap"_s}, {u"details"_s, QJsonObject{{u"notes"_s, u"Long notes\n"_s.repeated(100)}}}}},
                           {u"destructive"_s, false},
                           {u"impulse_radius"_s, u"group"_s}};
-        _client->deliverChatSessionCheck(_client->lastChatMessagesGeneration, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, QJsonArray{action}}}));
+        _pendingSession = ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, QJsonArray{action}}});
+        _client->deliverChatSessionCheck(_client->lastChatSessionCheckGeneration, _pendingSession);
     }
 
     Q_INVOKABLE [[nodiscard]] int pendingDecision() const
@@ -257,6 +259,7 @@ public:
 
     Q_INVOKABLE void completeActionReply()
     {
+        _client->deliverChatSessionCheck(_client->lastChatSessionCheckGeneration, _pendingSession);
         auto reply = message();
         reply.insert(QStringLiteral("content"), QString());
         _client->deliverChatMessageCreated(_client->lastChatMessageCreateGeneration, ocsResponse(reply));
@@ -321,6 +324,7 @@ Q_SIGNALS:
     void clientStateChanged();
 
 private:
+    QJsonDocument _pendingSession;
     OCC::AccountPtr _account;
     OCC::AccountStatePtr _accountState;
     FakeAssistantClient *_client = nullptr;

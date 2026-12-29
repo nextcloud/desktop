@@ -120,7 +120,8 @@ void AssistantController::answerPendingActions(bool confirm)
     _error.clear();
     Q_EMIT errorChanged();
     setRequestInProgress(true);
-    _client->createChatMessage(_selectedChatConversationId, u"human"_s, {}, QDateTime::currentSecsSinceEpoch(), false, generation);
+    // The server applies a decision to the session's current actions, which another client may have changed.
+    _client->checkChatSession(_selectedChatConversationId, generation);
 }
 
 QObject *AssistantController::createAttachment(const QVariantMap &attachment, QObject *owner)
@@ -378,6 +379,7 @@ bool AssistantController::showRetryResponseGeneration() const
 
 void AssistantController::loadData()
 {
+    setPendingActions({});
     if (!_account->capabilities().ncAssistantEnabled()) {
         _error = tr("Assistant is not available for this account.");
         Q_EMIT errorChanged();
@@ -393,6 +395,7 @@ void AssistantController::loadData()
 void AssistantController::selectTaskType(const QString &taskTypeId)
 {
     const auto requestGeneration = beginRequest();
+    setPendingActions({});
     if (_taskType == taskTypeId) {
         if (selectedTaskTypeIsChat()) {
             loadChatConversations(requestGeneration);
@@ -416,7 +419,6 @@ void AssistantController::selectTaskType(const QString &taskTypeId)
     }
 
     _messages.clear();
-    setPendingActions({});
     refreshTasks(requestGeneration);
 }
 
@@ -864,7 +866,16 @@ void AssistantController::slotChatMessageCreated(quint64 requestGeneration, cons
         requestFailed(QStringLiteral("createChatMessage"), statusCode);
         return;
     }
-    _messages.append(response.object());
+    const auto message = response.object();
+    if (_agencyConfirm >= 0) {
+        const auto sessionId = AssistantUtils::jsonInteger(message.value("session_id"_L1), AssistantUtils::jsonInteger(message.value("sessionId"_L1)));
+        if (sessionId != _selectedChatConversationId || message.value("role"_L1).toString() != "human"_L1
+            || AssistantUtils::jsonInteger(message.value("id"_L1)) <= 0) {
+            requestFailed(u"createChatMessage"_s, statusCode);
+            return;
+        }
+    }
+    _messages.append(message);
     setPendingActions({});
     startChatGeneration(_selectedChatConversationId, requestGeneration);
 }
@@ -931,12 +942,13 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
     }
     const auto response = chatDataFromResponse(json);
     if (chatReplyStatus(response, statusCode) != ChatReplyStatus::Success) {
+        setPendingActions({});
         requestFailed(QStringLiteral("checkChatSession"), statusCode);
         return;
     }
 
     const auto session = response.object();
-    setPendingActions(session.value("sessionAgencyPendingActions"_L1).toArray().toVariantList());
+    const auto actions = session.value("sessionAgencyPendingActions"_L1).toArray();
     const auto sessionTitle = session.value("sessionTitle"_L1).toString();
     if (!sessionTitle.isEmpty() && _selectedChatConversationTitle != sessionTitle) {
         _selectedChatConversationTitle = sessionTitle;
@@ -946,6 +958,9 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
 
     _chatMessageTaskId = AssistantUtils::jsonInteger(session.value("messageTaskId"_L1), AssistantUtils::jsonInteger(session.value("taskId"_L1)));
     if (_chatMessageTaskId > 0) {
+        _actionDecisionInFlight = _agencyConfirm >= 0 || !actions.isEmpty();
+        _agencyConfirm = -1;
+        setPendingActions({});
         setThinking(true);
         setRequestInProgress(true);
         _chatPollAttempts = 0;
@@ -955,6 +970,20 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
         return;
     }
 
+    if (_agencyConfirm >= 0) {
+        if (actions.isEmpty() || actions != QJsonArray::fromVariantList(_pendingActions)) {
+            beginRequest();
+            setPendingActions({});
+            _error = tr("The requested actions have changed. Reload the conversation to review them.");
+            Q_EMIT errorChanged();
+            setRequestInProgress(false);
+            return;
+        }
+        _client->createChatMessage(_selectedChatConversationId, u"human"_s, {}, QDateTime::currentSecsSinceEpoch(), false, requestGeneration);
+        return;
+    }
+
+    setPendingActions(actions.toVariantList());
     setShowRetryResponseGeneration(_pendingActions.isEmpty() && _messages.lastMessageIsHuman());
     setRequestInProgress(false);
 }
