@@ -81,7 +81,9 @@ class TestTrayAccountMenuQt : public QObject
     static QAction *notificationAction(const QMenu *menu, const QString &subject, const QString &label)
     {
         for (const auto entry : menu->actions()) {
-            if (!entry->text().startsWith(subject)) {
+            const auto text = entry->text();
+            const auto timestampSeparator = text.lastIndexOf(u" - "_s);
+            if (text.left(timestampSeparator) != subject) {
                 continue;
             }
             if (!entry->menu()) {
@@ -129,9 +131,10 @@ class TestTrayAccountMenuQt : public QObject
         return AccountManager::instance()->addAccount(account);
     }
 
-    Activity addShare(ActivityListModel *model, int id) const
+    Activity addShare(ActivityListModel *model, int id, const QDateTime &timestamp = QDateTime::currentDateTime()) const
     {
         auto share = ActivityListModelTestUtils::exampleNotificationActivity(_accountState->account()->displayName(), id);
+        share._dateTime = timestamp;
         share._subject = u"Share %1"_s.arg(id);
         share._objectType = u"remote_share"_s;
         auto accept = ActivityLink{};
@@ -507,8 +510,9 @@ private Q_SLOTS:
         const auto cleanupNotifications = qScopeGuard([model] {
             model->removeOutdatedNotifications({});
         });
-        const auto first = addShare(model, 41);
-        const auto second = addShare(model, 42);
+        // Equal timestamps keep the longer title first when one title prefixes the other.
+        const auto first = addShare(model, 410);
+        const auto second = addShare(model, 41, first._dateTime);
         const auto &target = removed ? first : second;
 
         auto menu = QMenu{};
@@ -585,12 +589,15 @@ private Q_SLOTS:
         const auto model = replaceAccount();
         QVERIFY(model);
         // Earlier activity can put the original share below the first row.
-        for (auto row = model->rowCount(); row <= shareRow; ++row) {
+        for (auto row = model->rowCount(); row < shareRow; ++row) {
             addShare(model, originalShareId + row + 1);
         }
+        const auto replacementShare = addShare(model, originalShareId + shareRow + 1);
         const auto cleanupNotifications = qScopeGuard([model] {
             model->removeOutdatedNotifications({});
         });
+        QVERIFY(model->rowCount() > shareRow);
+        QCOMPARE(model->activityList().at(shareRow), replacementShare);
         const auto requests = QSignalSpy(model, &ActivityListModel::sendNotificationRequest);
         QVERIFY(action);
         action->trigger();
