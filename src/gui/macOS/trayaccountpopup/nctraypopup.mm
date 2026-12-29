@@ -56,6 +56,12 @@ using namespace OCC::Mac::TrayPopupViewUtils;
 
 - (BOOL)canBecomeKeyWindow { return YES; }
 
+// AppKit calls this for the Escape key.
+- (void)cancelOperation:(id)sender
+{
+    [self closeAllPopups];
+}
+
 - (void)dealloc
 {
     [NSEvent removeMonitor:_mouseDownMonitor];
