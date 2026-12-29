@@ -148,7 +148,7 @@ void SharingController::createShareForRecipient(const QString &fileId,
         return;
     }
 
-    if (beginShareCreation(fileId)) {
+    if (Recipient::isTypeAllowed(_account, recipientType) && beginShareCreation(fileId)) {
         startShareCreation(fileId, recipientType, recipientValue, recipientInstance);
     }
 }
@@ -162,12 +162,17 @@ void SharingController::createPublicLink(const QString &fileId)
         return;
     }
 
-    if (!beginShareCreation(fileId)) {
+    if (!Recipient::isTypeAllowed(_account, RecipientTypeClasses::token) || !beginShareCreation(fileId)) {
         return;
     }
 
     const auto generateJob = new GenerateSecretJob{_account};
-    connect(generateJob, &GenerateSecretJob::secretGenerated, this, [this, fileId](const QString &recipientValue) {
+    connect(generateJob, &GenerateSecretJob::secretGenerated, this, [this, fileId, account = _account](const QString &recipientValue) {
+        if (_account != account || !Recipient::isTypeAllowed(account, RecipientTypeClasses::token)) {
+            failShareCreation(tr("Could not create the public link."));
+            return;
+        }
+
         if (recipientValue.isEmpty()) {
             failShareCreation(tr("The server did not generate a valid public-link identifier."));
             return;
@@ -339,6 +344,11 @@ void SharingController::addRecipient(Share *share,
 
     if (!containsShare(share)) {
         qCWarning(lcSharingController) << "attempted to add a recipient to a share not owned by this controller";
+        return;
+    }
+
+    if (!Recipient::isTypeAllowed(_account, recipientType)) {
+        Q_EMIT recipientAdditionFailed(share, tr("Could not add the recipient."));
         return;
     }
 
@@ -654,6 +664,13 @@ void SharingController::startShareActivation(Share *share)
         return;
     }
 
+    if (std::ranges::any_of(share->recipients(), [this](const Recipient *recipient) {
+            return recipient && !Recipient::isTypeAllowed(_account, recipient->className());
+        })) {
+        Q_EMIT shareActivationFailed(share, tr("Could not send the share."));
+        return;
+    }
+
     const auto shareId = share->id();
     const auto job = new SetShareStateJob{_account, shareId, Share::State::Active};
     connect(job, &SetShareStateJob::shareUpdated, this, [this, shareId](const QJsonDocument &json) {
@@ -748,6 +765,11 @@ void SharingController::addRecipientAfterCreation(const QString &shareId,
 {
     if (!shareById(shareId)) {
         failShareCreation(tr("The newly created share is no longer available."));
+        return;
+    }
+
+    if (!Recipient::isTypeAllowed(_account, recipientType)) {
+        failShareCreation(tr("Could not add the recipient."), shareId);
         return;
     }
 

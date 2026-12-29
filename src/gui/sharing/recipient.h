@@ -15,6 +15,7 @@
 #include <memory>
 #include <vector>
 
+#include "accountfwd.h"
 #include "permission.h"
 
 #include <optional>
@@ -39,6 +40,9 @@ class Recipient : public QObject
     Q_PROPERTY(QList<Permission *> permissions READ permissions NOTIFY permissionsChanged)
 
 public:
+    /** @brief Returns whether the account allows adding this recipient type to a share. */
+    [[nodiscard]] static bool isTypeAllowed(const AccountPtr &account, QAnyStringView type);
+
     /** @brief Creates a recipient from its unified sharing API representation and returns its owning pointer. */
     [[nodiscard]] static std::unique_ptr<Recipient> fromJson(const QJsonObject &json);
     /** @brief Updates this recipient from its unified sharing API representation. */

@@ -35,6 +35,11 @@ bool Capabilities::shareAPI() const
     }
 }
 
+bool Capabilities::shareByMail() const
+{
+    return _capabilities["files_sharing"_L1].toMap()["sharebymail"_L1].toMap()["enabled"_L1].toBool();
+}
+
 bool Capabilities::shareEmailPasswordEnforced() const
 {
     return _capabilities["files_sharing"].toMap()["sharebymail"].toMap()["password"].toMap()["enforced"].toBool();
