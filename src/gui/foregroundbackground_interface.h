@@ -52,6 +52,8 @@ private:
     * @ingroup gui
     */
     void ToBackground();
+
+    bool _foreground = false;
 };
 
 #endif
