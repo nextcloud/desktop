@@ -39,6 +39,42 @@ struct FileProviderExtensionReportingTests {
         return row
     }
 
+    @Test(arguments: [
+        (NSFileProviderCreateItemOptions(), NSFileProviderError.Code.excludedFromSync),
+        (.mayAlreadyExist, .cannotSynchronize),
+        (.deletionConflicted, .cannotSynchronize)
+    ])
+    func onlyNewItemsCreatedInTrashAreExcluded(
+        options: NSFileProviderCreateItemOptions,
+        expected: NSFileProviderError.Code
+    ) async throws {
+        let domain = NSFileProviderDomain(identifier: .init(UUID().uuidString), displayName: "Trash test")
+        let provider = FileProviderExtension(domain: domain, ncKit: .shared)
+        defer { provider.invalidate() }
+        provider.ncAccount = DatabaseTestSuites.account
+        provider.dbManager = manager
+        provider.ignoredFiles = IgnoredFilesMatcher(ignoreList: [], log: FileProviderLogMock())
+        let metadata = DatabaseTestSuites.makeFile(ocId: "local", fileName: "backup.bak")
+        let item = makeItem(metadata, parent: .trashContainer)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let contents = Data("Local backup".utf8)
+        try contents.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let error = await withCheckedContinuation { continuation in
+            _ = provider.createItem(
+                basedOn: item, fields: [.contents, .filename, .parentItemIdentifier],
+                contents: url, options: options, request: NSFileProviderRequest()
+            ) { _, _, _, error in
+                continuation.resume(returning: error)
+            }
+        }
+
+        #expect((error as? NSFileProviderError)?.code == expected)
+        #expect(manager.itemMetadata(ocId: metadata.ocId) == nil)
+        #expect(try Data(contentsOf: url) == contents)
+    }
+
     @Test func submittingAConflictCopyLeavesItsQueuedRenameAndMovePending() async throws {
         remoteInterface.rootItem = MockRemoteItem.rootItem(account: DatabaseTestSuites.account)
         remoteInterface.uploadIdentifierOverride = "accepted-copy"
