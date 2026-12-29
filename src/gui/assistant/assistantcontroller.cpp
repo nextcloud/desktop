@@ -12,7 +12,6 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QTextFragment>
 
 #include "account.h"
 #include "assistantclient.h"
@@ -101,7 +100,7 @@ void AssistantController::setPendingActions(const QVariantList &actions)
     Q_EMIT pendingActionsChanged();
 }
 
-void AssistantController::answerPendingActions(bool confirm)
+void AssistantController::answerPendingActions(const bool confirm)
 {
     if (_pendingActions.isEmpty() || _selectedChatConversationId <= 0 || _requestInProgress || !selectedTaskTypeIsChat() || !assistantEnabled()
         || !accountConnected()) {
@@ -124,13 +123,26 @@ void AssistantController::answerPendingActions(bool confirm)
     _client->checkChatSession(_selectedChatConversationId, generation);
 }
 
-QObject *AssistantController::createAttachment(const QVariantMap &attachment, QObject *owner)
+QObject *AssistantController::createAttachment(const QVariantMap &attachment, QObject *const owner)
 {
     const auto fileId = attachment.value(u"fileId"_s).toLongLong();
     if (!owner || fileId <= 0) {
         return nullptr;
     }
     return new AssistantAttachment(_account, fileId, attachment.value(u"taskId"_s, -1).toLongLong(), owner);
+}
+
+QList<QTextFragment> AssistantController::linkFragments(const QTextDocument &document)
+{
+    auto links = QList<QTextFragment>{};
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            if (const auto fragment = it.fragment(); fragment.charFormat().isAnchor()) {
+                links.append(fragment);
+            }
+        }
+    }
+    return links;
 }
 
 QVariantList AssistantController::chatAttachments(const QString &text, const QVariantList &attachments) const
@@ -152,43 +164,36 @@ QVariantList AssistantController::chatAttachments(const QString &text, const QVa
     };
     auto document = QTextDocument{};
     document.setMarkdown(text);
-    for (auto block = document.begin(); block.isValid(); block = block.next()) {
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            const auto format = it.fragment().charFormat();
-            if (!format.isAnchor()) {
-                continue;
+    for (const auto &fragment : linkFragments(document)) {
+        const auto url = chatLinkUrl(fragment.charFormat().anchorHref());
+        if (url.scheme() != base.scheme() || url.port() != base.port()) {
+            continue;
+        }
+        auto fileId = filePath.match(url.path(QUrl::FullyEncoded)).captured(1).toLongLong();
+        if (url.host() != base.host() && (fileId <= 0 || url.host() != _account->internalLinkUrl(QByteArray::number(fileId)).host())) {
+            continue;
+        }
+        auto taskId = qint64{-1};
+        auto validTaskId = true;
+        for (const auto &taskPath : taskPaths) {
+            if (const auto taskMatch = taskPath.match(url.path()); taskMatch.hasMatch()) {
+                taskId = taskMatch.captured(1).toLongLong(&validTaskId);
+                fileId = taskMatch.captured(2).toLongLong();
+                break;
             }
-            const auto url = chatLinkUrl(format.anchorHref());
-            if (url.scheme() != base.scheme() || url.port() != base.port()) {
-                continue;
-            }
-            const auto match = filePath.match(url.path(QUrl::FullyEncoded));
-            auto fileId = match.hasMatch() ? match.captured(1).toLongLong() : -1;
-            auto taskId = qint64{-1};
-            if (url.host() != base.host() && (fileId <= 0 || url.host() != _account->internalLinkUrl(QByteArray::number(fileId)).host())) {
-                continue;
-            }
-            for (const auto &taskPath : taskPaths) {
-                const auto taskMatch = taskPath.match(url.path());
-                if (taskMatch.hasMatch()) {
-                    taskId = taskMatch.captured(1).toLongLong();
-                    fileId = taskId > 0 ? taskMatch.captured(2).toLongLong() : -1;
-                    break;
-                }
-            }
-            if (fileId <= 0) {
-                continue;
-            }
-            if (fileRows.contains(fileId)) {
-                auto attachment = result.at(fileRows.value(fileId)).toMap();
-                if (taskId > 0 && attachment.value(u"taskId"_s, -1).toLongLong() <= 0) {
-                    attachment.insert(u"taskId"_s, taskId);
-                    result[fileRows.value(fileId)] = attachment;
-                }
-                continue;
-            }
+        }
+        if (fileId <= 0 || !validTaskId) {
+            continue;
+        }
+        const auto row = fileRows.value(fileId, -1);
+        if (row < 0) {
             fileRows.insert(fileId, result.size());
             result.append(QVariantMap{{u"fileId"_s, fileId}, {u"taskId"_s, taskId}, {u"type"_s, u"File"_s}});
+            continue;
+        }
+        if (auto attachment = result.at(row).toMap(); taskId > 0 && attachment.value(u"taskId"_s, -1).toLongLong() <= 0) {
+            attachment.insert(u"taskId"_s, taskId);
+            result[row] = attachment;
         }
     }
     return result;
@@ -207,25 +212,21 @@ QUrl AssistantController::chatLinkUrl(const QString &link) const
     return url;
 }
 
-void AssistantController::styleChatLinks(QQuickTextDocument *document, const QColor &color) const
+void AssistantController::styleChatLinks(const QQuickTextDocument *const document, const QColor &color) const
 {
     if (!document || !document->textDocument() || !color.isValid()) {
         return;
     }
     const auto textDocument = document->textDocument();
     auto links = QList<QTextCursor>{};
-    for (auto block = textDocument->begin(); block.isValid(); block = block.next()) {
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            const auto fragment = it.fragment();
-            const auto format = fragment.charFormat();
-            if (!format.isAnchor() || format.anchorHref().isEmpty() || (format.foreground().color() == color && format.fontUnderline())) {
-                continue;
-            }
-            auto cursor = QTextCursor{textDocument};
-            cursor.setPosition(fragment.position());
-            cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
-            links.append(cursor);
+    for (const auto &fragment : linkFragments(*textDocument)) {
+        if (const auto format = fragment.charFormat(); format.anchorHref().isEmpty() || (format.foreground().color() == color && format.fontUnderline())) {
+            continue;
         }
+        auto cursor = QTextCursor{textDocument};
+        cursor.setPosition(fragment.position());
+        cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
+        links.append(cursor);
     }
     if (links.isEmpty()) {
         return;
@@ -467,7 +468,7 @@ void AssistantController::selectChatConversation(qint64 conversationId)
     }
 }
 
-void AssistantController::deleteChatConversation(qint64 conversationId)
+void AssistantController::deleteChatConversation(const qint64 conversationId)
 {
     if (conversationId <= 0 || !_chatConversations.contains(conversationId) || _requestInProgress || !selectedTaskTypeIsChat() || !assistantEnabled()
         || !accountConnected()) {
@@ -787,7 +788,10 @@ void AssistantController::slotChatConversationsFetched(quint64 requestGeneration
     setRequestInProgress(false);
 }
 
-void AssistantController::slotChatConversationDeleted(quint64 requestGeneration, qint64 conversationId, const QJsonDocument &json, int statusCode)
+void AssistantController::slotChatConversationDeleted(const quint64 requestGeneration,
+                                                      const qint64 conversationId,
+                                                      const QJsonDocument &json,
+                                                      const int statusCode)
 {
     if (requestGeneration != _requestGeneration) {
         return;

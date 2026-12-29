@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QObject>
 #include <QQuickTextDocument>
+#include <QTextFragment>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -92,20 +93,20 @@ public:
     /** @brief Returns whether retrying chat response generation is available. */
     [[nodiscard]] bool showRetryResponseGeneration() const;
 
-    /** @brief Returns the selected conversation's actions awaiting a decision. */
+    /// Returns the selected conversation's actions awaiting a decision.
     [[nodiscard]] QVariantList pendingActions() const;
 
-    /** @brief Creates an attachment loader owned by its QML card. */
+    /// Creates an attachment loader owned by its QML card.
     Q_INVOKABLE QObject *createAttachment(const QVariantMap &attachment, QObject *owner);
-    /** @brief Adds same-account file links in Markdown to the server's attachment list. */
+    /// Adds same-account file links in Markdown to the server's attachment list.
     Q_INVOKABLE [[nodiscard]] QVariantList chatAttachments(const QString &text, const QVariantList &attachments) const;
-    /** @brief Resolves HTTP links against this account, rejecting other URL schemes. */
+    /// Resolves HTTP links against this account, rejecting other URL schemes.
     Q_INVOKABLE [[nodiscard]] QUrl chatLinkUrl(const QString &link) const;
-    /** @brief Colors and underlines chat links without changing their destinations or other formatting. */
-    Q_INVOKABLE void styleChatLinks(QQuickTextDocument *document, const QColor &color) const;
+    /// Colors and underlines chat links without changing their destinations or other formatting.
+    Q_INVOKABLE void styleChatLinks(const QQuickTextDocument *document, const QColor &color) const;
 
 public Q_SLOTS:
-    /** @brief Accepts or rejects the displayed pending actions. */
+    /// Accepts or rejects the displayed pending actions.
     void answerPendingActions(bool confirm);
     /** @brief Loads task types and data for the selected type. */
     void loadData();
@@ -119,7 +120,7 @@ public Q_SLOTS:
     void retryTask(qint64 taskId);
     /** @brief Selects a chat conversation and loads its messages. */
     void selectChatConversation(qint64 conversationId);
-    /** @brief Deletes a conversation after user confirmation. */
+    /// Deletes a conversation after user confirmation.
     void deleteChatConversation(qint64 conversationId);
     /** @brief Clears the selected conversation for a new chat. */
     void startNewChat();
@@ -160,6 +161,7 @@ private Q_SLOTS:
     void slotChatSessionChecked(quint64 requestGeneration, const QJsonDocument &json, int statusCode);
 
 private:
+    [[nodiscard]] static QList<QTextFragment> linkFragments(const QTextDocument &document);
     void setPendingActions(const QVariantList &actions);
     quint64 beginRequest();
     void refreshTasks(quint64 requestGeneration);
