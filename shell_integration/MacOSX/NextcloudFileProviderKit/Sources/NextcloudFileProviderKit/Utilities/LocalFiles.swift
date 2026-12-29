@@ -220,7 +220,7 @@ func autoCADLockFileTargetName(_ lockFilename: String) -> String? {
 ///
 /// AutoCAD creates `.dwl` and `.dwl2` as a pair. The guarded document must only be
 /// unlocked on the server when **both** are gone. This helper is used by
-/// ``Item/deleteLockFile(domain:dbManager:)`` to avoid prematurely unlocking when
+/// ``Item/deleteLockFile(domain:dbManager:changeNotifier:)`` to avoid prematurely unlocking when
 /// only one of the two lock files is removed.
 ///
 /// - Parameters:
