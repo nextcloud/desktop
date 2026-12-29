@@ -1,7 +1,5 @@
-/*
- * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
- * SPDX-License-Identifier: GPL-2.0-or-later
- */
+// SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "assistantattachment.h"
 #include "assistantimageprovider.h"
@@ -30,7 +28,7 @@ constexpr auto maximumPreviewPixels = 16 * 1024 * 1024;
 constexpr auto attachmentTimeoutMs = 30000;
 }
 
-AssistantAttachment::AssistantAttachment(const AccountPtr &account, qint64 fileId, qint64 taskId, QObject *parent)
+AssistantAttachment::AssistantAttachment(const AccountPtr &account, const qint64 fileId, const qint64 taskId, QObject *const parent)
     : QObject(parent)
     , _account(account)
     , _fileId(fileId)
@@ -110,20 +108,10 @@ void AssistantAttachment::load()
     _job = job;
     job->setTimeout(attachmentTimeoutMs);
     job->setFollowRedirects(false);
-    connect(job, &JsonApiJob::jsonReceived, this, [this, job](const QJsonDocument &json, int status) {
+    connect(job, &JsonApiJob::jsonReceived, this, [this, job](const QJsonDocument &json, const int status) {
         _job = nullptr;
         if (job->reply()->error() == QNetworkReply::NoError && (status == 100 || status == 200)) {
-            const auto info = json.object().value("ocs"_L1).toObject().value("data"_L1).toObject();
-            const auto name = info.value("name"_L1).toString();
-            if (!name.isEmpty()) {
-                _name = name;
-                _storedFile = true;
-                const auto path = info.value("path"_L1).toString();
-                const auto prefix = u"/%1/files/"_s.arg(_account->davUser());
-                if (path.startsWith(prefix) && path.size() > prefix.size()) {
-                    _storedDownloadUrl = Utility::concatUrlPath(_account->davUrl(), path.mid(prefix.size()));
-                }
-            }
+            setStoredFileInfo(json.object().value("ocs"_L1).toObject().value("data"_L1).toObject());
         }
         if (!_storedFile && (status != 404 || _taskId <= 0)) {
             finishPreview({});
@@ -132,6 +120,21 @@ void AssistantAttachment::load()
         loadPreview();
     });
     job->start();
+}
+
+void AssistantAttachment::setStoredFileInfo(const QJsonObject &info)
+{
+    const auto name = info.value("name"_L1).toString();
+    if (name.isEmpty()) {
+        return;
+    }
+    _name = name;
+    _storedFile = true;
+    const auto path = info.value("path"_L1).toString();
+    const auto prefix = u"/%1/files/"_s.arg(_account->davUser());
+    if (path.startsWith(prefix) && path.size() > prefix.size()) {
+        _storedDownloadUrl = Utility::concatUrlPath(_account->davUrl(), path.mid(prefix.size()));
+    }
 }
 
 void AssistantAttachment::loadPreview()
@@ -149,7 +152,7 @@ void AssistantAttachment::loadPreview()
     job->setTimeout(attachmentTimeoutMs);
     // Unsupported previews may redirect to an icon; the card supplies its own fallback.
     job->setFollowRedirects(false);
-    connect(job, &SimpleApiJob::resultReceived, this, [this, job](int status) {
+    connect(job, &SimpleApiJob::resultReceived, this, [this, job](const int status) {
         _job = nullptr;
         const auto reply = job->reply();
         finishPreview(status == 200 && reply->error() == QNetworkReply::NoError && reply->bytesAvailable() <= maximumPreviewBytes ? reply->readAll()
@@ -171,8 +174,7 @@ void AssistantAttachment::finishPreview(const QByteArray &data)
     input.setData(data);
     input.open(QIODevice::ReadOnly);
     auto reader = QImageReader{&input};
-    const auto size = reader.size();
-    if (size.isValid() && qint64(size.width()) * size.height() <= maximumPreviewPixels) {
+    if (const auto size = reader.size(); size.isValid() && qint64(size.width()) * size.height() <= maximumPreviewPixels) {
         reader.setScaledSize(size.scaled(previewExtent, previewExtent, Qt::KeepAspectRatio));
         const auto image = reader.read();
         if (!image.isNull()) {

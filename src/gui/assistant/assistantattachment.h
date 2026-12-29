@@ -1,7 +1,5 @@
-/*
- * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
- * SPDX-License-Identifier: GPL-2.0-or-later
- */
+// SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
 
@@ -16,7 +14,7 @@ namespace OCC
 {
 class SimpleApiJob;
 
-/** @brief Loads a chat attachment's metadata and preview using its account. */
+/// Loads a chat attachment's metadata and preview using its account.
 class AssistantAttachment final : public QObject
 {
     Q_OBJECT
@@ -47,20 +45,21 @@ public:
     {
         return _previewFailed;
     }
-    /** @brief Returns the Files page for an attachment stored in the user's files. */
+    /// Returns the Files page for an attachment stored in the user's files.
     [[nodiscard]] QUrl openUrl() const;
-    /** @brief Returns the browser download URL for the attachment. */
+    /// Returns the browser download URL for the attachment.
     [[nodiscard]] QUrl downloadUrl() const;
 
-    /** @brief Reloads metadata and a bounded preview, cancelling any previous request. */
+    /// Reloads metadata and a bounded preview, cancelling any previous request.
     Q_INVOKABLE void load();
-    /** @brief Cancels pending requests and clears preview data. */
+    /// Cancels pending requests and clears preview data.
     Q_INVOKABLE void cancel();
 
 Q_SIGNALS:
     void changed();
 
 private:
+    void setStoredFileInfo(const QJsonObject &info);
     void loadPreview();
     void finishPreview(const QByteArray &data);
     void stopRequest();
@@ -77,5 +76,7 @@ private:
     bool _storedFile = false;
     bool _loading = false;
     bool _previewFailed = false;
+
+    Q_DISABLE_COPY_MOVE(AssistantAttachment)
 };
 }

@@ -1,7 +1,5 @@
-/*
- * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
- * SPDX-License-Identifier: GPL-2.0-or-later
- */
+// SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "assistantimageprovider.h"
 
@@ -34,13 +32,11 @@ void AssistantImageProvider::remove(const QString &source)
     _images.remove(source.section(u'/', -1));
 }
 
-QImage AssistantImageProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
+QImage AssistantImageProvider::requestImage(const QString &id, QSize *const size, const QSize &requestedSize)
 {
-    auto image = QImage{};
-    {
-        const auto lock = QMutexLocker{&_mutex};
-        image = _images.value(id);
-    }
+    auto lock = QMutexLocker{&_mutex};
+    const auto image = _images.value(id);
+    lock.unlock();
     if (size) {
         *size = image.size();
     }
