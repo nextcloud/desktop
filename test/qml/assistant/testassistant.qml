@@ -326,6 +326,60 @@ Item {
             compare(hover.cursorShape, Qt.IBeamCursor)
         }
 
+        function test_messageTimestamp_data() {
+            return [
+                { tag: "own", role: "user", stamp: "29.12.26 17:49" },
+                { tag: "assistant", role: "assistant", stamp: "29.12.26 17:50" },
+                { tag: "no timestamp", role: "assistant", stamp: "" }
+            ]
+        }
+
+        function test_messageTimestamp(data) {
+            mouseMove(testRoot, testRoot.width - 1, testRoot.height - 1)
+            createdObject = messageDelegateComponent.createObject(testRoot, {
+                messageRole: data.role, dateText: data.stamp
+            })
+            const text = findChild(createdObject, "assistantMessageText")
+            const stamp = findChild(createdObject, "assistantMessageTimestamp")
+            verify(stamp !== null)
+            tryVerify(() => text.width > 0 && text.height > 0)
+            compare(stamp.text, data.stamp)
+            compare(stamp.opacity, 0)
+            verify(stamp.font.pixelSize < Style.pixelSize)
+            const height = createdObject.height
+            mouseMove(text, text.width / 2, text.height / 2)
+            tryCompare(stamp, "opacity", data.stamp ? 1 : 0)
+            compare(createdObject.height, height)
+            if (data.role === "user") {
+                verify(stamp.mapToItem(text, stamp.width, 0).x <= 0)
+            } else {
+                verify(stamp.mapToItem(text, 0, 0).x >= text.width)
+            }
+            mouseClick(text)
+            mouseMove(testRoot, testRoot.width - 1, testRoot.height - 1)
+            tryCompare(stamp, "opacity", 0)
+            compare(createdObject.height, height)
+            testRoot.forceActiveFocus()
+            text.forceActiveFocus(Qt.TabFocusReason)
+            tryCompare(stamp, "opacity", data.stamp ? 1 : 0)
+        }
+
+        function test_messageTimestampOnTouch() {
+            mouseMove(testRoot, testRoot.width - 1, testRoot.height - 1)
+            createdObject = messageDelegateComponent.createObject(testRoot)
+            const text = findChild(createdObject, "assistantMessageText")
+            const stamp = findChild(createdObject, "assistantMessageTimestamp")
+            tryVerify(() => text.width > 0 && text.height > 0)
+            compare(stamp.opacity, 0)
+            const touch = touchEvent(text)
+            touch.press(0).commit()
+            try {
+                tryCompare(stamp, "opacity", 1)
+            } finally {
+                touch.release(0).commit()
+            }
+        }
+
         function test_messageLinksUseBubbleColors_data() {
             return [
                 { tag: "own-markdown", role: "user", markdown: true },
