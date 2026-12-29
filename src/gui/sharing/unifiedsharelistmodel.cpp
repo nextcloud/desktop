@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <utility>
 
-#include "unifiedshare.h"
+#include "account.h"
+#include "recipient.h"
+#include "sharingconstants.h"
 #include "sharingcontroller.h"
+#include "unifiedshare.h"
 
 using namespace Qt::StringLiterals;
 using namespace OCC::Gui::Sharing;
@@ -59,6 +62,7 @@ void UnifiedShareListModel::setSharingController(SharingController *sharingContr
 
     _sharingController = sharingController;
     if (_sharingController) {
+        connect(_sharingController, &SharingController::accountChanged, this, &UnifiedShareListModel::rebuild);
         connect(_sharingController, &SharingController::sharesChanged, this, &UnifiedShareListModel::rebuild);
         connect(_sharingController, &QObject::destroyed, this, [this] {
             _sharingController = nullptr;
@@ -130,7 +134,12 @@ void UnifiedShareListModel::rebuild()
         return !share || share->state() == Share::State::Deleted || share->state() == Share::State::Unknown;
     });
 
-    _shareConnections.reserve(shares.size() * 2);
+    _shareConnections.reserve(shares.size() * 2 + 1);
+    const auto account = _sharingController->account();
+    if (account) {
+        _shareConnections.append(connect(account.data(), &Account::capabilitiesChanged, this, &UnifiedShareListModel::rebuild));
+    }
+
     for (const auto share : std::as_const(shares)) {
         _shareConnections.append(connect(share, &Share::recipientsChanged, this, &UnifiedShareListModel::rebuild));
         _shareConnections.append(connect(share, &Share::stateChanged, this, &UnifiedShareListModel::rebuild));
@@ -140,7 +149,7 @@ void UnifiedShareListModel::rebuild()
     const auto hasPublicLink = std::ranges::any_of(shares, [](const Share *share) {
         return share && share->isPublicLink();
     });
-    if (!hasPublicLink) {
+    if (!hasPublicLink && Recipient::isTypeAllowed(account, RecipientTypeClasses::token)) {
         _items.append({ItemType::CreatePublicLink, nullptr});
     }
 
