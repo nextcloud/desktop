@@ -10,7 +10,7 @@ import com.nextcloud.desktopclient as NC
 import Style
 import "../../tray"
 
-Item {
+FocusScope {
     id: root
     objectName: "assistantMessageDelegate"
 
@@ -22,8 +22,10 @@ Item {
 
     readonly property var displayedAttachments: root.assistantController.chatAttachments(root.messageText, root.attachments)
     readonly property bool isAssistantMessage: root.messageRole !== "user"
+    property bool showTimeForFocus: false
 
     implicitHeight: messageBubble.implicitHeight
+    onActiveFocusChanged: showTimeForFocus = activeFocus && !bubbleHover.hovered && !touch.pressed
 
     Rectangle {
         id: messageBubble
@@ -42,6 +44,21 @@ Item {
         color: root.isAssistantMessage
             ? Style.wizardRowBackground
             : Style.wizardPrimaryButtonBackground
+
+        HoverHandler {
+            id: bubbleHover
+            blocking: false
+            onHoveredChanged: {
+                if (hovered) {
+                    root.showTimeForFocus = false
+                }
+            }
+        }
+
+        TapHandler {
+            id: touch
+            acceptedDevices: PointerDevice.TouchScreen
+        }
 
         ColumnLayout {
             id: messageColumn
@@ -85,16 +102,32 @@ Item {
                     Layout.fillWidth: true
                 }
             }
+        }
+    }
 
-            EnforcedPlainTextLabel {
-                id: timestampLabel
-                text: root.dateText
-                color: root.isAssistantMessage
-                    ? Style.wizardSecondaryText
-                    : Style.wizardSelectedText
-                font.pixelSize: Style.pixelSize
-                elide: Text.ElideRight
-                Layout.fillWidth: true
+    EnforcedPlainTextLabel {
+        objectName: "assistantMessageTimestamp"
+        anchors {
+            left: root.isAssistantMessage ? messageBubble.right : root.left
+            right: root.isAssistantMessage ? root.right : messageBubble.left
+            leftMargin: Style.standardSpacing
+            rightMargin: Style.standardSpacing
+            bottom: messageBubble.bottom
+        }
+        height: Math.min(messageBubble.height, implicitHeight + 2 * Style.standardSpacing)
+        text: root.dateText
+        color: Style.wizardSecondaryText
+        font.pixelSize: Style.subLinePixelSize
+        horizontalAlignment: root.isAssistantMessage ? Text.AlignLeft : Text.AlignRight
+        verticalAlignment: Text.AlignVCenter
+        wrapMode: Text.Wrap
+        elide: Text.ElideRight
+        opacity: text.length > 0 && (bubbleHover.hovered || touch.pressed || root.showTimeForFocus) ? 1 : 0
+
+        Behavior on opacity {
+            OpacityAnimator {
+                duration: Style.shortAnimationDuration
+                easing.type: Easing.OutQuad
             }
         }
     }
