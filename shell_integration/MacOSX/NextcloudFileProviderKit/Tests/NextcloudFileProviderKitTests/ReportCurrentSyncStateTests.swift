@@ -64,6 +64,55 @@ final class ReportCurrentSyncStateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(ext.syncActions.isEmpty)
     }
 
+    func testFailedBatchStaysFailedOnReconnectUntilSuccessfulBatch() {
+        let ext = makeExtension()
+        let initialProxy = SyncStatusCapturingAppProxy()
+        ext.app = initialProxy
+        let failedId = UUID()
+        ext.insertSyncAction(failedId)
+        ext.completeSyncAction(failedId, error: NSFileProviderError(.serverUnreachable))
+        XCTAssertEqual(initialProxy.reportedSyncStatuses, ["SYNC_STARTED", "SYNC_FAILED"])
+
+        let reconnectProxy = SyncStatusCapturingAppProxy()
+        ext.app = reconnectProxy
+        ext.reportCurrentSyncState()
+        ext.reportCurrentSyncState()
+        XCTAssertEqual(reconnectProxy.reportedSyncStatuses, ["SYNC_FAILED", "SYNC_FAILED"])
+
+        let successfulId = UUID()
+        ext.insertSyncAction(successfulId)
+        ext.reportCurrentSyncState()
+        ext.completeSyncAction(successfulId, error: nil)
+        ext.reportCurrentSyncState()
+        XCTAssertEqual(
+            reconnectProxy.reportedSyncStatuses,
+            [
+                "SYNC_FAILED",
+                "SYNC_FAILED",
+                "SYNC_STARTED",
+                "SYNC_STARTED",
+                "SYNC_FINISHED",
+                "SYNC_FINISHED"
+            ]
+        )
+    }
+
+    func testReconnectAfterMixedBatchWithoutApp() {
+        let ext = makeExtension()
+        let failed = UUID()
+        let successful = UUID()
+        ext.insertSyncAction(failed)
+        ext.insertSyncAction(successful)
+        ext.completeSyncAction(failed, error: NSFileProviderError(.serverUnreachable))
+        ext.completeSyncAction(successful, error: nil)
+
+        let proxy = SyncStatusCapturingAppProxy()
+        ext.app = proxy
+        ext.reportCurrentSyncState()
+
+        XCTAssertEqual(proxy.reportedSyncStatuses, ["SYNC_FAILED"])
+    }
+
     func testCancelledActionPreservesOtherActionsAndFailures() {
         let ext = makeExtension()
         let proxy = SyncStatusCapturingAppProxy()
