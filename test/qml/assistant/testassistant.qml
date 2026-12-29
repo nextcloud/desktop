@@ -558,6 +558,40 @@ Item {
             tryCompare(list, "count", 0)
         }
 
+        function test_previewResizeRespectsScrollPosition_data() {
+            return [{ tag: "latest", atEnd: true }, { tag: "reading-history", atEnd: false }]
+        }
+
+        function test_previewResizeRespectsScrollPosition(data) {
+            assistantTestSetup.controller.loadData()
+            assistantTestSetup.completeChatLoad()
+            const chat = createChatView()
+            chat.height = Style.assistantAttachmentPreviewSize / 2
+            assistantTestSetup.seedAttachments()
+            const list = findChild(chat, "assistantMessageList")
+            const viewport = findChild(list, "assistantMessageViewport")
+            tryCompare(list, "count", 2)
+            const card = findChild(list.itemAtIndex(0), "assistantAttachmentDelegate")
+            const preview = findChild(card, "assistantAttachmentPreview")
+            tryCompare(preview, "status", Image.Ready)
+            const fileError = findChild(list.itemAtIndex(1), "assistantAttachmentPreviewError")
+            tryCompare(fileError, "visible", true)
+            tryVerify(() => list.itemAtIndex(0).height > Style.assistantAttachmentPreviewSize)
+            list.forceLayout()
+            const expandedHeight = viewport.contentHeight
+            card.attachment.cancel()
+            tryVerify(() => viewport.contentHeight < expandedHeight && viewport.contentHeight > viewport.height)
+            viewport.contentY = data.atEnd ? viewport.contentHeight - viewport.height : 0
+            compare(viewport.atYEnd, data.atEnd)
+            card.attachment.load()
+            tryCompare(preview, "status", Image.Ready)
+            tryCompare(viewport, "contentHeight", expandedHeight)
+            tryCompare(viewport, "atYEnd", data.atEnd)
+            if (!data.atEnd) {
+                compare(viewport.contentY, 0)
+            }
+        }
+
         function test_chatViewStartsNewConversation() {
             assistantTestSetup.controller.loadData()
             assistantTestSetup.completeChatLoad()
@@ -609,9 +643,13 @@ Item {
             tryVerify(() => list.itemAtIndex(1) !== null)
             const reopened = list.itemAtIndex(1)
             const reopenedTrash = findChild(reopened, "assistantDeleteConversationButton")
+            tryVerify(() => reopened.visible && list.height >= reopened.y + reopened.height - list.contentY)
+            verify(waitForRendering(list))
             mouseMove(reopened, reopened.width / 2, reopened.height / 2)
             tryCompare(reopened, "pointerInside", true)
             tryCompare(reopenedTrash, "opacity", 1)
+            tryCompare(picker, "highlightedIndex", 1)
+            compare(list.currentItem.conversationId, 43)
             mouseClick(reopenedTrash)
             tryCompare(picker.popup, "visible", false)
             tryCompare(createdObject, "conversationToDelete", 43)
@@ -636,6 +674,39 @@ Item {
             verify(button.activeFocus)
             createdObject.canDelete = false
             verify(!button.enabled)
+        }
+
+        function test_deleteLongConversationAtMinimumSize() {
+            const window = createAssistantWindow()
+            window.width = window.minimumWidth
+            window.height = window.minimumHeight
+            assistantTestSetup.completeChatLoad()
+            assistantTestSetup.seedLongConversation()
+            const picker = findChild(window, "assistantConversationPicker")
+            waitForPolish(picker)
+            mouseClick(picker)
+            tryCompare(picker.popup, "opened", true)
+            const list = findChild(picker, "assistantConversationDropdownList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            const row = list.itemAtIndex(0)
+            const trash = findChild(row, "assistantDeleteConversationButton")
+            mouseMove(row, row.width / 2, row.height / 2)
+            tryCompare(trash, "opacity", 1)
+            mouseClick(trash)
+            const dialog = findChild(window, "assistantDeleteConversationDialog")
+            tryCompare(dialog, "opened", true)
+            const title = findChild(dialog, "assistantDeleteConversationTitleScroll")
+            tryVerify(() => title.height > 0 && title.contentHeight > title.height)
+            for (const name of ["assistantDeleteConversationCancelButton", "assistantDeleteConversationConfirmButton"]) {
+                const button = findChild(dialog, name)
+                verify(button.visible && button.enabled)
+                verify(button.mapToItem(title, 0, 0).y >= title.height)
+                verify(button.mapToItem(window.contentItem, 0, button.height).y <= window.height)
+            }
+            mouseClick(findChild(dialog, "assistantDeleteConversationCancelButton"))
+            tryCompare(picker, "activeFocus", true)
+            compare(assistantTestSetup.deleteConversationCount, 0)
+            compare(picker.count, 1)
         }
 
         function test_conversationDeletionConfirmation_data() {
