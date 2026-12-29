@@ -76,8 +76,9 @@ auto setUpReportFolder(FakeFolder &fakeFolder)
     fakeFolder.localModifier().insert(reportPath);
 
     // The window loads activities, shares and previews in the background; no server responses are needed here.
-    fakeFolder.setServerOverride([&fakeFolder](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
-        return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+    // The account can outlive the folder, so the answers must not belong to the folder.
+    fakeFolder.setServerOverride([](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+        return new FakeErrorReply(operation, request, qApp, notFoundStatusCode);
     });
 
     const auto state = AccountManager::instance()->addAccount(fakeFolder.account());
@@ -360,9 +361,9 @@ private Q_SLOTS:
         fakeFolder.setServerOverride([&](const QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
             if (request.url().path().endsWith(u"/core/preview"_s)) {
                 previewUrl = request.url();
-                return new FakePayloadReply(operation, request, preview.data(), &fakeFolder.syncEngine());
+                return new FakePayloadReply(operation, request, preview.data(), this);
             }
-            return new FakeErrorReply(operation, request, &fakeFolder.syncEngine(), notFoundStatusCode);
+            return new FakeErrorReply(operation, request, this, notFoundStatusCode);
         });
         const auto window = openReport(fakeFolder);
         QVERIFY(window);
