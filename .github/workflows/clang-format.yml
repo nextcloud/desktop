@@ -22,8 +22,10 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         style: file
+        # linux-clang-compile-tests.yml runs clang-tidy with the compilation database.
+        tidy-checks: '-*'
         lines-changed-only: true
-        version: 14
+        version: 23
     - name: Fail fast?!
       if: steps.linter.outputs.checks-failed > 0
       run: echo "Some files failed the linting checks!"
