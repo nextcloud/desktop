@@ -208,24 +208,24 @@ private Q_SLOTS:
 
         credentials->askFromUser();
 
-        QQuickWindow *window = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT((window = findBrowserReAuthWindow()) != nullptr, 5000);
+        const auto window = QPointer<QQuickWindow>(findBrowserReAuthWindow());
+        QVERIFY(window);
         QVERIFY(window->flags().testFlag(Qt::WindowMinimizeButtonHint));
-        QPointer<QQuickWindow> windowGuard(window);
-        QTRY_COMPARE_WITH_TIMEOUT(browserSpy.count(), 1, 5000);
-
-        auto *const controller = window->property("controller").value<QObject *>();
+        const auto controller = window->property("controller").value<BrowserReAuthController *>();
         QVERIFY(controller);
-        QVERIFY(QMetaObject::invokeMethod(controller, "pollNow"));
 
-        QTRY_COMPARE_WITH_TIMEOUT(askedSpy.count(), 1, 5000);
+        // Activation can finish authentication and delete the window while the test processes events.
+        connect(&browserOpeningHandler, &BrowserOpeningHandler::urlOpened, controller, &BrowserReAuthController::pollNow, Qt::QueuedConnection);
+
+        QTRY_COMPARE(askedSpy.count(), 1);
+        QCOMPARE(browserSpy.count(), 1);
         QCOMPARE(credentials->user(), u"old-user"_s);
         QCOMPARE(credentials->password(), QStringLiteral("app-password"));
         QCOMPARE(credentials->persistCount(), 1);
         QCOMPARE(credentials->persistedUser(), u"old-user"_s);
         QCOMPARE(credentials->persistedPassword(), QStringLiteral("app-password"));
         QCOMPARE(AccountManager::instance()->accounts().size(), registeredAccountCount);
-        QTRY_VERIFY_WITH_TIMEOUT(windowGuard.isNull(), 5000);
+        QTRY_VERIFY(window.isNull());
     }
 
     void initialLoginCanOverridePrefilledName()
