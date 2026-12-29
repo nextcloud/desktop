@@ -43,9 +43,20 @@ ScrollView {
         boundsBehavior: Flickable.StopAtBounds
         contentHeight: Math.max(height, rows.implicitHeight)
 
+        readonly property real endY: Math.max(0, contentHeight - height)
+        property bool followLatest: true
+
+        // A preview can change the row height after insertion. Only follow it from the end.
+        onContentYChanged: followLatest = Math.ceil(contentY) >= endY
+        onEndYChanged: {
+            if (followLatest || contentY >= endY) {
+                scrollToLatest()
+            }
+        }
+
         function scrollToLatest() {
-            rows.forceLayout()
-            contentY = Math.max(0, contentHeight - height)
+            followLatest = true
+            contentY = endY
         }
 
         // Measure every loaded row so scrolling cannot change the estimated history length.
@@ -57,7 +68,7 @@ ScrollView {
             Repeater {
                 id: messages
                 model: root.assistantController.messages
-                onItemAdded: Qt.callLater(viewport.scrollToLatest)
+                onItemAdded: viewport.scrollToLatest()
 
                 delegate: AssistantMessageDelegate {
                     width: rows.width

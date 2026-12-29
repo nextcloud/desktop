@@ -21,7 +21,7 @@ ItemDelegate {
     required property real pickerWidth
     required property bool canDelete
 
-    property bool pointerInside: hovered || deleteButton.hovered
+    readonly property bool pointerInside: rowHover.hovered || deleteButton.hovered
 
     signal deleteRequested(double conversationId, string title)
 
@@ -33,6 +33,11 @@ ItemDelegate {
     highlighted: root.pickerHighlightedIndex === root.index
     hoverEnabled: true
     Accessible.name: root.title
+
+    HoverHandler {
+        id: rowHover
+        blocking: false
+    }
 
     contentItem: RowLayout {
         spacing: Style.assistantPopupPadding

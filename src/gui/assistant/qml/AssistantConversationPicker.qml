@@ -77,7 +77,6 @@ ComboBox {
 
     delegate: AssistantConversationDelegate {
         pickerHighlightedIndex: root.highlightedIndex
-        pointerInside: conversationList.hoveredIndex === index
         pickerWidth: root.width
         canDelete: root.assistantController.assistantEnabled
             && root.assistantController.accountConnected
@@ -94,18 +93,6 @@ ComboBox {
         contentItem: ListView {
             id: conversationList
             objectName: "assistantConversationDropdownList"
-            readonly property int hoveredIndex: root.popup.visible && pointer.containsMouse
-                ? indexAt(pointer.mouseX + contentX, pointer.mouseY + contentY) : -1
-
-            MouseArea {
-                id: pointer
-                parent: conversationList
-                anchors.fill: parent
-                enabled: root.popup.visible
-                hoverEnabled: true
-                acceptedButtons: Qt.NoButton
-            }
-
             clip: true
             implicitHeight: Math.min(contentHeight,
                 Style.assistantConversationRowHeight * Style.assistantConversationMaximumVisibleItems)

@@ -22,6 +22,7 @@ Dialog {
 
     modal: true
     focus: true
+    height: parent ? Math.min(implicitHeight, parent.height - 2 * Style.wizardWindowMargin) : implicitHeight
     closePolicy: Popup.CloseOnEscape
     header: null
     footer: null
@@ -48,9 +49,29 @@ Dialog {
             Layout.fillWidth: true
         }
 
+        ScrollView {
+            id: titleScroll
+            objectName: "assistantDeleteConversationTitleScroll"
+            clip: true
+            contentWidth: availableWidth
+            contentHeight: titleLabel.implicitHeight
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: Style.wizardBodyFontPixelSize
+            Layout.preferredHeight: titleLabel.implicitHeight
+
+            EnforcedPlainTextLabel {
+                id: titleLabel
+                width: titleScroll.availableWidth
+                text: root.conversationTitle
+                color: Style.wizardPrimaryText
+                font.pixelSize: Style.wizardBodyFontPixelSize
+                wrapMode: Text.Wrap
+            }
+        }
+
         EnforcedPlainTextLabel {
-            //: %1 is the title of the conversation to delete.
-            text: qsTr("This permanently deletes \"%1\" and its messages from the server, including in the web interface.").arg(root.conversationTitle)
+            text: qsTr("This permanently deletes the conversation and its messages from the server, including in the web interface.")
             color: Style.wizardSecondaryText
             font.pixelSize: Style.wizardBodyFontPixelSize
             wrapMode: Text.Wrap
