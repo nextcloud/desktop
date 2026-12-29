@@ -502,6 +502,18 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(dbItem.uploaded)
         XCTAssertTrue(createdItem.isDownloaded)
         XCTAssertTrue(createdItem.isUploaded)
+
+        XCTAssertNotEqual(dbItem.ocId, fileItemMetadata.ocId)
+        var listed = remoteItem.toNKFile().toItemMetadata()
+        let refreshed = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [listed])?.first)
+        XCTAssertTrue(refreshed.downloaded)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: dbItem.ocId)?.downloaded, true)
+
+        listed.ocId = "replacement-id"
+        listed.fileId = "replacement-id"
+        let replacement = try XCTUnwrap(Self.dbManager.persistPaginatedMetadata(target: nil, children: [listed])?.first)
+        XCTAssertFalse(replacement.downloaded)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: listed.ocId)?.downloaded, false)
     }
 
     func testCreateFileDoesNotOverwriteExistingRemoteFile() async throws {

@@ -30,9 +30,26 @@ extension Item {
         return true
     }
 
+    private func requestLock(at path: String, acquire: Bool, domain: NSFileProviderDomain?, options: NKRequestOptions = .init()) async throws -> NKLock? {
+        try await remoteInterface.lockUnlockFile(
+            serverUrlFileName: path,
+            type: .token,
+            shouldLock: acquire,
+            account: account,
+            options: options,
+            taskHandler: registerTask(in: domain)
+        )
+    }
+
+    private func registerTask(in domain: NSFileProviderDomain?) -> @Sendable (URLSessionTask) -> Void {
+        { [itemIdentifier] task in
+            guard let domain else { return }
+            NSFileProviderManager(for: domain)?.register(task, forItemWithIdentifier: itemIdentifier) { _ in }
+        }
+    }
+
     ///
-    /// Create a lock file in the local file provider extension database which is not synchronized to the server, if the server supports file locking.
-    /// The lock file itself is not uploaded and no error is reported intentionally.
+    /// Keep the application's lock file local and verify the server lock on the guarded document.
     ///
     /// - Parameters:
     ///     - basedOn: Passed through as received from the file provider framework.
@@ -44,7 +61,7 @@ extension Item {
     ///     - remoteInterface: The server API abstraction to use for calls.
     ///     - dbManager: The database manager to use for managing metadata.
     ///
-    /// - Returns: Either the created `item` or an `error` but not both. In either case the other value is `nil`. To be passed to the completion handler provided by the file provider framework.
+    /// - Returns: The local lock file, if available, and any error acquiring or verifying the server lock.
     ///
     static func createLockFile(
         basedOn itemTemplate: NSFileProviderItem,
@@ -94,7 +111,7 @@ extension Item {
             mountType: "",
             ownerId: account.id,
             ownerDisplayName: "",
-            path: parentItemRemotePath + "/" + targetFileName,
+            path: targetFileRemotePath,
             serverUrl: parentItemRemotePath,
             size: 0,
             status: Status.normal.rawValue,
@@ -105,60 +122,103 @@ extension Item {
             userId: account.id
         )
 
-        dbManager.addItemMetadata(metadata)
-        var errorToReturn: Error?
+        guard dbManager.beginItemModification(ocId: metadata.ocId) else {
+            return (nil, NSFileProviderError(.cannotSynchronize))
+        }
+        defer { dbManager.endItemModification(ocId: metadata.ocId) }
+
+        let lockItem = await Item(
+            metadata: metadata,
+            parentItemIdentifier: parentItemIdentifier,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            displayFileActions: false,
+            remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
+            log: log
+        )
+        defer { progress.completedUnitCount = 1 }
+        do {
+            try await lockItem.acquireLock(progress: progress, domain: domain)
+            return (lockItem, nil)
+        } catch {
+            logger.error("Failed to acquire or verify a file lock.", [.name: targetFileName, .error: error])
+            return (lockItem, (error as? NKError)?.fileProviderError ?? error)
+        }
+    }
+
+    private func acquireLock(progress: Progress, domain: NSFileProviderDomain?) async throws {
+        try dbManager.prepareLockFile(metadata)
+        guard let lock = try await requestLock(at: metadata.path, acquire: true, domain: domain) else {
+            logger.info("Locked file but did not receive lock information.", [.url: metadata.path])
+            return
+        }
+        // Servers without typed locks can grant a user lock without a token.
+        let token = lock.ownerType == .token ? NKLock.davTokenHeaderValue(lock.token) : nil
+        guard lock.owner == account.id, token != nil || lock.ownerType == .user else { throw NSFileProviderError(.cannotSynchronize) }
 
         do {
-            let lock = try await remoteInterface.lockUnlockFile(serverUrlFileName: targetFileRemotePath, type: .token, shouldLock: true, account: account, options: .init(), taskHandler: { task in
-                if let domain {
-                    NSFileProviderManager(for: domain)?.register(
-                        task,
-                        forItemWithIdentifier: itemTemplate.itemIdentifier,
-                        completionHandler: { _ in }
-                    )
-                }
-            })
-
-            if let lock {
-                logger.info("Locked file and received lock, will update target item.", [.name: targetFileName, .lock: lock])
-
-                if try dbManager.applyLock(lock, rawServerUrl: parentItemRemotePath, rawFileName: targetFileName) {
-                    if let domain {
-                        FileProviderChangeNotificationInterface(domain: domain, log: log).notifyChange()
-                    }
-                } else {
-                    logger.error("Failed to find target item for acquired lock.", [.lock: lock])
-                }
-            } else {
-                logger.info("Locked file but did not receive lock information.", [.name: targetFileName])
-            }
+            try await verifyLock(lock, progress: progress, domain: domain)
         } catch {
-            logger.error("Failed to lock file \"\(targetFileName)\" which has lock file \"\(itemTemplate.filename)\".", [.error: error])
-
-            if let nkError = error as? NKError {
-                // Attempt to map a possible NKError to an NSFileProviderError.
-                errorToReturn = nkError.fileProviderError
-            } else {
-                // Return the error as it is.
-                errorToReturn = error
+            if let token {
+                await rollbackLock(token: token, domain: domain)
             }
+            throw error
         }
+    }
 
-        progress.completedUnitCount = 1
+    private func rollbackLock(token: String, domain: NSFileProviderDomain?) async {
+        // A later deletion of this failed marker must not unlock the path again.
+        dbManager.deleteItemMetadata(ocId: metadata.ocId)
+        guard !hasAutoCADSibling(in: dbManager) else { return }
 
-        return await (
-            Item(
-                metadata: metadata,
-                parentItemIdentifier: parentItemIdentifier,
-                account: account,
-                remoteInterface: remoteInterface,
-                dbManager: dbManager,
-                displayFileActions: false,
-                remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
-                log: log
-            ),
-            errorToReturn
-        )
+        let options = NKRequestOptions(customHeader: ["Lock-Token": token])
+        do {
+            _ = try await requestLock(at: metadata.path, acquire: false, domain: domain, options: options)
+        } catch {
+            logger.error("Failed to release an unverified lock.", [.name: filename, .error: error])
+        }
+    }
+
+    private func verifyLock(_ lock: NKLock, progress: Progress, domain: NSFileProviderDomain?) async throws {
+        let taskHandler = registerTask(in: domain)
+        let readStartedAt = Date()
+        let source = await NetworkOperationCancellation(log: logger.log).run(progress: progress) { [self] cancellation in
+            let readLock = { [self] in
+                await readSourceFile(at: metadata.path, cancellation: cancellation, taskHandler: taskHandler)
+            }
+
+            let first = await readLock()
+            guard first.error.isCouldntConnectError, !cancellation.isCancelled else { return first }
+            return await readLock()
+        }
+        guard source.error == .success else { throw source.error }
+        guard let file = source.file,
+              !file.directory,
+              file.account == account.ncKitAccount,
+              file.explicitLockProperties.isSuperset(of: [.id, .lock, .lockowner, .lockownertype]),
+              file.lock,
+              file.lockOwner == lock.owner,
+              file.lockOwnerType == lock.ownerType.rawValue
+        else { throw NSFileProviderError(.cannotSynchronize) }
+        if let expected = lock.etag, !expected.isEmpty {
+            guard file.explicitLockProperties.contains(.getetag),
+                  let etag = etagForConditionalWrite(file.etag),
+                  etag.utf8.elementsEqual(expected.utf8)
+            else { throw NSFileProviderError(.cannotSynchronize) }
+        }
+        if lock.ownerType == .token {
+            guard file.explicitLockProperties.contains(.lockToken),
+                  let expected = lock.token,
+                  file.lockToken?.utf8.elementsEqual(expected.utf8) == true
+            else { throw NSFileProviderError(.cannotSynchronize) }
+        }
+        guard try dbManager.applyLock(lock, to: file.toItemMetadata(), for: metadata, readStartedAt: readStartedAt) else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
+        if let domain {
+            FileProviderChangeNotificationInterface(domain: domain, log: logger.log).notifyChange()
+        }
     }
 
     func modifyLockFile(
@@ -218,6 +278,12 @@ extension Item {
         return (modifiedItem, nil)
     }
 
+    /// AutoCAD creates .dwl and .dwl2 as a pair. Only unlock when both are gone.
+    private func hasAutoCADSibling(in dbManager: FilesDatabaseManager) -> Bool {
+        isAutoCADLockFileName(metadata.fileName)
+            && autoCADSiblingLockFileExists(lockFilename: metadata.fileName, parentServerUrl: metadata.serverUrl, dbManager: dbManager)
+    }
+
     func deleteLockFile(domain: NSFileProviderDomain? = nil, dbManager: FilesDatabaseManager) async -> Error? {
         // Always drop the local lock metadata first so it is never orphaned, even when the
         // server lacks the locking capability or the guarded document cannot be determined.
@@ -233,10 +299,7 @@ extension Item {
             return nil
         }
 
-        // (Newer versions of) AutoCAD creates .dwl and .dwl2 as a pair. Only unlock when both are gone.
-        if isAutoCADLockFileName(metadata.fileName),
-           autoCADSiblingLockFileExists(lockFilename: metadata.fileName, parentServerUrl: metadata.serverUrl, dbManager: dbManager)
-        {
+        if hasAutoCADSibling(in: dbManager) {
             logger.info("AutoCAD sibling lock file still present; keeping document locked.", [.name: originalFileName])
             return nil
         }
@@ -244,28 +307,7 @@ extension Item {
         let originalFileServerFileNameUrl = metadata.serverUrl + "/" + originalFileName
 
         do {
-            let lock = try await remoteInterface.lockUnlockFile(
-                serverUrlFileName: originalFileServerFileNameUrl,
-                type: .token,
-                shouldLock: false,
-                account: account,
-                options: .init(),
-                taskHandler: { task in
-                    if let domain {
-                        NSFileProviderManager(for: domain)?.register(
-                            task,
-                            forItemWithIdentifier: self.itemIdentifier,
-                            completionHandler: { _ in }
-                        )
-                    }
-                }
-            )
-
-            if let lock {
-                logger.info("Unlocked file and received lock.", [.name: originalFileName, .lock: lock])
-            } else {
-                logger.info("Unlocked file but did not receive lock information.", [.name: originalFileName])
-            }
+            _ = try await requestLock(at: originalFileServerFileNameUrl, acquire: false, domain: domain)
         } catch let error as NKError where error.isPreconditionFailedError {
             // files_lock returns 412 when UNLOCK finds no server-side lock. The requested state is
             // therefore already reached, so finish the local cleanup instead of reporting a sync error.

@@ -80,7 +80,8 @@ extension DatabaseTestSuites {
             try expectRaised("A rename.")
 
             let lock = NKLock(owner: "alice", ownerEditor: "text", ownerType: .app, ownerDisplayName: "Alice", time: Date(), timeOut: nil, token: "token")
-            #expect(try manager.applyLock(lock, rawServerUrl: row.serverUrl, rawFileName: "renamed.txt"))
+            let renamed = try #require(manager.itemMetadata(ocId: row.ocId))
+            #expect(try manager.applyLockForTesting(lock, to: renamed))
             try expectRaised("A lock.")
 
             _ = try manager.set(keepDownloaded: true, for: row)

@@ -736,6 +736,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public private(set) var lastChunkUploadChecksumHeader: String?
     public private(set) var lastChunkAssemblyChecksum: String?
 
+    public private(set) var lockRequestCount = 0
+    public private(set) var unlockTokens: [String?] = []
+
     /// Lock information returned by lock and unlock requests.
     public var lockUnlockResult: NKLock?
 
@@ -1715,17 +1718,28 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         return (account.ncKitAccount, nil, .success)
     }
 
-    public func lockUnlockFile(serverUrlFileName: String, type _: NKLockType?, shouldLock: Bool, account: Account, options _: NKRequestOptions, taskHandler _: @escaping (URLSessionTask) -> Void) async throws -> NKLock? {
+    public func lockUnlockFile(serverUrlFileName: String, type _: NKLockType?, shouldLock: Bool, account: Account, options: NKRequestOptions, taskHandler _: @escaping (URLSessionTask) -> Void) async throws -> NKLock? {
         guard let item = item(remotePath: serverUrlFileName, account: account.ncKitAccount) else {
             throw NKError.urlError
         }
 
+        if shouldLock {
+            lockRequestCount += 1
+        } else {
+            let token = options.customHeader?["Lock-Token"]
+            unlockTokens.append(token)
+            if let token, token != item.serverLock?.token.map({ "<opaquelocktoken:\($0)>" }) {
+                throw NKError(statusCode: 409, fallbackDescription: "Lock token mismatch")
+            }
+        }
         if let lockUnlockError {
             throw lockUnlockError
         }
 
         item.locked = shouldLock
-        if shouldLock, let etag = lockUnlockResult?.etag {
+        item.lockOwner = ""
+        item.serverLock = shouldLock ? lockUnlockResult : nil
+        if let etag = item.serverLock?.etag {
             item.versionIdentifier = etag
         }
 

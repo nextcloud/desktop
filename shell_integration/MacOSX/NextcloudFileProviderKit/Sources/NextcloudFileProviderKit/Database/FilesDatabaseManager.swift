@@ -1444,7 +1444,7 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    private func claimedConflictCopyOcIds(account: String, in db: Database) throws -> Set<String> {
+    func claimedConflictCopyOcIds(account: String, in db: Database) throws -> Set<String> {
         let candidates = try conflictCopyReceiptCandidates(account: account, in: db)
         return Set(candidates.compactMap { $0.uploadRecovery?.conflictCopyReceipt?.ocId })
     }
@@ -2283,7 +2283,23 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Preserves local pin, download and lock state, and visit state for child directories only.
+    /// The only live item at this logical path, excluding local lock files.
+    func uniqueLiveItem(at metadata: SendableItemMetadata, requestedServerUrl: String? = nil, in db: Database) throws -> ItemMetadataRecord? {
+        var location = ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+        if let requestedServerUrl, requestedServerUrl != metadata.serverUrl {
+            location = location || ItemMetadataRecord.hasLocation(serverUrl: requestedServerUrl, fileName: metadata.fileName)
+        }
+        let candidates = try ItemMetadataRecord
+            .filter(
+                location
+                    && ItemMetadataRecord.Columns.deleted == false
+                    && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
+            )
+            .fetchRecords(db, logger: logger)
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
+    /// Preserves download and lock state for the same ID. Only child directories retain their visit state.
     ///
     /// - Parameters:
     ///   - isClaimedConflictCopy: Checks whether a local copy's upload receipt already identifies this server item.
@@ -2395,39 +2411,11 @@ public final class FilesDatabaseManager: Sendable {
                 unchangedSince = try revision(ocId: existing.ocId, in: db)
             }
         } else {
-            // The ocId lookup missed. Before falling back to defaults from the
-            // server payload, look for a single non-deleted, non-local-lock row
-            // at the same logical address — an ocId rotation (restore-from-
-            // trash, recreate during reconnect, upload finalizer assigning a
-            // new server-side ocId) leaves the local-only state on the previous
-            // row, and #9923's preservation contract would otherwise silently
-            // drop `keepDownloaded`, `downloaded`, `visitedDirectory`, and
-            // `lockToken`. Only carry over when exactly one candidate exists:
-            // multiple candidates mean the DB is already in the duplicated
-            // state and choosing one would risk merging from the row about to
-            // be evicted. Eviction in `insertItemMetadata` will then prune the
-            // prior row in the same write that persists the fresh one.
-            let logicalCandidates = try ItemMetadataRecord
-                .filter(
-                    ItemMetadataRecord.hasLocation(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
-                        && ItemMetadataRecord.Columns.deleted == false
-                        && ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false
-                )
-                .fetchRecords(db, logger: logger)
-
-            if logicalCandidates.count == 1, let existing = logicalCandidates.first {
-                toWrite = existing.mergingRemoteMetadata(
-                    metadata,
-                    preserveVisitedDirectory: !isTargetDirectory,
-                    preserveDownloadState: true,
-                    lock: .preserveLocal
-                )
+            // Only the pin follows a path when a different item takes the name.
+            if let existing = try uniqueLiveItem(at: metadata, in: db) {
+                toWrite.keepDownloaded = existing.keepDownloaded
             } else {
-                // No prior row at this ocId or logical address: this is a
-                // genuinely new item. Inherit the parent's "Always keep
-                // downloaded" flag so a file surfacing here via remote
-                // enumeration acquires the same pin as its already-pinned
-                // siblings (#10054).
+                // Without a unique match, inherit the parent folder's pin (#10054).
                 toWrite.keepDownloaded = try inheritedKeepDownloaded(for: metadata, in: db)
             }
         }
