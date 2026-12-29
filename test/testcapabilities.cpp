@@ -8,10 +8,10 @@
 #include "capabilities.h"
 #include "logger.h"
 
-#include <QStandardPaths>
-#include <QJsonObject>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QJsonParseError>
+#include <QStandardPaths>
 
 static const QByteArray client_integration = R"(
 {
@@ -357,30 +357,30 @@ private Q_SLOTS:
 
         QVERIFY(!capabilities.userStatusSupportsBusy());
     }
-    
+
     void testShareDefaultPermissions_defaultSharePermissionsNotInCapabilities_returnZero()
     {
         QVariantMap filesSharingMap;
         filesSharingMap["api_enabled"] = false;
-        
+
         QVariantMap capabilitiesMap;
         capabilitiesMap["files_sharing"] = filesSharingMap;
-        
+
         const OCC::Capabilities capabilities(capabilitiesMap);
         const auto defaultSharePermissionsNotInCapabilities = capabilities.shareDefaultPermissions();
 
         QCOMPARE(defaultSharePermissionsNotInCapabilities, {});
     }
-    
+
     void testShareDefaultPermissions_defaultSharePermissionsAvailable_returnPermissions()
     {
         QVariantMap filesSharingMap;
         filesSharingMap["api_enabled"] = true;
         filesSharingMap["default_permissions"] = 31;
-        
+
         QVariantMap capabilitiesMap;
         capabilitiesMap["files_sharing"] = filesSharingMap;
-        
+
         const OCC::Capabilities capabilities(capabilitiesMap);
         const auto defaultSharePermissionsAvailable = capabilities.shareDefaultPermissions();
 
@@ -444,6 +444,32 @@ private Q_SLOTS:
         QCOMPARE(enterpriseChannel, defaultChannel);
     }
 
+    void testServerThemingMap_themingAvailable_returnEntries()
+    {
+        QVariantMap themingMap;
+        themingMap["name"] = "Example Cloud";
+        themingMap["slogan"] = "Our files, our rules";
+        themingMap["url"] = "https://example.com";
+
+        QVariantMap capabilitiesMap;
+        capabilitiesMap["theming"] = themingMap;
+
+        const OCC::Capabilities capabilities(capabilitiesMap);
+        const auto themingEntries = capabilities.serverThemingMap();
+
+        QCOMPARE(themingEntries.value(QStringLiteral("name")).toString(), QStringLiteral("Example Cloud"));
+        QCOMPARE(themingEntries.value(QStringLiteral("slogan")).toString(), QStringLiteral("Our files, our rules"));
+        QCOMPARE(themingEntries.value(QStringLiteral("url")).toString(), QStringLiteral("https://example.com"));
+        QVERIFY(themingEntries.value(QStringLiteral("imprintUrl")).toString().isEmpty());
+    }
+
+    void testServerThemingMap_themingNotInCapabilities_returnEmpty()
+    {
+        const OCC::Capabilities capabilities((QVariantMap()));
+
+        QVERIFY(capabilities.serverThemingMap().isEmpty());
+    }
+
     void testServerHasClientIntegration_returnTrue()
     {
         const auto &capabilities = OCC::Capabilities(QJsonDocument::fromJson(client_integration).object().toVariantMap());
@@ -455,17 +481,13 @@ private Q_SLOTS:
     {
         const auto &capabilities = OCC::Capabilities(QJsonDocument::fromJson(client_integration).object().toVariantMap());
         QMimeDatabase mimeDb;
-        auto contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("audio.mp4",
-                                                                                     QMimeDatabase::MatchExtension));
+        auto contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("audio.mp4", QMimeDatabase::MatchExtension));
         QCOMPARE(contextMenu.size(), 4);
-        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("spreadsheet.csv",
-                                                                                QMimeDatabase::MatchExtension));
+        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("spreadsheet.csv", QMimeDatabase::MatchExtension));
         QCOMPARE(contextMenu.size(), 5);
-        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("contact.vcf",
-                                                                                QMimeDatabase::MatchExtension));
+        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("contact.vcf", QMimeDatabase::MatchExtension));
         QCOMPARE(contextMenu.size(), 5);
-        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("document.odt",
-                                                                                QMimeDatabase::MatchExtension));
+        contextMenu = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile("document.odt", QMimeDatabase::MatchExtension));
         QCOMPARE(contextMenu.size(), 6);
     }
 };

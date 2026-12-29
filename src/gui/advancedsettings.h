@@ -7,16 +7,19 @@
 #define ADVANCEDSETTINGS_H
 
 #include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
 #include <functional>
 
-namespace OCC {
+namespace OCC
+{
 
 class IgnoreListEditor;
 
-namespace Ui {
-    class AdvancedSettings;
+namespace Ui
+{
+class AdvancedSettings;
 }
 
 class AdvancedSettings : public QWidget
@@ -47,6 +50,7 @@ private:
 
     void customizeStyle();
     void pickDebugArchiveLocation(std::function<void(const QString &)> completion);
+    [[nodiscard]] QString debugArchiveSummary(bool anonymized, const QString &destination, const QString &lookupFile, const QStringList &skippedFiles) const;
     void updateMoveFilesToTrashVfsWarningIcon();
     void updateMoveFilesToTrashVfsWarningVisibility();
 
