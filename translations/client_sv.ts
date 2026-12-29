@@ -64,7 +64,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="332"/>
         <source>Self-host</source>
-        <translation>Egen server</translation>
+        <translation>Egen värd</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="347"/>
@@ -164,7 +164,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="156"/>
         <source>Scroll to top</source>
-        <translation>Bläddra till toppen</translation>
+        <translation>Rulla till toppen</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/ActivityList.qml" line="185"/>
@@ -183,7 +183,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="44"/>
         <source>Ask before syncing folders larger than</source>
-        <translation>Fråga innan synkronisering av mappar större än</translation>
+        <translation>Fråga innan mappar större än följande storlek synkroniseras</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="62"/>
@@ -248,7 +248,7 @@
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="37"/>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="40"/>
         <source>Delete assistant task?</source>
-        <translation>Ta bort assistentuppgift?</translation>
+        <translation>Ta bort assistentuppgiften?</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="49"/>
@@ -307,7 +307,7 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskTypeDelegate.qml" line="101"/>
         <source>Select assistant task type %1</source>
         <extracomment>%1 is the name of an assistant task type, for example &quot;Chat&quot;.</extracomment>
-        <translation>Välj assistentuppgiftstyp %1</translation>
+        <translation>Välj typ av assistentuppgift %1</translation>
     </message>
 </context>
 <context>
@@ -344,7 +344,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
         <source>Connect public share</source>
-        <translation>Anslut offentlig delning</translation>
+        <translation>Anslut till offentlig delning</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/BasicAuthPage.qml" line="21"/>
@@ -377,7 +377,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/BrowserAuthPage.qml" line="36"/>
         <source>Switch to your browser</source>
-        <translation>Byt till din webbläsare</translation>
+        <translation>Växla till webbläsaren</translation>
     </message>
 </context>
 <context>
@@ -530,7 +530,7 @@
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="281"/>
         <source>Quit sync client</source>
-        <translation>Avsluta</translation>
+        <translation>Avsluta synkroniseringsklienten</translation>
     </message>
 </context>
 <context>
@@ -602,7 +602,7 @@
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
         <source>No recent emojis</source>
-        <translation>Inga senaste emojier</translation>
+        <translation>Inga nyligen använda emojier</translation>
     </message>
     <message>
         <location filename="../src/gui/EmojiPicker.qml" line="200"/>
@@ -615,7 +615,7 @@
     <message>
         <location filename="../src/gui/tray/EncryptionTokenDiscoveryDialog.qml" line="90"/>
         <source>Discovering the certificates stored on your USB token</source>
-        <translation>Sök efter certifikaten som är lagrade på din USB-token</translation>
+        <translation>Söker efter certifikat på din USB-token</translation>
     </message>
 </context>
 <context>
@@ -705,7 +705,7 @@
     <message>
         <location filename="../src/libsync/filesystem.cpp" line="587"/>
         <source>Could not remove folder &quot;%1&quot;</source>
-        <translation>Kunde inte ta bort mappen &quot;%1&quot;</translation>
+        <translation>Det gick inte att ta bort mappen ”%1”</translation>
     </message>
 </context>
 <context>
@@ -754,7 +754,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="201"/>
         <source>Assign labels to the file to manage its sensitivity, retention, and legal hold policies.</source>
-        <translation>Tilldela etiketter till filen för att hantera policyer för känslighet, bevarande och juridisk spärr.</translation>
+        <translation>Tilldela filen etiketter för att hantera policyer för känslighet, bevarande och juridisk spärr.</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
@@ -779,7 +779,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="326"/>
         <source>Apply</source>
-        <translation>Verkställ</translation>
+        <translation>Tillämpa</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="229"/>
@@ -866,7 +866,7 @@
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="613"/>
         <source>The server enforces strict transport security and does not accept untrusted certificates.</source>
-        <translation>Servern tillämpar strikt transport­skydd och accepterar inte opålitliga certifikat.</translation>
+        <translation>Servern tillämpar strikt transportsäkerhet och accepterar inte opålitliga certifikat.</translation>
     </message>
 </context>
 <context>
@@ -1032,17 +1032,17 @@ Ska kontot importeras?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="99"/>
         <source>End-to-end Encryption</source>
-        <translation>Ände-till-ände-kryptering</translation>
+        <translation>End-to-end-kryptering</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="98"/>
         <source>End-to-end Encryption with Virtual Files</source>
-        <translation>ände-till-ände-kryptering med virtuella filer</translation>
+        <translation>End-to-end-kryptering med virtuella filer</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="99"/>
         <source>You seem to have the Virtual Files feature enabled on this folder. At the moment, it is not possible to implicitly download virtual files that are end-to-end encrypted. To get the best experience with virtual files and end-to-end encryption, make sure the encrypted folder is marked with &quot;Make always available locally&quot;.</source>
-        <translation>Det verkar som att funktionen &quot;Virtuella filer&quot; är aktiverad för denna mapp. För närvarande är det inte möjligt att ladda ner virtuella filer som är end-to-end-krypterade. För att använda virtuella filer med ände-till-ände-kryptering, säkerställ att &quot;Gör alltid tillgänglig lokalt&quot; är aktiverat på den krypterade mappen.</translation>
+        <translation>Det verkar som att funktionen Virtuella filer är aktiverad för den här mappen. För närvarande går det inte att automatiskt hämta virtuella filer som är end-to-end-krypterade. För bästa resultat med virtuella filer och end-to-end-kryptering bör du markera den krypterade mappen med ”Gör alltid tillgänglig lokalt”.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="102"/>
@@ -1054,7 +1054,7 @@ Ska kontot importeras?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="348"/>
         <source>End-to-end encryption has not been initialized on this account.</source>
-        <translation>Ände-till-ände-kryptering har inte aktiverats på detta konto.</translation>
+        <translation>End-to-end-kryptering har inte konfigurerats för det här kontot.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="375"/>
@@ -1069,7 +1069,7 @@ Ska kontot importeras?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="391"/>
         <source>Encryption is set-up. Remember to &lt;b&gt;Encrypt&lt;/b&gt; a folder to end-to-end encrypt any new files added to it.</source>
-        <translation>Kryptering är konfigurerad. Kom ihåg att &lt;b&gt;Kryptera&lt;/b&gt; en mapp för att ände-till-ände-kryptera alla nya filer som läggs till i den.</translation>
+        <translation>Krypteringen är konfigurerad. Kom ihåg att välja &lt;b&gt;Kryptera&lt;/b&gt; för en mapp för att end-to-end-kryptera alla nya filer som läggs till i den.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="424"/>
@@ -1095,15 +1095,13 @@ Ska kontot importeras?</translation>
         <location filename="../src/gui/accountsettings.cpp" line="500"/>
         <source>You cannot encrypt this folder because the end-to-end encryption is not set-up yet on this device.
 Would you like to do this now?</source>
-        <translation>Du kan inte ände-till-ände-kryptera den här mappen eftersom end-to-end-kryptering ännu inte är konfigurerad på den här enheten.
-Vill du konfigurera den nu?</translation>
+        <translation>Du kan inte kryptera den här mappen eftersom end-to-end-kryptering ännu inte har konfigurerats på enheten.\nVill du konfigurera den nu?</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="524"/>
         <source>You cannot encrypt a folder with contents, please remove the files.
 Wait for the new sync, then encrypt it.</source>
-        <translation>Du kan inte kryptera en mapp med innehåll, ta bort filerna.
-Vänta på en ny synk och kryptera den sedan.</translation>
+        <translation>Du kan inte kryptera en mapp som innehåller filer. Ta bort filerna.\nVänta tills synkroniseringen är klar och kryptera sedan mappen.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="548"/>
@@ -1219,12 +1217,12 @@ Vänta på en ny synk och kryptera den sedan.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1024"/>
         <source>Could not create a security bookmark for the folder. Please try again.</source>
-        <translation>Det gick inte att skapa ett säkerhetsbokmärke för mappen. Vänligen försök igen.</translation>
+        <translation>Det gick inte att skapa ett säkerhetsbokmärke för mappen. Försök igen.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1031"/>
         <source>Could not resolve the security bookmark. Please try again.</source>
-        <translation>Det gick inte att hantera säkerhetsbokmärket. Vänligen försök igen.</translation>
+        <translation>Det gick inte att lösa upp säkerhetsbokmärket. Försök igen.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1133"/>
@@ -1252,7 +1250,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1228"/>
         <source>End-to-end encryption mnemonic</source>
-        <translation>Krypteringsord för ände-till-ände-kryptering</translation>
+        <translation>Minnesfras för end-to-end-kryptering</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1230"/>
@@ -1262,17 +1260,17 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1258"/>
         <source>Forget the end-to-end encryption on this device</source>
-        <translation>Glöm ände-till-ände-krypteringen på den här enheten</translation>
+        <translation>Glöm end-to-end-krypteringen på den här enheten</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1259"/>
         <source>Do you want to forget the end-to-end encryption settings for %1 on this device?</source>
-        <translation>Vill du glömma inställningarna till ände-till-ände-kryptering för %1 på den här enheten?</translation>
+        <translation>Vill du glömma inställningarna för end-to-end-kryptering för %1 på den här enheten?</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1260"/>
         <source>Forgetting end-to-end encryption will remove the sensitive data and all the encrypted files from this device.&lt;br&gt;However, the encrypted files will remain on the server and all your other devices, if configured.</source>
-        <translation>Att glömma ände-till-ände-kryptering kommer att ta bort känslig data och alla krypterade filer från den här enheten.&lt;br&gt;Filerna kommer dock att finnas kvar på servern och på alla dina andra enheter, om de är konfigurerade.</translation>
+        <translation>Om du glömmer end-to-end-krypteringen tas känsliga uppgifter och alla krypterade filer bort från den här enheten.&lt;br&gt;De krypterade filerna finns dock kvar på servern och på alla dina andra enheter där krypteringen har konfigurerats.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1365"/>
@@ -1320,17 +1318,17 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1827"/>
         <source>There are folders that have grown in size beyond %1MB: %2</source>
-        <translation>Det finns mappar som har vuxit i storlek större än %1MB: %2</translation>
+        <translation>Vissa mappar har vuxit till över %1 MB: %2</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1902"/>
         <source>End-to-end encryption has been initialized on this account with another device.&lt;br&gt;Enter the unique mnemonic to have the encrypted folders synchronize on this device as well.</source>
-        <translation>Ände-till-ände-kryptering har initierats på det här kontot med en annan enhet.&lt;br&gt;Ange den unika minnesfrasen för att synkronisera de krypterade mapparna även på den här enheten.</translation>
+        <translation>End-to-end-kryptering har konfigurerats för det här kontot på en annan enhet.&lt;br&gt;Ange den unika minnesfrasen för att synkronisera de krypterade mapparna även på den här enheten.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1975"/>
         <source>This account supports end-to-end encryption, but it needs to be set up first.</source>
-        <translation>Det här kontot stöder ände-till-ände-kryptering, men det måste konfigureras först.</translation>
+        <translation>Det här kontot stöder end-to-end-kryptering, men den måste konfigureras först.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="2057"/>
@@ -1390,7 +1388,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1816"/>
         <source>There are folders that were not synchronized because they are too big or external storages: </source>
-        <translation>Det finns mappar som inte blivit synkroniserade på grund av att de är för stora eller är externa lagringsytor: </translation>
+        <translation>Det finns mappar som inte har synkroniserats eftersom de är för stora eller ligger i externa lagringsutrymmen: </translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="645"/>
@@ -1463,7 +1461,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1523"/>
         <source>No %1 connection configured.</source>
-        <translation>Ingen %1 anslutning konfigurerad.</translation>
+        <translation>Ingen anslutning för %1 har konfigurerats.</translation>
     </message>
 </context>
 <context>
@@ -1471,7 +1469,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="234"/>
         <source>The authenticated request to the server was redirected to &quot;%1&quot;. The URL is bad, the server is misconfigured.</source>
-        <translation>Den autentiserade begäran till servern omdirigerades till &quot;%1&quot;. URL:en är felaktig, servern är felkonfigurerad.</translation>
+        <translation>Den autentiserade begäran till servern omdirigerades till ”%1”. Webbadressen är felaktig eller servern felkonfigurerad.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="244"/>
@@ -1600,7 +1598,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1087"/>
         <source>Unable to open the Browser, please copy the link to your Browser.</source>
-        <translation>Det går inte att öppna webbläsaren, kopiera länken till din webbläsare.</translation>
+        <translation>Det går inte att öppna webbläsaren. Kopiera länken till webbläsaren.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1112"/>
@@ -1693,7 +1691,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1723"/>
         <source>The folder creation resulted in HTTP error code %1</source>
-        <translation>Skapande av mapp resulterade i HTTP felkod %1</translation>
+        <translation>När mappen skapades returnerades HTTP-felkod %1</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1725"/>
@@ -1703,7 +1701,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1727"/>
         <source>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</source>
-        <translation>Misslyckades skapa fjärrmapp %1 med fel &lt;tt&gt;%2&lt;/tt&gt;.</translation>
+        <translation>Det gick inte att skapa fjärrmappen %1. Fel &lt;tt&gt;%2&lt;/tt&gt;.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1777"/>
@@ -1780,7 +1778,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="105"/>
         <source>Notify when synchronised folders grow larger than specified limit</source>
-        <translation>Meddela när synkroniserade mappar växer sig större än den angivna gränsen</translation>
+        <translation>Meddela när synkroniserade mappar blir större än den angivna gränsen</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="139"/>
@@ -1849,7 +1847,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="448"/>
         <source>Redact information deemed sensitive before sharing! Debug archive created at %1</source>
-        <translation>Redigera information som anses känslig innan du delar! Felsökningsarkiv skapat på %1</translation>
+        <translation>Maskera information som bedöms vara känslig innan du delar! Felsökningsarkiv skapat på %1</translation>
     </message>
 </context>
 <context>
@@ -1935,7 +1933,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/application.cpp" line="858"/>
         <source>There was an error while accessing the configuration file at %1. Please make sure the file can be accessed by your system account.</source>
-        <translation>Ett fel uppstod vid läsning av konfigurationsfilen vid %1. Kontrollera att filen kan nås av ditt datorkonto.</translation>
+        <translation>Ett fel uppstod vid åtkomst till konfigurationsfilen på %1. Kontrollera att ditt systemkonto har åtkomst till filen.</translation>
     </message>
 </context>
 <context>
@@ -2082,7 +2080,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="141"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
-        <translation>Fil %1 kan inte laddas upp eftersom en annan fil med samma namn, där endast stora/små bokstäver skiljer sig, finns</translation>
+        <translation>Filen %1 kan inte laddas upp eftersom det redan finns en fil med samma namn där endast stora och små bokstäver skiljer sig.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="182"/>
@@ -2107,7 +2105,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="384"/>
         <source>Local file changed during syncing. It will be resumed.</source>
-        <translation>Lokal fil ändrades under synkronisering. Den kommer återupptas.</translation>
+        <translation>Den lokala filen ändrades under synkroniseringen. Synkroniseringen återupptas.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
@@ -2161,7 +2159,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/libsync/caseclashconflictsolver.cpp" line="169"/>
         <source>Failed to fetch permissions with error %1</source>
-        <translation>Misslyckades att hämta behörigheter med felet %1</translation>
+        <translation>Det gick inte att hämta behörigheter med felet %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/caseclashconflictsolver.cpp" line="190"/>
@@ -2184,12 +2182,12 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="14"/>
         <source>Case Clash Conflict</source>
-        <translation>Versaliseringskrock</translation>
+        <translation>Konflikt mellan stora och små bokstäver</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="23"/>
         <source>The file could not be synced because it generates a case clash conflict with an existing file on this system.</source>
-        <translation>Filen kunde inte synkroniseras eftersom den skapar en versaliseringskrock med en befintlig fil på detta system.</translation>
+        <translation>Filen kunde inte synkroniseras eftersom en befintlig fil på systemet har samma namn med annan användning av stora och små bokstäver.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="36"/>
@@ -2227,7 +2225,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="165"/>
         <source>Case clashing file</source>
-        <translation>Fil med versaliseringskrock</translation>
+        <translation>Fil med namnkonflikt</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="172"/>
@@ -2238,12 +2236,12 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="227"/>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="107"/>
         <source>Open clashing file</source>
-        <translation>Öppna filen med krocken</translation>
+        <translation>Öppna filen med namnkonflikt</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="268"/>
         <source>Please enter a new name for the clashing file:</source>
-        <translation>Ange ett nytt namn för filen med krocken:</translation>
+        <translation>Ange ett nytt namn för filen med namnkonflikt:</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.ui" line="281"/>
@@ -2258,12 +2256,12 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="93"/>
         <source>The file &quot;%1&quot; could not be synced because of a case clash conflict with an existing file on this system.</source>
-        <translation>Filen &quot;%1&quot; kunde inte synkroniseras på grund av en versaliseringskrock med en befintlig fil på detta system.</translation>
+        <translation>Filen ”%1” kunde inte synkroniseras eftersom en befintlig fil på systemet har samma namn med annan användning av stora och små bokstäver.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="94"/>
         <source>%1 does not support equal file names with only letter casing differences.</source>
-        <translation>%1 stöder inte lika filnamn med endast skillnader i versalisering.</translation>
+        <translation>%1 stöder inte filnamn som bara skiljer sig åt i användningen av stora och små bokstäver.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="239"/>
@@ -2326,7 +2324,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <location filename="../src/libsync/clientsideencryption.cpp" line="2262"/>
         <source>Please enter your end-to-end encryption passphrase:&lt;br&gt;&lt;br&gt;Username: %2&lt;br&gt;Account: %3&lt;br&gt;</source>
         <extracomment>%2 is the account username. %3 is the account display name.</extracomment>
-        <translation>Ange din lösenordsfras för ände-till-ände-kryptering:&lt;br&gt;&lt;br&gt;Användarnamn: %2&lt;br&gt;Konto: %3&lt;br&gt;</translation>
+        <translation>Ange din lösenordsfras för end-to-end-kryptering:&lt;br&gt;&lt;br&gt;Användarnamn: %2&lt;br&gt;Konto: %3&lt;br&gt;</translation>
     </message>
     <message>
         <location filename="../src/libsync/clientsideencryption.cpp" line="2270"/>
@@ -2345,7 +2343,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <location filename="../src/gui/conflictdialog.ui" line="20"/>
         <location filename="../src/gui/conflictdialog.cpp" line="88"/>
         <source>Conflicting versions of %1.</source>
-        <translation>Versioner med konflikter av %1.</translation>
+        <translation>Motstridiga versioner av %1.</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictdialog.ui" line="32"/>
@@ -2436,9 +2434,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <source>Moving file failed:
 
 %1</source>
-        <translation>Misslyckades flytta filen:
-
-%1</translation>
+        <translation>Det gick inte att flytta filen:\n\n%1</translation>
     </message>
     <message>
         <location filename="../src/gui/conflictsolver.cpp" line="198"/>
@@ -2462,7 +2458,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <location filename="../src/gui/connectionvalidator.cpp" line="50"/>
         <source>No %1 account configured</source>
         <comment>The placeholder will be the application name. Please keep it</comment>
-        <translation>Inget %1 konto konfigurerat</translation>
+        <translation>Inget %1-konto har konfigurerats</translation>
     </message>
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="193"/>
@@ -2472,7 +2468,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="177"/>
         <source>Authentication error: Either username or password are wrong.</source>
-        <translation>Autentiseringsfel: Användarnamn eller lösenord är felaktigt</translation>
+        <translation>Autentiseringsfel: Användarnamnet eller lösenordet är felaktigt.</translation>
     </message>
     <message>
         <location filename="../src/gui/connectionvalidator.cpp" line="265"/>
@@ -2542,7 +2538,7 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
     <message>
         <location filename="../src/libsync/discoveryphase.cpp" line="428"/>
         <source>Error while reading directory %1</source>
-        <translation>Ett fel uppstod när mappen %1 skulle öppnas</translation>
+        <translation>Ett fel uppstod när mappen %1 skulle läsas</translation>
     </message>
 </context>
 <context>
@@ -2699,8 +2695,8 @@ Den här åtgärden avbryter alla pågående synkroniseringar.</translation>
         <location filename="../src/libsync/encryptfolderjob.cpp" line="123"/>
         <source>Could not generate the metadata for encryption, Unlocking the folder.
 This can be an issue with your OpenSSL libraries.</source>
-        <translation>Kunde inte generera metadata för kryptering, låser upp mappen.
-Det kan vara problem med dina OpenSSL-bibliotek.</translation>
+        <translation>Det gick inte att skapa metadata för krypteringen. Mappen låses upp.
+Det kan bero på ett problem med dina OpenSSL-bibliotek.</translation>
     </message>
 </context>
 <context>
@@ -2750,13 +2746,13 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="269"/>
         <source>The file ID is empty for %1.</source>
         <comment>file name</comment>
-        <translation>Filidentiteten är tomt för %1.</translation>
+        <translation>Fil-ID:t är tomt för %1.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="277"/>
         <source>The file type for %1 is not valid.</source>
         <comment>file name</comment>
-        <translation>Filtypen för %1är ogiltig.</translation>
+        <translation>Filtypen för %1 är ogiltig.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="289"/>
@@ -2815,6 +2811,36 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
         <source>%1 year(s) ago</source>
         <comment>years elapsed since file last modified</comment>
         <translation><numerusform>%1 år sedan</numerusform><numerusform>%1 år sedan</numerusform></translation>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="174"/>
+        <source>Syncing</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="176"/>
+        <source>Synced with warnings</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="178"/>
+        <source>Synced</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="180"/>
+        <source>Sync error</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/filedetails/filedetails.cpp" line="182"/>
+        <source>Excluded from sync</source>
+        <comment>sync status of the file shown in the file details</comment>
+        <translation type="unfinished"/>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
@@ -2933,12 +2959,12 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
     <message numerus="yes">
         <location filename="../src/gui/folder.cpp" line="552"/>
         <source>%1 has and %n other file(s) have sync conflicts.</source>
-        <translation><numerusform>%1 har och %n annan fil har synkroniseringskonflikter.</numerusform><numerusform>%1 har och %n andra filer har synkroniseringskonflikter.</numerusform></translation>
+        <translation><numerusform>%1 och %n annan fil har synkroniseringskonflikter.</numerusform><numerusform>%1 och %n andra filer har synkroniseringskonflikter.</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="554"/>
         <source>%1 has a sync conflict. Please check the conflict file!</source>
-        <translation>%1 har en synkroniseringskonflikt. Vänligen kontrollera konfliktfilen!</translation>
+        <translation>%1 har en synkroniseringskonflikt. Kontrollera konfliktfilen!</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/folder.cpp" line="559"/>
@@ -2953,7 +2979,7 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
     <message numerus="yes">
         <location filename="../src/gui/folder.cpp" line="566"/>
         <source>%1 and %n other file(s) are currently locked.</source>
-        <translation><numerusform>%1 och %n andra fil(er) är för närvarande låsta.</numerusform><numerusform>%1 och %n andra fil(er) är för närvarande låsta.</numerusform></translation>
+        <translation><numerusform>%1 och %n annan fil är för närvarande låsta.</numerusform><numerusform>%1 och %n andra filer är för närvarande låsta.</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="568"/>
@@ -2968,7 +2994,7 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
     <message>
         <location filename="../src/gui/folder.cpp" line="1213"/>
         <source>Could not read system exclude file</source>
-        <translation>Kunde inte läsa systemets exkluderings-fil</translation>
+        <translation>Det gick inte att läsa systemets undantagsfil</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1503"/>
@@ -2987,7 +3013,7 @@ Det kan vara problem med dina OpenSSL-bibliotek.</translation>
     <message>
         <location filename="../src/gui/folder.cpp" line="1507"/>
         <source>Please go in the settings to select it if you wish to download it.</source>
-        <translation>Vänligen gå till inställningar och välj den om du önskar att hämta den.</translation>
+        <translation>Gå till inställningar och välj den om du önskar att hämta den.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1564"/>
@@ -3058,9 +3084,9 @@ Alternativt kan du återställa alla raderade filer genom att ladda upp från &a
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
-        <translation>Ett stort antal filer i den lokala &apos;%1&apos; mappen har tagits bort.
-Bekräfta om du vill fortsätta med dessa raderingar.
-Alternativt kan du återställa alla raderade filer genom att ladda ner dem från servern.</translation>
+        <translation>Ett stort antal filer i din lokala mapp ”%1” har tagits bort.
+Bekräfta om du vill fortsätta med borttagningen.
+Du kan också återställa alla borttagna filer genom att hämta dem från servern.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1822"/>
@@ -3187,7 +3213,7 @@ Alternativt kan du återställa alla raderade filer genom att ladda ner dem frå
     <message>
         <location filename="../src/gui/folderman.cpp" line="2034"/>
         <source>Sync finished with unresolved conflicts.</source>
-        <translation>Synkroniseringen lyckades, men olösta konflikter uppstod.</translation>
+        <translation>Synkroniseringen slutfördes med olösta konflikter.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2036"/>
@@ -3241,7 +3267,7 @@ Alternativt kan du återställa alla raderade filer genom att ladda ner dem frå
         <location filename="../src/gui/folderman.cpp" line="2172"/>
         <source>Please choose a different location. %1 is already being used as a sync folder for %2.</source>
         <comment>folder location, server url</comment>
-        <translation>Välj en annan plats.. %1 används redan som en synkroniseringsmapp för %2.</translation>
+        <translation>Välj en annan plats. %1 används redan som en synkroniseringsmapp för %2.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2330"/>
@@ -3319,7 +3345,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="215"/>
         <source>Error while loading the list of folders from the server.</source>
-        <translation>Ett fel uppstod när mapplistan försökte läsas in från servern.</translation>
+        <translation>Ett fel uppstod när mapplistan skulle läsas in från servern.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="256"/>
@@ -3354,7 +3380,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1011"/>
         <source>Checking for changes in local &quot;%1&quot;</source>
-        <translation>Söker efter ändringar i lokala &quot;%1&quot;</translation>
+        <translation>Söker efter ändringar i den lokala mappen ”%1”</translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1018"/>
@@ -3443,7 +3469,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message numerus="yes">
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
         <source>Waiting for %n other folder(s) …</source>
-        <translation><numerusform>Väntat på %n annan mapp …</numerusform><numerusform>Väntat på %n andra mappar …</numerusform></translation>
+        <translation><numerusform>Väntar på %n annan mapp …</numerusform><numerusform>Väntar på %n andra mappar …</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
@@ -3469,7 +3495,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
-        <translation>Detta problem uppstår oftast vid problem med inotify. Se FAQ för mer information.</translation>
+        <translation>Det här problemet uppstår vanligen när antalet inotify-bevakningar har nått sin gräns. Se vanliga frågor för mer information.</translation>
     </message>
 </context>
 <context>
@@ -3477,7 +3503,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="750"/>
         <source>Add Folder Sync Connection</source>
-        <translation>Lägg till synkroniseringskoppling för map</translation>
+        <translation>Lägg till synkroniseringskoppling för mapp</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="752"/>
@@ -3524,7 +3550,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="300"/>
         <source>Authentication failed accessing %1</source>
-        <translation>Autentisering misslyckades att komma åt %1</translation>
+        <translation>Autentiseringen misslyckades vid åtkomst till %1</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="302"/>
@@ -3534,7 +3560,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="320"/>
         <source>Failed to list a folder. Error: %1</source>
-        <translation>Kunde inte lista en mapp. Felkod: %1</translation>
+        <translation>Det gick inte att lista innehållet i en mapp. Fel: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="402"/>
@@ -3559,7 +3585,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
         <location filename="../src/gui/folderwizard.cpp" line="618"/>
         <location filename="../src/gui/folderwizard.cpp" line="661"/>
         <source>Use virtual files instead of downloading content immediately %1</source>
-        <translation>Använd virtuella filer istället för att ladda ner innehåll direkt %1</translation>
+        <translation>Använd virtuella filer i stället för att hämta innehåll direkt %1</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="618"/>
@@ -3570,7 +3596,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="657"/>
         <source>Virtual files are not supported for Windows partition roots as local folder. Please choose a valid subfolder under drive letter.</source>
-        <translation>Windows stödjer inte virtuella filer direkt i rotkataloger. Välj en underkatalog.</translation>
+        <translation>Virtuella filer stöds inte i rotkataloger på Windows-partitioner. Välj en giltig undermapp på enheten.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="689"/>
@@ -3583,27 +3609,27 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="189"/>
         <source>No E-Tag received from server, check Proxy/Gateway</source>
-        <translation>Ingen E-Tag mottogs från servern, kontrollera proxy/gateway</translation>
+        <translation>Ingen ETag togs emot från servern. Kontrollera proxyn eller gatewayen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="196"/>
         <source>We received a different E-Tag for resuming. Retrying next time.</source>
-        <translation>Vi mottog en helt annan e-tag för att återuppta. Försök igen nästa gång.</translation>
+        <translation>En annan ETag togs emot vid återupptagningen. Ett nytt försök görs nästa gång.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="207"/>
         <source>We received an unexpected download Content-Length.</source>
-        <translation>Nerladdningens storlek är inkorrekt.</translation>
+        <translation>Oväntat Content-Length-värde vid nedladdningen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="235"/>
         <source>Server returned wrong content-range</source>
-        <translation>Servern returnerade felaktig content-range</translation>
+        <translation>Servern returnerade ett felaktigt Content-Range-värde</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="363"/>
         <source>Connection Timeout</source>
-        <translation>Anslutningen avbröts på grund av timeout</translation>
+        <translation>Anslutningen tog för lång tid</translation>
     </message>
 </context>
 <context>
@@ -3616,7 +3642,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/generalsettings.ui" line="166"/>
         <source>For System Tray</source>
-        <translation>För  aktivitetsfältet</translation>
+        <translation>För aktivitetsfältet</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="281"/>
@@ -3691,7 +3717,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="196"/>
         <source>Login Item Requires Approval</source>
-        <translation>Inloggning kräver godkännande</translation>
+        <translation>Inloggningsobjekt kräver godkännande</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="197"/>
@@ -3965,7 +3991,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="40"/>
         <source>Global Ignore Settings</source>
-        <translation>Globala blockeringsinställningar</translation>
+        <translation>Globala undantagsinställningar</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="48"/>
@@ -4005,7 +4031,7 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
         <location filename="../src/gui/ignorelisttablewidget.ui" line="45"/>
         <source>Pattern</source>
         <extracomment>Ignore-list table column containing filename patterns.</extracomment>
-        <translation>Filter</translation>
+        <translation>Mönster</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.ui" line="50"/>
@@ -4139,7 +4165,7 @@ Objekt där radering är tillåtet raderas om de förhindrar att en mapp tas bor
         <location filename="../src/gui/infosettings.cpp" line="228"/>
         <source>daily</source>
         <extracomment>Name of the daily update channel.</extracomment>
-        <translation>dagligen</translation>
+        <translation>daily</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="233"/>
@@ -4205,7 +4231,7 @@ Det är inte möjligt att nedgradera versioner omedelbart: att byta från stabil
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="23"/>
         <source>The file could not be synced because it contains characters which are not allowed on this system.</source>
-        <translation>Filen kunde inte synkroniseras då den innehåller tecken som är ogiltiga under detta system.</translation>
+        <translation>Filen kunde inte synkroniseras eftersom den innehåller tecken som inte är tillåtna på det här systemet.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="39"/>
@@ -4275,7 +4301,7 @@ Det är inte möjligt att nedgradera versioner omedelbart: att byta från stabil
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="163"/>
         <source>Failed to fetch permissions with error %1</source>
-        <translation>Misslyckades att hämta behörigheter med felet %1</translation>
+        <translation>Det gick inte att hämta behörigheter. Fel %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="180"/>
@@ -4315,7 +4341,7 @@ Det är inte möjligt att nedgradera versioner omedelbart: att byta från stabil
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="304"/>
         <source>Could not rename local file. %1</source>
-        <translation>Kunde inte byta namn på lokal fil. %1</translation>
+        <translation>Det gick inte att byta namn på den lokala filen. %1</translation>
     </message>
 </context>
 <context>
@@ -4445,7 +4471,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="406"/>
         <source>&lt;p&gt;A new version of the %1 Client is available.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; is available for download. The installed version is %3.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;En ny version av %1 klienten är tillgänglig.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; är tillgänglig för hämtning. Den installerade versionen är %3.&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;En ny version av %1-klienten finns tillgänglig.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; kan hämtas. Den installerade versionen är %3.&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="447"/>
@@ -4562,7 +4588,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/networksettings.cpp" line="44"/>
         <source>Password for proxy server</source>
-        <translation>Lösenord för proxyanvändare</translation>
+        <translation>Lösenord för proxyservern</translation>
     </message>
     <message>
         <location filename="../src/gui/networksettings.cpp" line="46"/>
@@ -4610,22 +4636,22 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="152"/>
         <source>Could not download update. Please open &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; to download the update manually.</source>
-        <translation>Kunde inte ladda ner uppdatering. Tryck på &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; för att ladda ner uppdateringen manuellt.</translation>
+        <translation>Det gick inte att hämta uppdateringen. Öppna &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; för att hämta den manuellt.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="154"/>
         <source>Could not download update. Please open %1 to download the update manually.</source>
-        <translation>Kunde inte ladda ner uppdateringen. Öppna %1 för att ladda ner uppdateringen manuellt.</translation>
+        <translation>Det gick inte att hämta uppdateringen. Öppna %1 för att hämta den manuellt.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="160"/>
         <source>New %1 is available. Please open &lt;a href=&apos;%2&apos;&gt;%2&lt;/a&gt; to download the update.</source>
-        <translation>Ny %1 är tillgänglig. Öppna &lt;a href=&apos;%2&apos;&gt;%2&lt;/a&gt; för att ladda ner uppdateringen.</translation>
+        <translation>En ny version av %1 är tillgänglig. Öppna &lt;a href=&apos;%2&apos;&gt;%2&lt;/a&gt; för att hämta uppdateringen.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="162"/>
         <source>New %1 is available. Please open %2 to download the update.</source>
-        <translation>Ny %1 är tillgänglig. Öppna %2 för att ladda ner uppdateringen.</translation>
+        <translation>En ny version av %1 är tillgänglig. Öppna %2 för att hämta uppdateringen.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="167"/>
@@ -4635,7 +4661,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="173"/>
         <source>You are using the %1 update channel. Your installation is the latest version.</source>
-        <translation>Du använder uppdateringskanalen %1 Din installation är den senaste versionen.</translation>
+        <translation>Du använder uppdateringskanalen %1. Din installation är den senaste versionen.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="177"/>
@@ -4697,7 +4723,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="318"/>
         <source>OpenVFS executable not found, please install it</source>
-        <translation>OpenVFS-körbar fil hittades inte. Installera den.</translation>
+        <translation>Den körbara filen för OpenVFS hittades inte. Installera den.</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="324"/>
@@ -4711,7 +4737,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
         <location filename="../src/libsync/owncloudpropagator.cpp" line="989"/>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1068"/>
         <source>Impossible to get modification time for file in conflict %1</source>
-        <translation>Omöjligt att få ändringstid för filen i konflikten %1</translation>
+        <translation>Det går inte att hämta ändringstiden för filen med konflikt %1</translation>
     </message>
 </context>
 <context>
@@ -4792,7 +4818,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/discovery.cpp" line="458"/>
         <source>Filename contains trailing spaces.</source>
-        <translation>Filnamnet innehåller inledande blanksteg.</translation>
+        <translation>Filnamnet innehåller avslutande blanksteg.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="461"/>
@@ -4840,7 +4866,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/discovery.cpp" line="497"/>
         <source>The filename cannot be encoded on your file system.</source>
-        <translation>Filnamnet kan inte avkodas på ditt filsystem.</translation>
+        <translation>Filnamnet kan inte kodas i ditt filsystem.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="500"/>
@@ -4982,7 +5008,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1567"/>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1604"/>
         <source>unknown exception</source>
-        <translation>okänt fel</translation>
+        <translation>okänt undantag</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1611"/>
@@ -5016,7 +5042,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="716"/>
         <source>The download would reduce free local disk space below the limit</source>
-        <translation>Hämtningen skulle reducera det fria diskutrymmet under gränsen</translation>
+        <translation>Hämtningen skulle minska det lediga lokala diskutrymmet till under gränsen</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="720"/>
@@ -5044,7 +5070,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
         <location filename="../src/libsync/propagatedownload.cpp" line="1196"/>
         <source>File %1 has invalid modified time reported by server. Do not save it.</source>
         <extracomment>%1 is the path of the file in the sync folder, e.g. &quot;Documents/report.pdf&quot;</extracomment>
-        <translation>Filen %1 har en ogiltig ändringstid rapporterad av servern. Spara den inte.</translation>
+        <translation>Servern rapporterade en ogiltig ändringstid för filen %1. Spara den inte.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="1269"/>
@@ -5066,7 +5092,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
         <location filename="../src/libsync/propagatedownload.cpp" line="632"/>
         <location filename="../src/libsync/propagatedownload.cpp" line="1298"/>
         <source>File has changed since discovery</source>
-        <translation>Filen har ändrats sedan upptäckten</translation>
+        <translation>Filen har ändrats sedan den upptäcktes</translation>
     </message>
 </context>
 <context>
@@ -5128,7 +5154,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="166"/>
         <source>Could not remove %1 because of a local file name clash</source>
-        <translation>Det gick inte att ta bort %1 på grund av ett lokalt filnamn</translation>
+        <translation>Det gick inte att ta bort %1 eftersom filnamnet krockar med ett lokalt filnamn</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="219"/>
@@ -5147,7 +5173,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="455"/>
         <source>Folder %1 cannot be renamed because of a local file or folder name clash!</source>
-        <translation>Mapp %1 kan inte byta namn på grund av en konflikt med ett lokalt fil- eller mappnamn!</translation>
+        <translation>Mapp %1 kan inte döpas om eftersom namnet krockar med ett lokalt fil- eller mappnamn!</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="463"/>
@@ -5179,7 +5205,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="629"/>
         <source>Failed to propagate directory rename in hierarchy</source>
-        <translation>Kunde inte propagera namnbyte på katalogen i hierarkin</translation>
+        <translation>Det gick inte att uppdatera katalognamnet på underliggande nivåer</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="634"/>
@@ -5278,7 +5304,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="304"/>
         <source>Error setting pin state</source>
-        <translation>Kunde inte sätta pin-status</translation>
+        <translation>Det gick inte att ange fäststatus</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="311"/>
@@ -5303,7 +5329,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="443"/>
         <source>Local file changed during syncing. It will be resumed.</source>
-        <translation>Lokal fil ändrades under synkronisering. Den kommer återupptas.</translation>
+        <translation>Den lokala filen ändrades under synkroniseringen. Synkroniseringen återupptas.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateupload.cpp" line="470"/>
@@ -5399,7 +5425,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
         <location filename="../src/libsync/propagateuploadv1.cpp" line="142"/>
         <source>File is locked preventing syncing it</source>
         <comment>Generic warning message when a locked file cannot be synced</comment>
-        <translation>Filen är låst och kan inte synkroniseras</translation>
+        <translation>Filen är låst och kan därför inte synkroniseras</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateuploadv1.cpp" line="235"/>
@@ -5419,7 +5445,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/libsync/propagateuploadv1.cpp" line="288"/>
         <source>The server did not acknowledge the last chunk. (No e-tag was present)</source>
-        <translation>Servern bekräftade inte senaste leveransen. (Ingen e-tagg fanns)</translation>
+        <translation>Servern bekräftade inte det senaste blocket. (ETag saknades)</translation>
     </message>
 </context>
 <context>
@@ -5565,7 +5591,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="738"/>
         <source>Secure file drop link</source>
-        <translation>Säker filinkast-länk</translation>
+        <translation>Länk för säker filuppladdning</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="741"/>
@@ -5586,7 +5612,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="754"/>
         <source>Secure file drop</source>
-        <translation>Säkert filinkast</translation>
+        <translation>Säker filuppladdning</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="943"/>
@@ -5605,7 +5631,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/filedetails/shareemodel.cpp" line="281"/>
         <source>No results found</source>
-        <translation>Inga resultat funna</translation>
+        <translation>Inga resultat hittades</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/shareemodel.cpp" line="281"/>
@@ -5729,7 +5755,7 @@ En loggfil eller katalog som anges på kommandoraden åsidosätter inställninge
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="688"/>
         <source>The account %1 does not have end-to-end encryption configured. Please configure this in your account settings to enable folder encryption.</source>
-        <translation>Kontot %1 har inte ände-till-ände-kryptering konfigurerad. Konfigurera detta i dina kontoinställningar för att aktivera mappkryptering.</translation>
+        <translation>End-to-end-kryptering har inte konfigurerats för kontot %1. Konfigurera den i kontoinställningarna för att aktivera mappkryptering.</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="707"/>
@@ -5934,7 +5960,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="111"/>
         <source>&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This certificate was manually approved&lt;/p&gt;</source>
-        <translation>&lt;p&gt;&lt;b&gt;Notera:&lt;/b&gt; Detta certifikat var manuellt godkänt.&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;&lt;b&gt;Obs!&lt;/b&gt; Det här certifikatet har godkänts manuellt.&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="132"/>
@@ -5952,8 +5978,7 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/gui/sslbutton.cpp" line="170"/>
         <source>This connection is encrypted using %1 bit %2.
 </source>
-        <translation>Denna anslutningen är krypterad med %1 bit %2
-</translation>
+        <translation>Den här anslutningen är krypterad med %1 bitars %2.\n</translation>
     </message>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="187"/>
@@ -5963,7 +5988,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="201"/>
         <source>No support for SSL session tickets/identifiers</source>
-        <translation>Inget stöd för biljetter/identifikationer för SSL sessioner</translation>
+        <translation>Inget stöd för SSL-sessionsbiljetter eller sessionsidentifierare</translation>
     </message>
     <message>
         <location filename="../src/gui/sslbutton.cpp" line="211"/>
@@ -5979,8 +6004,7 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/gui/sslbutton.cpp" line="173"/>
         <source>This connection is NOT secure as it is not encrypted.
 </source>
-        <translation>Denna anslutningen är INTE säker eftersom den inte är krypterad.
-</translation>
+        <translation>Den här anslutningen är INTE säker eftersom den inte är krypterad.\n</translation>
     </message>
 </context>
 <context>
@@ -6082,7 +6106,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="591"/>
         <source>Unable to open or create the local sync database. Make sure you have write access in the sync folder.</source>
-        <translation>Kunde inte öppna eller återskapa den lokala synkroniseringsdatabasen. Säkerställ att du har skrivrättigheter till synkroniseringsmappen.</translation>
+        <translation>Det gick inte att öppna eller skapa den lokala synkroniseringsdatabasen. Kontrollera att du har skrivrättigheter till synkroniseringsmappen.</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="619"/>
@@ -6092,7 +6116,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1488"/>
         <source>Disk space is low: Downloads that would reduce free space below %1 were skipped.</source>
-        <translation>Diskutrymmet är lågt: Hämtningar som skulle reducera det fria utrymmet under %1 hoppas över.</translation>
+        <translation>Det finns lite diskutrymme kvar. Hämtningar som skulle minska det lediga utrymmet till under %1 hoppades över.</translation>
     </message>
     <message>
         <location filename="../src/libsync/syncengine.cpp" line="1495"/>
@@ -6217,7 +6241,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="258"/>
         <source>See below for warnings</source>
-        <translation>Se nedan för felmeddelanden</translation>
+        <translation>Se nedan för varningar</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="340"/>
@@ -6459,7 +6483,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/updatee2eefoldermetadatajob.cpp" line="156"/>
         <source>Failed to finalize item.</source>
-        <translation>Misslyckades med att slutföra objektet.</translation>
+        <translation>Det gick inte att slutföra objektet.</translation>
     </message>
 </context>
 <context>
@@ -6485,17 +6509,17 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="90"/>
         <source>Could not find root encrypted folder for folder %1</source>
-        <translation>Kunde inte hitta rot-krypterad mapp för mapp %1</translation>
+        <translation>Det gick inte att hitta rotmappen för den krypterade mappen %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="111"/>
         <source>Could not add or remove user %1 to access folder %2</source>
-        <translation>Kunde inte lägga till eller ta bort användare %1 för att komma åt mappen %2</translation>
+        <translation>Det gick inte att lägga till eller ta bort åtkomst för användaren %1 till mappen %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="231"/>
         <source>Failed to unlock a folder.</source>
-        <translation>Misslyckades att låsa upp en mapp.</translation>
+        <translation>Det gick inte att låsa upp en mapp.</translation>
     </message>
 </context>
 <context>
@@ -6503,7 +6527,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="426"/>
         <source>End-to-end certificate needs to be migrated to a new one</source>
-        <translation>End-to-end-certifikatet måste migreras till ett nytt</translation>
+        <translation>End-to-end-certifikatet måste migreras till ett nytt certifikat</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="428"/>
@@ -6545,7 +6569,7 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/gui/tray/usermodel.cpp" line="867"/>
         <location filename="../src/gui/tray/usermodel.cpp" line="1232"/>
         <source>Retry all uploads</source>
-        <translation>Försök ladda upp igen</translation>
+        <translation>Försök ladda upp alla igen</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1283"/>
@@ -6571,12 +6595,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1903"/>
         <source>Quota is updated; %1 percent of the total space is used.</source>
-        <translation>Kvoten har uppdaterats; %1 procent av det totala utrymmet är använt.</translation>
+        <translation>Kvoten har uppdaterats. %1 procent av det totala utrymmet används.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1923"/>
         <source>Quota Warning - %1 percent or more storage in use</source>
-        <translation>Kvotvarning - %1 procent eller mer av lagringsutrymmet används</translation>
+        <translation>Kvotvarning – %1 procent eller mer av lagringsutrymmet används</translation>
     </message>
 </context>
 <context>
@@ -6584,12 +6608,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2285"/>
         <source>Confirm Account Removal</source>
-        <translation>Bekräfta radering an kontot</translation>
+        <translation>Bekräfta borttagning av konto</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2286"/>
         <source>&lt;p&gt;Do you really want to remove the connection to the account &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This will &lt;b&gt;not&lt;/b&gt; delete any files.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Vill du verkligen ta bort anslutningen till konto &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;OBS:&lt;/b&gt; Detta kommer &lt;b&gt;inte&lt;/b&gt; att radera några filer.&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;Vill du verkligen ta bort anslutningen till kontot &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Observera:&lt;/b&gt; Detta kommer &lt;b&gt;inte&lt;/b&gt; att radera några filer.&lt;/p&gt;</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2290"/>
@@ -6637,12 +6661,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="194"/>
         <source>Could not set status. Make sure you are connected to the server.</source>
-        <translation>Kunde inte sätta status. Kontrollera att du är ansluten till servern.</translation>
+        <translation>Det gick inte att ange status. Kontrollera att du är ansluten till servern.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="198"/>
         <source>Could not clear status message. Make sure you are connected to the server.</source>
-        <translation>Kunde inte rensa statusmeddelande. Kontrollera anslutningen till servern.</translation>
+        <translation>Det gick inte att rensa statusmeddelandet. Kontrollera anslutningen till servern.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="441"/>
@@ -6785,7 +6809,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="448"/>
         <source>Please sign in</source>
-        <translation>Vänliga logga in</translation>
+        <translation>Logga in</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="539"/>
@@ -6795,7 +6819,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="428"/>
         <source>Disconnected from %1</source>
-        <translation>Koppla från %1</translation>
+        <translation>Frånkopplad från %1</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="314"/>
@@ -6815,7 +6839,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="328"/>
         <source>Your account %1 requires you to accept the terms of service of your server. You will be redirected to %2 to acknowledge that you have read it and agrees with it.</source>
-        <translation>Ditt konto %1 kräver att du accepterar din servers användarvillkor. Du kommer bli omdirigerad till %2 för att bekräfta att du har läst och håller med om villkoren.</translation>
+        <translation>För ditt konto %1 måste du godkänna serverns användarvillkor. Du kommer att omdirigeras till %2 för att bekräfta dem.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="519"/>
@@ -6836,12 +6860,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="529"/>
         <source>macOS VFS for %1: A problem was encountered.</source>
-        <translation>macOS VFS för %1: Ett problem påträffades.</translation>
+        <translation>macOS VFS för %1: Ett problem uppstod.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="532"/>
         <source>macOS VFS for %1: An error was encountered.</source>
-        <translation>macOS VFS for %1: Ett problem påträffades.</translation>
+        <translation>macOS VFS för %1: Ett fel inträffade.</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="598"/>
@@ -6851,7 +6875,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="601"/>
         <source>Checking for changes in local &quot;%1&quot;</source>
-        <translation>Söker efter ändringar i lokala &quot;%1&quot;</translation>
+        <translation>Söker efter ändringar i den lokala mappen ”%1”</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="852"/>
@@ -6871,7 +6895,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="431"/>
         <source>Disconnected from accounts:</source>
-        <translation>Bortkopplad från dessa konton:</translation>
+        <translation>Frånkopplad från dessa konton:</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="434"/>
@@ -6882,7 +6906,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="452"/>
         <source>Account synchronization is disabled</source>
-        <translation>Synkronisering för konto är avstängd</translation>
+        <translation>Kontosynkroniseringen är avstängd</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="619"/>
@@ -7026,13 +7050,13 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/gui/advancedsettings.cpp" line="151"/>
         <location filename="../src/gui/advancedsettings.cpp" line="203"/>
         <source>Failed to create debug archive</source>
-        <translation>Kunde inte skapa felsökningsarkiv</translation>
+        <translation>Det gick inte att skapa felsökningsarkivet</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.cpp" line="152"/>
         <location filename="../src/gui/advancedsettings.cpp" line="204"/>
         <source>Could not create debug archive in selected location!</source>
-        <translation>Kunde inte skapa felsökningsarkiv på den valda platsen!</translation>
+        <translation>Det gick inte att skapa felsökningsarkivet på den valda platsen!</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="346"/>
@@ -7188,7 +7212,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="564"/>
         <source>The server does not have enough space to complete your request. Please check how much quota your user has by contacting your server administrator.</source>
-        <translation>Servern har inte tillräckligt med utrymme för att slutföra din begäran. Kontrollera hur mycket kvot ditt användarkonto har genom att kontakta din serveradministratör.</translation>
+        <translation>Servern har inte tillräckligt med utrymme för att slutföra din begäran. Kontakta serveradministratören för att kontrollera ditt kontos lagringskvot.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="567"/>
@@ -7248,12 +7272,12 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/gui/ResolveConflictsDialog.qml" line="53"/>
         <source>%1 files in conflict</source>
         <comment>indicate the number of conflicts to resolve</comment>
-        <translation><numerusform>%1 fil i konflikt</numerusform><numerusform>%1  filer i konflikt</numerusform></translation>
+        <translation><numerusform>%1 fil i konflikt</numerusform><numerusform>%1 filer i konflikt</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/ResolveConflictsDialog.qml" line="60"/>
         <source>Choose if you want to keep the local version, server version, or both. If you choose both, the local file will have a number added to its name.</source>
-        <translation>Välj om du vill behålla den lokala versionen, serverversionen eller båda. Om du väljer båda kommer den lokala filen att ha ett nummer tillagt i namnet.</translation>
+        <translation>Välj om du vill behålla den lokala versionen, serverversionen eller båda. Om du väljer båda läggs ett nummer till i den lokala filens namn.</translation>
     </message>
     <message>
         <location filename="../src/gui/ResolveConflictsDialog.qml" line="76"/>
@@ -7321,12 +7345,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="271"/>
         <source>Less from connected services</source>
-        <translation>Mindre från anslutna tjänster</translation>
+        <translation>Färre från anslutna tjänster</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="271"/>
         <source>More from connected services</source>
-        <translation>Mer från anslutna tjänster</translation>
+        <translation>Fler från anslutna tjänster</translation>
     </message>
 </context>
 <context>
@@ -7437,7 +7461,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="373"/>
         <source>File drop (upload only)</source>
-        <translation>Filinkast (endast uppladdning)</translation>
+        <translation>Filuppladdning (endast uppladdning)</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="393"/>
@@ -7457,7 +7481,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="569"/>
         <source>Set expiration date</source>
-        <translation>Välj utgångsdatum</translation>
+        <translation>Ange utgångsdatum</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="654"/>
@@ -7467,7 +7491,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="700"/>
         <source>Enter a note for the recipient</source>
-        <translation>Ange en notering till mottagaren</translation>
+        <translation>Ange en anteckning till mottagaren</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="721"/>
@@ -7492,7 +7516,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="108"/>
         <source>Added by %1</source>
-        <translation>Tillagd av %1</translation>
+        <translation>Tillagt av %1</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="127"/>
@@ -7507,12 +7531,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="164"/>
         <source>Regenerate recipient link</source>
-        <translation>Skapa om mottagarlänk</translation>
+        <translation>Skapa en ny mottagarlänk</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="164"/>
         <source>Generate recipient link</source>
-        <translation>Skapa mottagarlänk</translation>
+        <translation>Skapa en mottagarlänk</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDetailsPage.qml" line="182"/>
@@ -7684,7 +7708,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="112"/>
         <source>Share password</source>
-        <translation>Lösenord för delning</translation>
+        <translation>Delningslösenord</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareView.qml" line="148"/>
@@ -7717,7 +7741,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareeSearchField.qml" line="40"/>
         <source>Search for users or groups…</source>
-        <translation>Sök efter användare eller grupper...</translation>
+        <translation>Sök efter användare eller grupper …</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareeSearchField.qml" line="40"/>
@@ -7801,12 +7825,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/activity/qml/TalkReplyTextField.qml" line="23"/>
         <source>Reply to …</source>
-        <translation>Svara till ...</translation>
+        <translation>Svara på …</translation>
     </message>
     <message>
         <location filename="../src/gui/activity/qml/TalkReplyTextField.qml" line="59"/>
         <source>Send reply to chat message</source>
-        <translation>Skicka svar på chattmeddelande</translation>
+        <translation>Skicka svar på chattmeddelandet</translation>
     </message>
 </context>
 <context>
@@ -7834,7 +7858,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="615"/>
         <source>No recent activity</source>
-        <translation>Ingen senaste aktivitet</translation>
+        <translation>Ingen aktivitet på sistone</translation>
     </message>
     <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="633"/>
@@ -8012,7 +8036,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="30"/>
         <source>Search files, messages, events …</source>
-        <translation>Sök efter filer, meddelanden, händelser...</translation>
+        <translation>Sök efter filer, meddelanden och händelser …</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="85"/>
@@ -8293,7 +8317,7 @@ Servern svarade med fel: %2</translation>
         <location filename="../src/common/checksums.cpp" line="301"/>
         <source>The downloaded file does not match the checksum, it will be resumed. &quot;%1&quot; != &quot;%2&quot;</source>
         <extracomment>%1 is the checksum expected from the server. %2 is the checksum calculated from the downloaded file.</extracomment>
-        <translation>Den nedladdade filen matchar inte kontrollsumman, den kommer att återupptas. &quot;%1&quot; != &quot;%2&quot;</translation>
+        <translation>Den nedladdade filen stämmer inte med kontrollsumman. Nedladdningen återupptas. ”%1” != ”%2”</translation>
     </message>
 </context>
 <context>
@@ -8314,7 +8338,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/main.cpp" line="47"/>
         <source>%1 requires on a working system tray. If you are running XFCE, please follow &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;these instructions&lt;/a&gt;. Otherwise, please install a system tray application such as &quot;trayer&quot; and try again.</source>
-        <translation>%1 kräver ett fungerande systemfält. Om du kör XFCE, följ &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;dessa instruktioner&lt;/a&gt;. Annars, installera ett systemfälts-program som &quot;trayer&quot; och försök igen.</translation>
+        <translation>%1 kräver ett fungerande systemfält. Om du kör XFCE, följ &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;dessa instruktioner&lt;/a&gt;. Annars, installera ett systemfältsprogram som &quot;trayer&quot; och försök igen.</translation>
     </message>
 </context>
 <context>
@@ -8351,12 +8375,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="37"/>
         <source>Server version downloaded, copied changed local file into conflict file</source>
-        <translation>Serverversion hämtad, kopierade den ändrade lokala filen till konfliktfil</translation>
+        <translation>Serverversionen hämtades och den ändrade lokala filen kopierades till en konfliktfil</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="39"/>
         <source>Server version downloaded, copied changed local file into case conflict conflict file</source>
-        <translation>Serverversionen har laddats ner, den ändrade lokala filen har kopierats in i en fil för skiftlägeskonflikt.</translation>
+        <translation>Serverversionen hämtades och den ändrade lokala filen kopierades till en fil för konflikten mellan stora och små bokstäver.</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="41"/>
@@ -8387,7 +8411,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="52"/>
         <source>Updated local metadata</source>
-        <translation>Uppdaterade lokal metadata</translation>
+        <translation>Uppdaterade lokala metadata</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="54"/>
@@ -8397,7 +8421,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="56"/>
         <source>Updated end-to-end encryption metadata</source>
-        <translation>Uppdaterade metadata för ände-till-ände-kryptering</translation>
+        <translation>Uppdaterade metadata för end-to-end-kryptering</translation>
     </message>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="59"/>
@@ -8443,7 +8467,7 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="92"/>
         <source>Updating end-to-end encryption metadata</source>
-        <translation>Uppdaterar metadata för ände-till-ände-kryptering</translation>
+        <translation>Uppdaterar metadata för end-to-end-kryptering</translation>
     </message>
 </context>
 <context>
@@ -8509,12 +8533,12 @@ Servern svarade med fel: %2</translation>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="54"/>
         <source>There was an error when launching the browser to go to URL %1. Maybe no default browser is configured?</source>
-        <translation>Det uppstod ett fel när webbläsaren öppnades för webbadressen %1. Kanske det inte finns någon standard webbläsare vald?</translation>
+        <translation>Det uppstod ett fel när webbläsaren öppnades för webbadressen %1. Kanske har ingen standardwebbläsare konfigurerats?</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="77"/>
         <source>Could not open email client</source>
-        <translation>Kunde inte öppna e-postklient</translation>
+        <translation>Det gick inte att öppna e-postklienten</translation>
     </message>
     <message>
         <location filename="../src/gui/guiutility.cpp" line="78"/>
