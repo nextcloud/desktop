@@ -31,6 +31,7 @@
 #include <QModelIndex>
 #include <QPainter>
 #include <QPalette>
+#include <QPersistentModelIndex>
 #include <QPixmap>
 #include <QPointer>
 #include <QSize>
@@ -487,15 +488,6 @@ void openSearchForUser(const int userId)
     Systray::instance()->showSearchWindow(userId);
 }
 
-void openNotification(const int userId, const bool opensSettings)
-{
-    if (opensSettings) {
-        Q_EMIT Systray::instance()->openSettings();
-        return;
-    }
-    Systray::instance()->showActivitiesWindow(userId);
-}
-
 bool populateAppsMenu(QMenu *menu, const int userId)
 {
     setMinimumMenuWidth(menu);
@@ -536,7 +528,13 @@ bool populateAppsMenu(QMenu *menu, const int userId)
     return appCount > 0;
 }
 
-void populateNotificationActionsMenu(QMenu *menu, const int userId, const int activityIndex, const QVariantList &actions)
+bool isCurrentNotification(const UserModel &users, const int userId, const QPersistentModelIndex &activityIndex)
+{
+    const auto user = users.user(userId);
+    return activityIndex.isValid() && user && user->getActivityModel() == activityIndex.model();
+}
+
+void populateNotificationActionsMenu(QMenu *const menu, const int userId, const QPersistentModelIndex &activityIndex, const QVariantList &actions)
 {
     for (const auto &actionVariant : actions) {
         const auto actionData = actionVariant.toMap();
@@ -549,26 +547,36 @@ void populateNotificationActionsMenu(QMenu *menu, const int userId, const int ac
         const auto actionIndex = actionData.value(QStringLiteral("actionIndex")).toInt();
         const auto action = addMenuAction(menu, QIcon{}, title);
         QObject::connect(action, &QAction::triggered, action, [userId, activityIndex, actionType, actionIndex] {
-            if (actionType == QStringLiteral("dismiss")) {
-                UserModel::instance()->dismissNotification(userId, activityIndex);
+            const auto users = UserModel::instance();
+            if (!isCurrentNotification(*users, userId, activityIndex)) {
+                return;
+            }
+            if (actionType == u"dismiss"_s) {
+                users->dismissNotification(userId, activityIndex.row());
                 return;
             }
             if (actionType == QStringLiteral("openActivities")) {
                 openActivitiesForUser(userId);
                 return;
             }
-            UserModel::instance()->triggerNotificationAction(userId, activityIndex, actionIndex);
+            users->triggerNotificationAction(userId, activityIndex.row(), actionIndex);
         });
     }
 }
 
-void addNotifications(QMenu *menu, const int userId, const QVariantList &notifications)
+void addNotifications(QMenu *const menu, const int userId)
 {
+    const auto user = UserModel::instance()->user(userId);
+    if (!user) {
+        return;
+    }
+    const auto notifications = user->trayNotifications();
     if (notifications.isEmpty()) {
         return;
     }
 
     addSectionHeading(menu, QCoreApplication::translate("TrayAccountPopup", "Notifications"));
+    const auto model = user->getActivityModel();
     for (const auto &notificationVariant : notifications) {
         const auto notificationData = notificationVariant.toMap();
         const auto title = notificationData.value(QStringLiteral("title")).toString();
@@ -577,25 +585,33 @@ void addNotifications(QMenu *menu, const int userId, const QVariantList &notific
         }
 
         const auto opensSettings = notificationData.value(QStringLiteral("opensSettings")).toBool();
-        const auto activityIndex = notificationData.value(QStringLiteral("activityIndex")).toInt();
         const auto actions = notificationData.value(QStringLiteral("actions")).toList();
         const auto dateTime = notificationData.value(QStringLiteral("dateTime")).toString();
         const auto subtitle = notificationData.value(QStringLiteral("subtitle")).toString();
         const auto displayTitle = subtitle.isEmpty() ? title : QStringLiteral("%1: %2").arg(title, subtitle);
+        // A refresh can move or remove the notification while the menu is open.
+        const auto row = notificationData.value(u"activityIndex"_s).toInt();
+        const auto activityIndex = QPersistentModelIndex(model->index(row));
+        const auto openNotification = [userId, activityIndex, opensSettings] {
+            if (!isCurrentNotification(*UserModel::instance(), userId, activityIndex)) {
+                return;
+            }
+            if (opensSettings) {
+                Q_EMIT Systray::instance()->openSettings();
+            } else {
+                openActivitiesForUser(userId);
+            }
+        };
         if (actions.isEmpty()) {
             const auto action = addTimedMenuAction(menu, activityIcon(notificationData), displayTitle, dateTime);
-            QObject::connect(action, &QAction::triggered, action, [userId, opensSettings] {
-                openNotification(userId, opensSettings);
-            });
+            QObject::connect(action, &QAction::triggered, action, openNotification);
             continue;
         }
 
         const auto notificationMenu = addTimedSubMenu(menu, activityIcon(notificationData), displayTitle, dateTime);
         setMinimumMenuWidth(notificationMenu);
         const auto openAction = addMenuAction(notificationMenu, QIcon{}, QCoreApplication::translate("TrayAccountPopup", "Open"));
-        QObject::connect(openAction, &QAction::triggered, openAction, [userId, opensSettings] {
-            openNotification(userId, opensSettings);
-        });
+        QObject::connect(openAction, &QAction::triggered, openAction, openNotification);
         notificationMenu->addSeparator();
         populateNotificationActionsMenu(notificationMenu, userId, activityIndex, actions);
     }
@@ -749,7 +765,7 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
 
     menu->addSeparator();
 
-    addNotifications(menu, userId, userModel->data(userModelIndex, UserModel::TrayNotificationsRole).toList());
+    addNotifications(menu, userId);
     addRecentActivities(menu, userId, userModel->data(userModelIndex, UserModel::RecentActivitiesRole).toList());
 }
 
