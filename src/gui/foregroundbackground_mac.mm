@@ -14,18 +14,8 @@
 
 static_assert(__has_feature(objc_arc), "foregroundbackground_mac requires ARC.");
 
-bool ForegroundBackground::eventFilter(QObject *watched, QEvent *event)
+static bool hasVisibleDockWindow()
 {
-    if (event->type() != QEvent::Show && event->type() != QEvent::Hide) {
-        return false;
-    }
-    if (!watched->isWindowType()) {
-        const auto *widget = qobject_cast<QWidget *>(watched);
-        if (!widget || !widget->isWindow()) {
-            return false;
-        }
-    }
-
     const auto countsForDock = [](Qt::WindowFlags flags) {
         const auto type = flags & Qt::WindowType_Mask;
         return (type == Qt::Window || type == Qt::Dialog || type == Qt::Sheet) && !flags.testFlag(Qt::FramelessWindowHint);
@@ -38,27 +28,29 @@ bool ForegroundBackground::eventFilter(QObject *watched, QEvent *event)
         return widget->isVisible() && countsForDock(widget->windowFlags());
     };
 
-    const auto foreground =
-        std::ranges::any_of(QGuiApplication::topLevelWindows(), visibleWindow) || std::ranges::any_of(QApplication::topLevelWidgets(), visibleWidget);
-    if (foreground == _foreground) {
+    return std::ranges::any_of(QGuiApplication::topLevelWindows(), visibleWindow) || std::ranges::any_of(QApplication::topLevelWidgets(), visibleWidget);
+}
+
+bool ForegroundBackground::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() != QEvent::Show && event->type() != QEvent::Hide) {
         return false;
     }
+    if (!watched->isWindowType()) {
+        const auto *widget = qobject_cast<QWidget *>(watched);
+        if (!widget || !widget->isWindow()) {
+            return false;
+        }
+    }
 
-    _foreground = foreground;
-    if (foreground) {
-        ToForeground();
-    } else {
-        ToBackground();
+    const auto foreground = hasVisibleDockWindow();
+    if (foreground != _foreground) {
+        _foreground = foreground;
+        if (foreground) {
+            [CocoaProcessType ToForeground];
+        } else {
+            [CocoaProcessType ToBackground];
+        }
     }
     return false;
-}
-
-void ForegroundBackground::ToForeground()
-{
-    [CocoaProcessType ToForeground];
-}
-
-void ForegroundBackground::ToBackground()
-{
-    [CocoaProcessType ToBackground];
 }
