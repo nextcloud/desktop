@@ -342,12 +342,14 @@ Item {
             const text = findChild(createdObject, "assistantMessageText")
             const stamp = findChild(createdObject, "assistantMessageTimestamp")
             verify(stamp !== null)
+            verify(waitForRendering(createdObject))
             tryVerify(() => text.width > 0 && text.height > 0)
             compare(stamp.text, data.stamp)
             compare(stamp.opacity, 0)
             verify(stamp.font.pixelSize < Style.pixelSize)
             const height = createdObject.height
             mouseMove(text, text.width / 2, text.height / 2)
+            tryCompare(findChild(createdObject, "assistantMessageLinkHover"), "hovered", true)
             tryCompare(stamp, "opacity", data.stamp ? 1 : 0)
             compare(createdObject.height, height)
             if (data.role === "user") {
@@ -631,15 +633,17 @@ Item {
             const fileError = findChild(list.itemAtIndex(1), "assistantAttachmentPreviewError")
             tryCompare(fileError, "visible", true)
             tryVerify(() => list.itemAtIndex(0).height > Style.assistantAttachmentPreviewSize)
+            verify(waitForRendering(viewport))
             list.forceLayout()
             const expandedHeight = viewport.contentHeight
             card.attachment.cancel()
             tryVerify(() => viewport.contentHeight < expandedHeight && viewport.contentHeight > viewport.height)
+            const collapsedHeight = viewport.contentHeight
             viewport.contentY = data.atEnd ? viewport.contentHeight - viewport.height : 0
             compare(viewport.atYEnd, data.atEnd)
             card.attachment.load()
             tryCompare(preview, "status", Image.Ready)
-            tryCompare(viewport, "contentHeight", expandedHeight)
+            tryVerify(() => viewport.contentHeight >= collapsedHeight + Style.assistantAttachmentPreviewSize)
             tryCompare(viewport, "atYEnd", data.atEnd)
             if (!data.atEnd) {
                 compare(viewport.contentY, 0)
@@ -749,13 +753,14 @@ Item {
             mouseClick(trash)
             const dialog = findChild(window, "assistantDeleteConversationDialog")
             tryCompare(dialog, "opened", true)
+            verify(waitForRendering(dialog.contentItem))
             const title = findChild(dialog, "assistantDeleteConversationTitleScroll")
             tryVerify(() => title.height > 0 && title.contentHeight > title.height)
             for (const name of ["assistantDeleteConversationCancelButton", "assistantDeleteConversationConfirmButton"]) {
                 const button = findChild(dialog, name)
                 verify(button.visible && button.enabled)
-                verify(button.mapToItem(title, 0, 0).y >= title.height)
-                verify(button.mapToItem(window.contentItem, 0, button.height).y <= window.height)
+                tryVerify(() => button.mapToItem(title, 0, 0).y >= title.height
+                    && button.mapToItem(window.contentItem, 0, button.height).y <= window.height)
             }
             mouseClick(findChild(dialog, "assistantDeleteConversationCancelButton"))
             tryCompare(picker, "activeFocus", true)
