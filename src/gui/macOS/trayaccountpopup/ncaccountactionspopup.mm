@@ -98,10 +98,7 @@ static NSView *compactAccountActionsSeparator()
 
 - (instancetype)init
 {
-    self = [super initWithContentRect:NSMakeRect(0, 0, kAccountActionsPopupWidth, 1)
-                            styleMask:NSWindowStyleMaskBorderless
-                              backing:NSBackingStoreBuffered
-                                defer:NO];
+    self = [super initWithContentRect:NSMakeRect(0, 0, kAccountActionsPopupWidth, 1) styleMask:kPopupPanelStyleMask backing:NSBackingStoreBuffered defer:NO];
     if (!self) return nil;
 
     _userIndex = -1;

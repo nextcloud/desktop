@@ -321,7 +321,6 @@ IF( APPLE )
         # public entry point (OCC::showMacOSTrayPopup / hideMacOSTrayPopup).
         macOS/trayaccountpopup/trayaccountpopupgeometry.h
         macOS/trayaccountpopup/trayaccountpopupmetrics.h
-        macOS/trayaccountpopup/trayaccountpopuppresentation.h
         macOS/trayaccountpopup/trayaccountpopupimageutils.h
         macOS/trayaccountpopup/trayaccountpopupimageutils.mm
         macOS/trayaccountpopup/trayaccountpopupviewutils.h

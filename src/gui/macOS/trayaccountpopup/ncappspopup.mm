@@ -38,10 +38,7 @@ static QHash<QString, QImage> s_remoteAppIconCache;
 
 - (instancetype)init
 {
-    self = [super initWithContentRect:NSMakeRect(0, 0, kAppsPopupWidth, 1)
-                            styleMask:NSWindowStyleMaskBorderless
-                              backing:NSBackingStoreBuffered
-                                defer:NO];
+    self = [super initWithContentRect:NSMakeRect(0, 0, kAppsPopupWidth, 1) styleMask:kPopupPanelStyleMask backing:NSBackingStoreBuffered defer:NO];
     if (!self) return nil;
 
     _stack = configurePopupPanel(self);

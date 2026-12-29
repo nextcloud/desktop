@@ -6,7 +6,6 @@
 #import "nctraypopup.h"
 
 #include "trayaccountpopupgeometry.h"
-#import "trayaccountpopuppresentation.h"
 #import "trayaccountpopupmetrics.h"
 #import "trayaccountpopupviewutils.h"
 
@@ -78,19 +77,10 @@ bool showMacOSTrayPopup(const QRect &iconRect)
     popupOrigin.y = Mac::TrayPopupGeometry::topAlignedPopupY(NSMinY(visibleFrame), NSMaxY(visibleFrame), popupH, kScreenEdgePadding);
 
     [s_popup setFrameOrigin:popupOrigin];
-    Mac::TrayAccountPopupPresentation::present(
-        [] {
-            [s_popup orderFrontRegardless];
-        },
-        [] {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            [NSApp activateIgnoringOtherApps:YES];
-#pragma clang diagnostic pop
-        },
-        [] {
-            [s_popup makeKeyAndOrderFront:nil];
-        });
+    // Do not activate the client here. A window that opens from the popup does it itself, and macOS
+    // only switches to the menu bar of the client when the client was not active before.
+    [s_popup orderFrontRegardless];
+    [s_popup makeKeyWindow];
 
     return s_popup.visible;
 }

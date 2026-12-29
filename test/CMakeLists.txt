@@ -156,7 +156,6 @@ if(WIN32)
     nextcloud_add_test(NavigationPaneEntryPolicy)
 endif()
 
-nextcloud_add_test(TrayAccountPopupPresentation)
 nextcloud_add_test(UserModel)
 if(NOT APPLE)
     nextcloud_add_test(SystraySyncControlQt)
