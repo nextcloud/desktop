@@ -19,6 +19,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - name: Install the D-Bus daemon
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends dbus-daemon
       - name: Install OpenVFS
         env:
           OPENVFS_COMMIT_SHA: 56fc0514d09875f0ab8c754d8242318ab47e584f

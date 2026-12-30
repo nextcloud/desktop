@@ -78,7 +78,7 @@ public:
         }
     }
 
-    void registerMonitoredDirectory(uint systemDirectoryHash)
+    virtual void registerMonitoredDirectory(uint systemDirectoryHash)
     {
         _monitoredDirectoriesBloomFilter.storeHash(systemDirectoryHash);
     }
@@ -93,8 +93,10 @@ class ReplyCollector : public SocketListener
 public:
     mutable QStringList messages;
 
-    ReplyCollector()
+    /** @param subscriber Receives the status changes that a command subscribes to, because this listener only exists for one command. */
+    explicit ReplyCollector(SocketListener *subscriber = nullptr)
         : SocketListener(nullptr)
+        , _subscriber(subscriber)
     {
     }
 
@@ -102,6 +104,16 @@ public:
     {
         messages.append(message);
     }
+
+    void registerMonitoredDirectory(uint systemDirectoryHash) override
+    {
+        if (_subscriber) {
+            _subscriber->registerMonitoredDirectory(systemDirectoryHash);
+        }
+    }
+
+private:
+    SocketListener *_subscriber;
 };
 
 class ListenerClosure : public QObject

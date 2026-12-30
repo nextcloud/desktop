@@ -828,11 +828,23 @@ if(TARGET PkgConfig::CLOUDPROVIDERS)
     list(JOIN LIBCLOUDPROVIDERS_DESKTOP_IMPLEMENTS "\n" LIBCLOUDPROVIDERS_DESKTOP_IMPLEMENTS)
 endif()
 
-## handle DBUS for Fdo notifications
+## handle DBUS for Fdo notifications and the cloud client API
 if( UNIX AND NOT APPLE )
-    find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} COMPONENTS DBus)
+    find_package(Qt${QT_VERSION_MAJOR} ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS DBus)
     target_link_libraries(nextcloudCore PUBLIC Qt::DBus)
     target_compile_definitions(nextcloudCore PUBLIC "USE_FDO_NOTIFICATIONS")
+
+    qt_add_dbus_adaptor(cloud_client_api_adaptor_SRCS ${CLOUD_CLIENT_API_DBUS_XML}
+        dbus/cloudclientapi.h OCC::CloudClientApi cloudclientapiadaptor CloudClientApiAdaptor)
+    target_sources(nextcloudCore PRIVATE
+        dbus/cloudclientapi.h
+        dbus/cloudclientapi.cpp
+        dbus/dbusreplylistener.h
+        dbus/dbusreplylistener.cpp
+        ${cloud_client_api_adaptor_SRCS}
+    )
+    # Clients of all brands install the same file, so packagers can leave this component out.
+    install(FILES ${CLOUD_CLIENT_API_DBUS_XML} DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/interfaces COMPONENT dbus-interface)
 
     # libcanberra is the freedesktop event-sound API used to play the
     # incoming-call ringtone. If the dev package is missing, we fall back to

@@ -458,6 +458,7 @@ SocketApi::~SocketApi()
     qCDebug(lcSocketApi) << "dtor";
 #if !defined(Q_OS_MACOS) || !defined(BUILD_FILE_PROVIDER_MODULE)
     _localServer.close();
+    _listeners.remove(nullptr);
     // All remaining sockets will be destroyed with _localServer, their parent
     ASSERT(_listeners.isEmpty() || _listeners.first()->socket->parent() == &_localServer)
     _listeners.clear();
@@ -1969,6 +1970,11 @@ void SocketApi::command_ASYNC_ASSERT_ICON_IS_EQUAL(const QSharedPointer<SocketAp
     }
 }
 #endif
+
+void SocketApi::addListener(const QSharedPointer<SocketListener> &listener)
+{
+    _listeners.insert(nullptr, listener);
+}
 
 QStringList SocketApi::syncedFolderPaths()
 {

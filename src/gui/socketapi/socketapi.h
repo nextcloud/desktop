@@ -79,6 +79,9 @@ public:
      */
     void dispatchCommand(const QByteArray &command, const QString &rawArgument, const QSharedPointer<SocketListener> &listener);
 
+    /** @brief Also sends all broadcast messages to a listener without a socket. There can only be one. */
+    void addListener(const QSharedPointer<SocketListener> &listener);
+
     /** @brief Returns the local paths of all folders that can currently sync, without a trailing slash. */
     [[nodiscard]] static QStringList syncedFolderPaths();
 
