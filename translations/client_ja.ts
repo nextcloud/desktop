@@ -808,7 +808,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="731"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="747"/>
         <source>Assistant</source>
         <translation>アシスタント</translation>
     </message>
@@ -1298,7 +1298,7 @@ This action will abort any currently running synchronization.</source>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1529"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="682"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="698"/>
         <source>Log in</source>
         <translation>ログイン</translation>
     </message>
@@ -2154,27 +2154,27 @@ This action will abort any currently running synchronization.</source>
         <translation>ファイルの名前を変更できませんでした。サーバに接続していることを確認してください。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="162"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="163"/>
         <source>You don&apos;t have the permission to rename this file. Please ask the author of the file to rename it.</source>
         <translation>このファイルの名前を変更する権限がありません。ファイルの作成者に名前の変更を依頼してください。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="169"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="170"/>
         <source>Failed to fetch permissions with error %1</source>
         <translation>エラー %1 により、パーミッションの取得に失敗しました</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="190"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="191"/>
         <source>Filename contains leading and trailing spaces.</source>
         <translation>ファイル名の先頭と末尾にスペースが含まれています。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="193"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="194"/>
         <source>Filename contains leading spaces.</source>
         <translation>ファイル名先頭にスペースが含まれています。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="196"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="197"/>
         <source>Filename contains trailing spaces.</source>
         <translation>ファイル名末尾にスペースが含まれています。</translation>
     </message>
@@ -3827,117 +3827,121 @@ For advanced users: this issue might be related to multiple sync database files 
 <context>
     <name>OCC::Gui::Sharing::SharingController</name>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="172"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="177"/>
         <source>The server did not generate a valid public-link identifier.</source>
         <translation>サーバーは有効な公開リンク識別子を生成しませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="178"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="181"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="172"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="183"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="186"/>
         <source>Could not create the public link.</source>
         <translation>公開リンクを作成できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="217"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="222"/>
         <source>Could not retrieve the internal link.</source>
         <translation>内部リンクを取得できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="263"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="268"/>
         <source>The server returned an invalid share.</source>
         <translation>サーバーから無効な共有が返されました。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="272"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="275"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="277"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="280"/>
         <source>Could not create the share.</source>
         <translation>共有を作成できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="320"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="324"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="325"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="329"/>
         <source>Could not delete the share.</source>
         <translation>共有を削除できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="353"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="356"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="763"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="766"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="351"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="363"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="366"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="772"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="785"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="788"/>
         <source>Could not add the recipient.</source>
         <translation>受信者を追加できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="384"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="387"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="394"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="397"/>
         <source>Could not remove the recipient.</source>
         <translation>受信者を削除できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="412"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="422"/>
         <source>The server did not generate a valid sharing link.</source>
         <translation>サーバーは有効な共有リンクを生成しませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="423"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="426"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="433"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="436"/>
         <source>Could not update the sharing link.</source>
         <translation>共有リンクを更新できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="431"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="434"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="441"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="444"/>
         <source>Could not generate a sharing link.</source>
         <translation>共有リンクを生成できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="464"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="472"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="571"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="579"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="474"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="482"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="581"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="589"/>
         <source>Could not update the permissions.</source>
         <translation>権限を更新できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="528"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="536"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="538"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="546"/>
         <source>Could not update the recipient permissions.</source>
         <translation>受信者の権限を更新できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="612"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="616"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="622"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="626"/>
         <source>Could not update the sharing setting.</source>
         <translation>共有設定を更新できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="666"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="683"/>
         <source>The server did not activate the share.</source>
         <translation>サーバーが共有を有効化しませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="669"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="672"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="670"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="686"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="689"/>
         <source>Could not send the share.</source>
         <translation>共有を送信できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="713"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="723"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="750"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="757"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="774"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="730"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="740"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="767"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="779"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="796"/>
         <source>The newly created share is no longer available.</source>
         <translation>新しく作成された共有は利用できなくなりました。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="735"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="738"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="752"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="755"/>
         <source>Could not attach the item to the share.</source>
         <translation>アイテムを共有に追加できませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="834"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="856"/>
         <source>Could not save all changes to the share.</source>
         <translation>共有へのすべての変更を保存できませんでした。</translation>
     </message>
@@ -4377,39 +4381,6 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <location filename="../src/gui/legalnotice.cpp" line="50"/>
         <source>&lt;p&gt;Licensed under the GNU General Public License (GPL) Version 2.0 or any later version.&lt;/p&gt;</source>
         <translation>&lt;p&gt;GNU General Public License (GPL)バージョン2.0以降のバージョンで許諾されています。&lt;/p&gt;</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::LogBrowser</name>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="38"/>
-        <source>Log Output</source>
-        <translation>ログ出力</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="44"/>
-        <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
-Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
-If enabled, logs will be written to %1</source>
-        <translation>クライアントは、デバッグログを一時フォルダーに書き込むようにできます。これらのログは、問題の診断に非常に役立ちます。
-ログファイルは大きくなる可能性があるため、クライアントは同期の実行ごとに新しいログファイルを開始し、古いログファイルを圧縮します。また、ディスク領域の消費を防ぐために、数時間後にログファイルが削除されます。
-有効にすると、ログは %1 に書き込まれます</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="58"/>
-        <source>Enable logging to temporary folder</source>
-        <translation>一時フォルダーへのログ記録を有効にする</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="73"/>
-        <source>This setting persists across client restarts.
-A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="80"/>
-        <source>Open folder</source>
-        <translation>フォルダーを開く</translation>
     </message>
 </context>
 <context>
@@ -4872,7 +4843,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2177"/>
+        <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation type="unfinished"/>
     </message>
@@ -4914,68 +4885,68 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>サーバー上でファイルにアクセスできません。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1337"/>
+        <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>修正日時が無効なため同期できません</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1353"/>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
         <source>Upload of %1 exceeds %2 of space left in personal files.</source>
         <translation>%1のアップロードが個人ファイルに残されたスペースの%2を超えています。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1356"/>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
         <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
         <translation>%1のアップロードがフォルダー%3の空き容量の%2を超えました。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1372"/>
+        <location filename="../src/libsync/discovery.cpp" line="1373"/>
         <source>Could not upload file, because it is open in &quot;%1&quot;.</source>
         <translation>&quot;%1&quot; で開いているので、ファイルをアップロードできませんでした。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1408"/>
+        <location filename="../src/libsync/discovery.cpp" line="1409"/>
         <source>Could not read local file. It will be checked again on a later sync.</source>
         <translation>ローカルファイルを読み込めませんでした。次回以降の同期時に再度確認されます。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1437"/>
+        <location filename="../src/libsync/discovery.cpp" line="1438"/>
         <source>Error while deleting file record %1 from the database</source>
         <translation>ファイルレコード %1 をデータベースから削除する際にエラーが発生しました。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1746"/>
-        <location filename="../src/libsync/discovery.cpp" line="2260"/>
+        <location filename="../src/libsync/discovery.cpp" line="1747"/>
+        <location filename="../src/libsync/discovery.cpp" line="2261"/>
         <source>Moved to invalid target, restoring</source>
         <translation>無効なターゲットに移動し、復元しました</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2112"/>
+        <location filename="../src/libsync/discovery.cpp" line="2113"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
         <translation>選択した証明書が有効でないため、暗号化されたアイテムを変更できません。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2211"/>
+        <location filename="../src/libsync/discovery.cpp" line="2212"/>
         <source>Not allowed because you don&apos;t have permission to add subfolders to that folder</source>
         <translation>そのフォルダーにサブフォルダーを追加する権限がありません</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2220"/>
+        <location filename="../src/libsync/discovery.cpp" line="2221"/>
         <source>Not allowed because you don&apos;t have permission to add files in that folder</source>
         <translation>そのフォルダーにファイルを追加する権限がありません</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2237"/>
+        <location filename="../src/libsync/discovery.cpp" line="2238"/>
         <source>Not allowed to upload this file because it is read-only on the server, restoring</source>
         <translation>サーバー上で読み取り専用のため、ファイルをアップロードできません。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2274"/>
+        <location filename="../src/libsync/discovery.cpp" line="2275"/>
         <source>Not allowed to remove, restoring</source>
         <translation>削除、復元は許可されていません</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2447"/>
+        <location filename="../src/libsync/discovery.cpp" line="2448"/>
         <source>Error while reading the database</source>
         <translation>データベースを読み込み中にエラーが発生しました</translation>
     </message>
@@ -5477,7 +5448,7 @@ A log file or directory specified on the command line overrides this setting.</s
 <context>
     <name>OCC::SelectiveSyncDialog</name>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="504"/>
+        <location filename="../src/gui/selectivesyncdialog.cpp" line="506"/>
         <source>Choose What to Sync</source>
         <translation>同期フォルダーを選択</translation>
     </message>
@@ -5506,12 +5477,12 @@ A log file or directory specified on the command line overrides this setting.</s
     </message>
     <message>
         <location filename="../src/gui/selectivesyncdialog.cpp" line="226"/>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="305"/>
+        <location filename="../src/gui/selectivesyncdialog.cpp" line="307"/>
         <source>No subfolders currently on the server.</source>
         <translation>現在サーバーにサブフォルダーはありません。</translation>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="307"/>
+        <location filename="../src/gui/selectivesyncdialog.cpp" line="309"/>
         <source>An error occurred while loading the list of sub folders.</source>
         <translation>サーバーからフォルダーのリスト取得時にエラーが発生しました。</translation>
     </message>
@@ -6178,7 +6149,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="146"/>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="196"/>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="464"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="216"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="217"/>
         <source>Offline</source>
         <translation>オフライン</translation>
     </message>
@@ -6299,32 +6270,32 @@ Server replied with error: %2</source>
     </message>
     <message>
         <location filename="../src/gui/settingsdialog.cpp" line="165"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="807"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="823"/>
         <source>Add account</source>
         <translation>アカウントを追加</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="839"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="855"/>
         <source>Settings</source>
         <translation>設定</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="844"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="860"/>
         <source>Help</source>
         <translation>ヘルプ</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="851"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="867"/>
         <source>Exit %1</source>
         <translation>%1 を終了</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="818"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="834"/>
         <source>Pause sync for all</source>
         <translation>全ての同期を一時停止</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="818"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="834"/>
         <source>Resume sync for all</source>
         <translation>すべての同期を再開</translation>
     </message>
@@ -7836,47 +7807,47 @@ Server replied with error: %2</source>
 <context>
     <name>TrayAccountPopup</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="532"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="524"/>
         <source>No apps available</source>
         <translation>利用可能なアプリはありません</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="571"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="578"/>
         <source>Notifications</source>
         <translation>通知</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="595"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="613"/>
         <source>Open</source>
         <translation>開く</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="608"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="624"/>
         <source>Recent activity</source>
         <translation>最近のアクティビティ</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="615"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="631"/>
         <source>No recent activity</source>
         <translation>最近のアクティビティはありません</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="633"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="649"/>
         <source>More activity…</source>
         <translation>その他のアクティビティ…</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="700"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="716"/>
         <source>Resolve: %1</source>
         <translation>解決策: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="707"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="723"/>
         <source>User status</source>
         <translation>ユーザーステータス</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="739"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="755"/>
         <source>Search</source>
         <translation>検索</translation>
     </message>
@@ -7884,8 +7855,8 @@ Server replied with error: %2</source>
 <context>
     <name>TrayFoldersMenuButton</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="672"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="722"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="688"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="738"/>
         <source>Local folder</source>
         <translation>ローカルフォルダー</translation>
     </message>
@@ -7893,7 +7864,7 @@ Server replied with error: %2</source>
 <context>
     <name>TrayWindowHeader</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="746"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="762"/>
         <source>Apps</source>
         <translation>アプリ</translation>
     </message>
@@ -8163,26 +8134,26 @@ Server replied with error: %2</source>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="99"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="206"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="218"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="207"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="219"/>
         <source>Online</source>
         <translation>オンライン</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="108"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="208"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="209"/>
         <source>Away</source>
         <translation>離席中</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="118"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="210"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="211"/>
         <source>Busy</source>
         <translation>取り込み中</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="127"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="212"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="213"/>
         <source>Do not disturb</source>
         <translation>取り込み中</translation>
     </message>
@@ -8193,7 +8164,7 @@ Server replied with error: %2</source>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="139"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="214"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="215"/>
         <source>Invisible</source>
         <translation>非表示</translation>
     </message>
@@ -8616,6 +8587,39 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <location filename="../src/gui/guiutility.cpp" line="162"/>
         <source>Stay safe</source>
         <translation>セキュリティーを確保</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::LogBrowser</name>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="38"/>
+        <source>Log Output</source>
+        <translation>ログ出力</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="44"/>
+        <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
+Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
+If enabled, logs will be written to %1</source>
+        <translation>クライアントは、デバッグログを一時フォルダーに書き込むようにできます。これらのログは、問題の診断に非常に役立ちます。
+ログファイルは大きくなる可能性があるため、クライアントは同期の実行ごとに新しいログファイルを開始し、古いログファイルを圧縮します。また、ディスク領域の消費を防ぐために、数時間後にログファイルが削除されます。
+有効にすると、ログは %1 に書き込まれます</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="58"/>
+        <source>Enable logging to temporary folder</source>
+        <translation>一時フォルダーへのログ記録を有効にする</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="73"/>
+        <source>This setting persists across client restarts.
+A log file or directory specified on the command line overrides this setting.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="80"/>
+        <source>Open folder</source>
+        <translation>フォルダーを開く</translation>
     </message>
 </context>
 </TS>
