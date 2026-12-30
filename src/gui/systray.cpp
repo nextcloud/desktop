@@ -22,7 +22,6 @@
 #include "tray/usermodel.h"
 
 #ifdef Q_OS_MACOS
-#include "foregroundbackground_interface.h"
 #include "nativetitlebar_mac.h"
 #endif
 
@@ -309,11 +308,6 @@ void Systray::showActivitiesWindow(int userIndex)
     _activitiesWindows.insert(windowKey, window);
     window->setIcon(Theme::instance()->applicationIcon());
 
-#ifdef Q_OS_MACOS
-    auto *fgbg = new ForegroundBackground(this);
-    window->installEventFilter(fgbg);
-#endif
-
 #if defined(Q_OS_MACOS)
     configureMacOSExpandedQuickWindow(window);
 #endif
@@ -379,11 +373,6 @@ void Systray::showAssistantWindow(int userIndex)
     }
 
     _assistantWindows.insert(windowKey, window);
-
-#ifdef Q_OS_MACOS
-    auto *fgbg = new ForegroundBackground(this);
-    window->installEventFilter(fgbg);
-#endif
 
 #if defined(Q_OS_MACOS)
     configureMacOSExpandedQuickWindow(window);
@@ -466,11 +455,6 @@ void Systray::showSearchWindow(int userIndex)
     _searchWindows.insert(windowKey, window);
     window->setIcon(Theme::instance()->applicationIcon());
 
-#ifdef Q_OS_MACOS
-    auto *fgbg = new ForegroundBackground(this);
-    window->installEventFilter(fgbg);
-#endif
-
 #if defined(Q_OS_MACOS)
     configureMacOSExpandedQuickWindow(window);
 #endif
@@ -546,11 +530,6 @@ void Systray::showUserStatusWindow(int userIndex)
 
     _userStatusWindow = window;
     _userStatusWindow->setIcon(Theme::instance()->applicationIcon());
-
-#ifdef Q_OS_MACOS
-    auto *fgbg = new ForegroundBackground(this);
-    _userStatusWindow->installEventFilter(fgbg);
-#endif
 
 #if defined(Q_OS_MACOS)
     configureMacOSExpandedQuickWindow(_userStatusWindow.data());

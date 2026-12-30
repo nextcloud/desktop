@@ -13,7 +13,6 @@
 #include "wizard/accountwizardcontroller.h"
 
 #ifdef Q_OS_MACOS
-#include "foregroundbackground_interface.h"
 #include "nativetitlebar_mac.h"
 #endif
 
@@ -173,11 +172,6 @@ bool OwncloudSetupWizard::startQmlWizard()
     _qmlWizardWindow->setIcon(Theme::instance()->applicationIcon());
     _qmlController->setWindow(_qmlWizardWindow);
 
-#ifdef Q_OS_MACOS
-    auto *fgbg = new ForegroundBackground(this);
-    _qmlWizardWindow->installEventFilter(fgbg);
-#endif
-
     connect(_qmlController, &AccountWizardController::finished, this, &OwncloudSetupWizard::finish);
     connect(_qmlWizardWindow, &QQuickWindow::visibleChanged, this, [this](bool visible) {
         if (!visible) {
@@ -241,11 +235,6 @@ bool OwncloudSetupWizard::startQmlWizardForLoginFlow(const QUrl &serverUrl)
 
     _qmlWizardWindow->setIcon(Theme::instance()->applicationIcon());
     _qmlController->setWindow(_qmlWizardWindow);
-
-#ifdef Q_OS_MACOS
-    auto *fgbg = new ForegroundBackground(this);
-    _qmlWizardWindow->installEventFilter(fgbg);
-#endif
 
     connect(_qmlController, &AccountWizardController::finished, this, &OwncloudSetupWizard::finish);
     connect(_qmlWizardWindow, &QQuickWindow::visibleChanged, this, [this](bool visible) {

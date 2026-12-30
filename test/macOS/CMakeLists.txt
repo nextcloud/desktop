@@ -83,6 +83,7 @@ set_property(SOURCE
 set(native_tests
     MacUtility
     MacAppIcon
+    MacDockIcon
     MacSandboxSecurityScopedAccess
     MacSandboxPersistentAccess
     MacTrayPopupImageUtils
