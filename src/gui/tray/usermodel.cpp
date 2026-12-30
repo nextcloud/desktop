@@ -530,9 +530,6 @@ void User::showDesktopNotification(const ActivityList &activityList)
         return;
     }
 
-    const auto multipleAccounts = AccountManager::instance()->accounts().count() > 1;
-    const auto message = multipleAccounts ? activityList.constFirst()._accName : QString();
-
     // Notification ids are uints, which are 4 bytes. Error activities don't have ids, however, so we generate one.
     // To avoid possible collisions between the activity ids which are actually the notification ids received from
     // the server (which are always positive) and our "fake" error activity ids, we assign a negative id to the
@@ -540,7 +537,29 @@ void User::showDesktopNotification(const ActivityList &activityList)
     //
     // To ensure that we can still treat an unsigned int as normal, we use a long, which is 8 bytes.
 
-    Logger::instance()->postGuiLog(subject, message);
+    // Muting chat only affects the popup, not the entries retained in Activity.
+    const auto showChat = ConfigFile().showChatNotifications();
+    const Activity *firstPopup = nullptr;
+    int popupCount = 0;
+    for (const auto &activity : activityList) {
+        if (!showChat && activity._objectType == QStringLiteral("chat")) {
+            continue;
+        }
+        if (!firstPopup) {
+            firstPopup = &activity;
+        }
+        ++popupCount;
+    }
+
+    if (firstPopup) {
+        const auto accountCount = AccountManager::instance()->accounts().count();
+        if (popupCount == 1) {
+            Logger::instance()->postGuiLog(firstPopup->_subject, accountCount == 1 ? QString() : firstPopup->_accName);
+        } else {
+            const auto popupSubject = popupCount == activityList.size() ? subject : tr("%n notification(s)", nullptr, popupCount);
+            Logger::instance()->postGuiLog(popupSubject, accountCount > 1 ? firstPopup->_accName : QString());
+        }
+    }
 
     for (const auto &activity : activityList) {
         _notifiedNotifications.insert(activity._id);

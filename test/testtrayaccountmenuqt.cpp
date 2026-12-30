@@ -8,6 +8,7 @@
 #include "activitylistmodeltestutils.h"
 #include "configfile.h"
 #include "foldermantestutils.h"
+#include "logger.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
 #include "theme.h"
@@ -221,6 +222,84 @@ private Q_SLOTS:
     {
         AccountManager::instance()->removeAccountState(_accountState);
         _accountState = nullptr;
+    }
+
+    void chatNotificationPreferenceFiltersOnlyTheBatchPopup_data()
+    {
+        QTest::addColumn<bool>("showChat");
+        QTest::addColumn<int>("chatCount");
+        QTest::addColumn<int>("otherCount");
+        QTest::addColumn<QString>("popupSubject");
+
+        QTest::newRow("muted chats") << false << 2 << 0 << QString();
+        QTest::newRow("mixed with one ordinary alert") << false << 2 << 1 << u"Ordinary alert 0"_s;
+        QTest::newRow("mixed with two ordinary alerts") << false << 1 << 2 << User::tr("%n notification(s)", nullptr, 2);
+        QTest::newRow("enabled chat keeps full summary") << true << 2 << 1 << User::tr("%n notification(s)", nullptr, 3);
+    }
+
+    void chatNotificationPreferenceFiltersOnlyTheBatchPopup()
+    {
+        QFETCH(bool, showChat);
+        QFETCH(int, chatCount);
+        QFETCH(int, otherCount);
+        QFETCH(QString, popupSubject);
+
+        ConfigFile cfg;
+        const auto previousOptional = cfg.optionalServerNotifications();
+        const auto previousChat = cfg.showChatNotifications();
+        const auto restorePreferences = qScopeGuard([&cfg, previousOptional, previousChat] {
+            cfg.setOptionalServerNotifications(previousOptional);
+            cfg.setShowChatNotifications(previousChat);
+        });
+        cfg.setOptionalServerNotifications(true);
+        cfg.setShowChatNotifications(showChat);
+
+        auto account = Account::create();
+        account->setUrl(QUrl(u"https://toast.example.invalid"_s));
+        account->setCredentials(new FakeCredentials(new FakeQNAM({})));
+        auto state = AccountStatePtr(new AccountState(account));
+        User user(state);
+        const auto activity = [](qint64 id, const QString &type, const QString &subject) {
+            Activity result;
+            result._type = Activity::NotificationType;
+            result._id = id;
+            result._objectType = type;
+            result._subject = subject;
+            result._accName = u"Test account"_s;
+            result._shouldNotify = true;
+            return result;
+        };
+
+        // A real singleton popup initializes User's existing notification timer.
+        user.slotBuildNotificationDisplay({activity(1, u"announcement"_s, u"Warm up"_s)});
+        auto *model = user.getActivityModel();
+        QCOMPARE(model->rowCount(), 0);
+        QSignalSpy popup(Logger::instance(), &Logger::guiLog);
+        QVERIFY(popup.isValid());
+
+        ActivityList notices;
+        for (auto i = 0; i < chatCount; ++i) {
+            notices.append(activity(10 + i, u"chat"_s, u"Chat %1"_s.arg(i)));
+        }
+        for (auto i = 0; i < otherCount; ++i) {
+            notices.append(activity(20 + i, u"announcement"_s, u"Ordinary alert %1"_s.arg(i)));
+        }
+        user.slotBuildNotificationDisplay(notices);
+        QCOMPARE(popup.size(), popupSubject.isEmpty() ? 0 : 1);
+        if (!popupSubject.isEmpty()) {
+            QCOMPARE(popup.constFirst().first().toString(), popupSubject);
+            if (!showChat && otherCount == 1) {
+                QCOMPARE(popup.constFirst().at(1).toString(), u"Test account"_s);
+            }
+        }
+        QCOMPARE(model->rowCount(), chatCount + otherCount);
+
+        popup.clear();
+        // Turning chat popups back on must not replay already recorded notification IDs.
+        cfg.setShowChatNotifications(true);
+        user.slotBuildNotificationDisplay(notices);
+        QVERIFY(popup.isEmpty());
+        QCOMPARE(model->rowCount(), chatCount + otherCount);
     }
 
     void disconnectedSubmenuDoesNotDuplicateActions()
