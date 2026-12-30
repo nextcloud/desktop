@@ -259,13 +259,10 @@ private Q_SLOTS:
         account->setCredentials(new FakeCredentials(new FakeQNAM({})));
         auto state = AccountStatePtr(new AccountState(account));
         User user(state);
-        const auto activity = [](qint64 id, const QString &type, const QString &subject) {
-            Activity result;
-            result._type = Activity::NotificationType;
-            result._id = id;
+        const auto activity = [](int id, const QString &type, const QString &subject) {
+            auto result = ActivityListModelTestUtils::exampleNotificationActivity(u"Test account"_s, id);
             result._objectType = type;
             result._subject = subject;
-            result._accName = u"Test account"_s;
             result._shouldNotify = true;
             return result;
         };
