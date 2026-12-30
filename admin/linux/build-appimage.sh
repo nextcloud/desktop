@@ -14,7 +14,7 @@ export QT_BASE_DIR=${QT_BASE_DIR:-/root/linux-gcc-x86_64}
 export PATH=${PATH}:${QT_BASE_DIR}/dev-utils/bin
 export OPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR:-/root/linux-gcc-x86_64}
 export VERSION_SUFFIX=${VERSION_SUFFIX:stable}
-export OPENVFS_COMMIT_SHA=${OPENVFS_COMMIT_SHA:"56fc0514d09875f0ab8c754d8242318ab47e584f"}
+export OPENVFS_COMMIT_SHA=${OPENVFS_COMMIT_SHA:"74338e7da317144cf531ee5ae0479fdb059d714f"}
 
 # Set defaults
 export SUFFIX=${PR_ID:=${DRONE_PULL_REQUEST:=master}}
